@@ -223,6 +223,22 @@ func TestCommands_ARefusedOrFailedCommandCommitsNoEvent(t *testing.T) {
 			},
 			[]sqltest.Op{begin, q, q, x, rollback},
 		},
+		"create an analysis, an unknown context": {
+			[]sqltest.Response{none()},
+			func(s *items.Service) error {
+				_, err := s.CreateAnalysis(ctx, savedAnswer(), answer)
+				return err
+			},
+			[]sqltest.Op{q},
+		},
+		"create an analysis, the placing's event refused": {
+			[]sqltest.Response{contextRow(contexts.KindExplicit), blob(answer, "available"), analysisRow(answer), affected(1), eventWritten(), affected(1), refused},
+			func(s *items.Service) error {
+				_, err := s.CreateAnalysis(ctx, savedAnswer(), answer)
+				return err
+			},
+			[]sqltest.Op{q, begin, q, q, x, x, x, x, rollback},
+		},
 		"delete, an unknown item": {
 			[]sqltest.Response{affected(0), affected(0), affected(0)},
 			func(s *items.Service) error { return s.Delete(ctx, itemID) },
@@ -269,4 +285,48 @@ func TestCommands_ARefusedOrFailedCommandCommitsNoEvent(t *testing.T) {
 			outboxtest.NoneCommitted(t, f.rec)
 		})
 	}
+}
+
+func analysisData(origin map[string]any) map[string]any {
+	return map[string]any{
+		"id": itemID, "type": "analysis", "name": "findings.md", "media_type": "text/markdown; charset=utf-8",
+		"sha256": digest(answer), "size": len(answer), "route": "text", "kind": nil, "duration": nil,
+		"origin": origin,
+	}
+}
+
+func TestCommands_AnAnalysisCreateEmitsItsOriginThenItsPlacing(t *testing.T) {
+	ctx := web.WithRequestID(context.Background(), requestID)
+	f := service(t, contextRow(contexts.KindExplicit), blob(answer, "available"), analysisRow(answer), affected(1), eventWritten(), affected(1), eventWritten())
+	if _, err := f.service.CreateAnalysis(ctx, savedAnswer(), answer); err != nil {
+		t.Fatal(err)
+	}
+	events := outboxtest.Committed(t, f.rec)
+	if len(events) != 2 {
+		t.Fatalf("events committed = %d; want two", len(events))
+	}
+	outboxtest.Want(t, events[0], items.ItemCreated.Type(), itemID, requestID, analysisData(map[string]any{
+		"context_id": contextID, "session_id": sessionID, "turn_seq": 3, "model": "model-a",
+		"citations": []any{map[string]any{"handle": "h1", "occurrences": []any{map[string]any{
+			"item_id": itemID, "source": "text",
+			"chunk": map[string]any{"source_text_sha256": digest(pdf), "chunker": 1, "index": 0},
+			"span":  map[string]any{"start": 0, "end": 12},
+		}}}},
+	}))
+	outboxtest.Want(t, events[1], items.ContextItemAdded.Type(), contextID, requestID, map[string]any{"context_id": contextID, "item_id": itemID})
+}
+
+func TestCommands_AnExtractionUnderAQueryContextEmitsItsOriginAlone(t *testing.T) {
+	ctx := web.WithRequestID(context.Background(), requestID)
+	f := service(t, contextRow(contexts.KindQuery), blob(answer, "available"), analysisRow(answer), affected(1), eventWritten())
+	if _, err := f.service.CreateAnalysis(ctx, extraction(), answer); err != nil {
+		t.Fatal(err)
+	}
+	events := outboxtest.Committed(t, f.rec)
+	if len(events) != 1 {
+		t.Fatalf("events committed = %d; want one", len(events))
+	}
+	outboxtest.Want(t, events[0], items.ItemCreated.Type(), itemID, requestID, analysisData(map[string]any{
+		"context_id": contextID, "session_id": sessionID, "model": "model-a", "citations": []any{},
+	}))
 }

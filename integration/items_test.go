@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -558,7 +559,7 @@ func TestItems_SchemaHoldsTheItemRules(t *testing.T) {
 	refused := []struct {
 		name, constraint, query string
 	}{
-		{"an analysis item", "cc_item_type", item(uuid.NewV7().String(), "analysis", digest, "NULL")},
+		{"an item of another type", "cc_item_type", item(uuid.NewV7().String(), "note", digest, "NULL")},
 		{"an item over no blob", "fk_item_blob", item(uuid.NewV7().String(), "file", hexDigest([]byte("none")), "NULL")},
 		{"an item without a media type", "cc_item_media_type", strings.Replace(item(uuid.NewV7().String(), "file", digest, "NULL"), "'text/plain'", "''", 1)},
 		{"a second item for one upload", "uq_item_upload", item(uuid.NewV7().String(), "file", digest, "'u1'")},
@@ -1100,4 +1101,202 @@ func completeAt(t *testing.T, location string, offset int) string {
 	}
 	t.Errorf("completion = %d %s, want 201 or, once the upload is deleted, 404", res.StatusCode, body)
 	return ""
+}
+
+func TestItems_AnAnalysisIsReadWithItsOriginAndOutlivesWhatItCites(t *testing.T) {
+	name := bucketName()
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}}).Client()
+	stream := integration.Subscribe(t, items.ItemCreated.Type(), items.ContextItemAdded.Type())
+	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
+	s := items.New(d, integration.Objects(t, name), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t))
+	if err := d.Verify(t.Context()); err != nil {
+		t.Fatalf("verify the items statements: %v", err)
+	}
+
+	cited := postRecord(t, c, "cited")
+	folder := createContext(t, c, explicit(contexts.Root, "folder"))
+	texts := createContext(t, c, queryContext(contexts.Root, "texts", `[{"field":"route","op":"eq","value":"text"}]`))
+	citations := []items.Citation{{Handle: "h1", Occurrences: []items.Occurrence{{
+		ItemID: cited.ID, Source: "text",
+		Chunk: items.ChunkKey{SourceTextSHA256: cited.SHA256, Chunker: 1, Index: 0},
+		Span:  items.Span{Start: 0, End: 8},
+	}}}}
+	ctx := web.WithRequestID(t.Context(), "req-analysis")
+	session := uuid.NewV7().String()
+	saved, err := s.CreateAnalysis(ctx, items.CreateAnalysis{
+		Name: "answer.md", MediaType: "text/markdown; charset=utf-8",
+		Origin: items.Origin{
+			ContextID: folder.ID, SessionID: session, TurnSeq: new(2), Model: "model-a",
+			SystemPrompt: new("Answer from the context."), Messages: []string{"What is cited?"}, Citations: citations,
+		},
+	}, []byte("# Answer\n\nThe record [h1].\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	extracted, err := s.CreateAnalysis(ctx, items.CreateAnalysis{
+		Name: "fields.json", MediaType: "application/json",
+		Origin: items.Origin{
+			ContextID: texts.ID, SessionID: session, Model: "model-a",
+			Instruction: new("Extract the fields."), Schema: json.RawMessage(`{"type": "object"}`),
+		},
+	}, []byte(`{"fields": []}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantEvent(t, stream.AwaitType(t, items.ItemCreated.Type(), saved.ID), "req-analysis", map[string]any{
+		"id": saved.ID, "type": "analysis", "name": "answer.md", "media_type": "text/markdown; charset=utf-8",
+		"sha256": saved.SHA256, "size": saved.Size, "route": saved.Route, "kind": saved.Kind, "duration": nil,
+		"origin": map[string]any{
+			"context_id": folder.ID, "session_id": session, "turn_seq": 2, "model": "model-a",
+			"citations": []any{map[string]any{"handle": "h1", "occurrences": []any{map[string]any{
+				"item_id": cited.ID, "source": "text",
+				"chunk": map[string]any{"source_text_sha256": cited.SHA256, "chunker": 1, "index": 0},
+				"span":  map[string]any{"start": 0, "end": 8},
+			}}}},
+		},
+	})
+	wantEvent(t, stream.AwaitType(t, items.ContextItemAdded.Type(), folder.ID), "req-analysis", map[string]any{"context_id": folder.ID, "item_id": saved.ID})
+	created := stream.AwaitType(t, items.ItemCreated.Type(), extracted.ID)
+	var data struct {
+		Origin map[string]json.RawMessage `json:"origin"`
+	}
+	if err := json.Unmarshal(created.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"turn_seq", "instruction", "schema", "messages", "system_prompt"} {
+		if _, ok := data.Origin[k]; ok {
+			t.Errorf("extraction's created origin carries %s, want it absent: %s", k, created.Data)
+		}
+	}
+
+	if got := covered(t, c, folder.ID); !slices.Equal(got, []string{saved.ID}) {
+		t.Errorf("folder covers %v, want the saved answer placed in it", got)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM context_item WHERE item_id = $1", extracted.ID); n != 0 {
+		t.Errorf("references of the extraction = %d, want none under a query context", n)
+	}
+
+	read := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+saved.ID), http.StatusOK)
+	if read.Origin == nil || !reflect.DeepEqual(*read.Origin, *saved.Origin) {
+		t.Errorf("read origin = %+v, want %+v", read.Origin, saved.Origin)
+	}
+	read = webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+extracted.ID), http.StatusOK)
+	if read.Origin == nil || read.Origin.TurnSeq != nil || *read.Origin.Instruction != "Extract the fields." || string(read.Origin.Schema) != `{"type":"object"}` {
+		t.Errorf("read origin = %+v, want the extraction's", read.Origin)
+	}
+	listed := webtest.Decode[web.Page[items.Item]](t, c.Get(t, "/api/items?size=10"), http.StatusOK)
+	if got := itemIDs(listed.Items); !slices.Equal(got, []string{cited.ID, saved.ID, extracted.ID}) {
+		t.Errorf("items = %v, want the record and both analyses", got)
+	}
+	for _, i := range listed.Items {
+		if i.Origin != nil {
+			t.Errorf("listed %s with origin %+v, want none in a paged read", i.ID, i.Origin)
+		}
+	}
+
+	c.Delete(t, "/api/items/"+cited.ID).Expect(t, http.StatusNoContent)
+	c.Delete(t, "/api/contexts/"+folder.ID+"?confirm=0").Expect(t, http.StatusNoContent)
+	read = webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+saved.ID), http.StatusOK)
+	if read.Origin == nil || !reflect.DeepEqual(*read.Origin, *saved.Origin) {
+		t.Errorf("origin after its context and cited item went = %+v, want it whole", read.Origin)
+	}
+
+	c.Delete(t, "/api/items/"+saved.ID).Expect(t, http.StatusNoContent)
+	if n := countRows(t, db, "SELECT COUNT(*) FROM analysis WHERE item_id = $1", saved.ID); n != 0 {
+		t.Errorf("origin rows of the deleted analysis = %d, want none", n)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM analysis WHERE item_id = $1", extracted.ID); n != 1 {
+		t.Errorf("origin rows of the kept analysis = %d, want its one", n)
+	}
+}
+
+func TestItems_AnAnalysisInAnUnknownContextIsRefused(t *testing.T) {
+	s, db := itemService(t)
+	_, err := s.CreateAnalysis(t.Context(), items.CreateAnalysis{
+		Name: "answer.md", MediaType: "text/markdown; charset=utf-8",
+		Origin: items.Origin{
+			ContextID: uuid.NewV7().String(), SessionID: uuid.NewV7().String(), TurnSeq: new(1), Model: "model-a",
+			SystemPrompt: new(""), Messages: []string{"?"},
+		},
+	}, []byte("# Answer\n"))
+	if !errors.Is(err, items.ErrContextNotFound) {
+		t.Errorf("CreateAnalysis = %v, want ErrContextNotFound", err)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM item"); n != 0 {
+		t.Errorf("items = %d, want none", n)
+	}
+}
+
+func TestItems_SchemaHoldsTheAnalysisRules(t *testing.T) {
+	db := integration.Migrated(t)
+	ctx := t.Context()
+	digest := hexDigest([]byte("analysis"))
+	if _, err := db.Pool.ExecContext(ctx, `INSERT INTO blob (sha256, size, status) VALUES ($1, 8, 'available')`, digest); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.NewV7().String()
+	if _, err := db.Pool.ExecContext(ctx, `INSERT INTO item (id, type, name, media_type, sha256, size, route) VALUES ($1, 'analysis', 'a.md', 'text/markdown', $2, 8, 'text')`, id, digest); err != nil {
+		t.Fatalf("an analysis item = %v, want it held", err)
+	}
+	origin := func(item, turn, messages, prompt, instruction, schema, citations string) string {
+		return `INSERT INTO analysis (item_id, context_id, session_id, turn_seq, model, system_prompt, messages, instruction, output_schema, citations) VALUES ('` +
+			item + `', '` + uuid.NewV7().String() + `', '` + uuid.NewV7().String() + `', ` + turn + `, 'm', ` + prompt + `, ` + messages + `, ` + instruction + `, ` + schema + `, ` + citations + `)`
+	}
+	refused := []struct {
+		name, constraint, query string
+	}{
+		{"an origin of no item", "fk_analysis_item", origin(uuid.NewV7().String(), "1", `'["q"]'`, "'p'", "NULL", "NULL", "'[]'")},
+		{"a turn of 0", "cc_analysis_turn_seq", origin(id, "0", `'["q"]'`, "'p'", "NULL", "NULL", "'[]'")},
+		{"citations not an array", "cc_analysis_citations", origin(id, "1", `'["q"]'`, "'p'", "NULL", "NULL", "'{}'")},
+		{"a saved answer without its prompt", "cc_analysis_origin", origin(id, "1", `'["q"]'`, "NULL", "NULL", "NULL", "'[]'")},
+		{"an extraction with messages", "cc_analysis_origin", origin(id, "NULL", `'["q"]'`, "NULL", "'i'", `'{}'`, "'[]'")},
+		{"an extraction without a schema", "cc_analysis_origin", origin(id, "NULL", "NULL", "NULL", "'i'", "NULL", "'[]'")},
+	}
+	for _, r := range refused {
+		_, err := db.Pool.ExecContext(ctx, r.query)
+		if want := `constraint "` + r.constraint + `"`; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s = %v, want it refused by %s", r.name, err, r.constraint)
+		}
+	}
+	if _, err := db.Pool.ExecContext(ctx, origin(id, "NULL", "NULL", "NULL", "'i'", `'{}'`, "'[]'")); err != nil {
+		t.Fatalf("an extraction's origin = %v, want it held", err)
+	}
+	if _, err := db.Pool.ExecContext(ctx, `DELETE FROM item WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM analysis"); n != 0 {
+		t.Errorf("origin rows after the item's delete = %d, want none by cascade", n)
+	}
+}
+
+func TestItems_TheAnalysisMigrationsGoDownAndUp(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db}).Client()
+	ctx := t.Context()
+	digest := hexDigest([]byte("migrated"))
+	if _, err := db.Pool.ExecContext(ctx, `INSERT INTO blob (sha256, size, status) VALUES ($1, 8, 'available')`, digest); err != nil {
+		t.Fatal(err)
+	}
+	analysis := func() error {
+		_, err := db.Pool.ExecContext(ctx, `INSERT INTO item (id, type, name, media_type, sha256, size, route) VALUES ($1, 'analysis', 'a.md', 'text/markdown', $2, 8, 'text')`, uuid.NewV7().String(), digest)
+		return err
+	}
+
+	c.Post(t, "/admin/database/schema/steps", `{"set":"app","steps":-2}`).Expect(t, http.StatusOK)
+	if n := countRows(t, db, "SELECT COUNT(*) FROM pg_tables WHERE tablename = 'analysis'"); n != 0 {
+		t.Errorf("analysis tables after the down = %d, want none", n)
+	}
+	if err := analysis(); err == nil || !strings.Contains(err.Error(), `constraint "cc_item_type"`) {
+		t.Errorf("an analysis item after the down = %v, want it refused by cc_item_type", err)
+	}
+
+	c.Post(t, "/admin/database/schema/steps", `{"set":"app","steps":2}`).Expect(t, http.StatusOK)
+	if n := countRows(t, db, "SELECT COUNT(*) FROM pg_tables WHERE tablename = 'analysis'"); n != 1 {
+		t.Errorf("analysis tables after the up = %d, want one", n)
+	}
+	if err := analysis(); err != nil {
+		t.Errorf("an analysis item after the up = %v, want it held", err)
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1180,4 +1181,225 @@ func TestOrphanReclaimer_PassKeepsEverythingWhenTheObjectDeleteFails(t *testing.
 	if !hasObject(t, f, pdf) {
 		t.Error("the object is gone although the delete failed")
 	}
+}
+
+const sessionID = "0190a5d1-7a2b-7c3d-8e4f-0000000000d1"
+
+var answer = []byte("# Findings\n\nThe report names two vendors [h1].\n")
+
+func citations() []items.Citation {
+	return []items.Citation{{Handle: "h1", Occurrences: []items.Occurrence{{
+		ItemID: itemID, Source: "text",
+		Chunk: items.ChunkKey{SourceTextSHA256: digest(pdf), Chunker: 1, Index: 0},
+		Span:  items.Span{Start: 0, End: 12},
+	}}}}
+}
+
+func savedAnswer() items.CreateAnalysis {
+	return items.CreateAnalysis{
+		Name: "findings.md", MediaType: "text/markdown; charset=utf-8",
+		Origin: items.Origin{
+			ContextID: contextID, SessionID: sessionID, TurnSeq: new(3), Model: "model-a",
+			SystemPrompt: new("You answer from the context."), Messages: []string{"Which vendors?"},
+			Citations: citations(),
+		},
+	}
+}
+
+func extraction() items.CreateAnalysis {
+	return items.CreateAnalysis{
+		Name: "vendors.json", MediaType: "application/json",
+		Origin: items.Origin{
+			ContextID: contextID, SessionID: sessionID, Model: "model-a",
+			Instruction: new("List the vendors."), Schema: json.RawMessage(`{"type":"object"}`),
+		},
+	}
+}
+
+func analysisRow(content []byte) sqltest.Response {
+	return sqltest.Response{
+		Columns: itemColumns,
+		Rows: [][]driver.Value{{itemID, "analysis", "findings.md", "text/markdown; charset=utf-8", digest(content), int64(len(content)), "text", nil, nil,
+			time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)}},
+	}
+}
+
+var originColumns = []string{"context_id", "session_id", "turn_seq", "model", "system_prompt", "messages", "instruction", "output_schema", "citations"}
+
+func originRow(t *testing.T) sqltest.Response {
+	t.Helper()
+	cited, err := json.Marshal(citations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sqltest.Response{
+		Columns: originColumns,
+		Rows:    [][]driver.Value{{contextID, sessionID, int64(3), "model-a", "You answer from the context.", []byte(`["Which vendors?"]`), nil, nil, cited}},
+	}
+}
+
+func TestService_CreateAnalysisInAnExplicitContextStoresTheOriginAndPlacesIt(t *testing.T) {
+	f := service(t, contextRow(contexts.KindExplicit), none(), none(), affected(1),
+		affected(1), analysisRow(answer), affected(1), eventWritten(), affected(1), eventWritten())
+	item, err := f.service.CreateAnalysis(t.Context(), savedAnswer(), answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.ID != itemID || item.Type != items.TypeAnalysis || item.Origin == nil || item.Origin.Model != "model-a" || len(item.Origin.Citations) != 1 {
+		t.Errorf("CreateAnalysis = %+v", item)
+	}
+	sameOps(t, f.rec, q, begin, q, q, x, commit, begin, x, q, x, x, x, x, commit)
+	if f.fake.Puts() != 1 || !bytes.Equal(stored(t, f, answer), answer) {
+		t.Errorf("puts = %d, want the content written once at its digest's key", f.fake.Puts())
+	}
+	insert := callsTo(f.rec, "INSERT INTO item")
+	if len(insert) != 1 {
+		t.Fatalf("item inserts = %+v, want one", insert)
+	}
+	if want := []any{"analysis", "findings.md", "text/markdown; charset=utf-8", digest(answer), int64(len(answer)), "text", nil, nil}; !slices.Equal(insert[0].Args[1:], want) {
+		t.Errorf("item insert args = %v, want %v", insert[0].Args[1:], want)
+	}
+	origin := callsTo(f.rec, "INSERT INTO analysis")
+	if len(origin) != 1 {
+		t.Fatalf("origin inserts = %+v, want one", origin)
+	}
+	cited, _ := json.Marshal(citations())
+	want := []any{itemID, contextID, sessionID, 3, "model-a", "You answer from the context.", `["Which vendors?"]`, nil, nil, string(cited)}
+	if !slices.Equal(origin[0].Args, want) {
+		t.Errorf("origin insert args = %v, want %v", origin[0].Args, want)
+	}
+	place := callsTo(f.rec, "INSERT INTO context_item")
+	if len(place) != 1 || !slices.Equal(place[0].Args, []any{contextID, itemID}) {
+		t.Errorf("reference inserts = %+v, want the analysis placed in its context", place)
+	}
+}
+
+func TestService_CreateAnalysisUnderAQueryContextPlacesNothing(t *testing.T) {
+	f := service(t, contextRow(contexts.KindQuery), blob(answer, "available"), analysisRow(answer), affected(1), eventWritten())
+	if _, err := f.service.CreateAnalysis(t.Context(), savedAnswer(), answer); err != nil {
+		t.Fatal(err)
+	}
+	sameOps(t, f.rec, q, begin, q, q, x, x, commit)
+	if place := callsTo(f.rec, "INSERT INTO context_item"); len(place) != 0 {
+		t.Errorf("reference inserts = %+v, want none under a query context", place)
+	}
+}
+
+func TestService_CreateAnalysisStoresAnExtractionsOrigin(t *testing.T) {
+	f := service(t, contextRow(contexts.KindExplicit), blob(answer, "available"), analysisRow(answer), affected(1), eventWritten(), affected(1), eventWritten())
+	item, err := f.service.CreateAnalysis(t.Context(), extraction(), answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Origin == nil || item.Origin.Citations == nil || len(item.Origin.Citations) != 0 {
+		t.Errorf("origin = %+v, want an empty list of citations", item.Origin)
+	}
+	origin := callsTo(f.rec, "INSERT INTO analysis")
+	if len(origin) != 1 {
+		t.Fatalf("origin inserts = %+v, want one", origin)
+	}
+	want := []any{itemID, contextID, sessionID, nil, "model-a", nil, nil, "List the vendors.", `{"type":"object"}`, "[]"}
+	if !slices.Equal(origin[0].Args, want) {
+		t.Errorf("origin insert args = %v, want %v", origin[0].Args, want)
+	}
+}
+
+func TestService_CreateAnalysisRefusals(t *testing.T) {
+	saved := func(change func(*items.CreateAnalysis)) items.CreateAnalysis {
+		c := savedAnswer()
+		change(&c)
+		return c
+	}
+	extracting := func(change func(*items.CreateAnalysis)) items.CreateAnalysis {
+		c := extraction()
+		change(&c)
+		return c
+	}
+	invalid := map[string]items.CreateAnalysis{
+		"no name":                           saved(func(c *items.CreateAnalysis) { c.Name = "" }),
+		"no media type":                     saved(func(c *items.CreateAnalysis) { c.MediaType = "" }),
+		"a malformed context id":            saved(func(c *items.CreateAnalysis) { c.Origin.ContextID = "x" }),
+		"a malformed session id":            saved(func(c *items.CreateAnalysis) { c.Origin.SessionID = "x" }),
+		"no model":                          saved(func(c *items.CreateAnalysis) { c.Origin.Model = "" }),
+		"a turn below 1":                    saved(func(c *items.CreateAnalysis) { c.Origin.TurnSeq = new(0) }),
+		"a saved answer without messages":   saved(func(c *items.CreateAnalysis) { c.Origin.Messages = nil }),
+		"a saved answer without its prompt": saved(func(c *items.CreateAnalysis) { c.Origin.SystemPrompt = nil }),
+		"a saved answer with an instruction": saved(func(c *items.CreateAnalysis) {
+			c.Origin.Instruction = new("List the vendors.")
+		}),
+		"an extraction with messages":          extracting(func(c *items.CreateAnalysis) { c.Origin.Messages = []string{"Which vendors?"} }),
+		"an extraction without an instruction": extracting(func(c *items.CreateAnalysis) { c.Origin.Instruction = nil }),
+		"an extraction without a schema":       extracting(func(c *items.CreateAnalysis) { c.Origin.Schema = nil }),
+		"an extraction whose schema is no object": extracting(func(c *items.CreateAnalysis) {
+			c.Origin.Schema = json.RawMessage(`[]`)
+		}),
+	}
+	for name, c := range invalid {
+		t.Run(name, func(t *testing.T) {
+			f := service(t)
+			if _, err := f.service.CreateAnalysis(t.Context(), c, answer); !errors.Is(err, items.ErrValidation) {
+				t.Errorf("CreateAnalysis = %v, want ErrValidation", err)
+			}
+			sameOps(t, f.rec)
+		})
+	}
+
+	t.Run("an unknown context", func(t *testing.T) {
+		f := service(t, none())
+		if _, err := f.service.CreateAnalysis(t.Context(), savedAnswer(), answer); !errors.Is(err, items.ErrContextNotFound) {
+			t.Errorf("CreateAnalysis = %v, want ErrContextNotFound", err)
+		}
+		sameOps(t, f.rec, q)
+		if f.fake.Puts() != 0 {
+			t.Errorf("puts = %d, want none", f.fake.Puts())
+		}
+	})
+
+	t.Run("a context deleted before the placing", func(t *testing.T) {
+		f := service(t, contextRow(contexts.KindExplicit), blob(answer, "available"), analysisRow(answer), affected(1), eventWritten(), foreignKey("fk_context_item_context"))
+		if _, err := f.service.CreateAnalysis(t.Context(), savedAnswer(), answer); !errors.Is(err, items.ErrContextNotFound) {
+			t.Errorf("CreateAnalysis = %v, want ErrContextNotFound", err)
+		}
+		sameOps(t, f.rec, q, begin, q, q, x, x, x, rollback)
+		outboxtest.NoneCommitted(t, f.rec)
+	})
+}
+
+func TestService_FindReadsAnAnalysisWithItsOrigin(t *testing.T) {
+	f := service(t, analysisRow(answer), originRow(t))
+	item, err := f.service.Find(t.Context(), itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := savedAnswer().Origin
+	if item.Origin == nil || !reflect.DeepEqual(*item.Origin, want) {
+		t.Errorf("origin = %+v, want %+v", item.Origin, want)
+	}
+	if read := f.rec.Calls()[1]; !strings.HasSuffix(read.SQL, "FROM analysis WHERE item_id = CAST($1 AS uuid)") || read.Args[0] != itemID {
+		t.Errorf("origin read = %+v", read)
+	}
+}
+
+func TestService_FindReadsNoOriginForAnotherType(t *testing.T) {
+	f := service(t, recordRow(record))
+	item, err := f.service.Find(t.Context(), itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Origin != nil {
+		t.Errorf("origin = %+v, want none", item.Origin)
+	}
+	sameOps(t, f.rec, q)
+}
+
+func TestService_ListLeavesAnAnalysissOriginOut(t *testing.T) {
+	f := service(t, sqltest.WithTotal(analysisRow(answer), 1))
+	got, _, err := f.service.List(t.Context(), web.Query{Page: 1, Size: 5, Filters: []web.Filter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Type != items.TypeAnalysis || got[0].Origin != nil {
+		t.Errorf("List = %+v, want the analysis without its origin", got)
+	}
+	sameOps(t, f.rec, q)
 }

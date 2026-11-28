@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -28,12 +29,14 @@ type store struct {
 	events        *Recorder
 	stmts         *query.Statements
 	findRows      query.Rows[Item]
+	originRows    query.Rows[originRow]
 	uploadRows    query.Rows[Item]
 	list          query.Projection[Item]
 	covered       query.Projection[Item]
 	create        query.Returning[Item]
 	touchBlob     query.Returning[blobRow]
 	createBlob    query.Statement
+	createOrigin  query.Statement
 	markBlob      query.Statement
 	placeRef      query.Statement
 	withdrawRef   query.Statement
@@ -60,12 +63,14 @@ func newStore(db *data.Database, objects *storage.Store, events *Recorder) *stor
 		events:        events,
 		stmts:         stmts,
 		findRows:      stmts.Statement("find").Scan(scan),
+		originRows:    stmts.Statement("analysis").Scan(query.Scanner[originRow]()),
 		uploadRows:    stmts.Statement("find_upload").Scan(scan),
 		list:          stmts.Statement("list").Project(scan),
 		covered:       stmts.Statement("covered").Project(scan),
 		create:        stmts.Statement("create").Returning(scan),
 		touchBlob:     stmts.Statement("touch_blob").Returning(query.Scanner[blobRow]()),
 		createBlob:    stmts.Statement("create_blob"),
+		createOrigin:  stmts.Statement("create_analysis"),
 		markBlob:      stmts.Statement("mark_blob"),
 		placeRef:      stmts.Statement("place"),
 		withdrawRef:   stmts.Statement("withdraw"),
@@ -101,7 +106,90 @@ func filterFields(db *data.Database) []query.Field {
 }
 
 func (s *store) find(ctx context.Context, id string) (Item, error) {
-	return s.findRows.One(ctx, s.db, query.Args{"id": id})
+	item, err := s.findRows.One(ctx, s.db, query.Args{"id": id})
+	if err != nil || item.Type != TypeAnalysis {
+		return item, err
+	}
+	row, err := s.originRows.One(ctx, s.db, query.Args{"item_id": id})
+	if err != nil {
+		return Item{}, err
+	}
+	origin, err := row.origin()
+	if err != nil {
+		return Item{}, fmt.Errorf("items: the origin of analysis %s: %w", id, err)
+	}
+	item.Origin = &origin
+	return item, nil
+}
+
+type originRow struct {
+	ContextID    string  `json:"context_id"`
+	SessionID    string  `json:"session_id"`
+	TurnSeq      *int    `json:"turn_seq"`
+	Model        string  `json:"model"`
+	SystemPrompt *string `json:"system_prompt"`
+	Messages     []byte  `json:"messages"`
+	Instruction  *string `json:"instruction"`
+	OutputSchema []byte  `json:"output_schema"`
+	Citations    []byte  `json:"citations"`
+}
+
+func (r originRow) origin() (Origin, error) {
+	o := Origin{
+		ContextID: r.ContextID, SessionID: r.SessionID, TurnSeq: r.TurnSeq, Model: r.Model,
+		SystemPrompt: r.SystemPrompt, Instruction: r.Instruction,
+	}
+	if r.Messages != nil {
+		if err := json.Unmarshal(r.Messages, &o.Messages); err != nil {
+			return Origin{}, fmt.Errorf("messages: %w", err)
+		}
+	}
+	if r.OutputSchema != nil {
+		o.Schema = json.RawMessage(r.OutputSchema)
+	}
+	if err := json.Unmarshal(r.Citations, &o.Citations); err != nil {
+		return Origin{}, fmt.Errorf("citations: %w", err)
+	}
+	return o, nil
+}
+
+func originArgs(itemID string, o Origin) (query.Args, error) {
+	citations, err := json.Marshal(o.Citations)
+	if err != nil {
+		return nil, err
+	}
+	args := query.Args{
+		"item_id":       itemID,
+		"context_id":    o.ContextID,
+		"session_id":    o.SessionID,
+		"turn_seq":      nil,
+		"model":         o.Model,
+		"system_prompt": nil,
+		"messages":      nil,
+		"instruction":   nil,
+		"output_schema": nil,
+		"citations":     string(citations),
+	}
+	if o.TurnSeq != nil {
+		args["turn_seq"] = *o.TurnSeq
+	}
+	if o.SystemPrompt != nil {
+		args["system_prompt"] = *o.SystemPrompt
+	}
+	if o.Messages != nil {
+		messages, err := json.Marshal(o.Messages)
+		if err != nil {
+			return nil, err
+		}
+		args["messages"] = string(messages)
+	}
+	if o.Instruction != nil {
+		args["instruction"] = *o.Instruction
+	}
+	if o.Schema != nil {
+		args["output_schema"] = string(o.Schema)
+	}
+	return args, nil
 }
 
 func (s *store) byUpload(ctx context.Context, uploadID string) (Item, error) {
@@ -175,6 +263,8 @@ type newItem struct {
 	itemType Type
 	route    string
 	kind     *string
+	origin   *Origin
+	place    bool
 }
 
 func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n newItem) (Item, error) {
@@ -199,11 +289,33 @@ func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n new
 	if err != nil {
 		return Item{}, err
 	}
+	if n.origin == nil {
+		raiseCreated(ctx, q, created)
+		return created, nil
+	}
+	origin, err := originArgs(created.ID, *n.origin)
+	if err != nil {
+		return Item{}, err
+	}
+	if _, err := s.createOrigin.Exec(ctx, tx, origin); err != nil {
+		return Item{}, err
+	}
+	created.Origin = n.origin
 	raiseCreated(ctx, q, created)
+	if !n.place {
+		return created, nil
+	}
+	if _, err := s.placeRef.Exec(ctx, tx, query.Args{"context_id": n.origin.ContextID, "item_id": created.ID}); err != nil {
+		return Item{}, err
+	}
+	raiseReference(ctx, q, ContextItemAdded, n.origin.ContextID, created.ID)
 	return created, nil
 }
 
-const constraintReferenceItem = "fk_context_item_item"
+const (
+	constraintReferenceItem    = "fk_context_item_item"
+	constraintReferenceContext = "fk_context_item_context"
+)
 
 func (s *store) place(ctx context.Context, contextID, itemID string) error {
 	_, err := s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (struct{}, error) {
