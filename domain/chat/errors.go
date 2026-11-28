@@ -4,8 +4,8 @@ import "errors"
 
 var (
 	// ErrValidation classifies a refused input: a malformed id, a read
-	// that names a sort or a filter, or an empty message. Wrapped with the reason, it reaches
-	// the wire as a 400's detail.
+	// that names a sort or a filter, or an empty message. Wrapped with the
+	// reason, it reaches the wire as a 400's detail.
 	ErrValidation = errors.New("invalid chat request")
 
 	// ErrContextNotFound reports a session created or read under a context

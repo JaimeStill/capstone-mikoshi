@@ -105,12 +105,12 @@ func (s *Service) Tools(contextID string, prior []protocol.Item) []agent.Tool {
 	}
 }
 
-// Handles returns the handles the search and read tools' outputs among
-// a session's items carry, each mapped to its occurrences: a search hit's handle to
-// the hit's occurrences, a read chunk's handle to the one occurrence of
-// the item it was read from, its source kind, chunk key, and span. A tool
-// is known by the name of the function call an output answers, each call
-// ahead of its output in the session. An error output,
+// Handles returns the handles the search and read tools' outputs among a
+// session's items carry, each mapped to its occurrences: a search hit's
+// handle to the hit's occurrences, a read chunk's handle to the one
+// occurrence of the item it was read from, its source kind, chunk key, and
+// span. A tool is known by the name of the function call an output
+// answers, each call ahead of its output in the session. An error output,
 // or one that is not a tool's JSON, carries no handle.
 func Handles(session []protocol.Item) map[string][]search.Occurrence {
 	names := map[string]string{}

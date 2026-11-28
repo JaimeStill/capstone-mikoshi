@@ -23,10 +23,9 @@ import (
 
 // Options is the policy the service is built with: ReadTextCap, the most
 // bytes of chunk text one call of the read tool returns; EventTextCap, the
-// most bytes of answer text one turn's ChatTurnCommitted carries; and
-// Reads, the default and most items one call of the list tool returns;
-// and the agent
-// a message is answered through: Agent, go-ai's client of the agent
+// most bytes of answer text one turn's ChatTurnCommitted carries; Reads,
+// the default and most items one call of the list tool returns; and the
+// agent a message is answered through: Agent, go-ai's client of the agent
 // endpoint, nil when none is configured, so [Service.Begin] refuses every
 // message with ErrNoAgent; Model, the model it calls; Instructions, the
 // system prompt; MaxCalls, the most model calls one answer makes; and
@@ -64,8 +63,8 @@ type Service struct {
 // panics on a nil items or search service, a ReadTextCap or an
 // EventTextCap below 1, Reads with a DefaultSize below 1 or a MaxSize
 // below it, or, with an Agent, an empty Model, a MaxCalls below 1, or a
-// Lease not positive.
-// Construction compiles and binds the statements and performs no I/O.
+// Lease not positive. Construction compiles and binds the statements and
+// performs no I/O.
 func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, policy Options) *Service {
 	switch {
 	case scope == nil:
