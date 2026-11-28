@@ -103,7 +103,7 @@ problem response:
   its facet does not take, or a value its field does not read; a `size` that is not a number,
   below 1, or above `max_size`.
 - 404: an unknown context.
-- 503: the database is unreachable.
+- 503: the database is unreachable, or the search's ranking failed.
 
 ## Lexical-only answers
 
@@ -119,7 +119,9 @@ error, never the query or the token. The reasons are stable codes:
 | `endpoint_error` | The endpoint answered with an error, an unreadable reply, or a vector holding a NaN or an infinity | warn |
 | `dimension_mismatch` | The vector's length is not the active space's dimensions | warn |
 
-A failed lexical ranking fails the search; an unreachable database answers 503.
+A failed lexical ranking answers 503, as does any failure of the search's read-only transaction:
+the semantic ranking, or the read of the hits' occurrences. A caller that hangs up mid-search is
+not reported as a failed ranking.
 
 ## Configuration
 

@@ -46,5 +46,6 @@
 //   - [Fuse]: the reciprocal rank fusion of the two rankings.
 //   - [SourceKinds]: the values the source facet takes.
 //   - [ErrValidation]: a refused search; [ErrContextNotFound]: a search
-//     of an unknown context; [ErrNoActiveSpace]: no space is active.
+//     of an unknown context; [ErrNoActiveSpace]: no space is active;
+//     [ErrRankingFailed]: the search's transaction failed.
 package search

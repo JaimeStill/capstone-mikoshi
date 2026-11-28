@@ -34,7 +34,7 @@ type handler struct {
 // malformed id, an empty q, a page, cursor, or sort parameter, a facet the
 // search does not take, an operator it does not know, a value its field
 // does not read, or a size out of range a 400, an unknown context a 404,
-// and an unreachable database a 503.
+// and an unreachable database or a failed ranking a 503.
 func Routes(service *Service, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, limits: web.Limits{DefaultSize: service.policy.DefaultSize, MaxSize: service.policy.MaxSize}}
 	g := web.NewGroup("/contexts")
@@ -119,7 +119,7 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusBadRequest}, true
 	case errors.Is(err, ErrContextNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrContextNotFound.Error()}, true
-	case errors.Is(err, database.ErrNotReady), errors.Is(err, sqlate.ErrConnectionFailed):
+	case errors.Is(err, database.ErrNotReady), errors.Is(err, sqlate.ErrConnectionFailed), errors.Is(err, ErrRankingFailed):
 		return web.Problem{Status: http.StatusServiceUnavailable}, true
 	}
 	return web.Problem{}, false

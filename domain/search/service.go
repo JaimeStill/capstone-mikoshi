@@ -103,7 +103,10 @@ const sourceFacet = "source"
 // A malformed context id, an empty query, a size below 0 or above the
 // policy's maximum, and a facet the search does not take or a value its
 // field does not read are ErrValidation. An unknown context is
-// ErrContextNotFound.
+// ErrContextNotFound. A failure of the read-only transaction, its
+// opening, a ranking, or the read of the hits' occurrences, is
+// ErrRankingFailed wrapping the cause, unless ctx ended, when it is ctx's
+// error.
 func (s *Service) Search(ctx context.Context, r Request) (Result, error) {
 	size, err := s.size(r.Size)
 	if err != nil {
@@ -141,7 +144,7 @@ func (s *Service) Search(ctx context.Context, r Request) (Result, error) {
 		return Result{}, err
 	}
 
-	return s.store.db.Transact(ctx, func(tx *sqlate.Tx) (Result, error) {
+	result, err := s.store.db.Transact(ctx, func(tx *sqlate.Tx) (Result, error) {
 		lexical, err := s.store.rankLexical(ctx, tx, sc, r.Query, s.policy.Candidates)
 		if err != nil {
 			return Result{}, err
@@ -158,6 +161,13 @@ func (s *Service) Search(ctx context.Context, r Request) (Result, error) {
 		}
 		return Result{Hits: hits, Reason: reason}, nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return Result{}, ctx.Err()
+	case err != nil:
+		return Result{}, fmt.Errorf("%w: %w", ErrRankingFailed, err)
+	}
+	return result, nil
 }
 
 func (s *Service) size(n int) (int, error) {
