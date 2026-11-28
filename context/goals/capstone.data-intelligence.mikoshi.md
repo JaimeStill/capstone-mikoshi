@@ -147,7 +147,7 @@ that note too.
 
 ## Progress
 
-slices 6/7 committed · standards — · spec — · editor —
+slices 7/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
