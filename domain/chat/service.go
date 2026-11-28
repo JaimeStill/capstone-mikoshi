@@ -76,10 +76,10 @@ type servedModel struct {
 // search services the tools read a context through, and events, the
 // recorder its appends emit their events through, under its policy. It
 // panics on a nil items or search service, a ReadTextCap, an
-// ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize below 1 or a MaxSize
-// below it, or, with an Agent, an empty Model, a MaxCalls below 1, or a
-// Lease not positive. Construction compiles and binds the statements and
-// performs no I/O.
+// ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize
+// below 1 or a MaxSize below it, or, with an Agent, an empty Model, a
+// MaxCalls below 1, or a Lease not positive. Construction compiles and
+// binds the statements and performs no I/O.
 func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, policy Options) *Service {
 	switch {
 	case scope == nil:
@@ -215,29 +215,32 @@ func (s *Service) SaveAnswer(ctx context.Context, contextID, id string, in SaveA
 	if name == "" {
 		name = fmt.Sprintf("answer-%d.md", in.Seq)
 	}
-	model := s.policy.Model
+	var model string
 	if turn.Model != nil && *turn.Model != "" {
 		model = *turn.Model
 	} else {
-		model = s.served(ctx, model)
+		model = s.served(ctx, s.policy.Model)
 	}
-	prompt := s.policy.Instructions
-	item, err := s.scope.CreateAnalysis(ctx, items.CreateAnalysis{
+	return s.createAnalysis(ctx, items.CreateAnalysis{
 		Name:      name,
 		MediaType: answerMediaType,
 		Origin: items.Origin{
 			ContextID:    contextID,
 			SessionID:    id,
-			TurnSeq:      &in.Seq,
+			TurnSeq:      new(in.Seq),
 			Model:        model,
-			SystemPrompt: &prompt,
+			SystemPrompt: new(s.policy.Instructions),
 			Messages:     asked(turns),
-			Citations:    origin(cite(text, session)),
+			Citations:    itemCitations(cite(text, session)),
 		},
 	}, []byte(text))
+}
+
+func (s *Service) createAnalysis(ctx context.Context, c items.CreateAnalysis, content []byte) (items.Item, error) {
+	item, err := s.scope.CreateAnalysis(ctx, c, content)
 	switch {
 	case errors.Is(err, items.ErrContextNotFound):
-		return items.Item{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+		return items.Item{}, fmt.Errorf("%w: %s", ErrContextNotFound, c.Origin.ContextID)
 	case errors.Is(err, items.ErrValidation):
 		return items.Item{}, fmt.Errorf("%w: %w", ErrValidation, err)
 	}
@@ -275,7 +278,7 @@ func isCall(item protocol.Item) bool {
 	return ok
 }
 
-func origin(citations []Citation) []items.Citation {
+func itemCitations(citations []Citation) []items.Citation {
 	out := make([]items.Citation, len(citations))
 	for i, c := range citations {
 		occurrences := make([]items.Occurrence, len(c.Occurrences))

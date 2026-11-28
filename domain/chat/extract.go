@@ -133,25 +133,19 @@ func (s *Service) Extract(ctx context.Context, in Extract) (Extraction, error) {
 	if reported == "" {
 		reported = s.policy.Model
 	}
-	instruction := in.Instruction
-	item, err := s.scope.CreateAnalysis(ctx, items.CreateAnalysis{
+	item, err := s.createAnalysis(ctx, items.CreateAnalysis{
 		Name:      in.Name,
 		MediaType: extractMediaType,
 		Origin: items.Origin{
 			ContextID:   in.ContextID,
 			SessionID:   in.SessionID,
 			Model:       s.served(ctx, reported),
-			Instruction: &instruction,
+			Instruction: new(in.Instruction),
 			Schema:      []byte(in.Schema),
 			Citations:   citations,
 		},
 	}, content)
-	switch {
-	case errors.Is(err, items.ErrContextNotFound):
-		return Extraction{}, fmt.Errorf("%w: %s", ErrContextNotFound, in.ContextID)
-	case errors.Is(err, items.ErrValidation):
-		return Extraction{}, fmt.Errorf("%w: %w", ErrValidation, err)
-	case err != nil:
+	if err != nil {
 		return Extraction{}, err
 	}
 	return Extraction{Item: item, Content: content, Truncated: truncated}, nil
