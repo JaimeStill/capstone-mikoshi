@@ -25,6 +25,7 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/upload"
 	"github.com/standards-lab/go-web-sdk/webtest"
+	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 	"github.com/standards-lab/sqlate/query"
 
@@ -1284,7 +1285,14 @@ func TestItems_TheAnalysisMigrationsGoDownAndUp(t *testing.T) {
 		return err
 	}
 
-	c.Post(t, "/admin/database/schema/steps", `{"set":"app","steps":-3}`).Expect(t, http.StatusOK)
+	ms := data.Migrations().Migrations
+	from := slices.IndexFunc(ms, func(m migrate.Migration) bool { return m.Name == "item_analysis" })
+	if from < 0 {
+		t.Fatal("the migrations hold no item_analysis")
+	}
+	steps := len(ms) - from
+
+	c.Post(t, "/admin/database/schema/steps", fmt.Sprintf(`{"set":"app","steps":%d}`, -steps)).Expect(t, http.StatusOK)
 	if n := countRows(t, db, "SELECT COUNT(*) FROM pg_tables WHERE tablename = 'analysis'"); n != 0 {
 		t.Errorf("analysis tables after the down = %d, want none", n)
 	}
@@ -1292,7 +1300,7 @@ func TestItems_TheAnalysisMigrationsGoDownAndUp(t *testing.T) {
 		t.Errorf("an analysis item after the down = %v, want it refused by cc_item_type", err)
 	}
 
-	c.Post(t, "/admin/database/schema/steps", `{"set":"app","steps":3}`).Expect(t, http.StatusOK)
+	c.Post(t, "/admin/database/schema/steps", fmt.Sprintf(`{"set":"app","steps":%d}`, steps)).Expect(t, http.StatusOK)
 	if n := countRows(t, db, "SELECT COUNT(*) FROM pg_tables WHERE tablename = 'analysis'"); n != 1 {
 		t.Errorf("analysis tables after the up = %d, want one", n)
 	}
