@@ -18,25 +18,27 @@
 10. [x] sse-writer
 11. [x] go-ai-sse
 12. [x] hybrid-search
-13. [x] context-tools
-14. [ ] pgvector-types
-15. [ ] ingest
-16. [ ] space-switch
-17. [ ] standing-analyses
-18. [ ] lineage
-19. [ ] sse-event-sequence
-20. [ ] event-relay
-21. [ ] client-design
-22. [ ] items-client
-23. [ ] chat-client
-24. [ ] admin-overlay
-25. [ ] signal-flow
-26. [ ] image
-27. [ ] foundation-notes
+13. [x] context-chat
+14. [ ] analyses
+15. [ ] bound-analyses
+16. [ ] context-history
+17. [ ] agent-prompt
+18. [ ] pgvector-types
+19. [ ] ingest
+20. [ ] space-switch
+21. [ ] standing-analyses
+22. [ ] lineage
+23. [ ] sse-event-sequence
+24. [ ] event-relay
+25. [ ] client-design
+26. [ ] items-client
+27. [ ] chat-client
+28. [ ] admin-overlay
+29. [ ] signal-flow
+30. [ ] image
+31. [ ] foundation-notes
 
-## Task brief · context-tools
-
-This task is `context-chat` in the brief's words; the manifest renames `context-tools` at sync.
+## Task brief · context-chat
 
 **Problem**
 
@@ -245,8 +247,6 @@ that note too.
 - context-chat: the tool permission policy (allow, deny, ask per tool and argument, with
   pre-authorized and denied target contexts) is proven in `sdk/` in `bound-analyses` and
   graduates into go-ai with the loop.
-- context-chat: `context-tools` splits into `context-chat`, `analyses`, `bound-analyses`,
-  `context-history`, and `agent-prompt`.
 
 ## Pending edits
 
@@ -288,12 +288,6 @@ that note too.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `space-switch` or `ingest`: at
   the default depth of 100 candidates, the planner reads a space below a few thousand rows by
   sequential scan and sort rather than its HNSW index; the index proof runs at depth 10.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: rename `context-tools` to
-  `context-chat` with the new summary; add `analyses`, `bound-analyses`, `context-history`,
-  `agent-prompt` after it in `order`; `admin-overlay` reads `agent-prompt`; `items-client` and
-  `chat-client` name `analyses` and `context-chat`.
-- coordinator · roadmap/capstone.data-intelligence.showcase.toml, `services`: a TLS ingress
-  speaking HTTP/2 to the browser, no buffering of `text/event-stream`, idle timeout above 15 s.
 - go-ai · next-minor list: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools`
   and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item`, so
   Mikoshi's chat keeps its own Open Responses-shaped codec (`domain/chat/entities.go`), and
@@ -302,14 +296,5 @@ that note too.
   so a service can't send a final event at drain. Mikoshi's chat writes its shutdown `error`
   itself with go-core's `sse.Encoder` after `Serve` returns (`domain/chat/handler.go`); a
   final-event hook on `EventStream` would carry it.
-- coordinator · standards-lab/context/messaging.md, "Which commands emit events": Mikoshi's chat
-  emits `mikoshi.chat.turn.committed` per committed model call, as activity, not a change.
-- capstone-data-intelligence · context/events.md, "Ownership": `context-tools` reads
-  `context-chat`, with the manifest's rename.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml: reads Mikoshi's `sdk/` loop,
-  session store, queued messages, and (after `bound-analyses`) its approval primitive and
-  permission policy as design input.
 - capstone-bunrei · goal record: override-library sharing is decided at whichever of `.bunrei`
   `prompts` and `.mikoshi` `agent-prompt` is planned first.
-- coordinator · docs/data-intelligence.md, "Data contexts": names the sessions, and that only a
-  person's request crosses a context boundary.
