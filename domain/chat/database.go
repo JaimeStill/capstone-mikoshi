@@ -40,7 +40,9 @@ type store struct {
 	lockSession query.Statement
 	queue       query.Returning[QueuedMessage]
 	queuedRows  query.Rows[QueuedMessage]
-	clearQueue  query.Statement
+	waitingRows query.Rows[QueuedMessage]
+	markTaken   query.Statement
+	dequeue     query.Statement
 }
 
 type chunkRow struct {
@@ -75,7 +77,9 @@ func newStore(db *data.Database) *store {
 		lockSession: stmts.Statement("lock_session"),
 		queue:       stmts.Statement("queue_message").Returning(query.Scanner[QueuedMessage]()),
 		queuedRows:  stmts.Statement("queued_messages").Scan(query.Scanner[QueuedMessage]()),
-		clearQueue:  stmts.Statement("clear_queue"),
+		waitingRows: stmts.Statement("waiting_messages").Scan(query.Scanner[QueuedMessage]()),
+		markTaken:   stmts.Statement("mark_taken"),
+		dequeue:     stmts.Statement("dequeue"),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -135,7 +139,7 @@ func (s *store) transcript(ctx context.Context, contextID, id string) (Transcrip
 		if turns == nil {
 			turns = []Turn{}
 		}
-		queued, err := s.queuedRows.All(ctx, tx, query.Args{"session_id": id})
+		queued, err := s.waitingRows.All(ctx, tx, query.Args{"session_id": id})
 		if err != nil {
 			return Transcript{}, err
 		}
@@ -232,30 +236,58 @@ func (s *store) send(ctx context.Context, contextID, id, holder, text string, le
 	return r.took, r.message, err
 }
 
-func (s *store) claim(ctx context.Context, id, holder string, lease time.Duration, release bool) ([]QueuedMessage, error) {
+func (s *store) take(ctx context.Context, id, holder string, lease time.Duration) ([]QueuedMessage, error) {
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) ([]QueuedMessage, error) {
-		n, err := s.renewLease.Exec(ctx, tx, query.Args{"id": id, "holder": holder, "lease": lease})
-		if err != nil {
+		if err := s.holdIn(ctx, tx, id, holder, lease); err != nil {
 			return nil, err
-		}
-		if n == 0 {
-			return nil, errLeaseLost
 		}
 		queued, err := s.queuedRows.All(ctx, tx, query.Args{"session_id": id})
-		if err != nil {
-			return nil, err
+		if err != nil || len(queued) == 0 {
+			return queued, err
 		}
-		if len(queued) == 0 {
-			if release {
-				_, err = s.freeLease.Exec(ctx, tx, query.Args{"id": id, "holder": holder})
-			}
-			return nil, err
-		}
-		if _, err := s.clearQueue.Exec(ctx, tx, query.Args{"session_id": id}); err != nil {
-			return nil, err
-		}
-		return queued, nil
+		_, err = s.markTaken.Exec(ctx, tx, query.Args{"holder": holder, "session_id": id})
+		return queued, err
 	}, nil)
+}
+
+func (s *store) settle(ctx context.Context, id, holder string, lease time.Duration) (bool, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (bool, error) {
+		if err := s.holdIn(ctx, tx, id, holder, lease); err != nil {
+			return false, err
+		}
+		queued, err := s.queuedRows.All(ctx, tx, query.Args{"session_id": id})
+		if err != nil || len(queued) > 0 {
+			return false, err
+		}
+		_, err = s.freeLease.Exec(ctx, tx, query.Args{"id": id, "holder": holder})
+		return err == nil, err
+	}, nil)
+}
+
+func (s *store) holdIn(ctx context.Context, tx *sqlate.Tx, id, holder string, lease time.Duration) error {
+	n, err := s.renewLease.Exec(ctx, tx, query.Args{"id": id, "holder": holder, "lease": lease})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errLeaseLost
+	}
+	return nil
+}
+
+func (s *store) takeIn(ctx context.Context, tx *sqlate.Tx, id, holder string, lease time.Duration, taken []QueuedMessage) error {
+	if err := s.holdIn(ctx, tx, id, holder, lease); err != nil {
+		return err
+	}
+	if len(taken) == 0 {
+		return nil
+	}
+	ids := make([]string, len(taken))
+	for i, m := range taken {
+		ids[i] = m.ID
+	}
+	_, err := s.dequeue.Exec(ctx, tx, query.Args{"session_id": id, "ids": ids})
+	return err
 }
 
 func (s *store) release(ctx context.Context, id, holder string) error {

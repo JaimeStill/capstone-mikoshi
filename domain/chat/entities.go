@@ -32,8 +32,8 @@ type Turn struct {
 }
 
 // Transcript is a session with its turns, oldest first, and the messages
-// queued to it that no answer has taken yet, in the order they arrived, as
-// the read of one session presents it.
+// queued to it that the answer holding its lease has not taken, in the
+// order they arrived, as the read of one session presents it.
 type Transcript struct {
 	Session
 	Turns  []Turn          `json:"turns"`
@@ -52,7 +52,9 @@ type QueuedMessage struct {
 
 // TurnCommittedData is the data of ChatTurnCommitted: the session the
 // turn belongs to; how long the model call took, in milliseconds; the
-// tokens it counted; the model that answered, as the endpoint reports it;
+// tokens it counted; the served model, the root of the endpoint's
+// /v1/models entry for the policy's Model, or the model the response
+// reports when the entry has none or the list could not be read;
 // the name of each tool it called, in call order, empty when it called
 // none; its citations, as its turn_committed event carries them; and its
 // answer text, cut at a character boundary to at most the policy's

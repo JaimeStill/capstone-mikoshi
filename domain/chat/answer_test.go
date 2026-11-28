@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -97,14 +98,20 @@ func (r *requests) messages() [][]aitest.ChatMessage {
 
 func recordingPolicy(t *testing.T, maxCalls int, seen *requests, replies ...aitest.Reply) chat.Options {
 	t.Helper()
-	endpoint := aitest.Serve(t, aitest.Routes{
-		ChatCompletions: func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
-			seen.mu.Lock()
-			seen.seen = append(seen.seen, req.Messages)
-			seen.mu.Unlock()
-			return replies[min(req.Arrival, len(replies))-1]
-		},
-	})
+	return endpointPolicy(t, maxCalls, aitest.Serve(t, aitest.Routes{ChatCompletions: chatRoute(seen, replies...)}))
+}
+
+func chatRoute(seen *requests, replies ...aitest.Reply) func(context.Context, aitest.ChatRequest) aitest.Reply {
+	return func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
+		seen.mu.Lock()
+		seen.seen = append(seen.seen, req.Messages)
+		seen.mu.Unlock()
+		return replies[min(req.Arrival, len(replies))-1]
+	}
+}
+
+func endpointPolicy(t *testing.T, maxCalls int, endpoint *aitest.Endpoint) chat.Options {
+	t.Helper()
 	client, err := ai.New(endpoint.URL(), http.DefaultClient, completions.New(completions.Options{}), ai.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -168,12 +175,20 @@ func claimed(messages ...chat.QueuedMessage) []sqltest.Response {
 	return []sqltest.Response{affected(1), queuedRows(messages...), affected(int64(len(messages)))}
 }
 
+func waiting(messages ...chat.QueuedMessage) []sqltest.Response {
+	return []sqltest.Response{affected(1), queuedRows(messages...)}
+}
+
 func released() []sqltest.Response {
 	return []sqltest.Response{affected(1), queuedRows(), affected(1)}
 }
 
-func committed() []sqltest.Response {
-	return []sqltest.Response{sessionRows(sessionID), affected(1), eventWritten()}
+func committed(took ...chat.QueuedMessage) []sqltest.Response {
+	out := []sqltest.Response{affected(1)}
+	if len(took) > 0 {
+		out = append(out, affected(int64(len(took))))
+	}
+	return append(out, sessionRows(sessionID), affected(1), eventWritten())
 }
 
 func script(parts ...[]sqltest.Response) []sqltest.Response {
@@ -221,7 +236,7 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 	)
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(priorSearch(t)),
-		claimed(queued(ownID, question)), committed(),
+		claimed(queued(ownID, question)), committed(queued(ownID, question)),
 		claimed(), committed(),
 		released(),
 	)...)
@@ -258,8 +273,8 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 	take := callsTo(rec, "UPDATE chat_session\nSET lease_holder = ")
 	renew := callsTo(rec, "UPDATE chat_session SET lease_expires_at")
 	release := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL")
-	if len(take) != 1 || len(renew) != 3 || len(release) != 1 {
-		t.Fatalf("lease calls = %d takes, %d renewals, %d releases, want 1, one per model call and one at the end, 1", len(take), len(renew), len(release))
+	if len(take) != 1 || len(renew) != 5 || len(release) != 1 {
+		t.Fatalf("lease calls = %d takes, %d renewals, %d releases, want 1, one per model call, one per turn, and one at the end, 1", len(take), len(renew), len(release))
 	}
 	holder := take[0].Args[holderArg]
 	for _, c := range append(renew, release...) {
@@ -362,17 +377,19 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 		maxCalls int
 		replies  []aitest.Reply
 		renew    int64
+		lostAt   bool
 		commits  int
 		reads    int
 		want     chat.Reason
 	}{
-		{"max calls", 1, []aitest.Reply{toolReply(t, modelCall{"c1", "nope", `{}`})}, 1, 1, 1, chat.ReasonMaxCalls},
-		{"model error", 2, []aitest.Reply{aitest.ErrorReply{Status: 500, Message: "loading"}}, 1, 0, 1, chat.ReasonModelError},
+		{"max calls", 1, []aitest.Reply{toolReply(t, modelCall{"c1", "nope", `{}`})}, 1, false, 1, 1, chat.ReasonMaxCalls},
+		{"model error", 2, []aitest.Reply{aitest.ErrorReply{Status: 500, Message: "loading"}}, 1, false, 0, 1, chat.ReasonModelError},
 		{"model error after a committed call", 2, []aitest.Reply{
 			toolReply(t, modelCall{"c1", "nope", `{}`}),
 			aitest.ErrorReply{Status: 500, Message: "loading"},
-		}, 1, 1, 2, chat.ReasonModelError},
-		{"lease lost", 2, []aitest.Reply{textReply(t, "never")}, 0, 0, 0, chat.ReasonLeaseLost},
+		}, 1, false, 1, 2, chat.ReasonModelError},
+		{"lease lost", 2, []aitest.Reply{textReply(t, "never")}, 0, false, 0, 0, chat.ReasonLeaseLost},
+		{"lease lost at the commit", 2, []aitest.Reply{textReply(t, "taken over")}, 1, true, 0, 1, chat.ReasonLeaseLost},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -380,8 +397,11 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 			if c.renew == 1 {
 				responses = append(responses, queuedRows(queued(ownID, question)), affected(1))
 			}
-			for range c.commits {
-				responses = append(responses, committed()...)
+			if c.commits == 1 {
+				responses = append(responses, committed(queued(ownID, question))...)
+			}
+			if c.lostAt {
+				responses = append(responses, affected(0))
 			}
 			if c.reads > c.commits {
 				responses = append(responses, claimed()...)
@@ -403,6 +423,12 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 			}
 			if got := outboxtest.Committed(t, rec); len(got) != c.commits {
 				t.Errorf("events committed = %d, want one per committed model call, %d", len(got), c.commits)
+			}
+			if got := callsTo(rec, "DELETE FROM chat_queued_message"); len(got) != c.commits {
+				t.Errorf("queue deletes = %d, want one per committed turn that took a message, %d, and none for the call that did not commit", len(got), c.commits)
+			}
+			if got := callsTo(rec, "INSERT INTO chat_turn"); len(got) != c.commits {
+				t.Errorf("appends = %d, want %d", len(got), c.commits)
 			}
 		})
 	}
@@ -442,6 +468,9 @@ func TestAnswer_CancelledMidCallAppendsNoTurnAndReleases(t *testing.T) {
 	if got := outboxtest.Writes(rec); len(got) != 0 {
 		t.Errorf("outbox writes = %d, want none for the unfinished call", len(got))
 	}
+	if got := callsTo(rec, "DELETE FROM chat_queued_message"); len(got) != 0 {
+		t.Errorf("queue deletes = %d, want none: the unfinished call's message stays queued", len(got))
+	}
 	if got := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL"); len(got) != 1 {
 		t.Errorf("releases = %d, want 1 though the run's context ended", len(got))
 	}
@@ -460,7 +489,7 @@ const messagesPath = sessionsPath + "/" + sessionID + "/messages"
 
 func TestRoutes_MessageStreamsTheAnswer(t *testing.T) {
 	h, _ := routesWith(t, agentPolicy(t, 2, textReply(t, "hello")), script(
-		begun(), read(), claimed(queued(ownID, "hi")), committed(), released(),
+		begun(), read(), claimed(queued(ownID, "hi")), committed(queued(ownID, "hi")), released(),
 	)...)
 	res := post(h, messagesPath, `{"text":"hi"}`)
 	if res.Code != http.StatusOK || res.Header().Get("Content-Type") != "text/event-stream" {
@@ -556,23 +585,28 @@ func roles(messages []aitest.ChatMessage) []string {
 	return out
 }
 
-func wantTakenInTheRenewal(t *testing.T, rec *sqltest.Recorder) {
+func wantTakenWithTheirTurns(t *testing.T, rec *sqltest.Recorder, want ...[]string) {
 	t.Helper()
 	calls := rec.Calls()
-	n := 0
+	var got [][]string
 	for i, c := range calls {
 		if !strings.HasPrefix(c.SQL, "DELETE FROM chat_queued_message") {
 			continue
 		}
-		n++
-		if i < 3 || i+1 >= len(calls) || calls[i-3].Op != begin ||
-			!strings.HasPrefix(calls[i-2].SQL, "UPDATE chat_session SET lease_expires_at") ||
-			!strings.HasPrefix(calls[i-1].SQL, "SELECT id, text, queued_at") || calls[i+1].Op != commit {
-			t.Errorf("queue take at call %d is not the renewal's transaction: renew, read, delete, commit", i)
+		var ids []string
+		for _, a := range c.Args[1:] {
+			ids = append(ids, a.(string))
+		}
+		got = append(got, ids)
+		if i < 2 || i+2 >= len(calls) || calls[i-2].Op != begin || c.Args[0] != sessionID ||
+			!strings.HasPrefix(calls[i-1].SQL, "UPDATE chat_session SET lease_expires_at") ||
+			!strings.HasPrefix(calls[i+1].SQL, "UPDATE chat_session SET active_at") ||
+			!strings.HasPrefix(calls[i+2].SQL, "INSERT INTO chat_turn") {
+			t.Errorf("queue delete at call %d is not the turn's transaction: renew, delete, touch, append", i)
 		}
 	}
-	if n == 0 {
-		t.Error("the queue was never taken")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("queue deletes = %v, want each turn's messages deleted with it: %v", got, want)
 	}
 }
 
@@ -584,8 +618,8 @@ func TestAnswer_TakesAQueuedMessageAfterTheToolOutputs(t *testing.T) {
 	)
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(),
-		claimed(queued(ownID, question)), committed(),
-		claimed(queued(queuedID, "and the meadow?")), committed(),
+		claimed(queued(ownID, question)), committed(queued(ownID, question)),
+		claimed(queued(queuedID, "and the meadow?")), committed(queued(queuedID, "and the meadow?")),
 		released(),
 	)...)
 	events, err := answer(t.Context(), beginAnswer(t, s))
@@ -617,7 +651,17 @@ func TestAnswer_TakesAQueuedMessageAfterTheToolOutputs(t *testing.T) {
 	if len(turns) != 2 || len(turns[1]) != 2 || userText(turns[1][0]) != "and the meadow?" {
 		t.Errorf("turns = %v, want the second turn's input to hold the queued message ahead of its answer", turns)
 	}
-	wantTakenInTheRenewal(t, rec)
+	wantTakenWithTheirTurns(t, rec, []string{ownID}, []string{queuedID})
+	holder := callsTo(rec, "UPDATE chat_session\nSET lease_holder = ")[0].Args[holderArg]
+	marks := callsTo(rec, "UPDATE chat_queued_message SET holder")
+	if len(marks) != 2 {
+		t.Fatalf("marks = %d, want one per take that found messages", len(marks))
+	}
+	for _, m := range marks {
+		if m.Args[0] != holder || m.Args[1] != sessionID {
+			t.Errorf("mark = %+v, want the session's queue marked with the answer's holder %v", m, holder)
+		}
+	}
 }
 
 func TestAnswer_MessagesQueuedAsTheAnswerEndsStartTheNextTurnOnTheSameStream(t *testing.T) {
@@ -625,9 +669,9 @@ func TestAnswer_MessagesQueuedAsTheAnswerEndsStartTheNextTurnOnTheSameStream(t *
 	opts := recordingPolicy(t, 1, seen, textReply(t, "first"), textReply(t, "second"))
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(),
-		claimed(queued(ownID, question)), committed(),
-		claimed(queued(queuedID, "and the meadow?")),
-		claimed(), committed(),
+		claimed(queued(ownID, question)), committed(queued(ownID, question)),
+		waiting(queued(queuedID, "and the meadow?")),
+		claimed(queued(queuedID, "and the meadow?")), committed(queued(queuedID, "and the meadow?")),
 		released(),
 	)...)
 	events, err := answer(t.Context(), beginAnswer(t, s))
@@ -665,12 +709,12 @@ func TestAnswer_MessagesQueuedAsTheAnswerEndsStartTheNextTurnOnTheSameStream(t *
 	if got := callsTo(rec, "UPDATE chat_session\nSET lease_holder = "); len(got) != 1 {
 		t.Errorf("takes = %d, want the one lease held across both runs", len(got))
 	}
-	wantTakenInTheRenewal(t, rec)
+	wantTakenWithTheirTurns(t, rec, []string{ownID}, []string{queuedID})
 }
 
 func TestAnswer_ReleasesInTheTransactionThatFindsTheQueueEmpty(t *testing.T) {
 	s, rec := serviceWith(t, agentPolicy(t, 1, textReply(t, "done")), script(
-		begun(), read(), claimed(queued(ownID, question)), committed(), released(),
+		begun(), read(), claimed(queued(ownID, question)), committed(queued(ownID, question)), released(),
 	)...)
 	events, err := answer(t.Context(), beginAnswer(t, s))
 	if err != nil || names(events)[len(events)-1] != chat.EventDone {
@@ -692,7 +736,8 @@ func TestAnswer_TakesADroppedStreamsMessageAheadOfItsOwn(t *testing.T) {
 	opts := recordingPolicy(t, 1, seen, textReply(t, "both"))
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(),
-		claimed(queued(droppedID, "left behind"), queued(ownID, question)), committed(),
+		claimed(queued(droppedID, "left behind"), queued(ownID, question)),
+		committed(queued(droppedID, "left behind"), queued(ownID, question)),
 		released(),
 	)...)
 	events, err := answer(t.Context(), beginAnswer(t, s))
@@ -716,6 +761,7 @@ func TestAnswer_TakesADroppedStreamsMessageAheadOfItsOwn(t *testing.T) {
 	if len(turns) != 1 || userText(turns[0][0]) != "left behind" || userText(turns[0][1]) != question {
 		t.Errorf("turn = %v, want both messages in its input, in order", turns)
 	}
+	wantTakenWithTheirTurns(t, rec, []string{droppedID, ownID})
 }
 
 func TestRoutes_MessageToAHeldSessionIsAccepted(t *testing.T) {
@@ -729,5 +775,148 @@ func TestRoutes_MessageToAHeldSessionIsAccepted(t *testing.T) {
 	want := `{"id":"` + queuedID + `","text":"hi","queued_at":"2026-11-28T12:00:00Z"}`
 	if got := strings.TrimSpace(res.Body.String()); got != want {
 		t.Errorf("body = %s, want the queued message %s", got, want)
+	}
+}
+
+func TestAnswer_ACancelledCallsMessageStaysQueuedAndTheNextAnswerDeliversItFirst(t *testing.T) {
+	gate := new(aitest.Gate)
+	held := textReply(t, "never")
+	held.Hold, held.HoldAfter = gate, 1
+	seen := new(requests)
+	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, held, textReply(t, "both")), script(
+		[]sqltest.Response{affected(1), affected(1), queuedRows(queued(droppedID, "left behind"))},
+		read(), claimed(queued(droppedID, "left behind")), []sqltest.Response{affected(1)},
+		begun(), read(), claimed(queued(droppedID, "left behind"), queued(ownID, question)),
+		committed(queued(droppedID, "left behind"), queued(ownID, question)), released(),
+	)...)
+	dropped, _, err := s.Begin(t.Context(), contextID, sessionID, "left behind")
+	if err != nil || dropped == nil {
+		t.Fatalf("Begin = %v, %v, want an answer", dropped, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan []chat.Event, 1)
+	go func() {
+		events, _ := answer(ctx, dropped)
+		done <- events
+	}()
+	gate.Await(t, 1)
+	cancel()
+	if got := started(t, <-done); !reflect.DeepEqual(got, []chat.MessageStarted{{ID: droppedID, Text: "left behind"}}) {
+		t.Fatalf("dropped stream's message_started = %+v, want its own message", got)
+	}
+	if got := callsTo(rec, "DELETE FROM chat_queued_message"); len(got) != 0 {
+		t.Fatalf("queue deletes after the drop = %d, want none: its message stays queued", len(got))
+	}
+
+	events, err := answer(t.Context(), beginAnswer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStarted := []chat.MessageStarted{{ID: droppedID, Text: "left behind"}, {ID: ownID, Text: question}}
+	if got := started(t, events); !reflect.DeepEqual(got, wantStarted) {
+		t.Errorf("next stream's message_started = %+v, want the dropped message announced again, then its own: %+v", got, wantStarted)
+	}
+	if calls := seen.messages(); len(calls) != 2 || !reflect.DeepEqual(roles(calls[1]), []string{"system", "user", "user"}) ||
+		calls[1][1].Text != "left behind" || calls[1][2].Text != question {
+		t.Errorf("next model call = %v, want the dropped message then the request's own", calls)
+	}
+	turns := appended(t, rec)
+	if len(turns) != 1 || userText(turns[0][0]) != "left behind" || userText(turns[0][1]) != question {
+		t.Errorf("turns = %v, want one turn holding the dropped message ahead of the request's own", turns)
+	}
+	wantTakenWithTheirTurns(t, rec, []string{droppedID, ownID})
+}
+
+func modelLists(endpoint *aitest.Endpoint) int {
+	n := 0
+	for _, r := range endpoint.Requests() {
+		if r.Path == "/v1/models" {
+			n++
+		}
+	}
+	return n
+}
+
+func eventModels(t *testing.T, rec *sqltest.Recorder) []string {
+	t.Helper()
+	var out []string
+	for _, e := range outboxtest.Committed(t, rec) {
+		var got chat.TurnCommittedData
+		if err := json.Unmarshal(e.Data, &got); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, got.Model)
+	}
+	return out
+}
+
+func TestAnswer_TheTurnEventCarriesTheServedModel(t *testing.T) {
+	endpoint := aitest.Serve(t, aitest.Routes{
+		ChatCompletions: chatRoute(new(requests),
+			toolReply(t, modelCall{"c1", "nope", `{}`}),
+			toolReply(t, modelCall{"c2", "nope", `{}`}),
+			textReply(t, "done"),
+		),
+		Models: func(_ context.Context, req aitest.ModelsRequest) aitest.Reply {
+			if req.Arrival == 1 {
+				return aitest.ErrorReply{Status: http.StatusServiceUnavailable, Message: "warming"}
+			}
+			return aitest.ModelsReply{Entries: []jsontext.Value{
+				jsontext.Value(`{"id":"embedding","object":"model","root":"BAAI/bge-m3"}`),
+				jsontext.Value(`{"id":"agent","object":"model","root":"openai/gpt-oss-120b"}`),
+			}}
+		},
+	})
+	s, rec := serviceWith(t, endpointPolicy(t, 4, endpoint), script(
+		begun(), read(),
+		claimed(queued(ownID, question)), committed(queued(ownID, question)),
+		claimed(), committed(),
+		claimed(), committed(),
+		released(),
+	)...)
+	if _, err := answer(t.Context(), beginAnswer(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"served", "openai/gpt-oss-120b", "openai/gpt-oss-120b"}
+	if got := eventModels(t, rec); !reflect.DeepEqual(got, want) {
+		t.Errorf("turn events' models = %v, want the reported model while the list fails, then the configured model's root: %v", got, want)
+	}
+	if got := modelLists(endpoint); got != 2 {
+		t.Errorf("model lists = %d, want 2: the failed one tried again, the root then kept", got)
+	}
+}
+
+func TestAnswer_TheTurnEventKeepsTheReportedModelWithoutARoot(t *testing.T) {
+	for name, models := range map[string]func(context.Context, aitest.ModelsRequest) aitest.Reply{
+		"no models route": nil,
+		"no root": func(context.Context, aitest.ModelsRequest) aitest.Reply {
+			return aitest.ModelsReply{Entries: []jsontext.Value{jsontext.Value(`{"id":"agent","object":"model"}`)}}
+		},
+		"not listed": func(context.Context, aitest.ModelsRequest) aitest.Reply {
+			return aitest.ModelsReply{Entries: []jsontext.Value{jsontext.Value(`{"id":"other","root":"elsewhere"}`)}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			endpoint := aitest.Serve(t, aitest.Routes{
+				ChatCompletions: chatRoute(new(requests), toolReply(t, modelCall{"c1", "nope", `{}`}), textReply(t, "done")),
+				Models:          models,
+			})
+			s, rec := serviceWith(t, endpointPolicy(t, 4, endpoint), script(
+				begun(), read(),
+				claimed(queued(ownID, question)), committed(queued(ownID, question)),
+				claimed(), committed(),
+				released(),
+			)...)
+			if _, err := answer(t.Context(), beginAnswer(t, s)); err != nil {
+				t.Fatal(err)
+			}
+			if got := eventModels(t, rec); !reflect.DeepEqual(got, []string{"served", "served"}) {
+				t.Errorf("turn events' models = %v, want the model the response reports", got)
+			}
+			if got := modelLists(endpoint); got != 1 {
+				t.Errorf("model lists = %d, want 1, its answer kept", got)
+			}
+		})
 	}
 }

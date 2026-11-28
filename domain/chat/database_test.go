@@ -207,8 +207,8 @@ func TestService_FindReadsTheSessionItsTurnsAndItsQueueInOneTransaction(t *testi
 	if !reflect.DeepEqual(got.Queued, []chat.QueuedMessage{queued(queuedID, "and then?")}) {
 		t.Errorf("queued = %+v, want the session's queued message", got.Queued)
 	}
-	if read := rec.Calls()[3]; !strings.Contains(read.SQL, "ORDER BY seq") || read.Args[0] != sessionID {
-		t.Errorf("queue read = %+v, want the session's queue in arrival order", read)
+	if read := rec.Calls()[3]; !strings.Contains(read.SQL, "ORDER BY q.seq") || !strings.Contains(read.SQL, "(q.holder IS NULL OR q.holder IS DISTINCT FROM s.lease_holder)") || read.Args[0] != sessionID {
+		t.Errorf("queue read = %+v, want the session's waiting messages in arrival order, those its lease holder took left out", read)
 	}
 	if got.ID != sessionID || len(got.Turns) != 2 || got.Turns[0].Seq != 1 || got.Turns[1].Seq != 2 {
 		t.Fatalf("transcript = %+v, want the session and its two turns", got)

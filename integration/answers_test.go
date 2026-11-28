@@ -5,6 +5,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"io"
 	"maps"
 	"net/http"
@@ -82,6 +83,16 @@ func agentEndpoint(t *testing.T, replies ...aitest.Reply) *aitest.Endpoint {
 			return replies[min(req.Arrival, len(replies))-1]
 		},
 	})
+}
+
+func modelCalls(endpoint *aitest.Endpoint) []aitest.Request {
+	var out []aitest.Request
+	for _, r := range endpoint.Requests() {
+		if r.Path == "/v1/chat/completions" {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func agentOptions(db *pgtest.Database, endpoint *aitest.Endpoint) integration.Options {
@@ -212,7 +223,7 @@ func TestChat_MessageStreamsAToolRoundTripWithCitations(t *testing.T) {
 		!reflect.DeepEqual(cited.Citations[0].Occurrences, hits[0].Occurrences) {
 		t.Errorf("second turn_committed = %s, want call 2 citing h1 with the hit's occurrences and dropping h99", events[5].Data)
 	}
-	if got := endpoint.Requests(); len(got) != 2 {
+	if got := modelCalls(endpoint); len(got) != 2 {
 		t.Errorf("model calls = %d, want 2", len(got))
 	}
 
@@ -261,6 +272,47 @@ func TestChat_MessageStreamsAToolRoundTripWithCitations(t *testing.T) {
 	next := openStream(t, t.Context(), s, messagesOf(c.shelf, session.ID), "and the meadow?")
 	if events, err := next.rest(); err != nil || eventNames(events)[len(events)-1] != chat.EventDone {
 		t.Errorf("a second message = %v, %v, want an answer ending with done", eventNames(events), err)
+	}
+}
+
+func TestChat_TheTurnEventCarriesTheServedModel(t *testing.T) {
+	db := integration.Database(t)
+	endpoint := aitest.Serve(t, aitest.Routes{
+		ChatCompletions: func(context.Context, aitest.ChatRequest) aitest.Reply { return textReply(t, "hello") },
+		Models: func(context.Context, aitest.ModelsRequest) aitest.Reply {
+			return aitest.ModelsReply{Entries: []jsontext.Value{
+				jsontext.Value(`{"id":"agent","object":"model","root":"openai/gpt-oss-120b"}`),
+			}}
+		},
+	})
+	s := integration.Start(t, agentOptions(db, endpoint))
+	c := s.Client()
+	ctx := createContext(t, c, explicit(contexts.Root, "served"))
+	session := createSession(t, c, ctx.ID)
+	published := integration.Subscribe(t, chat.ChatTurnCommitted.Type())
+
+	for _, text := range []string{"hi", "again"} {
+		st := openStream(t, t.Context(), s, messagesOf(ctx.ID, session.ID), text)
+		if events, err := st.rest(); err != nil || eventNames(events)[len(events)-1] != chat.EventDone {
+			t.Fatalf("message %q = %v, %v, want an answer ending with done", text, eventNames(events), err)
+		}
+	}
+	var turns []event.Event
+	processtest.WaitFor(t, "a turn event per answer", func() bool {
+		turns = published.Received()
+		return len(turns) >= 2
+	})
+	for i, e := range turns {
+		var got chat.TurnCommittedData
+		if err := json.Unmarshal(e.Data, &got); err != nil {
+			t.Fatalf("turn event %d data %s: %v", i, e.Data, err)
+		}
+		if e.Subject != ctx.ID || got.Model != "openai/gpt-oss-120b" {
+			t.Errorf("turn event %d = about %s, model %q, want about %s, the agent alias's root", i, e.Subject, got.Model, ctx.ID)
+		}
+	}
+	if lists := len(endpoint.Requests()) - len(modelCalls(endpoint)); lists != 1 {
+		t.Errorf("model lists = %d, want 1 across both answers", lists)
 	}
 }
 

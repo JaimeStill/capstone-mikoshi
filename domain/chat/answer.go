@@ -119,6 +119,7 @@ var (
 	errStore     = errors.New("chat: the session store failed")
 	citeMarks    = regexp.MustCompile(`\[\s*(h\d+(?:\s*,\s*h\d+)*)\s*\]`)
 	releaseAfter = 5 * time.Second
+	lookupAfter  = 5 * time.Second
 )
 
 // Answer is the answer to a person's message in a session, and to the
@@ -169,15 +170,20 @@ func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answe
 // with each event of the answer's stream in order. Ahead of each model
 // call it renews the lease and takes the messages queued to the session,
 // in the order they arrived, the first call's among them the message
-// [Service.Begin] queued, and adds them to the call's input after the
-// previous call's tool outputs, announcing each with message_started; no
-// message is taken twice, whichever replica holds the lease. It appends
-// each completed model call to the session as one turn, the messages it
-// took in the turn's input, emitting its ChatTurnCommitted in the same
-// transaction, then sends turn_committed with the turn's citations: each
-// handle its answer text cites, as [h3] or [h3, h5], that a tool's output
-// among the session's items returned, in the order the text first cites
-// it, the same citations the turn's event carries.
+// [Service.Begin] queued, marking them with its holder so the session
+// read leaves them out while it holds the lease, and adds them to the
+// call's input after the previous call's tool outputs, announcing each
+// with message_started. It appends each completed model call to the
+// session as one turn, the messages it took in the turn's input, in a
+// transaction that renews the lease, deletes those messages from the
+// queue, and emits the turn's ChatTurnCommitted, so a message is
+// delivered once, whichever replica holds the lease, and a call that does
+// not commit leaves the messages it took queued; a holder that lost the
+// lease ends with lease_lost. It then sends turn_committed with the
+// turn's citations: each handle its answer text cites, as [h3] or [h3,
+// h5], that a tool's output among the session's items returned, in the
+// order the text first cites it, the same citations the turn's event
+// carries.
 //
 // When a model call answers with no tool calls, Run renews the lease and
 // reads the queue in one transaction: it takes the messages queued since
@@ -185,8 +191,9 @@ func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answe
 // its calls numbered from 1 again, on the same stream; otherwise it
 // releases the lease in that transaction and sends done, so a message
 // sent after it is not queued behind a released lease but takes the lease
-// itself. On an error it releases the lease, leaving the queue to the
-// session's next answer, and sends error last.
+// itself. On an error it releases the lease, leaving the queue, the
+// messages its unfinished call took still in it, to the session's next
+// answer, and sends error last.
 //
 // It returns the answer's error after error, joined with the lease's
 // release's error, if any; after done, nil. When ctx ends, it stops the
@@ -207,14 +214,14 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		Tools:        s.Tools(a.contextID, prior),
 		MaxCalls:     s.policy.MaxCalls,
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
-			queued, err := s.store.claim(ctx, a.session, a.holder, s.policy.Lease, false)
+			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease)
 			if err != nil {
 				if errors.Is(err, errLeaseLost) {
 					return nil, err
 				}
 				return nil, fmt.Errorf("%w: %w", errStore, err)
 			}
-			taken = append(taken, queued...)
+			taken = queued
 			items := make([]protocol.Item, 0, len(taken))
 			for _, m := range taken {
 				emit(Event{Name: EventMessageStarted, Data: MessageStarted{ID: m.ID, Text: m.Text}})
@@ -223,7 +230,6 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 					Content: []protocol.ContentPart{protocol.InputText{Text: m.Text}},
 				})
 			}
-			taken = nil
 			return items, nil
 		},
 		OnEvent: func(e protocol.Event) {
@@ -239,9 +245,15 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		},
 		OnTurn: func(ctx context.Context, turn agent.Turn) error {
 			next := append(session, turn.Items()...)
-			citations, err := s.commit(ctx, a.session, turn, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
+			hold := func(ctx context.Context, tx *sqlate.Tx) error {
+				return s.store.takeIn(ctx, tx, a.session, a.holder, s.policy.Lease, taken)
+			}
+			citations, err := s.commit(ctx, a.session, turn, hold, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
 				return next, nil
 			})
+			if errors.Is(err, errLeaseLost) {
+				return err
+			}
 			if err != nil {
 				return fmt.Errorf("%w: %w", errStore, err)
 			}
@@ -254,19 +266,18 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		if _, err := loop.Run(ctx, session); err != nil {
 			return a.end(ctx, emit, err)
 		}
-		queued, err := s.store.claim(ctx, a.session, a.holder, s.policy.Lease, true)
+		released, err := s.store.settle(ctx, a.session, a.holder, s.policy.Lease)
 		if err != nil {
 			if !errors.Is(err, errLeaseLost) {
 				err = fmt.Errorf("%w: %w", errStore, err)
 			}
 			return a.end(ctx, emit, err)
 		}
-		if len(queued) == 0 {
+		if released {
 			a.released = true
 			emit(Event{Name: EventDone, Data: Done{}})
 			return nil
 		}
-		taken = queued
 	}
 }
 

@@ -41,14 +41,18 @@
 // from now: when no lease holds the session, or its lease has expired, as
 // one a dead replica left does. While another answer's live lease holds
 // it, the message stays queued, and the route answers 202 with the
-// [QueuedMessage], its id, text, and queuing time. [Answer.Run] renews the
-// lease ahead of each model call and, in the same transaction, takes the
-// session's queued messages in the order they arrived, deleting them, so
-// no message is taken twice on any replica; it adds them to the call's
-// input after the previous call's tool outputs, announcing each with
-// message_started, and stores them in the turn's input. The first call
-// takes the request's own message behind any an earlier answer left
-// queued, as one whose stream dropped leaves its own. When a call answers
+// [QueuedMessage], its id, text, and queuing time. [Answer.Run] renews
+// the lease ahead of each model call and, in the same transaction, takes
+// the session's queued messages in the order they arrived, marking them
+// with its holder so the session read leaves them out while it holds the
+// lease; it adds them to the call's input after the previous call's tool
+// outputs, announcing each with message_started, and stores them in the
+// turn's input. A message leaves the queue only in the transaction that
+// appends the turn holding it, which renews the lease first, so a holder
+// that lost its lease appends nothing and no message is delivered twice
+// on any replica. The first call takes the request's own message behind
+// any an earlier answer left queued, as one whose stream dropped leaves
+// the messages its call took, its own among them. When a call answers
 // with no tool calls, Run renews the lease and reads the queue in one
 // transaction: messages queued meanwhile start a further run of the loop
 // on the same stream; an empty queue releases the lease in that
@@ -57,11 +61,12 @@
 // transaction or finds the lease released and takes it itself, so no
 // message waits while no answer runs. An answer ending with error, or
 // whose context ends, releases the lease against a context of its own and
-// leaves the queue to the session's next answer. Each completed model
-// call is appended to the session as one turn, in one transaction; a model
-// call its context stopped appends none. The session read lists the
-// queued messages no answer has taken, and a session's queued messages
-// are deleted with it.
+// leaves the queue, the messages its unfinished call took still in it, to
+// the session's next answer, which announces them again. Each completed
+// model call is appended to the session as one turn, in one transaction;
+// a model call its context stopped appends none. The session read lists
+// the queued messages the answer holding the lease has not taken, and a
+// session's queued messages are deleted with it.
 //
 // Each append emits one event, [ChatTurnCommitted],
 // mikoshi.chat.turn.committed, through the [Recorder] the composition
@@ -69,8 +74,10 @@
 // that is cancelled or fails emits none, and an answer that fails after
 // some of its calls has emitted theirs. Its subject is the session's
 // context's id, and its data, [TurnCommittedData], the session's id, the
-// call's duration in milliseconds, its token [Usage], the model that
-// answered, the names of the tools it called, its citations, and its
+// call's duration in milliseconds, its token [Usage], the served model,
+// the root of the agent endpoint's /v1/models entry for the policy's
+// Model, looked up once per process and the response's model when the
+// entry has none or the list cannot be read, the names of the tools it called, its citations, and its
 // answer text, cut to the policy's EventTextCap bytes with a flag that
 // says so. Each carries the request's correlation id.
 //

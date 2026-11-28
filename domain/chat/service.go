@@ -3,8 +3,11 @@ package chat
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"sync"
 	"time"
 	"uuid"
 
@@ -54,6 +57,13 @@ type Service struct {
 	finder *search.Service
 	events *Recorder
 	policy Options
+	model  servedModel
+}
+
+type servedModel struct {
+	mu    sync.Mutex
+	known bool
+	name  string
 }
 
 // New constructs the service over the database the domains share, the
@@ -184,14 +194,20 @@ func (s *Service) Append(ctx context.Context, session string, turn agent.Turn) e
 	if _, err := uuid.Parse(session); err != nil {
 		return fmt.Errorf("%w: session id must be a UUID", ErrValidation)
 	}
-	_, err := s.commit(ctx, session, turn, func(ctx context.Context, tx *sqlate.Tx) ([]protocol.Item, error) {
+	_, err := s.commit(ctx, session, turn, nil, func(ctx context.Context, tx *sqlate.Tx) ([]protocol.Item, error) {
 		return s.store.itemsIn(ctx, tx, session)
 	})
 	return err
 }
 
-func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, after func(context.Context, *sqlate.Tx) ([]protocol.Item, error)) ([]Citation, error) {
+func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, hold func(context.Context, *sqlate.Tx) error, after func(context.Context, *sqlate.Tx) ([]protocol.Item, error)) ([]Citation, error) {
+	model := s.served(ctx, turn.Model)
 	return s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) ([]Citation, error) {
+		if hold != nil {
+			if err := hold(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
 		touched, err := s.store.appendIn(ctx, tx, session, turn)
 		if err != nil {
 			return nil, err
@@ -201,9 +217,54 @@ func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, a
 			return nil, err
 		}
 		citations := cite(turn, items)
-		raiseCommitted(ctx, q, touched.ContextID, session, turn, citations, s.policy.EventTextCap)
+		raiseCommitted(ctx, q, touched.ContextID, session, turn, model, citations, s.policy.EventTextCap)
 		return citations, nil
 	}), nil)
+}
+
+func (s *Service) served(ctx context.Context, reported string) string {
+	if s.policy.Agent == nil {
+		return reported
+	}
+	s.model.mu.Lock()
+	defer s.model.mu.Unlock()
+	if !s.model.known {
+		s.model.name, s.model.known = s.lookup(ctx)
+	}
+	if s.model.name == "" {
+		return reported
+	}
+	return s.model.name
+}
+
+func (s *Service) lookup(ctx context.Context) (string, bool) {
+	ctx, cancel := context.WithTimeout(ctx, lookupAfter)
+	defer cancel()
+	models, err := s.policy.Agent.Models(ctx)
+	if err != nil {
+		var refused *ai.APIError
+		if !errors.As(err, &refused) {
+			return "", false
+		}
+		switch refused.Status {
+		case http.StatusRequestTimeout, http.StatusTooManyRequests:
+			return "", false
+		}
+		return "", refused.Status < http.StatusInternalServerError
+	}
+	for _, m := range models {
+		if m.ID != s.policy.Model {
+			continue
+		}
+		var native struct {
+			Root string `json:"root"`
+		}
+		if err := json.Unmarshal(m.Native, &native); err != nil {
+			return "", true
+		}
+		return native.Root, true
+	}
+	return "", true
 }
 
 // Reclaimer returns the sessions' reclaimer over the service's store,

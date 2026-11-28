@@ -27,7 +27,7 @@ var ChatTurnCommitted = event.Define[TurnCommittedData]("mikoshi.chat.turn.commi
 // composition root injects.
 type Recorder = event.Recorder[*sqlate.Tx]
 
-func raiseCommitted(ctx context.Context, q *event.Queue, contextID, session string, turn agent.Turn, citations []Citation, textCap int) {
+func raiseCommitted(ctx context.Context, q *event.Queue, contextID, session string, turn agent.Turn, model string, citations []Citation, textCap int) {
 	text, truncated := capText(answerText(turn), textCap)
 	tools := []string{}
 	for _, item := range turn.Output {
@@ -45,7 +45,7 @@ func raiseCommitted(ctx context.Context, q *event.Queue, contextID, session stri
 			CachedTokens:    turn.Usage.InputTokensDetails.CachedTokens,
 			ReasoningTokens: turn.Usage.OutputTokensDetails.ReasoningTokens,
 		},
-		Model:     turn.Model,
+		Model:     model,
 		ToolCalls: tools,
 		Citations: citations,
 		Text:      text,

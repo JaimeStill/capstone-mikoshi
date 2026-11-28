@@ -30,7 +30,7 @@ type sentMessage struct {
 
 func modelMessages(t *testing.T, endpoint *aitest.Endpoint, call int) []sentMessage {
 	t.Helper()
-	reqs := endpoint.Requests()
+	reqs := modelCalls(endpoint)
 	if len(reqs) < call {
 		t.Fatalf("model calls = %d, want at least %d", len(reqs), call)
 	}
@@ -156,7 +156,7 @@ func TestChat_AMessageSentAsTheAnswerEndsStartsTheNextTurnOnTheSameStream(t *tes
 	if got := startedIDs(t, events); !reflect.DeepEqual(got, []string{q.ID}) {
 		t.Errorf("message_started ids = %v, want the queued message once", got)
 	}
-	if got := len(endpoint.Requests()); got != 2 {
+	if got := len(modelCalls(endpoint)); got != 2 {
 		t.Errorf("model calls = %d, want 2", got)
 	}
 	if got, want := messageRoles(modelMessages(t, endpoint, 2)), []string{"system", "user", "assistant", "user"}; !reflect.DeepEqual(got, want) {
@@ -172,7 +172,7 @@ func TestChat_ADroppedStreamsMessageIsTakenAheadOfTheNextRequestsOwn(t *testing.
 	held := textReply(t, "never")
 	held.Hold, held.HoldAfter = gate, 1
 	db := integration.Database(t)
-	endpoint := agentEndpoint(t, held, textReply(t, "both answered"))
+	endpoint := agentEndpoint(t, held, textReply(t, "all answered"))
 	s := integration.Start(t, agentOptions(db, endpoint))
 	c := s.Client()
 	ctx := createContext(t, c, explicit(contexts.Root, "dropped"))
@@ -181,15 +181,18 @@ func TestChat_ADroppedStreamsMessageIsTakenAheadOfTheNextRequestsOwn(t *testing.
 
 	reqCtx, cancel := context.WithCancel(t.Context())
 	st := openStream(t, reqCtx, s, path, "first")
-	if e := st.next(t); e.Type != chat.EventMessageStarted {
+	e := st.next(t)
+	if e.Type != chat.EventMessageStarted {
 		t.Fatalf("first event = %s, want message_started", e.Type)
 	}
+	dropped := decodeData[chat.MessageStarted](t, e)
 	gate.Await(t, 1)
 	q := queueMessageTo(t, c, path, "left behind")
 	cancel()
 	processtest.WaitFor(t, "the lease released", func() bool { return !leased(t, db, session.ID) })
-	if n := queuedCount(t, db, session.ID); n != 1 {
-		t.Fatalf("queued after the drop = %d, want the message waiting", n)
+	read := webtest.Decode[chat.Transcript](t, c.Get(t, sessionsOf(ctx.ID)+"/"+session.ID), http.StatusOK)
+	if len(read.Turns) != 0 || len(read.Queued) != 2 || read.Queued[0].ID != dropped.ID || read.Queued[1].ID != q.ID {
+		t.Fatalf("after the drop: %d turns, queue %+v, want none, and the dropped request's own message %s ahead of %s", len(read.Turns), read.Queued, dropped.ID, q.ID)
 	}
 
 	next := openStream(t, t.Context(), s, path, "own")
@@ -197,24 +200,25 @@ func TestChat_ADroppedStreamsMessageIsTakenAheadOfTheNextRequestsOwn(t *testing.
 	if err != nil {
 		t.Fatalf("read the stream: %v", err)
 	}
-	want := []string{chat.EventMessageStarted, chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
+	want := []string{chat.EventMessageStarted, chat.EventMessageStarted, chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
 	if got := eventNames(events); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
-	first, own := decodeData[chat.MessageStarted](t, events[0]), decodeData[chat.MessageStarted](t, events[1])
-	if first.ID != q.ID || first.Text != "left behind" || own.Text != "own" {
-		t.Errorf("message_started = %+v then %+v, want the dropped message, then the request's own", first, own)
+	first, queued, own := decodeData[chat.MessageStarted](t, events[0]), decodeData[chat.MessageStarted](t, events[1]), decodeData[chat.MessageStarted](t, events[2])
+	if first != dropped || queued.ID != q.ID || queued.Text != "left behind" || own.Text != "own" {
+		t.Errorf("message_started = %+v, %+v, %+v, want the dropped request's own message announced again, the queued one, then the request's own", first, queued, own)
 	}
-	read := webtest.Decode[chat.Transcript](t, c.Get(t, sessionsOf(ctx.ID)+"/"+session.ID), http.StatusOK)
-	if len(read.Turns) != 1 || len(read.Turns[0].Items) != 3 {
-		t.Fatalf("turns = %+v, want one turn: both messages and the answer", read.Turns)
+	read = webtest.Decode[chat.Transcript](t, c.Get(t, sessionsOf(ctx.ID)+"/"+session.ID), http.StatusOK)
+	if len(read.Turns) != 1 || len(read.Turns[0].Items) != 4 {
+		t.Fatalf("turns = %+v, want one turn: the three messages and the answer", read.Turns)
 	}
-	raw, err := json.Marshal(read.Turns[0].Items[:2])
+	raw, err := json.Marshal(read.Turns[0].Items[:3])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if i, j := bytes.Index(raw, []byte("left behind")), bytes.Index(raw, []byte(`"own"`)); i < 0 || j < i {
-		t.Errorf("turn input = %s, want the dropped message ahead of the request's own", raw)
+	i, j, k := bytes.Index(raw, []byte(`"first"`)), bytes.Index(raw, []byte("left behind")), bytes.Index(raw, []byte(`"own"`))
+	if i < 0 || j < i || k < j {
+		t.Errorf("turn input = %s, want the dropped request's own message, the queued one, then the request's own", raw)
 	}
 	if n := queuedCount(t, db, session.ID); n != 0 || leased(t, db, session.ID) {
 		t.Errorf("after the answer: %d queued, leased %v, want none and released", n, leased(t, db, session.ID))

@@ -71,7 +71,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 |--------|------|--------------|
 | `POST` | `/api/contexts/{id}/sessions` | Create a session under the context, with no body; 201 with the session and its `Location` |
 | `GET` | `/api/contexts/{id}/sessions` | One page of the context's sessions, newest first |
-| `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages no answer has taken |
+| `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
 | `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Save the session; 204 |
 | `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Unsave the session; 204 |
 | `POST` | `/api/contexts/{id}/sessions/{session}/messages` | Send a message, `{"text": "..."}`; 200 with the answer's event stream, or 202 while another answer holds the session |
@@ -95,21 +95,24 @@ A message to a session with no live lease takes the lease and answers 200 with t
 event stream. While another request's answer holds the lease, the message is queued on the
 session and the route answers 202 with the queued message, `{"id", "text", "queued_at"}`.
 
-The lease holder takes the queued messages, in the order they arrived, ahead of each model
-call, in the transaction that renews the lease, so no message is taken twice on any replica. It
-adds them to the call's input after the previous call's tool outputs, announces each on its
-stream with a `message_started` that carries the id the 202 returned, and stores them in that
-turn. When a call answers with no tool calls, the holder reads the queue once more in the
-transaction that would release the lease: messages queued meanwhile start the next turn on the
-same stream, its calls numbered from 1 again with their own most model calls; an empty queue
-releases the lease, and `done` follows. A message's queuing locks the same row first, so a
-message sent as an answer ends is either taken by that answer or finds the lease released and
-takes it itself.
+The lease holder takes the queued messages, in the order they arrived, ahead of each model call,
+in the transaction that renews the lease, marking each with its holder so the session read
+leaves it out while that holder holds the lease. It adds them to the call's input after the
+previous call's tool outputs, announces each on its stream with a `message_started` that carries
+the id the 202 returned, and stores them in that call's turn. A message leaves the queue only in
+the transaction that appends the turn holding it, which renews the lease first, so a holder that
+has lost its lease appends nothing and no message is delivered twice on any replica. When a call
+answers with no tool calls, the holder reads the queue once more in the transaction that would
+release the lease: messages queued meanwhile start the next turn on the same stream, its calls
+numbered from 1 again with their own most model calls; an empty queue releases the lease, and
+`done` follows. A message's queuing locks the same row first, so a message sent as an answer
+ends is either taken by that answer or finds the lease released and takes it itself.
 
 An answer that ends with `error`, or whose stream drops, releases the lease and leaves the queue
-in place. A queued message whose stream is gone waits for the session's next message, whose
-answer takes it ahead of its own. A message is stored only in the turn of the model call that
-took it, so the messages a cancelled or failed call took are in no turn and no longer queued.
+in place. The messages a cancelled or failed call took, the request's own among them, are in no
+turn and still queued, ahead of any sent later. A queued message whose stream is gone waits for
+the session's next message, whose answer takes it ahead of its own and announces it again with
+`message_started`.
 
 ## The stream's events
 
@@ -187,7 +190,7 @@ extensions [Stack](stack.md#messaging) lists.
 | `session_id` | The session's id |
 | `took_ms` | How long the model call took, in milliseconds |
 | `usage` | `{"input_tokens", "output_tokens", "total_tokens", "cached_tokens", "reasoning_tokens"}` |
-| `model` | The model that answered, as the endpoint reports it |
+| `model` | The served model: the `root` of the endpoint's `/v1/models` entry for `agent.model`, such as `openai/gpt-oss-120b` behind Torii's `agent` alias; the name the response reports when the entry has none |
 | `tool_calls` | The name of each tool the call called, in call order |
 | `citations` | The turn's citations, as its `turn_committed` carries them |
 | `text` | The call's answer text, cut at a character boundary to `agent.event_text_cap` bytes |
