@@ -1,7 +1,7 @@
 # Items
 
 An item is Mikoshi's unit of work that contexts hold: a file from a completed upload, a record
-from posted JSON, and later an analysis (`analyses`). The items domain,
+from posted JSON, or an analysis, content the chat derived ([Analyses](#analyses)). The items domain,
 [`domain/items`](../domain/items), creates and reads items, deletes them, places them in
 contexts, and serves them under `/api/items` and `/api/contexts/{id}/items`. The uploads in
 progress belong to [`domain/uploads`](../domain/uploads).
@@ -10,9 +10,10 @@ progress belong to [`domain/uploads`](../domain/uploads).
 
 - A blob is content-keyed bytes: one row per SHA-256 in the `blob` table, its object at
   `sha256/<hex>` in the bucket. Items with the same content share one blob.
-- An item is a named entry pointing at a blob. It keeps its type (`file` or `record`), name,
+- An item is a named entry pointing at a blob. It keeps its type (`file`, `record`, or `analysis`), name,
   media type, the content's SHA-256 and size, docproc's route and kind for the content, and a
   duration that stays null until `ingest` fills it.
+- An analysis keeps its origin in a row of its own, deleted with its item by cascade.
 - A reference places an item in an explicit context. One item may be referenced in many
   contexts.
 - `ingest` (planned) links a blob's hash to its chunks, through the chunks contract's source
@@ -28,7 +29,10 @@ The tables are `upload` and `upload_chunk`
 [`0010_upload_chunk`](../data/migrations/0010_upload_chunk.up.sql)), `blob`
 ([`0011_blob`](../data/migrations/0011_blob.up.sql)), `item`
 ([`0012_item`](../data/migrations/0012_item.up.sql)), and `context_item`
-([`0013_context_item`](../data/migrations/0013_context_item.up.sql)). An item names its blob by
+([`0013_context_item`](../data/migrations/0013_context_item.up.sql)), and `analysis`
+([`0019_analysis`](../data/migrations/0019_analysis.up.sql)), after
+[`0018_item_analysis`](../data/migrations/0018_item_analysis.up.sql) widens the item types to
+`analysis`; its down is refused while analysis items exist. An item names its blob by
 a foreign key that does not cascade, so a blob an item names is never deleted.
 
 ## Uploads and files
@@ -65,10 +69,43 @@ bounded by `uploads.max_append_size`, and its connection deadlines follow the se
 idempotent on nothing: two posts create two items, over one blob when their content is the
 same.
 
+## Analyses
+
+An analysis is an item whose content a caller derived: a chat turn's saved answer
+([Chat](chat.md#saving-an-answer)) or an extraction ([Chat](chat.md#extraction)).
+`items.Service.CreateAnalysis` takes the name, the media type, and the origin from its caller,
+stores the content by the blob protocol at the key a record's is, and routes it as a file's is.
+An analysis is idempotent on nothing.
+
+Its origin is where the content came from, one `analysis` row per analysis, which a check holds to
+one of the two kinds:
+
+| Field | Saved answer | Extraction |
+|-------|--------------|------------|
+| `context_id` | The context the session belongs to | The context whose items it read |
+| `session_id` | The session | The session whose agent called the tool |
+| `turn_seq` | The turn's number | Absent |
+| `model` | The turn's served model | The extraction call's served model |
+| `system_prompt` | The agent's system prompt | Absent |
+| `messages` | The person's messages the answer answered, as strings | Absent |
+| `instruction` | Absent | What to extract |
+| `schema` | Absent | The JSON Schema its output follows |
+| `citations` | The handles the answer cites | One handle per chunk it sent |
+
+Each citation is `{"handle", "occurrences"}`, in the shape of the chat's
+[citations](chat.md#citations). The context, session, and cited items are plain values with no
+foreign key, so the analysis outlives its session, its context, and the items it cites.
+
+The create resolves the origin's context first, refusing an unknown one, then creates the item,
+inserts the origin, and, when the context is explicit, places the analysis in it by reference, all
+in the item's transaction. Under a query context it places nothing, and the analysis is reached
+through the items read. A context deleted before the placing refuses the create.
+
 ## Reads, references, and covered items
 
 An item reads as its `id`, `type`, `name`, `media_type`, `sha256`, `size`, `route`, `kind` (null
-when no signature names one), `duration` (null until `ingest` fills it), and `created_at`. The
+when no signature names one), `duration` (null until `ingest` fills it), and `created_at`. `GET /api/items/{id}` adds an analysis's `origin`; the
+paged reads leave it out. The
 paged reads, of every item and of the items a context covers, return items in creation order,
 take `page` and `size` or the `cursor` the previous page returned, and refuse `sort` and
 `filter`.
@@ -154,13 +191,16 @@ reclaimers emit nothing; a reclaimer removing an orphaned blob is not an item co
 
 | Type | Subject | Command | Data |
 |------|---------|---------|------|
-| `mikoshi.item.created` | The item's id | A file or a record create | `{"id", "type", "name", "media_type", "sha256", "size", "route", "kind", "duration"}` |
+| `mikoshi.item.created` | The item's id | A file, record, or analysis create | `{"id", "type", "name", "media_type", "sha256", "size", "route", "kind", "duration", "origin"}` |
 | `mikoshi.item.deleted` | The item's id | Delete | `{"id"}` |
-| `mikoshi.context.item.added` | The context's id | Place a reference | `{"context_id", "item_id"}` |
+| `mikoshi.context.item.added` | The context's id | Place a reference, or an analysis create that places it | `{"context_id", "item_id"}` |
 | `mikoshi.context.item.removed` | The context's id | Withdraw a reference | `{"context_id", "item_id"}` |
 
 A created item's data is the item as the read presents it, without `created_at`, its `type`
-`file` or `record`. A file's event is written by the transaction that creates the item: the
+`file`, `record`, or `analysis`. Only an analysis's data has `origin`: `{"context_id",
+"session_id", "turn_seq", "model", "citations"}`, `turn_seq` absent for an extraction. It never
+carries the system prompt, the messages, the instruction, or the schema. An analysis create that
+places its analysis emits `mikoshi.context.item.added` after it, in the same transaction. A file's event is written by the transaction that creates the item: the
 first transaction when the blob is already `available`, otherwise the second, which marks the
 blob ([The blob protocol](#the-blob-protocol)). A delete emits one event, on the item; the
 references it removes with the item emit none. Every event carries the attributes and extensions
@@ -176,7 +216,7 @@ The routes mount under `/api`. Every refusal is a problem response.
 | `HEAD`, `PATCH`, `DELETE` | `/api/uploads/{id}` | Read an upload's offset, append to it, or cancel it |
 | `POST` | `/api/items` | Create a record from a JSON body named by `Content-Disposition`; 201 with the item and its `Location` |
 | `GET` | `/api/items` | One page of every item, in creation order |
-| `GET` | `/api/items/{id}` | The item |
+| `GET` | `/api/items/{id}` | The item, an analysis with its `origin` |
 | `DELETE` | `/api/items/{id}` | Delete the item and its references; 204 |
 | `GET` | `/api/contexts/{id}/items` | One page of the items the context covers, in creation order |
 | `PUT` | `/api/contexts/{id}/items/{item}` | Place the item in the explicit context; 204 |

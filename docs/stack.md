@@ -160,6 +160,8 @@ migrations below, and leaves the configuration's shape and the other packages as
 - `0016_chat_turn`: `jsonb` for a turn's items, checked with `jsonb_typeof`, and `timestamptz`
   with its `now()` default for the commit time.
 - `0017_chat_queued_message`: `timestamptz` with its `now()` default for the queuing time.
+- `0019_analysis`: `jsonb` for an analysis's messages, schema, and citations, the messages and
+  citations checked with `jsonb_typeof`.
 
 A port also changes the native statement files:
 

@@ -34,7 +34,10 @@ person's messages added ahead of the call, the call's output, and its tools' out
 state is in PostgreSQL ([`0015_chat_session`](../data/migrations/0015_chat_session.up.sql),
 [`0016_chat_turn`](../data/migrations/0016_chat_turn.up.sql),
 [`0017_chat_queued_message`](../data/migrations/0017_chat_queued_message.up.sql)), so any
-replica serves any session, and a client never resends the transcript.
+replica serves any session, and a client never resends the transcript. Each turn also records
+its served model, the one its [turn event](#the-turn-event) names
+([`0020_chat_turn_model`](../data/migrations/0020_chat_turn_model.up.sql)); a turn appended before
+that column has none.
 
 A session is deleted, with its turns and its queued messages, when its context is deleted,
 directly or with the subtree above it, by cascade. Nothing deletes a session by request.
@@ -75,6 +78,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Save the session; 204 |
 | `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Unsave the session; 204 |
 | `POST` | `/api/contexts/{id}/sessions/{session}/messages` | Send a message, `{"text": "..."}`; 200 with the answer's event stream, or 202 while another answer holds the session |
+| `POST` | `/api/contexts/{id}/sessions/{session}/analyses` | Save a turn's answer as an analysis item, `{"seq", "name"}`; 201 with the item and its `Location`, `/api/items/{id}` |
 
 A session reads as `{"id", "context_id", "saved", "created_at", "active_at"}`; the read of one
 session adds `turns`, each `{"seq", "items", "created_at"}`, and `queued`, each queued message
@@ -84,8 +88,10 @@ collection reads do, and no `sort` or `filter`.
 The routes refuse with:
 
 - 400: a malformed id or body; an empty or blank message; a `sort` or `filter` on the read of
-  sessions, or a cursor it did not issue.
-- 404: an unknown context; an unknown session, or a session of another context.
+  sessions, or a cursor it did not issue; a saved answer's `seq` below 1, or a turn with no
+  answer text.
+- 404: an unknown context; an unknown session, or a session of another context; a turn the
+  session does not hold.
 - 503: no agent is configured (`agent.base_url` is empty), on the message route only; the
   database is unreachable.
 
@@ -158,9 +164,23 @@ returned for: the item, the source kind, the chunk's key, and the span, as
 [search's hits](search.md#hits) carry them. The handles are resolved from the session's stored
 turns, so any replica resolves them, and a handle no tool in the session returned is dropped.
 
+## Saving an answer
+
+`POST .../sessions/{session}/analyses` saves the answer of one turn, the one numbered `seq`, as
+an analysis item ([Items](items.md#analyses)). Its content is the turn's answer text, byte for
+byte, its `[hN]` marks as written, as `text/markdown; charset=utf-8`, named `name`, or
+`answer-<seq>.md` when it is empty. Its origin is the context, the session, the turn's number,
+the turn's served model (for a turn without one, the model the endpoint serves `agent.model` as
+now), the agent's system prompt, the person's messages the answer answered, and the turn's
+citations. The messages are those in the session's turns after the last earlier turn that called
+no tools, through this turn, in order, so queued messages the answer took count. The citations
+are resolved as the turn's `turn_committed`'s were, so a client resolves the answer's marks from
+the origin alone. Saving reads the session without writing to it: its saved flag and its last
+activity, and so its expiry, are unchanged.
+
 ## The tools
 
-Each session's agent has three tools, bound to the session's context, none needing approval:
+Each session's agent has four tools, bound to the session's context, none needing approval:
 
 - **`search`** runs [search](search.md) over the context, with the query, an optional size, and
   optional facets, the item facets and the source facet search takes. Its output is the hits,
@@ -171,11 +191,32 @@ Each session's agent has three tools, bound to the session's context, none needi
 - **`read`** returns one covered item's metadata and its chunk texts in chunk order, each chunk
   with its handle, source kind, key, and span. The text stops at `agent.read_text_cap` bytes, and
   the output then says so and how many chunks it shows.
+- **`extract`** saves structured data from covered items as an analysis
+  ([Extraction](#extraction)), with a `name`, an `instruction`, a JSON `schema`, and `item_ids`.
+  Its output is `{"item_id", "content"}`, the new item's id and its JSON, adding `truncated` and
+  a `note` when the text stopped at the cap.
 
 A tool refuses an argument it does not take, a missing or malformed one, a cursor its list did
 not return, and an item the context does not cover, with an error output the model reads. Only
 `ingest` writes chunks, so until it runs an item has none: search finds nothing, and read returns
 the item's metadata with no chunks.
+
+## Extraction
+
+An extraction reads the chunk texts of the items `item_ids` names, in the order given, each
+item's in chunk order and each item once, at most `agent.extract_text_cap` bytes in all. It
+calls the model once, apart from the session's turns, with the texts and the instruction, its
+output held to the schema by go-ai's strict structured output (a JSON Schema format named
+`extraction`). Output that decodes as a JSON object is saved at once as an `application/json`
+analysis named `name`, with no approval, and stands whatever becomes of the answer, even when the
+answer is cancelled after it. Its origin is the context, the session, the instruction, the schema, the served
+model, and one citation per chunk sent, handles `h1`, `h2`, and on, numbered within the
+extraction, not the session.
+
+`extract` refuses, saving nothing and calling no model, an item the context does not cover, an
+item with no chunks, a malformed argument, and a schema that is not a JSON object whose `type` is
+`object`. Output that is not a JSON object saves nothing. Each refusal is an error output the
+model reads.
 
 ## The turn event
 
@@ -212,6 +253,7 @@ under. It is fixed at startup. Each field has a `MIKOSHI_AGENT_<FIELD>` override
 | `max_calls` | 8 | The most model calls one answer makes |
 | `lease` | 5m | How long a session's lease lasts from its take or its latest renewal |
 | `read_text_cap` | 32768 | The most bytes of chunk text one read returns |
+| `extract_text_cap` | 131072 | The most bytes of chunk text one extraction sends the model, `MIKOSHI_AGENT_EXTRACT_TEXT_CAP` |
 | `event_text_cap` | 65536 | The most bytes of answer text a turn's event carries, at most 524288 |
 
 `config.json` leaves `base_url` empty, and `config.local.json` sets it to Torii's agent alias on
