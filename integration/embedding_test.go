@@ -4,10 +4,10 @@ package integration_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"os"
-	"slices"
 	"testing"
 	"time"
 
@@ -26,11 +26,15 @@ func TestEmbedding_LiveEndpointServesTheActiveSpace(t *testing.T) {
 	}
 	f := newSearchFixture(t, nil)
 	shelf := f.context(t, "shelf")
+	model := os.Getenv("MIKOSHI_EMBEDDING_MODEL")
+	if model == "" {
+		model = "embedding"
+	}
 	var (
-		model, prefix string
-		dimensions    int
+		served, prefix string
+		dimensions     int
 	)
-	if err := f.db.Pool.QueryRowContext(t.Context(), "SELECT served_model, dimensions, query_prefix FROM embedding_space WHERE active").Scan(&model, &dimensions, &prefix); err != nil {
+	if err := f.db.Pool.QueryRowContext(t.Context(), "SELECT served_model, dimensions, query_prefix FROM embedding_space WHERE active").Scan(&served, &dimensions, &prefix); err != nil {
 		t.Fatalf("read the active space: %v", err)
 	}
 	if dimensions != 1024 {
@@ -49,12 +53,20 @@ func TestEmbedding_LiveEndpointServesTheActiveSpace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list the endpoint's models: %v", err)
 	}
-	ids := make([]string, len(models))
-	for i, m := range models {
-		ids[i] = m.ID
+	listed := make(map[string]string, len(models))
+	for _, m := range models {
+		var native struct {
+			Root string `json:"root"`
+		}
+		if err := json.Unmarshal(m.Native, &native); err != nil {
+			t.Fatalf("decode the endpoint's entry for %s: %v", m.ID, err)
+		}
+		listed[m.ID] = native.Root
 	}
-	if !slices.Contains(ids, model) {
-		t.Errorf("models = %v, want the active space's %s served", ids, model)
+	if root, ok := listed[model]; !ok {
+		t.Errorf("models = %v, want %s listed", listed, model)
+	} else if root != served {
+		t.Errorf("model %s serves root %q, want the active space's %s", model, root, served)
 	}
 	reply, err := client.Embed(t.Context(), &ai.EmbeddingRequest{Model: model, Input: []string{prefix + "harbor"}, InputType: ai.InputNone})
 	if err != nil {
@@ -72,6 +84,6 @@ func TestEmbedding_LiveEndpointServesTheActiveSpace(t *testing.T) {
 
 	r := webtest.Decode[search.Response](t, s.Client().Get(t, searchPath(shelf, url.Values{"q": {"harbor"}})), http.StatusOK)
 	if !r.Semantic.Ran {
-		t.Errorf("semantic = %+v, want the query embedded in the active space by %s:\n%s", r.Semantic, model, s.Output())
+		t.Errorf("semantic = %+v, want the query embedded in the active space by %s as %s:\n%s", r.Semantic, served, model, s.Output())
 	}
 }
