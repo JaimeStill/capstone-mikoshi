@@ -78,11 +78,11 @@ func (c *AgentConfig) Merge(src *AgentConfig) {
 			*f.dest = *f.src
 		}
 	}
-	mergeDuration(&c.Timeout, src.Timeout)
-	mergeDuration(&c.Lease, src.Lease)
-	mergeInt(&c.MaxCalls, src.MaxCalls)
-	mergeInt(&c.ReadTextCap, src.ReadTextCap)
-	mergeInt(&c.EventTextCap, src.EventTextCap)
+	mergePtr(&c.Timeout, src.Timeout)
+	mergePtr(&c.Lease, src.Lease)
+	mergePtr(&c.MaxCalls, src.MaxCalls)
+	mergePtr(&c.ReadTextCap, src.ReadTextCap)
+	mergePtr(&c.EventTextCap, src.EventTextCap)
 }
 
 // Finalize applies the defaults, the model agent, Torii's alias, a 2m
@@ -209,11 +209,4 @@ func (c *AgentConfig) validate() error {
 		return errors.New("base_url must be an absolute http or https URL")
 	}
 	return nil
-}
-
-func mergeDuration(dest **libconfig.Duration, src *libconfig.Duration) {
-	if src != nil {
-		v := *src
-		*dest = &v
-	}
 }

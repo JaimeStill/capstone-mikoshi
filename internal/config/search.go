@@ -53,14 +53,14 @@ func (c *SearchConfig) Merge(src *SearchConfig) {
 	if src == nil {
 		return
 	}
-	mergeInt(&c.RRFK, src.RRFK)
-	mergeInt(&c.Candidates, src.Candidates)
-	mergeInt(&c.EFSearch, src.EFSearch)
+	mergePtr(&c.RRFK, src.RRFK)
+	mergePtr(&c.Candidates, src.Candidates)
+	mergePtr(&c.EFSearch, src.EFSearch)
 	if src.IterativeScan != "" {
 		c.IterativeScan = src.IterativeScan
 	}
-	mergeInt(&c.DefaultSize, src.DefaultSize)
-	mergeInt(&c.MaxSize, src.MaxSize)
+	mergePtr(&c.DefaultSize, src.DefaultSize)
+	mergePtr(&c.MaxSize, src.MaxSize)
 }
 
 // Finalize applies the defaults, an RRF constant of 60, 100 candidates per
@@ -162,7 +162,7 @@ func (c *SearchConfig) validate() error {
 	return nil
 }
 
-func mergeInt(dest **int, src *int) {
+func mergePtr[T any](dest **T, src *T) {
 	if src != nil {
 		v := *src
 		*dest = &v

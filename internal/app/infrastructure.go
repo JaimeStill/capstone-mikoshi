@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/format/completions"
@@ -66,24 +67,21 @@ func (n *Nodes) newSQL(s *graph.Scope) (*data.Database, error) {
 
 func (n *Nodes) newEmbedding(s *graph.Scope) (*ai.Client, error) {
 	cfg := s.Use(n.Config).Embedding
-	if cfg.BaseURL == "" {
-		return nil, nil
-	}
-	var opts ai.Options
-	if token := cfg.Token; token != "" {
-		opts.Token = func(context.Context) (string, error) { return token, nil }
-	}
-	return ai.New(cfg.BaseURL, &http.Client{Timeout: cfg.Timeout.Duration()}, completions.New(completions.Options{}), opts)
+	return modelClient(cfg.BaseURL, cfg.Token, cfg.Timeout.Duration())
 }
 
 func (n *Nodes) newAgent(s *graph.Scope) (*ai.Client, error) {
 	cfg := s.Use(n.Config).Agent
-	if cfg.BaseURL == "" {
+	return modelClient(cfg.BaseURL, cfg.Token, cfg.Timeout.Duration())
+}
+
+func modelClient(baseURL, token string, timeout time.Duration) (*ai.Client, error) {
+	if baseURL == "" {
 		return nil, nil
 	}
 	var opts ai.Options
-	if token := cfg.Token; token != "" {
+	if token != "" {
 		opts.Token = func(context.Context) (string, error) { return token, nil }
 	}
-	return ai.New(cfg.BaseURL, &http.Client{Timeout: cfg.Timeout.Duration()}, completions.New(completions.Options{}), opts)
+	return ai.New(baseURL, &http.Client{Timeout: timeout}, completions.New(completions.Options{}), opts)
 }
