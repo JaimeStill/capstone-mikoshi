@@ -38,6 +38,36 @@ type Transcript struct {
 	Turns []Turn `json:"turns"`
 }
 
+// TurnCommittedData is the data of ChatTurnCommitted: the session the
+// turn belongs to; how long the model call took, in milliseconds; the
+// tokens it counted; the model that answered, as the endpoint reports it;
+// the name of each tool it called, in call order, empty when it called
+// none; its citations, as its turn_committed event carries them; and its
+// answer text, cut at a character boundary to at most the policy's
+// EventTextCap bytes, Truncated reporting whether it was cut.
+type TurnCommittedData struct {
+	SessionID string     `json:"session_id"`
+	TookMS    int64      `json:"took_ms"`
+	Usage     Usage      `json:"usage"`
+	Model     string     `json:"model"`
+	ToolCalls []string   `json:"tool_calls"`
+	Citations []Citation `json:"citations"`
+	Text      string     `json:"text"`
+	Truncated bool       `json:"truncated"`
+}
+
+// Usage is the tokens a model call counted: its input, instructions
+// included; its output, reasoning included; both together; the input
+// served from the endpoint's cache; and the output spent reasoning. A
+// count the endpoint does not report is 0.
+type Usage struct {
+	InputTokens     int `json:"input_tokens"`
+	OutputTokens    int `json:"output_tokens"`
+	TotalTokens     int `json:"total_tokens"`
+	CachedTokens    int `json:"cached_tokens"`
+	ReasoningTokens int `json:"reasoning_tokens"`
+}
+
 // Items is a list of go-ai protocol items, encoded as a JSON array in the
 // shape of Open Responses' items: each an object whose type member names
 // it, message, function_call, function_call_output, or reasoning, and each

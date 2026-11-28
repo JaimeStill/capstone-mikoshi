@@ -158,8 +158,10 @@
 // policy of the configuration's search block; and chat, the chat
 // sessions of a context, the agent loop's session store, and the answers
 // to a person's messages, built over the sql node, the contexts node, the
-// items node, the search node, the agent node, and the agent block's
-// model, system prompt, most model calls, lease, and read text cap. The embedder node is search's
+// items node, the search node, the agent node, the runtime's Recorder,
+// which its appends emit their events through, and the agent block's
+// model, system prompt, most model calls, lease, and read and event text
+// caps. The embedder node is search's
 // Embedder over the embedding node and the embedding block's model, nil
 // when the embedding node is. The items layer's reference group, the
 // search layer's group, and the chat layer's group mount at /api/contexts

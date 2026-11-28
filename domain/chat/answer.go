@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/sqlate"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
@@ -159,10 +160,11 @@ func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answe
 // of the answer's stream in order. Ahead of each model call it renews the
 // lease, and ahead of the first it adds the person's message, announced by
 // message_started. It appends each completed model call to the session as
-// one turn, in one transaction, then sends turn_committed with the turn's
-// citations: each handle its answer text cites, as [h3] or [h3, h5], that
-// a tool's output among the session's items returned, in the order the
-// text first cites it. It releases the lease before the last event, done
+// one turn, emitting its ChatTurnCommitted in the same transaction, then
+// sends turn_committed with the turn's citations: each handle its answer
+// text cites, as [h3] or [h3, h5], that a tool's output among the
+// session's items returned, in the order the text first cites it, the
+// same citations the turn's event carries. It releases the lease before the last event, done
 // or error, so a message sent on either is not refused as busy.
 //
 // It returns the answer's error after error, joined with the lease's
@@ -211,11 +213,15 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			emit(Event{Name: EventToolResult, Data: ToolResult{CallID: fc.CallID, Name: fc.Name, Output: out.Output}})
 		},
 		OnTurn: func(ctx context.Context, turn agent.Turn) error {
-			if err := s.Append(ctx, a.session, turn); err != nil {
+			next := append(session, turn.Items()...)
+			citations, err := s.commit(ctx, a.session, turn, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
+				return next, nil
+			})
+			if err != nil {
 				return fmt.Errorf("%w: %w", errStore, err)
 			}
-			session = append(session, turn.Items()...)
-			emit(Event{Name: EventTurnCommitted, Data: TurnCommitted{Call: turn.Call, Citations: cite(turn, session)}})
+			session = next
+			emit(Event{Name: EventTurnCommitted, Data: TurnCommitted{Call: turn.Call, Citations: citations}})
 			return nil
 		},
 	}
@@ -265,7 +271,7 @@ func (a *Answer) Release(ctx context.Context) error {
 	return a.service.store.release(ctx, a.session, a.holder)
 }
 
-func cite(turn agent.Turn, session []protocol.Item) []Citation {
+func answerText(turn agent.Turn) string {
 	var text strings.Builder
 	for _, item := range turn.Output {
 		m, ok := item.(protocol.Message)
@@ -278,8 +284,12 @@ func cite(turn agent.Turn, session []protocol.Item) []Citation {
 			}
 		}
 	}
+	return text.String()
+}
+
+func cite(turn agent.Turn, session []protocol.Item) []Citation {
 	out := []Citation{}
-	marks := citeMarks.FindAllStringSubmatch(text.String(), -1)
+	marks := citeMarks.FindAllStringSubmatch(answerText(turn), -1)
 	if len(marks) == 0 {
 		return out
 	}

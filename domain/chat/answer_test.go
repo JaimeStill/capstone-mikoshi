@@ -15,9 +15,12 @@ import (
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/format/completions"
 	"github.com/standards-lab/go-core/sse"
+	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
+	"github.com/JaimeStill/capstone-mikoshi/internal/outboxtest"
 )
 
 const holderArg = 0
@@ -144,13 +147,13 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 		affected(1),
 		sessionRows(sessionID), turnRows(priorSearch(t)),
 		affected(1),
-		affected(1), affected(1),
+		sessionRows(sessionID), affected(1), eventWritten(),
 		affected(1),
-		affected(1), affected(1),
+		sessionRows(sessionID), affected(1), eventWritten(),
 		affected(1),
 	)
 	a := beginAnswer(t, s)
-	events, err := answer(t.Context(), a)
+	events, err := answer(web.WithRequestID(t.Context(), requestID), a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +198,30 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 	if len(appends) != 2 {
 		t.Fatalf("appends = %d, want one turn per model call", len(appends))
 	}
+	committed := outboxtest.Committed(t, rec)
+	if len(committed) != 2 {
+		t.Fatalf("events committed = %d, want one per model call", len(committed))
+	}
+	for i, want := range []struct {
+		tools     []string
+		citations []chat.Citation
+		text      string
+	}{
+		{[]string{"nope"}, []chat.Citation{}, ""},
+		{[]string{}, wantCited, "The harbor is north [h1] [h9], again [h1]."},
+	} {
+		outboxtest.WantEnvelope(t, committed[i], chat.ChatTurnCommitted.Type(), contextID, requestID)
+		var got chat.TurnCommittedData
+		if err := json.Unmarshal(committed[i].Data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.SessionID != sessionID || got.Model != "served" || got.TookMS < 0 ||
+			got.Usage != (chat.Usage{InputTokens: 10, OutputTokens: 5, TotalTokens: 15}) ||
+			!reflect.DeepEqual(got.ToolCalls, want.tools) || !reflect.DeepEqual(got.Citations, want.citations) ||
+			got.Text != want.text || got.Truncated {
+			t.Errorf("event %d data = %+v, want call %d's account, its citations those of its turn_committed", i, got, i+1)
+		}
+	}
 	var first chat.Items
 	if err := json.Unmarshal([]byte(appends[0].Args[1].(string)), &first); err != nil {
 		t.Fatal(err)
@@ -235,23 +262,26 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 	cases := []struct {
 		name     string
 		maxCalls int
-		reply    aitest.Reply
+		replies  []aitest.Reply
 		renew    int64
+		commits  int
 		want     chat.Reason
 	}{
-		{"max calls", 1, toolReply(t, modelCall{"c1", "nope", `{}`}), 1, chat.ReasonMaxCalls},
-		{"model error", 2, aitest.ErrorReply{Status: 500, Message: "loading"}, 1, chat.ReasonModelError},
-		{"lease lost", 2, textReply(t, "never"), 0, chat.ReasonLeaseLost},
+		{"max calls", 1, []aitest.Reply{toolReply(t, modelCall{"c1", "nope", `{}`})}, 1, 1, chat.ReasonMaxCalls},
+		{"model error", 2, []aitest.Reply{aitest.ErrorReply{Status: 500, Message: "loading"}}, 1, 0, chat.ReasonModelError},
+		{"model error after a committed call", 2, []aitest.Reply{
+			toolReply(t, modelCall{"c1", "nope", `{}`}),
+			aitest.ErrorReply{Status: 500, Message: "loading"},
+		}, 1, 1, chat.ReasonModelError},
+		{"lease lost", 2, []aitest.Reply{textReply(t, "never")}, 0, 0, chat.ReasonLeaseLost},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			s, rec := serviceWith(t, agentPolicy(t, c.maxCalls, c.reply),
-				affected(1),
-				sessionRows(sessionID), turnRows(),
-				affected(c.renew),
-				affected(1), affected(1),
-				affected(1),
-			)
+			responses := []sqltest.Response{affected(1), sessionRows(sessionID), turnRows(), affected(c.renew)}
+			for range c.commits {
+				responses = append(responses, sessionRows(sessionID), affected(1), eventWritten(), affected(1))
+			}
+			s, rec := serviceWith(t, agentPolicy(t, c.maxCalls, c.replies...), append(responses, affected(1))...)
 			events, err := answer(t.Context(), beginAnswer(t, s))
 			if err == nil {
 				t.Fatal("Run = nil, want the answer's error")
@@ -262,6 +292,9 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 			}
 			if got := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL"); len(got) != 1 {
 				t.Errorf("releases = %d, want 1", len(got))
+			}
+			if got := outboxtest.Committed(t, rec); len(got) != c.commits {
+				t.Errorf("events committed = %d, want one per committed model call, %d", len(got), c.commits)
 			}
 		})
 	}
@@ -301,6 +334,9 @@ func TestAnswer_CancelledMidCallAppendsNoTurnAndReleases(t *testing.T) {
 	if got := callsTo(rec, "INSERT INTO chat_turn"); len(got) != 0 {
 		t.Errorf("appends = %d, want none for the unfinished call", len(got))
 	}
+	if got := outboxtest.Writes(rec); len(got) != 0 {
+		t.Errorf("outbox writes = %d, want none for the unfinished call", len(got))
+	}
 	if got := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL"); len(got) != 1 {
 		t.Errorf("releases = %d, want 1 though the run's context ended", len(got))
 	}
@@ -322,7 +358,7 @@ func TestRoutes_MessageStreamsTheAnswer(t *testing.T) {
 		affected(1),
 		sessionRows(sessionID), turnRows(),
 		affected(1),
-		affected(1), affected(1),
+		sessionRows(sessionID), affected(1), eventWritten(),
 		affected(1),
 	)
 	res := post(h, messagesPath, `{"text":"hi"}`)

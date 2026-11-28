@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"reflect"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"uuid"
 
 	"github.com/standards-lab/go-ai/aitest"
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-web-sdk/webtest"
@@ -177,6 +179,7 @@ func TestChat_MessageStreamsAToolRoundTripWithCitations(t *testing.T) {
 	)
 	s := integration.Start(t, agentOptions(f.db, endpoint))
 	session := createSession(t, s.Client(), c.shelf)
+	published := integration.Subscribe(t, chat.ChatTurnCommitted.Type())
 
 	st := openStream(t, t.Context(), s, messagesOf(c.shelf, session.ID), "where is the harbor?")
 	events, err := st.rest()
@@ -211,6 +214,41 @@ func TestChat_MessageStreamsAToolRoundTripWithCitations(t *testing.T) {
 	}
 	if got := endpoint.Requests(); len(got) != 2 {
 		t.Errorf("model calls = %d, want 2", len(got))
+	}
+
+	var turns []event.Event
+	processtest.WaitFor(t, "a turn event per model call", func() bool {
+		turns = published.Received()
+		return len(turns) >= 2
+	})
+	requestID := requestIDOf(t, st.res.Header)
+	for i, want := range []struct {
+		tools     []string
+		citations []chat.Citation
+		text      string
+	}{
+		{[]string{"search"}, []chat.Citation{}, ""},
+		{[]string{}, cited.Citations, "The harbor is north [h1], not [h99]."},
+	} {
+		e := turns[i]
+		wantExtensions := map[string]string{"layer": "mikoshi", "correlationid": requestID}
+		if e.Type != chat.ChatTurnCommitted.Type() || e.Subject != c.shelf || e.Source != "mikoshi" || !maps.Equal(e.Extensions, wantExtensions) {
+			t.Errorf("turn event %d = %s about %s from %s with %v, want %s about the context, extensions %v",
+				i, e.Type, e.Subject, e.Source, e.Extensions, chat.ChatTurnCommitted.Type(), wantExtensions)
+		}
+		var got chat.TurnCommittedData
+		if err := json.Unmarshal(e.Data, &got); err != nil {
+			t.Fatalf("turn event %d data %s: %v", i, e.Data, err)
+		}
+		if got.SessionID != session.ID || got.Model != "served" || got.TookMS < 0 ||
+			got.Usage != (chat.Usage{InputTokens: 10, OutputTokens: 5, TotalTokens: 15}) ||
+			!reflect.DeepEqual(got.ToolCalls, want.tools) || !reflect.DeepEqual(got.Citations, want.citations) ||
+			got.Text != want.text || got.Truncated {
+			t.Errorf("turn event %d data = %s, want model call %d's account with its turn_committed citations", i, e.Data, i+1)
+		}
+	}
+	if len(turns) != 2 {
+		t.Errorf("turn events = %d, want one per model call", len(turns))
 	}
 
 	read := webtest.Decode[chat.Transcript](t, s.Client().Get(t, sessionsOf(c.shelf)+"/"+session.ID), http.StatusOK)

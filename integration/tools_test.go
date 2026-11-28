@@ -15,10 +15,11 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
+	"github.com/JaimeStill/capstone-mikoshi/integration"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
-var chatPolicy = chat.Options{ReadTextCap: 4096, Reads: web.Limits{DefaultSize: 20, MaxSize: 100}}
+var chatPolicy = chat.Options{ReadTextCap: 4096, EventTextCap: 4096, Reads: web.Limits{DefaultSize: 20, MaxSize: 100}}
 
 type toolsFixture struct {
 	searchFixture
@@ -30,7 +31,7 @@ func newToolsFixture(t *testing.T) toolsFixture {
 	t.Helper()
 	f := newSearchFixture(t, nil)
 	c := seedCorpus(t, f)
-	s := chat.New(f.sql, f.contexts, f.items, f.search, chatPolicy)
+	s := chat.New(f.sql, f.contexts, f.items, f.search, integration.Recorder(t), chatPolicy)
 	if err := f.sql.Verify(t.Context()); err != nil {
 		t.Fatalf("verify the statements: %v", err)
 	}

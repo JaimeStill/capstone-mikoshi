@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-messaging/outbox"
+	msgpg "github.com/standards-lab/go-messaging/postgres"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
@@ -22,6 +24,7 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
+	"github.com/JaimeStill/capstone-mikoshi/internal/outboxtest"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
@@ -40,7 +43,7 @@ var _ agent.Store = (*chat.Service)(nil)
 
 var stamp = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
-var policy = chat.Options{ReadTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
+var policy = chat.Options{ReadTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
 
 func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
 	t.Helper()
@@ -54,8 +57,19 @@ func serviceWith(t *testing.T, opts chat.Options, responses ...sqltest.Response)
 	tree := contexts.New(db, items.FilterFields(db), nil)
 	scope := items.New(db, nil, tree, nil)
 	finder := search.New(db, scope, nil, slog.New(slog.DiscardHandler), search.Options{RRFK: 60, Candidates: 10, DefaultSize: 2, MaxSize: 3})
-	return chat.New(db, tree, scope, finder, opts), rec
+	return chat.New(db, tree, scope, finder, recorder(t), opts), rec
 }
+
+func recorder(t *testing.T) *chat.Recorder {
+	t.Helper()
+	ob, err := outbox.New(msgpg.Outbox())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outboxtest.Stamped(ob.Sink())
+}
+
+func eventWritten() sqltest.Response { return sqltest.Response{Affected: 1} }
 
 var sessionColumns = []string{"id", "context_id", "saved", "created_at", "active_at"}
 
@@ -251,7 +265,7 @@ func TestService_SaveOfAnUnknownSessionIsErrSessionNotFound(t *testing.T) {
 }
 
 func TestService_AppendTouchesTheSessionThenInsertsTheTurnsItemsInOneTransaction(t *testing.T) {
-	s, rec := service(t, affected(1), affected(1))
+	s, rec := service(t, sessionRows(sessionID), affected(1), turnRows(), eventWritten())
 	turn := agent.Turn{
 		Input:       []protocol.Item{protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: "find it"}}}},
 		Output:      []protocol.Item{protocol.FunctionCall{CallID: "c1", Name: "search", Arguments: `{"query":"it"}`}},
@@ -260,7 +274,7 @@ func TestService_AppendTouchesTheSessionThenInsertsTheTurnsItemsInOneTransaction
 	if err := s.Append(t.Context(), sessionID, turn); err != nil {
 		t.Fatal(err)
 	}
-	sameOps(t, rec, begin, x, x, commit)
+	sameOps(t, rec, begin, q, x, q, x, commit)
 	calls := rec.Calls()
 	if touch := calls[1]; !strings.HasPrefix(touch.SQL, "UPDATE chat_session SET active_at") || touch.Args[0] != sessionID {
 		t.Errorf("touch = %+v, want the session's activity moved first", touch)
@@ -279,11 +293,12 @@ func TestService_AppendTouchesTheSessionThenInsertsTheTurnsItemsInOneTransaction
 }
 
 func TestService_AppendToAnUnknownSessionIsErrSessionNotFoundAndWritesNothing(t *testing.T) {
-	s, rec := service(t, affected(0))
+	s, rec := service(t, sessionRows(), sessionRows())
 	if err := s.Append(t.Context(), sessionID, agent.Turn{}); !errors.Is(err, chat.ErrSessionNotFound) {
 		t.Errorf("Append = %v, want ErrSessionNotFound", err)
 	}
-	sameOps(t, rec, begin, x, rollback)
+	sameOps(t, rec, begin, q, q, rollback)
+	outboxtest.NoneCommitted(t, rec)
 }
 
 func TestService_ItemsConcatenatesTheTurnsInOrder(t *testing.T) {

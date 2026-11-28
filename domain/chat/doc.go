@@ -46,6 +46,17 @@
 // turn, in one transaction; a model call its context stopped appends
 // none.
 //
+// Each append emits one event, [ChatTurnCommitted],
+// mikoshi.chat.turn.committed, through the [Recorder] the composition
+// root injects, in the transaction that writes the turn, so a model call
+// that is cancelled or fails emits none, and an answer that fails after
+// some of its calls has emitted theirs. Its subject is the session's
+// context's id, and its data, [TurnCommittedData], the session's id, the
+// call's duration in milliseconds, its token [Usage], the model that
+// answered, the names of the tools it called, its citations, and its
+// answer text, cut to the policy's EventTextCap bytes with a flag that
+// says so. Each carries the request's correlation id.
+//
 // The route answers 200 with a server-sent event stream, each event's
 // name its type and its data one JSON object, in this order:
 //
@@ -82,9 +93,9 @@
 // The package's API:
 //
 //   - [Service], built by [New] over the contexts, items, and search
-//     services under [Options]: the layer's operations, one per endpoint,
-//     the agent.Store's Items and Append, [Service.Tools], and
-//     [Service.Begin].
+//     services and a [Recorder] under [Options]: the layer's operations,
+//     one per endpoint, the agent.Store's Items and Append,
+//     [Service.Tools], and [Service.Begin].
 //   - [Answer], from [Service.Begin]: one answer to a message, its
 //     [Answer.Run] and [Answer.Release].
 //   - [SendMessage]: the message route's input.
@@ -97,6 +108,9 @@
 //     and ReasonInternal.
 //   - [Handles]: the handles in a session's items, each with its
 //     occurrences.
+//   - [ChatTurnCommitted]: the event each append emits, with its data,
+//     [TurnCommittedData], and its [Usage].
+//   - [Recorder]: the recorder the layer emits its events through.
 //   - [Routes]: the route group the composition root mounts.
 //   - [Session], [Turn], and [Transcript]: the read shapes, a session, one
 //     of its turns, and a session with its turns.

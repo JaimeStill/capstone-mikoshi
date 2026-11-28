@@ -29,7 +29,7 @@ type store struct {
 	sessions    query.Projection[Session]
 	create      query.Returning[Session]
 	markSaved   query.Statement
-	touch       query.Statement
+	touch       query.Returning[Session]
 	appendTurn  query.Statement
 	turnRows    query.Rows[Turn]
 	reclaimIdle query.Statement
@@ -60,7 +60,7 @@ func newStore(db *data.Database) *store {
 		sessions:    stmts.Statement("sessions").Project(scan),
 		create:      stmts.Statement("create").Returning(scan),
 		markSaved:   stmts.Statement("mark_saved"),
-		touch:       stmts.Statement("touch_session"),
+		touch:       stmts.Statement("touch_session").Returning(scan),
 		appendTurn:  stmts.Statement("append_turn"),
 		turnRows:    stmts.Statement("turns").Scan(query.Scanner[Turn]()),
 		reclaimIdle: stmts.Statement("reclaim_idle"),
@@ -149,32 +149,38 @@ func (s *store) items(ctx context.Context, id string) (Items, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		turns, err := s.turnRows.All(ctx, tx, query.Args{"session_id": id})
-		if err != nil {
-			return nil, err
-		}
-		var out Items
-		for _, t := range turns {
-			out = append(out, t.Items...)
-		}
-		return out, nil
+		return s.itemsIn(ctx, tx, id)
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
-func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn) error {
+func (s *store) itemsIn(ctx context.Context, tx *sqlate.Tx, id string) (Items, error) {
+	turns, err := s.turnRows.All(ctx, tx, query.Args{"session_id": id})
+	if err != nil {
+		return nil, err
+	}
+	var out Items
+	for _, t := range turns {
+		out = append(out, t.Items...)
+	}
+	return out, nil
+}
+
+func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn) (Session, error) {
 	raw, err := json.Marshal(Items(turn.Items()))
 	if err != nil {
-		return err
+		return Session{}, err
 	}
-	n, err := s.touch.Exec(ctx, tx, query.Args{"id": id})
+	touched, _, err := s.touch.One(ctx, tx, query.Args{"id": id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Session{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+	}
 	if err != nil {
-		return err
+		return Session{}, err
 	}
-	if n == 0 {
-		return fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+	if _, err := s.appendTurn.Exec(ctx, tx, query.Args{"session_id": id, "items": string(raw)}); err != nil {
+		return Session{}, err
 	}
-	_, err = s.appendTurn.Exec(ctx, tx, query.Args{"session_id": id, "items": string(raw)})
-	return err
+	return touched, nil
 }
 
 func (s *store) reclaim(ctx context.Context, age time.Duration, budget int) (int64, error) {

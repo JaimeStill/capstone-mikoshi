@@ -10,6 +10,7 @@ import (
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 
@@ -21,8 +22,10 @@ import (
 )
 
 // Options is the policy the service is built with: ReadTextCap, the most
-// bytes of chunk text one call of the read tool returns, and Reads, the
-// default and most items one call of the list tool returns; and the agent
+// bytes of chunk text one call of the read tool returns; EventTextCap, the
+// most bytes of answer text one turn's ChatTurnCommitted carries; and
+// Reads, the default and most items one call of the list tool returns;
+// and the agent
 // a message is answered through: Agent, go-ai's client of the agent
 // endpoint, nil when none is configured, so [Service.Begin] refuses every
 // message with ErrNoAgent; Model, the model it calls; Instructions, the
@@ -31,6 +34,7 @@ import (
 // renewal.
 type Options struct {
 	ReadTextCap  int
+	EventTextCap int
 	Reads        web.Limits
 	Agent        *ai.Client
 	Model        string
@@ -49,17 +53,20 @@ type Service struct {
 	tree   *contexts.Service
 	scope  *items.Service
 	finder *search.Service
+	events *Recorder
 	policy Options
 }
 
 // New constructs the service over the database the domains share, the
-// contexts service it reads a session's context through, and the items
-// and search services the tools read a context through, under its policy.
-// It panics on a nil items or search service, a ReadTextCap below 1,
-// Reads with a DefaultSize below 1 or a MaxSize below it, or, with an
-// Agent, an empty Model, a MaxCalls below 1, or a Lease not positive.
+// contexts service it reads a session's context through, the items and
+// search services the tools read a context through, and events, the
+// recorder its appends emit their events through, under its policy. It
+// panics on a nil items or search service, a ReadTextCap or an
+// EventTextCap below 1, Reads with a DefaultSize below 1 or a MaxSize
+// below it, or, with an Agent, an empty Model, a MaxCalls below 1, or a
+// Lease not positive.
 // Construction compiles and binds the statements and performs no I/O.
-func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, policy Options) *Service {
+func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, policy Options) *Service {
 	switch {
 	case scope == nil:
 		panic("chat: New requires an items service")
@@ -67,6 +74,8 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 		panic("chat: New requires a search service")
 	case policy.ReadTextCap < 1:
 		panic("chat: New requires a positive ReadTextCap")
+	case policy.EventTextCap < 1:
+		panic("chat: New requires a positive EventTextCap")
 	case policy.Reads.DefaultSize < 1 || policy.Reads.MaxSize < policy.Reads.DefaultSize:
 		panic("chat: New requires Reads with a positive DefaultSize and a MaxSize at least it")
 	case policy.Agent != nil && policy.Model == "":
@@ -76,7 +85,7 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 	case policy.Agent != nil && policy.Lease <= 0:
 		panic("chat: New requires a positive Lease with an Agent")
 	}
-	return &Service{store: newStore(db), tree: tree, scope: scope, finder: finder, policy: policy}
+	return &Service{store: newStore(db), tree: tree, scope: scope, finder: finder, events: events, policy: policy}
 }
 
 // Create creates a session under the context with the given id, with an
@@ -166,18 +175,36 @@ func (s *Service) Items(ctx context.Context, session string) ([]protocol.Item, e
 
 // Append adds turn to the end of the session with the given id, its items
 // in the order agent.Turn.Items gives them, numbered one past the
-// session's last turn, and moves the session's last activity to now, in
-// one transaction that locks the session's row, so appends to one session
-// commit one after another: the agent.Store write. A malformed id is
-// ErrValidation, and an unknown session ErrSessionNotFound.
+// session's last turn, moves the session's last activity to now, and
+// emits the turn's ChatTurnCommitted, its citations resolved over the
+// session's items read after the turn, in one transaction that locks the
+// session's row, so appends to one session commit one after another: the
+// agent.Store write. A malformed id is ErrValidation, and an unknown
+// session ErrSessionNotFound.
 func (s *Service) Append(ctx context.Context, session string, turn agent.Turn) error {
 	if _, err := uuid.Parse(session); err != nil {
 		return fmt.Errorf("%w: session id must be a UUID", ErrValidation)
 	}
-	_, err := s.store.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
-		return struct{}{}, s.store.appendIn(ctx, tx, session, turn)
-	}, nil)
+	_, err := s.commit(ctx, session, turn, func(ctx context.Context, tx *sqlate.Tx) ([]protocol.Item, error) {
+		return s.store.itemsIn(ctx, tx, session)
+	})
 	return err
+}
+
+func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, after func(context.Context, *sqlate.Tx) ([]protocol.Item, error)) ([]Citation, error) {
+	return s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) ([]Citation, error) {
+		touched, err := s.store.appendIn(ctx, tx, session, turn)
+		if err != nil {
+			return nil, err
+		}
+		items, err := after(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		citations := cite(turn, items)
+		raiseCommitted(ctx, q, touched.ContextID, session, turn, citations, s.policy.EventTextCap)
+		return citations, nil
+	}), nil)
 }
 
 // Reclaimer returns the sessions' reclaimer over the service's store,
