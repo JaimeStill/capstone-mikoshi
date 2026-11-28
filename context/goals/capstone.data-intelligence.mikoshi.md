@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
-- **Task:** context-tools
-- **Branch:** context-tools
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -18,7 +18,7 @@
 10. [x] sse-writer
 11. [x] go-ai-sse
 12. [x] hybrid-search
-13. [ ] context-tools
+13. [x] context-tools
 14. [ ] pgvector-types
 15. [ ] ingest
 16. [ ] space-switch
@@ -144,10 +144,6 @@ Mikoshi writes the loop under an `sdk/` boundary, shaped to graduate into go-ai.
 Two-way. The branches revert, and the migration has its down. The new event type enters the root's
 events note, which `event-relay` and `signal-flow` will read, so renaming it later means editing
 that note too.
-
-## Progress
-
-slices 7/7 committed · standards ✓ · spec ✓ (round 1: 2 gaps, closed in 114c353) · editor ✓
 
 ## Decisions
 
