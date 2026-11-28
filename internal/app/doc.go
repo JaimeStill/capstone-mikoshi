@@ -153,13 +153,16 @@
 // /api/items, each read with the read limits allowing a cursor; and
 // search, hybrid search over the chunks of a context's items, built over
 // the sql node, the items node, the embedder node, the logger, and the
-// policy of the configuration's search block. The embedder node is
-// search's Embedder over the embedding node and the embedding block's
-// model, nil when the embedding node is. The items layer's reference
-// group and the search layer's group mount at /api/contexts beside the
-// contexts layer's group, their routes under /api/contexts/{id}/items and
-// /api/contexts/{id}/search, the covered items' read with the same read
-// limits. go-web-sdk's draft-16 upload handler mounts at /api/uploads, on
+// policy of the configuration's search block; and chat, the chat
+// sessions of a context and the agent loop's session store, built over
+// the sql node and the contexts node. The embedder node is search's
+// Embedder over the embedding node and the embedding block's model, nil
+// when the embedding node is. The items layer's reference group, the
+// search layer's group, and the chat layer's group mount at /api/contexts
+// beside the contexts layer's group, their routes under
+// /api/contexts/{id}/items, /api/contexts/{id}/search, and
+// /api/contexts/{id}/sessions, the covered items' and the sessions' reads
+// with the same read limits. go-web-sdk's draft-16 upload handler mounts at /api/uploads, on
 // the client's origin and so with no
 // CORS, over the uploads service, with the lifetime and max-append-size of
 // the configuration's uploads block, the max-append-size as the limit of
@@ -203,8 +206,10 @@
 // object, and the content's source occurrences, sources, chunks, and
 // embeddings that nothing else names; outbox_messages, go-messaging's
 // outbox retention, which removes the published outbox rows past the
-// block's age; and inbox_messages, its inbox retention, which removes the
-// handled inbox rows past the block's age.
+// block's age; inbox_messages, its inbox retention, which removes the
+// handled inbox rows past the block's age; and sessions, the chat layer's
+// Reclaimer, which removes a chat session idle past the block's age,
+// neither saved nor under a live lease, and its turns.
 //
 // The request edge's readiness is a fresh node, so each Build's starts
 // unbound, ready for the Coordinator that Build's System is handed to. The

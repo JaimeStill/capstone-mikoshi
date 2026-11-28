@@ -81,12 +81,15 @@ run = "go vet -tags integration ./..."
 
 [tasks.serve]
 depends = ["client:build"]
-description = "Run the service locally, giving it AI_GATEWAY_TOKEN as MIKOSHI_EMBEDDING_TOKEN when that is unset"
+description = "Run the service locally, giving it AI_GATEWAY_TOKEN as MIKOSHI_EMBEDDING_TOKEN and MIKOSHI_AGENT_TOKEN, each when it is unset"
 secrets = ["AI_GATEWAY_TOKEN"]
 run = '''
 set -e
 if [ -z "${MIKOSHI_EMBEDDING_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
   export MIKOSHI_EMBEDDING_TOKEN="$AI_GATEWAY_TOKEN"
+fi
+if [ -z "${MIKOSHI_AGENT_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
+  export MIKOSHI_AGENT_TOKEN="$AI_GATEWAY_TOKEN"
 fi
 exec go run ./cmd/server
 '''
@@ -98,12 +101,15 @@ run = "go test -race ./..."
 
 [tasks.integration]
 depends = ["client:build"]
-description = "Start the isolated integration stack (PostgreSQL on tmpfs, on POSTGRES_PORT, default 5441, the SeaweedFS S3 gateway on tmpfs, on SEAWEEDFS_PORT, default 8337, and NATS with JetStream on tmpfs, on NATS_PORT, default 4229), run the integration tier against the built service as a subprocess, each test on its own throwaway database on the server MIKOSHI_INTEGRATION_DSN names, against the gateway MIKOSHI_INTEGRATION_STORAGE names, and on the NATS server MIKOSHI_INTEGRATION_NATS names, run the live embedding test against the endpoint MIKOSHI_INTEGRATION_EMBEDDING names when it is set, giving AI_GATEWAY_TOKEN to the suite as MIKOSHI_EMBEDDING_TOKEN when that is unset, print the stack's logs on a failure, and tear the stack down"
+description = "Start the isolated integration stack (PostgreSQL on tmpfs, on POSTGRES_PORT, default 5441, the SeaweedFS S3 gateway on tmpfs, on SEAWEEDFS_PORT, default 8337, and NATS with JetStream on tmpfs, on NATS_PORT, default 4229), run the integration tier against the built service as a subprocess, each test on its own throwaway database on the server MIKOSHI_INTEGRATION_DSN names, against the gateway MIKOSHI_INTEGRATION_STORAGE names, and on the NATS server MIKOSHI_INTEGRATION_NATS names, run the live embedding test against the endpoint MIKOSHI_INTEGRATION_EMBEDDING names when it is set, giving AI_GATEWAY_TOKEN to the suite as MIKOSHI_EMBEDDING_TOKEN and MIKOSHI_AGENT_TOKEN, each when it is unset, print the stack's logs on a failure, and tear the stack down"
 secrets = ["AI_GATEWAY_TOKEN"]
 run = '''
 set -e
 if [ -z "${MIKOSHI_EMBEDDING_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
   export MIKOSHI_EMBEDDING_TOKEN="$AI_GATEWAY_TOKEN"
+fi
+if [ -z "${MIKOSHI_AGENT_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
+  export MIKOSHI_AGENT_TOKEN="$AI_GATEWAY_TOKEN"
 fi
 export COMPOSE_PROJECT_NAME=mikoshi-integration COMPOSE_PROFILES=integration
 trap 'rc=$?; [ $rc -eq 0 ] || docker compose logs; docker compose down; exit $rc' EXIT
@@ -145,13 +151,16 @@ depends = ["client:build"]
 run = "mise -C web run check"
 
 [tasks.dev]
-description = "Run the dev loop: vite build --watch in web beside air, which rebuilds and restarts the server on each Go, JS, and CSS change (.air.toml), giving the server AI_GATEWAY_TOKEN as MIKOSHI_EMBEDDING_TOKEN when that is unset"
+description = "Run the dev loop: vite build --watch in web beside air, which rebuilds and restarts the server on each Go, JS, and CSS change (.air.toml), giving the server AI_GATEWAY_TOKEN as MIKOSHI_EMBEDDING_TOKEN and MIKOSHI_AGENT_TOKEN, each when it is unset"
 depends = ["client:build"]
 secrets = ["AI_GATEWAY_TOKEN"]
 run = """
 set -e
 if [ -z "${MIKOSHI_EMBEDDING_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
   export MIKOSHI_EMBEDDING_TOKEN="$AI_GATEWAY_TOKEN"
+fi
+if [ -z "${MIKOSHI_AGENT_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
+  export MIKOSHI_AGENT_TOKEN="$AI_GATEWAY_TOKEN"
 fi
 trap 'kill 0' EXIT INT TERM
 (mise -C web exec -- pnpm exec vite build --watch) &

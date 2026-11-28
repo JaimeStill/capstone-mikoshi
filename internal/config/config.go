@@ -18,11 +18,11 @@ const envPrefix = "mikoshi"
 // Config is the service's root configuration: the library capability blocks
 // (the database, the object store, the messaging runtime, and its NATS
 // broker among them) plus the service-owned read, upload, sweep, and search
-// policies and the embedding endpoint. It embeds the lifecycle
-// Coordinator's configuration by value and untagged, so its
-// shutdown_timeout is a top-level key and ShutdownTimeout a promoted field;
-// Config.Config is that lifecycle block, the one the composition root hands
-// the Coordinator.
+// policies, the embedding endpoint, and the agent the chat answers
+// through. It embeds the lifecycle Coordinator's configuration by value
+// and untagged, so its shutdown_timeout is a top-level key and
+// ShutdownTimeout a promoted field; Config.Config is that lifecycle block,
+// the one the composition root hands the Coordinator.
 type Config struct {
 	lifecycle.Config
 
@@ -37,6 +37,7 @@ type Config struct {
 	Sweep     SweepConfig      `json:"sweep"`
 	Search    SearchConfig     `json:"search"`
 	Embedding EmbeddingConfig  `json:"embedding"`
+	Agent     AgentConfig      `json:"agent"`
 }
 
 // Merge overlays src's set fields onto the receiver, delegating each block
@@ -57,6 +58,7 @@ func (c *Config) Merge(src *Config) {
 	c.Sweep.Merge(&src.Sweep)
 	c.Search.Merge(&src.Search)
 	c.Embedding.Merge(&src.Embedding)
+	c.Agent.Merge(&src.Agent)
 }
 
 // Finalize finalizes each block under the same prefix, the lifecycle block
@@ -105,6 +107,9 @@ func (c *Config) Finalize(envPrefix string) error {
 	}
 	if err := c.Embedding.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("embedding: %w", err)
+	}
+	if err := c.Agent.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("agent: %w", err)
 	}
 	return nil
 }

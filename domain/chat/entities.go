@@ -1,0 +1,271 @@
+package chat
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/standards-lab/go-ai/protocol"
+)
+
+// Session is one chat session as the read presents it: its id, the
+// context it belongs to, whether it is saved, so expiry passes it over,
+// when it was created, and when it was last active, which a committed
+// model call moves. The json tags are the scan contract: the read's
+// columns carry the same names.
+type Session struct {
+	ID        string    `json:"id"`
+	ContextID string    `json:"context_id"`
+	Saved     bool      `json:"saved"`
+	CreatedAt time.Time `json:"created_at"`
+	ActiveAt  time.Time `json:"active_at"`
+}
+
+// Turn is one committed model call of a session: its place in the
+// session, from 1, its items in session order, and when it was committed.
+// The json tags are the scan contract.
+type Turn struct {
+	Seq       int64     `json:"seq"`
+	Items     Items     `json:"items"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Transcript is a session with its turns, oldest first, as the read of
+// one session presents it.
+type Transcript struct {
+	Session
+	Turns []Turn `json:"turns"`
+}
+
+// Items is a list of go-ai protocol items, encoded as a JSON array in the
+// shape of Open Responses' items: each an object whose type member names
+// it, message, function_call, function_call_output, or reasoning, and each
+// content part an object whose type member names it, input_text,
+// input_image, go-ai:input_audio, output_text, refusal, or
+// reasoning_text. It is how a turn's items are stored and how the read
+// presents them. Its zero value, nil, encodes as an empty array.
+type Items []protocol.Item
+
+type wireItem struct {
+	Type             string          `json:"type"`
+	ID               string          `json:"id,omitempty"`
+	Status           protocol.Status `json:"status,omitempty"`
+	Role             protocol.Role   `json:"role,omitempty"`
+	Content          []wirePart      `json:"content,omitempty"`
+	CallID           string          `json:"call_id,omitempty"`
+	Name             string          `json:"name,omitempty"`
+	Arguments        string          `json:"arguments,omitempty"`
+	Output           json.RawMessage `json:"output,omitempty"`
+	Summary          []wirePart      `json:"summary,omitempty"`
+	EncryptedContent string          `json:"encrypted_content,omitempty"`
+}
+
+type wirePart struct {
+	Type     string               `json:"type"`
+	Text     string               `json:"text,omitempty"`
+	ImageURL string               `json:"image_url,omitempty"`
+	Detail   protocol.ImageDetail `json:"detail,omitempty"`
+	Data     []byte               `json:"data,omitempty"`
+	Format   protocol.AudioFormat `json:"format,omitempty"`
+	Refusal  string               `json:"refusal,omitempty"`
+}
+
+const (
+	typeMessage            = "message"
+	typeFunctionCall       = "function_call"
+	typeFunctionCallOutput = "function_call_output"
+	typeReasoning          = "reasoning"
+	partInputText          = "input_text"
+	partInputImage         = "input_image"
+	partInputAudio         = "go-ai:input_audio"
+	partOutputText         = "output_text"
+	partRefusal            = "refusal"
+	partReasoningText      = "reasoning_text"
+	partSummaryText        = "summary_text"
+)
+
+// MarshalJSON encodes the items as a JSON array, an item of a type outside
+// go-ai's closed set an error.
+func (it Items) MarshalJSON() ([]byte, error) {
+	out := make([]wireItem, len(it))
+	for i, item := range it {
+		w, err := encodeItem(item)
+		if err != nil {
+			return nil, fmt.Errorf("chat: item %d: %w", i, err)
+		}
+		out[i] = w
+	}
+	return json.Marshal(out)
+}
+
+// UnmarshalJSON decodes a JSON array of items, an unknown item or part
+// type an error.
+func (it *Items) UnmarshalJSON(data []byte) error {
+	var in []wireItem
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	out := make(Items, len(in))
+	for i, w := range in {
+		item, err := decodeItem(w)
+		if err != nil {
+			return fmt.Errorf("chat: item %d: %w", i, err)
+		}
+		out[i] = item
+	}
+	*it = out
+	return nil
+}
+
+// Scan reads the items from their stored JSON array.
+func (it *Items) Scan(src any) error {
+	switch v := src.(type) {
+	case []byte:
+		return it.UnmarshalJSON(v)
+	case string:
+		return it.UnmarshalJSON([]byte(v))
+	}
+	return fmt.Errorf("chat: cannot scan %T into items", src)
+}
+
+func encodeItem(item protocol.Item) (wireItem, error) {
+	switch v := item.(type) {
+	case protocol.Message:
+		content, err := encodeParts(v.Content)
+		if err != nil {
+			return wireItem{}, err
+		}
+		return wireItem{Type: typeMessage, ID: v.ID, Status: v.Status, Role: v.Role, Content: content}, nil
+	case protocol.FunctionCall:
+		return wireItem{Type: typeFunctionCall, ID: v.ID, Status: v.Status, CallID: v.CallID, Name: v.Name, Arguments: v.Arguments}, nil
+	case protocol.FunctionCallOutput:
+		output, err := encodeOutput(v)
+		if err != nil {
+			return wireItem{}, err
+		}
+		return wireItem{Type: typeFunctionCallOutput, ID: v.ID, Status: v.Status, CallID: v.CallID, Output: output}, nil
+	case protocol.Reasoning:
+		w := wireItem{Type: typeReasoning, ID: v.ID, Status: v.Status, EncryptedContent: v.EncryptedContent}
+		for _, p := range v.Content {
+			w.Content = append(w.Content, wirePart{Type: partReasoningText, Text: p.Text})
+		}
+		for _, p := range v.Summary {
+			w.Summary = append(w.Summary, wirePart{Type: partSummaryText, Text: p.Text})
+		}
+		return w, nil
+	}
+	return wireItem{}, fmt.Errorf("unknown item %T", item)
+}
+
+func encodeOutput(o protocol.FunctionCallOutput) (json.RawMessage, error) {
+	if len(o.OutputParts) == 0 {
+		return json.Marshal(o.Output)
+	}
+	parts, err := encodeParts(o.OutputParts)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(parts)
+}
+
+func encodeParts(parts []protocol.ContentPart) ([]wirePart, error) {
+	out := make([]wirePart, len(parts))
+	for i, part := range parts {
+		switch v := part.(type) {
+		case protocol.InputText:
+			out[i] = wirePart{Type: partInputText, Text: v.Text}
+		case protocol.InputImage:
+			out[i] = wirePart{Type: partInputImage, ImageURL: v.ImageURL, Detail: v.Detail}
+		case protocol.InputAudio:
+			out[i] = wirePart{Type: partInputAudio, Data: v.Data, Format: v.Format}
+		case protocol.OutputText:
+			out[i] = wirePart{Type: partOutputText, Text: v.Text}
+		case protocol.Refusal:
+			out[i] = wirePart{Type: partRefusal, Refusal: v.Refusal}
+		case protocol.ReasoningText:
+			out[i] = wirePart{Type: partReasoningText, Text: v.Text}
+		default:
+			return nil, fmt.Errorf("content part %d: unknown part %T", i, part)
+		}
+	}
+	return out, nil
+}
+
+func decodeItem(w wireItem) (protocol.Item, error) {
+	switch w.Type {
+	case typeMessage:
+		content, err := decodeParts(w.Content)
+		if err != nil {
+			return nil, err
+		}
+		return protocol.Message{ID: w.ID, Status: w.Status, Role: w.Role, Content: content}, nil
+	case typeFunctionCall:
+		return protocol.FunctionCall{ID: w.ID, Status: w.Status, CallID: w.CallID, Name: w.Name, Arguments: w.Arguments}, nil
+	case typeFunctionCallOutput:
+		o := protocol.FunctionCallOutput{ID: w.ID, Status: w.Status, CallID: w.CallID}
+		if err := decodeOutput(w.Output, &o); err != nil {
+			return nil, err
+		}
+		return o, nil
+	case typeReasoning:
+		r := protocol.Reasoning{ID: w.ID, Status: w.Status, EncryptedContent: w.EncryptedContent}
+		for i, p := range w.Content {
+			if p.Type != partReasoningText {
+				return nil, fmt.Errorf("reasoning content part %d: type %q is not %s", i, p.Type, partReasoningText)
+			}
+			r.Content = append(r.Content, protocol.ReasoningText{Text: p.Text})
+		}
+		for i, p := range w.Summary {
+			if p.Type != partSummaryText {
+				return nil, fmt.Errorf("reasoning summary part %d: type %q is not %s", i, p.Type, partSummaryText)
+			}
+			r.Summary = append(r.Summary, protocol.SummaryText{Text: p.Text})
+		}
+		return r, nil
+	}
+	return nil, fmt.Errorf("unknown item type %q", w.Type)
+}
+
+func decodeOutput(raw json.RawMessage, o *protocol.FunctionCallOutput) error {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return nil
+	}
+	if raw[0] != '[' {
+		return json.Unmarshal(raw, &o.Output)
+	}
+	var parts []wirePart
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		return err
+	}
+	decoded, err := decodeParts(parts)
+	if err != nil {
+		return err
+	}
+	o.OutputParts = decoded
+	return nil
+}
+
+func decodeParts(parts []wirePart) ([]protocol.ContentPart, error) {
+	out := make([]protocol.ContentPart, len(parts))
+	for i, p := range parts {
+		switch p.Type {
+		case partInputText:
+			out[i] = protocol.InputText{Text: p.Text}
+		case partInputImage:
+			out[i] = protocol.InputImage{ImageURL: p.ImageURL, Detail: p.Detail}
+		case partInputAudio:
+			out[i] = protocol.InputAudio{Data: p.Data, Format: p.Format}
+		case partOutputText:
+			out[i] = protocol.OutputText{Text: p.Text}
+		case partRefusal:
+			out[i] = protocol.Refusal{Refusal: p.Refusal}
+		case partReasoningText:
+			out[i] = protocol.ReasoningText{Text: p.Text}
+		default:
+			return nil, fmt.Errorf("content part %d: unknown part type %q", i, p.Type)
+		}
+	}
+	return out, nil
+}

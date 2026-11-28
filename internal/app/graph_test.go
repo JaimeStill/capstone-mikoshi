@@ -192,7 +192,7 @@ func TestGraph_RelayIsAReactorAboveTheSchemaAndTheBroker(t *testing.T) {
 func TestGraph_SweeperRegistersEachReclaimer(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
 	sweeper := buildAsRun(t, a).Get(a.Nodes().Sweeper)
-	for _, name := range []string{"expired_uploads", "pending_blobs", "orphan_blobs", "outbox_messages", "inbox_messages"} {
+	for _, name := range []string{"expired_uploads", "pending_blobs", "orphan_blobs", "outbox_messages", "inbox_messages", "sessions"} {
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
@@ -428,7 +428,7 @@ func TestGraph_SchemaListsEveryRegisteredInventory(t *testing.T) {
 	for _, d := range sys.Get(a.Nodes().Schema).Statements().Domains {
 		got = append(got, d.Name)
 	}
-	if want := []string{"contexts", "data", "items", "search", "uploads"}; !slices.Equal(got, want) {
+	if want := []string{"chat", "contexts", "data", "items", "search", "uploads"}; !slices.Equal(got, want) {
 		t.Errorf("statements registry = %v, want %v", got, want)
 	}
 }

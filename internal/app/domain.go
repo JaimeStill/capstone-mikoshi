@@ -8,6 +8,7 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/upload"
 
+	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
@@ -26,6 +27,7 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Items = g.Define("items", n.newItems)
 	n.Embedder = g.Define("embedder", n.newEmbedder)
 	n.Search = g.Define("search", n.newSearch)
+	n.Chat = g.Define("chat", n.newChat)
 }
 
 func (n *Nodes) newContexts(s *graph.Scope) (*contexts.Service, error) {
@@ -51,6 +53,10 @@ func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
 		DefaultSize:   *cfg.DefaultSize,
 		MaxSize:       *cfg.MaxSize,
 	}), nil
+}
+
+func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
+	return chat.New(s.Use(n.SQL), s.Use(n.Contexts)), nil
 }
 
 type queryEmbedder struct {
@@ -86,6 +92,7 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	api.Mount(items.Routes(itemService, reads, transfer, logger))
 	api.Mount(items.ReferenceRoutes(itemService, reads, logger))
 	api.Mount(search.Routes(s.Use(n.Search), logger))
+	api.Mount(chat.Routes(s.Use(n.Chat), reads, logger))
 	api.Mount(upload.Handler{
 		Store:    s.Use(n.Uploads),
 		Transfer: transfer,

@@ -1,0 +1,164 @@
+package chat
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+	"uuid"
+
+	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/sqlate"
+	"github.com/standards-lab/sqlate/query"
+
+	"github.com/JaimeStill/capstone-mikoshi/data"
+	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
+)
+
+//go:embed statements/*.sql
+var files embed.FS
+
+type store struct {
+	db          *data.Database
+	stmts       *query.Statements
+	findRows    query.Rows[Session]
+	byID        query.Rows[Session]
+	sessions    query.Projection[Session]
+	create      query.Returning[Session]
+	markSaved   query.Statement
+	touch       query.Statement
+	appendTurn  query.Statement
+	turnRows    query.Rows[Turn]
+	reclaimIdle query.Statement
+}
+
+func newStore(db *data.Database) *store {
+	stmts := db.Catalog.MustCompile(files, "statements", db.Dialect())
+	scan := query.Scanner[Session]()
+	s := &store{
+		db:          db,
+		stmts:       stmts,
+		findRows:    stmts.Statement("find").Scan(scan),
+		byID:        stmts.Statement("find_by_id").Scan(scan),
+		sessions:    stmts.Statement("sessions").Project(scan),
+		create:      stmts.Statement("create").Returning(scan),
+		markSaved:   stmts.Statement("mark_saved"),
+		touch:       stmts.Statement("touch_session"),
+		appendTurn:  stmts.Statement("append_turn"),
+		turnRows:    stmts.Statement("turns").Scan(query.Scanner[Turn]()),
+		reclaimIdle: stmts.Statement("reclaim_idle"),
+	}
+	db.Register("chat", stmts, s)
+	return s
+}
+
+// Verify prepares every statement and the sessions projection's field
+// contract against the live schema over sess, making the store a
+// query.Verifier.
+func (s *store) Verify(ctx context.Context, sess sqlate.Session) error {
+	return query.Verify(ctx, sess, s.stmts, s.sessions)
+}
+
+func (s *store) insert(ctx context.Context, contextID string) (Session, error) {
+	args := query.Args{"id": uuid.NewV7().String(), "context_id": contextID}
+	created, _, err := s.create.One(ctx, s.db, args)
+	if errors.Is(err, sqlate.ErrForeignKeyViolation) {
+		return Session{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+	}
+	return created, err
+}
+
+func (s *store) page(ctx context.Context, contextID string, q web.Query) ([]Session, web.Paging, error) {
+	d := query.Directives{Sort: []query.Sort{{Field: "id", Descending: true}}}
+	base := query.Args{"context_id": contextID}
+	var (
+		c   query.Collection[Session]
+		err error
+	)
+	if q.Cursor != "" {
+		c, err = s.sessions.Continue(ctx, s.db, d, query.Cursor(q.Cursor), q.Size, base)
+	} else {
+		c, err = s.sessions.List(ctx, s.db, d, query.Page{Number: q.Page, Size: q.Size}, base)
+	}
+	if err != nil {
+		return nil, web.Paging{}, err
+	}
+	p := web.Paging{More: c.More, Next: string(c.Next)}
+	if c.Total != query.NoTotal {
+		p.Total = new(c.Total)
+	}
+	return c.Items, p, nil
+}
+
+func (s *store) transcript(ctx context.Context, contextID, id string) (Transcript, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (Transcript, error) {
+		session, err := s.findRows.One(ctx, tx, query.Args{"id": id, "context_id": contextID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return Transcript{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		}
+		if err != nil {
+			return Transcript{}, err
+		}
+		turns, err := s.turnRows.All(ctx, tx, query.Args{"session_id": id})
+		if err != nil {
+			return Transcript{}, err
+		}
+		if turns == nil {
+			turns = []Turn{}
+		}
+		return Transcript{Session: session, Turns: turns}, nil
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+}
+
+func (s *store) setSaved(ctx context.Context, contextID, id string, saved bool) error {
+	n, err := s.markSaved.Exec(ctx, s.db, query.Args{"id": id, "context_id": contextID, "saved": saved})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+	}
+	return nil
+}
+
+func (s *store) items(ctx context.Context, id string) (Items, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (Items, error) {
+		if _, err := s.byID.One(ctx, tx, query.Args{"id": id}); errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		} else if err != nil {
+			return nil, err
+		}
+		turns, err := s.turnRows.All(ctx, tx, query.Args{"session_id": id})
+		if err != nil {
+			return nil, err
+		}
+		var out Items
+		for _, t := range turns {
+			out = append(out, t.Items...)
+		}
+		return out, nil
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+}
+
+func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn) error {
+	raw, err := json.Marshal(Items(turn.Items()))
+	if err != nil {
+		return err
+	}
+	n, err := s.touch.Exec(ctx, tx, query.Args{"id": id})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+	}
+	_, err = s.appendTurn.Exec(ctx, tx, query.Args{"session_id": id, "items": string(raw)})
+	return err
+}
+
+func (s *store) reclaim(ctx context.Context, age time.Duration, budget int) (int64, error) {
+	return s.reclaimIdle.Exec(ctx, s.db, query.Args{"age": age, "budget": budget})
+}

@@ -19,5 +19,8 @@
   "embedding": {
     "base_url": "http://gb10-2:3000/embedding/v1",
     "model": "embedding"
+  },
+  "agent": {
+    "base_url": "http://gb10-2:3000/agent/v1"
   }
 }

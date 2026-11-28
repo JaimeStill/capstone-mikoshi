@@ -1,0 +1,159 @@
+package chat
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+	"uuid"
+
+	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/sqlate"
+
+	"github.com/JaimeStill/capstone-mikoshi/data"
+	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
+)
+
+// Service is the chat domain service: the layer's public API, the
+// sessions' create, reads, and save and unsave, and the session store the
+// agent loop reads a session's items from and appends its turns to, every
+// operation delegated to the store. It is an agent.Store.
+type Service struct {
+	store *store
+	tree  *contexts.Service
+}
+
+// New constructs the service over the database the domains share and the
+// contexts service it reads a session's context through. Construction
+// compiles and binds the statements and performs no I/O.
+func New(db *data.Database, tree *contexts.Service) *Service {
+	return &Service{store: newStore(db), tree: tree}
+}
+
+// Create creates a session under the context with the given id, with an
+// id the service mints, unsaved and with no turns, and returns it as the
+// read presents it. A malformed id is ErrValidation and an unknown
+// context ErrContextNotFound.
+func (s *Service) Create(ctx context.Context, contextID string) (Session, error) {
+	if _, err := uuid.Parse(contextID); err != nil {
+		return Session{}, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
+	}
+	return s.store.insert(ctx, contextID)
+}
+
+// Sessions returns one page of the sessions of the context with the given
+// id, newest first, and the read's paging, honoring the parsed query's
+// page or cursor and size. The read takes no sort or filter, and a request
+// naming one is ErrValidation, as is a malformed id. An unknown context is
+// ErrContextNotFound. A cursor that did not come from this read unwraps
+// to query.ErrDirectives.
+func (s *Service) Sessions(ctx context.Context, contextID string, q web.Query) ([]Session, web.Paging, error) {
+	if _, err := uuid.Parse(contextID); err != nil {
+		return nil, web.Paging{}, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
+	}
+	if len(q.Sort) > 0 || len(q.Filters) > 0 {
+		return nil, web.Paging{}, fmt.Errorf("%w: sessions are read newest first and take no sort or filter", ErrValidation)
+	}
+	if _, err := s.tree.Find(ctx, contextID); errors.Is(err, sql.ErrNoRows) {
+		return nil, web.Paging{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+	} else if err != nil {
+		return nil, web.Paging{}, err
+	}
+	return s.store.page(ctx, contextID, q)
+}
+
+// Find returns the session with the given id, within the context with the
+// given id, with its turns, oldest first, read in one transaction. A
+// malformed id is ErrValidation, and a session that does not exist, or
+// belongs to another context, ErrSessionNotFound.
+func (s *Service) Find(ctx context.Context, contextID, id string) (Transcript, error) {
+	if err := ids(contextID, id); err != nil {
+		return Transcript{}, err
+	}
+	return s.store.transcript(ctx, contextID, id)
+}
+
+// Save marks the session with the given id, within the context with the
+// given id, saved, so expiry passes it over; saving a saved session
+// changes nothing. A malformed id is ErrValidation, and a session that
+// does not exist, or belongs to another context, ErrSessionNotFound.
+func (s *Service) Save(ctx context.Context, contextID, id string) error {
+	if err := ids(contextID, id); err != nil {
+		return err
+	}
+	return s.store.setSaved(ctx, contextID, id, true)
+}
+
+// Unsave marks the session with the given id, within the context with the
+// given id, unsaved, so expiry reclaims it once it is idle; unsaving an
+// unsaved session changes nothing. Its refusals are [Service.Save]'s.
+func (s *Service) Unsave(ctx context.Context, contextID, id string) error {
+	if err := ids(contextID, id); err != nil {
+		return err
+	}
+	return s.store.setSaved(ctx, contextID, id, false)
+}
+
+func ids(contextID, id string) error {
+	if _, err := uuid.Parse(contextID); err != nil {
+		return fmt.Errorf("%w: context id must be a UUID", ErrValidation)
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return fmt.Errorf("%w: session id must be a UUID", ErrValidation)
+	}
+	return nil
+}
+
+// Items returns the items of the session with the given id, its turns'
+// items in the order they were appended, read in one transaction: the
+// agent.Store read. A malformed id is ErrValidation, and an unknown
+// session ErrSessionNotFound.
+func (s *Service) Items(ctx context.Context, session string) ([]protocol.Item, error) {
+	if _, err := uuid.Parse(session); err != nil {
+		return nil, fmt.Errorf("%w: session id must be a UUID", ErrValidation)
+	}
+	return s.store.items(ctx, session)
+}
+
+// Append adds turn to the end of the session with the given id, its items
+// in the order agent.Turn.Items gives them, numbered one past the
+// session's last turn, and moves the session's last activity to now, in
+// one transaction that locks the session's row, so appends to one session
+// commit one after another: the agent.Store write. A malformed id is
+// ErrValidation, and an unknown session ErrSessionNotFound.
+func (s *Service) Append(ctx context.Context, session string, turn agent.Turn) error {
+	if _, err := uuid.Parse(session); err != nil {
+		return fmt.Errorf("%w: session id must be a UUID", ErrValidation)
+	}
+	_, err := s.store.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
+		return struct{}{}, s.store.appendIn(ctx, tx, session, turn)
+	}, nil)
+	return err
+}
+
+// Reclaimer returns the sessions' reclaimer over the service's store,
+// which go-database's sweeper runs: it reclaims a session idle for more
+// than age.
+func (s *Service) Reclaimer(age time.Duration) *Reclaimer {
+	return &Reclaimer{store: s.store, age: age}
+}
+
+// Reclaimer is the sessions' reclaimer, a go-database sweep.Reclaimer,
+// which it satisfies structurally: each pass deletes the sessions idle
+// past its age, and by cascade their turns.
+type Reclaimer struct {
+	store *store
+	age   time.Duration
+}
+
+// Pass deletes at most budget sessions last active more than the age ago,
+// by the database's clock, the longest idle first, passing over a saved
+// session and one a lease that has not expired holds, and reports more
+// when it deleted budget of them, so a further pass may find more.
+func (r *Reclaimer) Pass(ctx context.Context, budget int) (more bool, err error) {
+	n, err := r.store.reclaim(ctx, r.age, budget)
+	return err == nil && n >= int64(budget), err
+}

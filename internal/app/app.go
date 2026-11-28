@@ -20,6 +20,7 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 
 	"github.com/JaimeStill/capstone-mikoshi/data"
+	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
@@ -77,13 +78,15 @@ type Nodes struct {
 	// uploads service, the resumable uploads in progress; the items
 	// service, the items and the blobs they name; the embedder, the
 	// search's query embedder over the embedding client, nil when none is
-	// configured; and the search service, hybrid search over the chunks of
-	// a context's items.
+	// configured; the search service, hybrid search over the chunks of a
+	// context's items; and the chat service, the chat sessions of a
+	// context and the agent loop's session store.
 	Contexts *graph.Node[*contexts.Service]
 	Uploads  *graph.Node[*uploads.Service]
 	Items    *graph.Node[*items.Service]
 	Embedder *graph.Node[search.Embedder]
 	Search   *graph.Node[*search.Service]
+	Chat     *graph.Node[*chat.Service]
 
 	// Reactors (reactors.go): the group each reactor joins with graph.In.
 	// A reactor is reached by no Use, so the group is one of [App.Roots],
