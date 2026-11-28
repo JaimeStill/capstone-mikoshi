@@ -153,8 +153,11 @@ a `MIKOSHI_EMBEDDING_<FIELD>` override, such as `MIKOSHI_EMBEDDING_BASE_URL`.
 | `timeout` | 30s | The most one embedding request may take |
 
 `config.json` leaves `base_url` empty, and `config.local.json` sets it to the development
-endpoint. The token is a secret: it is never in a committed file, but in the gitignored
-`secrets.json` or `MIKOSHI_EMBEDDING_TOKEN`, and never in a log or a startup error. Startup
+endpoint, Torii's embedding alias. The token is a secret: it is never in a plain committed file,
+but in the gitignored `secrets.json` or `MIKOSHI_EMBEDDING_TOKEN`, and never in a log or a
+startup error. `mise run serve`, `mise run dev`, and `mise run integration` set
+`MIKOSHI_EMBEDDING_TOKEN`, when it is unset, from fnox's `AI_GATEWAY_TOKEN`, Mikoshi's gateway
+key ([Secrets](secrets.md)). Startup
 refuses a `base_url` that is not an absolute `http` or `https` URL, a `base_url` with no
 `model`, and a timeout that is not positive. The endpoint joins no readiness check: a search
 reaches it only when it embeds a query.

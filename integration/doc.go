@@ -32,5 +32,7 @@
 // The harness is untagged, so the unit tier type-checks it on every pull
 // request; the suite files carry the integration tag and need the server
 // [DSNEnv] names, the gateway [StorageEnv] names, and the NATS server
-// [NATSEnv] names, the integration stack the integration task starts.
+// [NATSEnv] names, the integration stack the integration task starts. The
+// live embedding test also needs the endpoint [EmbeddingEnv] names, and
+// skips without it.
 package integration
