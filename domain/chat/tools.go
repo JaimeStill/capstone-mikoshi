@@ -26,6 +26,7 @@ const (
 	searchTool   = "search"
 	listTool     = "list"
 	readTool     = "read"
+	extractTool  = "extract"
 	handlePrefix = "h"
 )
 
@@ -77,22 +78,41 @@ const readParameters = `{
   "additionalProperties": false
 }`
 
+const extractDescription = `Extract structured data from items of this chat's context: the model reads the text of each item's chunks, in chunk order and in the order the items are given, up to a cap on the text in all, follows the instruction, and answers with one JSON object the schema describes, held to it exactly. The object is saved at once as an analysis item, application/json, under the name given, and the output is the new item's id and its JSON content; the output says when the text was cut at the cap. Write the schema in the strict subset: an object whose properties are all listed in required, with additionalProperties false at every level. Only ingested items have chunks; an item without them is refused.`
+
+const extractParameters = `{
+  "type": "object",
+  "properties": {
+    "name": {"type": "string", "description": "The name of the analysis item the extraction saves, such as dates.json."},
+    "instruction": {"type": "string", "description": "What to extract from the items' text."},
+    "schema": {"type": "object", "description": "The JSON Schema of the object the extraction answers with; its type is object."},
+    "item_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}, "description": "The ids of the items to read, as list or search returns them, in the order to read them."}
+  },
+  "required": ["name", "instruction", "schema", "item_ids"],
+  "additionalProperties": false
+}`
+
 // Tools returns the agent tools a session's agent calls, bound to the
-// context with the given id, the session's: search, the search service's
-// search of the context's covered items; list, a page of those items; and
-// read, one of those items' metadata and its chunk texts in chunk order,
-// at most the policy's ReadTextCap bytes of text. None needs approval.
-// Each refuses malformed or missing arguments, an argument the tool does
-// not take, and an item outside the context with an error, which the
-// agent loop sends the model as the call's output.
+// context with the given id and the session with the given id: search,
+// the search service's search of the context's covered items; list, a
+// page of those items; read, one of those items' metadata and its chunk
+// texts in chunk order, at most the policy's ReadTextCap bytes of text;
+// and extract, [Service.Extract] over those items, its origin naming the
+// session, which saves an analysis while it runs and outputs the new
+// item's id and its JSON content. None needs approval. Each refuses
+// malformed or missing arguments, an argument the tool does not take,
+// and an item outside the context with an error, which the agent loop
+// sends the model as the call's output; extract also refuses, saving
+// nothing, an item with no chunks and model output that is not a JSON
+// object.
 //
 // Each search hit and each read chunk in a tool's output carries a handle,
 // h followed by a number, numbered past the highest handle in prior, the
 // session's items, and counting up across the tools' calls, so a handle
 // is unique within the session. [Handles] resolves the handles in a
 // session's items to their occurrences.
-func (s *Service) Tools(contextID string, prior []protocol.Item) []agent.Tool {
-	b := &binding{service: s, contextID: contextID}
+func (s *Service) Tools(contextID, sessionID string, prior []protocol.Item) []agent.Tool {
+	b := &binding{service: s, contextID: contextID, sessionID: sessionID}
 	for h := range Handles(prior) {
 		if n, ok := handleNumber(h); ok && n > b.last.Load() {
 			b.last.Store(n)
@@ -102,6 +122,7 @@ func (s *Service) Tools(contextID string, prior []protocol.Item) []agent.Tool {
 		{Name: searchTool, Description: searchDescription, Parameters: jsontext.Value(searchParameters), Run: b.search},
 		{Name: listTool, Description: listDescription, Parameters: jsontext.Value(listParameters), Run: b.list},
 		{Name: readTool, Description: readDescription, Parameters: jsontext.Value(readParameters), Run: b.read},
+		{Name: extractTool, Description: extractDescription, Parameters: jsontext.Value(extractParameters), Run: b.extract},
 	}
 }
 
@@ -159,6 +180,7 @@ func handleNumber(h string) (int64, bool) {
 type binding struct {
 	service   *Service
 	contextID string
+	sessionID string
 	last      atomic.Int64
 }
 
@@ -366,28 +388,56 @@ func (b *binding) read(ctx context.Context, args jsontext.Value) (string, error)
 		return "", fmt.Errorf("read: %w", err)
 	}
 	limit := b.service.policy.ReadTextCap
-	budget := limit
-	out := readOutput{Item: item, Chunks: []chunkOutput{}}
-	for _, r := range rows {
-		text := r.Text
-		if len(text) > budget {
-			text = cut(text, budget)
-			out.Truncated = true
-		}
-		if text != "" || !out.Truncated {
-			out.Chunks = append(out.Chunks, chunkOutput{
-				Handle: b.handle(),
-				Source: r.Kind,
-				Chunk:  search.ChunkKey{SourceTextSHA256: r.SourceTextSHA256, Chunker: r.Chunker, Index: r.ChunkIndex},
-				Span:   search.Span{Start: r.SpanStart, End: r.SpanEnd},
-				Text:   text,
-			})
-		}
-		budget -= len(text)
-		if out.Truncated {
-			out.Note = fmt.Sprintf("the item's text is capped at %d bytes: %d of its %d chunks are shown, and the text stops at the cap", limit, len(out.Chunks), len(rows))
-			break
-		}
+	kept, _, truncated := capped(rows, limit)
+	out := readOutput{Item: item, Chunks: []chunkOutput{}, Truncated: truncated}
+	for _, r := range kept {
+		out.Chunks = append(out.Chunks, chunkOutput{
+			Handle: b.handle(),
+			Source: r.Kind,
+			Chunk:  search.ChunkKey{SourceTextSHA256: r.SourceTextSHA256, Chunker: r.Chunker, Index: r.ChunkIndex},
+			Span:   search.Span{Start: r.SpanStart, End: r.SpanEnd},
+			Text:   r.Text,
+		})
+	}
+	if truncated {
+		out.Note = fmt.Sprintf("the item's text is capped at %d bytes: %d of its %d chunks are shown, and the text stops at the cap", limit, len(out.Chunks), len(rows))
+	}
+	return encode(out)
+}
+
+type extractArgs struct {
+	Name        string         `json:"name"`
+	Instruction string         `json:"instruction"`
+	Schema      jsontext.Value `json:"schema"`
+	ItemIDs     []string       `json:"item_ids"`
+}
+
+type extractOutput struct {
+	ItemID    string         `json:"item_id"`
+	Content   jsontext.Value `json:"content"`
+	Truncated bool           `json:"truncated,omitzero"`
+	Note      string         `json:"note,omitempty"`
+}
+
+func (b *binding) extract(ctx context.Context, args jsontext.Value) (string, error) {
+	var a extractArgs
+	if err := decodeArgs(extractTool, args, &a); err != nil {
+		return "", err
+	}
+	got, err := b.service.Extract(ctx, Extract{
+		ContextID:   b.contextID,
+		SessionID:   b.sessionID,
+		Name:        a.Name,
+		Instruction: a.Instruction,
+		Schema:      a.Schema,
+		ItemIDs:     a.ItemIDs,
+	})
+	if err != nil {
+		return "", fmt.Errorf("extract: %w", err)
+	}
+	out := extractOutput{ItemID: got.Item.ID, Content: got.Content, Truncated: got.Truncated}
+	if got.Truncated {
+		out.Note = fmt.Sprintf("the items' text was capped at %d bytes: the model read the text up to the cap", b.service.policy.ExtractTextCap)
 	}
 	return encode(out)
 }

@@ -58,14 +58,15 @@ func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
 func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 	cfg := s.Use(n.Config)
 	return chat.New(s.Use(n.SQL), s.Use(n.Contexts), s.Use(n.Items), s.Use(n.Search), s.Use(n.Runtime).Recorder, chat.Options{
-		ReadTextCap:  *cfg.Agent.ReadTextCap,
-		EventTextCap: *cfg.Agent.EventTextCap,
-		Reads:        cfg.Reads.Limits(),
-		Agent:        s.Use(n.Agent),
-		Model:        cfg.Agent.Model,
-		Instructions: cfg.Agent.SystemPrompt,
-		MaxCalls:     *cfg.Agent.MaxCalls,
-		Lease:        cfg.Agent.Lease.Duration(),
+		ReadTextCap:    *cfg.Agent.ReadTextCap,
+		ExtractTextCap: *cfg.Agent.ExtractTextCap,
+		EventTextCap:   *cfg.Agent.EventTextCap,
+		Reads:          cfg.Reads.Limits(),
+		Agent:          s.Use(n.Agent),
+		Model:          cfg.Agent.Model,
+		Instructions:   cfg.Agent.SystemPrompt,
+		MaxCalls:       *cfg.Agent.MaxCalls,
+		Lease:          cfg.Agent.Lease.Duration(),
 	}), nil
 }
 

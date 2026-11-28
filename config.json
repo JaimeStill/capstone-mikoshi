@@ -94,6 +94,7 @@
     "max_calls": 8,
     "lease": "5m",
     "read_text_cap": 32768,
+    "extract_text_cap": 131072,
     "event_text_cap": 65536
   },
   "shutdown_timeout": "10s"

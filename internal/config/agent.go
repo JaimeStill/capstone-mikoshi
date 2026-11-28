@@ -12,13 +12,14 @@ import (
 )
 
 const (
-	defaultAgentModel        = "agent"
-	defaultAgentTimeout      = 2 * time.Minute
-	defaultAgentMaxCalls     = 8
-	defaultAgentLease        = 5 * time.Minute
-	defaultAgentReadTextCap  = 32 << 10
-	defaultAgentEventTextCap = 64 << 10
-	maxAgentEventTextCap     = 512 << 10
+	defaultAgentModel          = "agent"
+	defaultAgentTimeout        = 2 * time.Minute
+	defaultAgentMaxCalls       = 8
+	defaultAgentLease          = 5 * time.Minute
+	defaultAgentReadTextCap    = 32 << 10
+	defaultAgentExtractTextCap = 128 << 10
+	defaultAgentEventTextCap   = 64 << 10
+	maxAgentEventTextCap       = 512 << 10
 )
 
 const defaultAgentSystemPrompt = "You answer questions about the documents in one context, the set of items the person selected. " +
@@ -30,37 +31,39 @@ const defaultAgentSystemPrompt = "You answer questions about the documents in on
 // base URL, the served model, the bearer token, the timeout of one model
 // call, and the default system prompt; the most model calls one answer
 // makes, the lease a session's answer holds, renewed on each model call,
-// and the most bytes of text the read tool returns and a turn's event
-// carries. An empty BaseURL configures no agent: the chat answers no
+// and the most bytes of text the read tool returns, the extract tool
+// sends the model, and a turn's event carries. An empty BaseURL configures no agent: the chat answers no
 // message, and the session routes still serve. Token comes from the
 // secrets layer or the environment, never a committed file, and
 // Finalize's errors never carry it. Pointer fields distinguish unset from
 // zero.
 type AgentConfig struct {
-	BaseURL      string              `json:"base_url"`
-	Model        string              `json:"model"`
-	Token        string              `json:"token"`
-	Timeout      *libconfig.Duration `json:"timeout"`
-	SystemPrompt string              `json:"system_prompt"`
-	MaxCalls     *int                `json:"max_calls"`
-	Lease        *libconfig.Duration `json:"lease"`
-	ReadTextCap  *int                `json:"read_text_cap"`
-	EventTextCap *int                `json:"event_text_cap"`
+	BaseURL        string              `json:"base_url"`
+	Model          string              `json:"model"`
+	Token          string              `json:"token"`
+	Timeout        *libconfig.Duration `json:"timeout"`
+	SystemPrompt   string              `json:"system_prompt"`
+	MaxCalls       *int                `json:"max_calls"`
+	Lease          *libconfig.Duration `json:"lease"`
+	ReadTextCap    *int                `json:"read_text_cap"`
+	ExtractTextCap *int                `json:"extract_text_cap"`
+	EventTextCap   *int                `json:"event_text_cap"`
 	// Env records the environment-variable names Finalize composed and read.
 	Env AgentEnv `json:"-"`
 }
 
 // AgentEnv holds the environment-variable names of the agent block.
 type AgentEnv struct {
-	BaseURL      string
-	Model        string
-	Token        string
-	Timeout      string
-	SystemPrompt string
-	MaxCalls     string
-	Lease        string
-	ReadTextCap  string
-	EventTextCap string
+	BaseURL        string
+	Model          string
+	Token          string
+	Timeout        string
+	SystemPrompt   string
+	MaxCalls       string
+	Lease          string
+	ReadTextCap    string
+	ExtractTextCap string
+	EventTextCap   string
 }
 
 // Merge overlays src's set fields onto the receiver.
@@ -82,29 +85,32 @@ func (c *AgentConfig) Merge(src *AgentConfig) {
 	mergePtr(&c.Lease, src.Lease)
 	mergePtr(&c.MaxCalls, src.MaxCalls)
 	mergePtr(&c.ReadTextCap, src.ReadTextCap)
+	mergePtr(&c.ExtractTextCap, src.ExtractTextCap)
 	mergePtr(&c.EventTextCap, src.EventTextCap)
 }
 
 // Finalize applies the defaults, the model agent, Torii's alias, a 2m
 // timeout, the default system prompt, 8 model calls per answer, a 5m
-// lease, 32 KiB of read text, and 64 KiB of event text; reads the block's
-// environment overrides; and validates: a timeout, a lease, a most model
-// calls, and both text caps positive, the lease at least the timeout, the
-// event text cap at most 512 KiB, so a turn's event stays well under 1
-// MB, and, when BaseURL is set, an absolute http or https URL. An empty
-// prefix composes empty names, which disable the overrides.
+// lease, 32 KiB of read text, 128 KiB of extract text, and 64 KiB of
+// event text; reads the block's environment overrides; and validates: a
+// timeout, a lease, a most model calls, and the three text caps
+// positive, the lease at least the timeout, the event text cap at most
+// 512 KiB, so a turn's event stays well under 1 MB, and, when BaseURL is
+// set, an absolute http or https URL. An empty prefix composes empty
+// names, which disable the overrides.
 func (c *AgentConfig) Finalize(envPrefix string) error {
 	c.applyDefaults()
 	c.Env = AgentEnv{
-		BaseURL:      libconfig.EnvName(envPrefix, "agent_base_url"),
-		Model:        libconfig.EnvName(envPrefix, "agent_model"),
-		Token:        libconfig.EnvName(envPrefix, "agent_token"),
-		Timeout:      libconfig.EnvName(envPrefix, "agent_timeout"),
-		SystemPrompt: libconfig.EnvName(envPrefix, "agent_system_prompt"),
-		MaxCalls:     libconfig.EnvName(envPrefix, "agent_max_calls"),
-		Lease:        libconfig.EnvName(envPrefix, "agent_lease"),
-		ReadTextCap:  libconfig.EnvName(envPrefix, "agent_read_text_cap"),
-		EventTextCap: libconfig.EnvName(envPrefix, "agent_event_text_cap"),
+		BaseURL:        libconfig.EnvName(envPrefix, "agent_base_url"),
+		Model:          libconfig.EnvName(envPrefix, "agent_model"),
+		Token:          libconfig.EnvName(envPrefix, "agent_token"),
+		Timeout:        libconfig.EnvName(envPrefix, "agent_timeout"),
+		SystemPrompt:   libconfig.EnvName(envPrefix, "agent_system_prompt"),
+		MaxCalls:       libconfig.EnvName(envPrefix, "agent_max_calls"),
+		Lease:          libconfig.EnvName(envPrefix, "agent_lease"),
+		ReadTextCap:    libconfig.EnvName(envPrefix, "agent_read_text_cap"),
+		ExtractTextCap: libconfig.EnvName(envPrefix, "agent_extract_text_cap"),
+		EventTextCap:   libconfig.EnvName(envPrefix, "agent_event_text_cap"),
 	}
 	if err := c.applyEnv(); err != nil {
 		return err
@@ -130,6 +136,9 @@ func (c *AgentConfig) applyDefaults() {
 	}
 	if c.ReadTextCap == nil {
 		c.ReadTextCap = new(defaultAgentReadTextCap)
+	}
+	if c.ExtractTextCap == nil {
+		c.ExtractTextCap = new(defaultAgentExtractTextCap)
 	}
 	if c.EventTextCap == nil {
 		c.EventTextCap = new(defaultAgentEventTextCap)
@@ -162,6 +171,7 @@ func (c *AgentConfig) applyEnv() error {
 	}{
 		{&c.MaxCalls, c.Env.MaxCalls},
 		{&c.ReadTextCap, c.Env.ReadTextCap},
+		{&c.ExtractTextCap, c.Env.ExtractTextCap},
 		{&c.EventTextCap, c.Env.EventTextCap},
 	} {
 		if err := libconfig.SetFromEnv(f.dest, f.name, strconv.Atoi); err != nil {
@@ -189,6 +199,7 @@ func (c *AgentConfig) validate() error {
 	}{
 		{"max_calls", *c.MaxCalls},
 		{"read_text_cap", *c.ReadTextCap},
+		{"extract_text_cap", *c.ExtractTextCap},
 		{"event_text_cap", *c.EventTextCap},
 	} {
 		if f.value < 1 {

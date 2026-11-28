@@ -4,9 +4,10 @@ import "errors"
 
 var (
 	// ErrValidation classifies a refused input: a malformed id, a read
-	// that names a sort or a filter, an empty message, or a saved answer's
-	// turn number below 1 or turn with no answer text. Wrapped with the
-	// reason, it reaches the wire as a 400's detail.
+	// that names a sort or a filter, an empty message, a saved answer's
+	// turn number below 1 or turn with no answer text, or an extraction's
+	// malformed argument, uncovered item, or item with no chunks. Wrapped
+	// with the reason, it reaches the wire as a 400's detail.
 	ErrValidation = errors.New("invalid chat request")
 
 	// ErrContextNotFound reports a session created or read under a context
@@ -21,8 +22,12 @@ var (
 	// not hold, a 404.
 	ErrTurnNotFound = errors.New("the turn does not exist")
 
-	// ErrNoAgent reports a message sent while no agent is configured, a
-	// 503.
+	// ErrExtractionOutput reports an extraction whose model output is not
+	// a JSON object, so nothing is saved.
+	ErrExtractionOutput = errors.New("the extraction's output is not a JSON object")
+
+	// ErrNoAgent reports a message sent, or an extraction asked for,
+	// while no agent is configured; a message's is a 503.
 	ErrNoAgent = errors.New("no agent is configured")
 )
 

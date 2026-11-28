@@ -27,24 +27,27 @@ import (
 )
 
 // Options is the policy the service is built with: ReadTextCap, the most
-// bytes of chunk text one call of the read tool returns; EventTextCap, the
-// most bytes of answer text one turn's ChatTurnCommitted carries; Reads,
-// the default and most items one call of the list tool returns; and the
-// agent a message is answered through: Agent, go-ai's client of the agent
-// endpoint, nil when none is configured, so [Service.Begin] refuses every
-// message with ErrNoAgent; Model, the model it calls; Instructions, the
-// system prompt; MaxCalls, the most model calls one answer makes; and
-// Lease, how long a session's lease lasts from its take or its latest
-// renewal.
+// bytes of chunk text one call of the read tool returns; ExtractTextCap,
+// the most bytes of chunk text one extraction sends the model;
+// EventTextCap, the most bytes of answer text one turn's
+// ChatTurnCommitted carries; Reads, the default and most items one call
+// of the list tool returns; and the agent a message is answered through:
+// Agent, go-ai's client of the agent endpoint, nil when none is
+// configured, so [Service.Begin] refuses every message, and
+// [Service.Extract] every extraction, with ErrNoAgent; Model, the model
+// it calls; Instructions, the system prompt; MaxCalls, the most model
+// calls one answer makes; and Lease, how long a session's lease lasts
+// from its take or its latest renewal.
 type Options struct {
-	ReadTextCap  int
-	EventTextCap int
-	Reads        web.Limits
-	Agent        *ai.Client
-	Model        string
-	Instructions string
-	MaxCalls     int
-	Lease        time.Duration
+	ReadTextCap    int
+	ExtractTextCap int
+	EventTextCap   int
+	Reads          web.Limits
+	Agent          *ai.Client
+	Model          string
+	Instructions   string
+	MaxCalls       int
+	Lease          time.Duration
 }
 
 // Service is the chat domain service: the layer's public API, the
@@ -72,8 +75,8 @@ type servedModel struct {
 // contexts service it reads a session's context through, the items and
 // search services the tools read a context through, and events, the
 // recorder its appends emit their events through, under its policy. It
-// panics on a nil items or search service, a ReadTextCap or an
-// EventTextCap below 1, Reads with a DefaultSize below 1 or a MaxSize
+// panics on a nil items or search service, a ReadTextCap, an
+// ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize below 1 or a MaxSize
 // below it, or, with an Agent, an empty Model, a MaxCalls below 1, or a
 // Lease not positive. Construction compiles and binds the statements and
 // performs no I/O.
@@ -85,6 +88,8 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 		panic("chat: New requires a search service")
 	case policy.ReadTextCap < 1:
 		panic("chat: New requires a positive ReadTextCap")
+	case policy.ExtractTextCap < 1:
+		panic("chat: New requires a positive ExtractTextCap")
 	case policy.EventTextCap < 1:
 		panic("chat: New requires a positive EventTextCap")
 	case policy.Reads.DefaultSize < 1 || policy.Reads.MaxSize < policy.Reads.DefaultSize:

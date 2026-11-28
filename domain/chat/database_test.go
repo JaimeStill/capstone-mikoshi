@@ -43,7 +43,7 @@ var _ agent.Store = (*chat.Service)(nil)
 
 var stamp = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
-var policy = chat.Options{ReadTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
+var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
 
 func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
 	t.Helper()

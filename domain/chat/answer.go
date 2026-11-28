@@ -211,7 +211,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		Client:       s.policy.Agent,
 		Model:        s.policy.Model,
 		Instructions: s.policy.Instructions,
-		Tools:        s.Tools(a.contextID, prior),
+		Tools:        s.Tools(a.contextID, a.session, prior),
 		MaxCalls:     s.policy.MaxCalls,
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
 			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease)

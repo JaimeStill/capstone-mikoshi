@@ -22,12 +22,13 @@
 // sweeper runs.
 //
 // [Service.Tools] builds the tools a session's agent calls, bound to the
-// session's context: search, the search service's search of the
-// context's covered items; list, a page of those items; and read, one
+// session's context and the session: search, the search service's search
+// of the context's covered items; list, a page of those items; read, one
 // covered item's metadata and its chunk texts in chunk order, capped at
-// the policy's ReadTextCap bytes. Each refuses an argument it does not
-// take, a malformed or missing one, and an item outside the context with
-// an error the loop sends the model, and none needs approval. Each search
+// the policy's ReadTextCap bytes; and extract, [Service.Extract] over
+// covered items. Each refuses an argument it does not take, a malformed
+// or missing one, and an item outside the context with an error the loop
+// sends the model, and none needs approval. Each search
 // hit and read chunk in their outputs carries a handle, h1, h2, and on,
 // numbered past the highest handle the session's items hold, so a handle
 // is unique within the session; [Handles] resolves the handles in a
@@ -131,16 +132,35 @@
 // client resolves the answer's marks from the origin alone. Saving
 // changes neither the session's saved flag nor its last activity.
 //
+// [Service.Extract] is an extraction, which needs no session and has no
+// route: given a context, a session id its origin keeps, a name, an
+// instruction, a JSON Schema whose type is object, and covered items, it
+// reads the items' chunk texts, each item's in chunk order, at most the
+// policy's ExtractTextCap bytes in all, and calls the model once with
+// them and the instruction, its output held to the schema by go-ai's
+// strict JSON Schema format. Output that decodes as a JSON object is
+// saved, through the items service, as an application/json analysis item
+// whose origin is the context, the session, no turn, the instruction,
+// the schema, the served model, and one citation per chunk sent, h1, h2,
+// and on, each the chunk's occurrence as read reports it. The extract
+// tool calls it with its session and outputs the new item's id and its
+// JSON; the analysis is saved while the tool runs, with no approval, and
+// stands whatever becomes of the answer. An item outside the context, an
+// item with no chunks, a malformed argument or schema, and output that is
+// not a JSON object save nothing, each an error output the model reads.
+//
 // The package's API:
 //
 //   - [Service], built by [New] over the contexts, items, and search
 //     services and a [Recorder] under [Options]: the layer's operations,
 //     one per endpoint, the agent.Store's Items and Append,
-//     [Service.Tools], [Service.Begin], and [Service.SaveAnswer].
+//     [Service.Tools], [Service.Begin], [Service.SaveAnswer], and
+//     [Service.Extract].
 //   - [Answer], from [Service.Begin]: one answer to a message, its
 //     [Answer.Run] and [Answer.Release].
 //   - [SendMessage]: the message route's input.
 //   - [SaveAnswer]: the save route's input.
+//   - [Extract] and [Extraction]: an extraction's input and result.
 //   - [Event], the stream's events, named by EventMessageStarted,
 //     EventTextDelta, EventToolCall, EventToolResult, EventTurnCommitted,
 //     EventDone, and EventError, with their data, [MessageStarted],
@@ -165,5 +185,8 @@
 //   - [ErrContextNotFound], [ErrSessionNotFound], and [ErrTurnNotFound]:
 //     an unknown context, an unknown session or one of another context,
 //     and a turn the session does not hold, each a 404.
-//   - [ErrNoAgent]: a message while no agent is configured, a 503.
+//   - [ErrExtractionOutput]: an extraction's output that is not a JSON
+//     object.
+//   - [ErrNoAgent]: a message, or an extraction, while no agent is
+//     configured; a message's is a 503.
 package chat

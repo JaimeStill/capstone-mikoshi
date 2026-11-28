@@ -24,8 +24,9 @@ func TestAgent_FinalizeDefaults(t *testing.T) {
 	if a.Timeout.Duration() != 2*time.Minute || a.Lease.Duration() != 5*time.Minute {
 		t.Errorf("timeout, lease = %s, %s, want 2m, 5m", a.Timeout, a.Lease)
 	}
-	if *a.MaxCalls != 8 || *a.ReadTextCap != 32<<10 || *a.EventTextCap != 64<<10 {
-		t.Errorf("max_calls, read_text_cap, event_text_cap = %d, %d, %d, want 8, 32768, 65536", *a.MaxCalls, *a.ReadTextCap, *a.EventTextCap)
+	if *a.MaxCalls != 8 || *a.ReadTextCap != 32<<10 || *a.ExtractTextCap != 128<<10 || *a.EventTextCap != 64<<10 {
+		t.Errorf("max_calls, read_text_cap, extract_text_cap, event_text_cap = %d, %d, %d, %d, want 8, 32768, 131072, 65536",
+			*a.MaxCalls, *a.ReadTextCap, *a.ExtractTextCap, *a.EventTextCap)
 	}
 	if a.SystemPrompt == "" {
 		t.Error("system_prompt is empty, want the default prompt")
@@ -47,6 +48,7 @@ func TestAgent_MergeOverlaysSetFields(t *testing.T) {
 	overlay.Agent.SystemPrompt = "overlay prompt"
 	overlay.Agent.Lease = new(libconfig.Duration(time.Hour))
 	overlay.Agent.EventTextCap = new(100)
+	overlay.Agent.ExtractTextCap = new(300)
 
 	base.Merge(overlay)
 
@@ -57,8 +59,9 @@ func TestAgent_MergeOverlaysSetFields(t *testing.T) {
 	if a.Timeout.Duration() != time.Second || a.Lease.Duration() != time.Hour {
 		t.Errorf("timeout, lease = %s, %s, want 1s, 1h", a.Timeout, a.Lease)
 	}
-	if *a.MaxCalls != 3 || a.ReadTextCap != nil || *a.EventTextCap != 100 {
-		t.Errorf("max_calls, read_text_cap, event_text_cap = %d, %v, %d, want 3, unset, 100", *a.MaxCalls, a.ReadTextCap, *a.EventTextCap)
+	if *a.MaxCalls != 3 || a.ReadTextCap != nil || *a.ExtractTextCap != 300 || *a.EventTextCap != 100 {
+		t.Errorf("max_calls, read_text_cap, extract_text_cap, event_text_cap = %d, %v, %d, %d, want 3, unset, 300, 100",
+			*a.MaxCalls, a.ReadTextCap, *a.ExtractTextCap, *a.EventTextCap)
 	}
 }
 
@@ -71,6 +74,7 @@ func TestAgent_FinalizeEnvOverrides(t *testing.T) {
 	t.Setenv("MIKOSHI_AGENT_MAX_CALLS", "4")
 	t.Setenv("MIKOSHI_AGENT_LEASE", "30s")
 	t.Setenv("MIKOSHI_AGENT_READ_TEXT_CAP", "1000")
+	t.Setenv("MIKOSHI_AGENT_EXTRACT_TEXT_CAP", "3000")
 	t.Setenv("MIKOSHI_AGENT_EVENT_TEXT_CAP", "2000")
 
 	cfg := configtest.Minimal()
@@ -85,19 +89,21 @@ func TestAgent_FinalizeEnvOverrides(t *testing.T) {
 	if a.Timeout.Duration() != 10*time.Second || a.Lease.Duration() != 30*time.Second {
 		t.Errorf("timeout, lease = %s, %s, want 10s, 30s", a.Timeout, a.Lease)
 	}
-	if *a.MaxCalls != 4 || *a.ReadTextCap != 1000 || *a.EventTextCap != 2000 {
-		t.Errorf("max_calls, read_text_cap, event_text_cap = %d, %d, %d, want 4, 1000, 2000", *a.MaxCalls, *a.ReadTextCap, *a.EventTextCap)
+	if *a.MaxCalls != 4 || *a.ReadTextCap != 1000 || *a.ExtractTextCap != 3000 || *a.EventTextCap != 2000 {
+		t.Errorf("max_calls, read_text_cap, extract_text_cap, event_text_cap = %d, %d, %d, %d, want 4, 1000, 3000, 2000",
+			*a.MaxCalls, *a.ReadTextCap, *a.ExtractTextCap, *a.EventTextCap)
 	}
 	want := config.AgentEnv{
-		BaseURL:      "MIKOSHI_AGENT_BASE_URL",
-		Model:        "MIKOSHI_AGENT_MODEL",
-		Token:        "MIKOSHI_AGENT_TOKEN",
-		Timeout:      "MIKOSHI_AGENT_TIMEOUT",
-		SystemPrompt: "MIKOSHI_AGENT_SYSTEM_PROMPT",
-		MaxCalls:     "MIKOSHI_AGENT_MAX_CALLS",
-		Lease:        "MIKOSHI_AGENT_LEASE",
-		ReadTextCap:  "MIKOSHI_AGENT_READ_TEXT_CAP",
-		EventTextCap: "MIKOSHI_AGENT_EVENT_TEXT_CAP",
+		BaseURL:        "MIKOSHI_AGENT_BASE_URL",
+		Model:          "MIKOSHI_AGENT_MODEL",
+		Token:          "MIKOSHI_AGENT_TOKEN",
+		Timeout:        "MIKOSHI_AGENT_TIMEOUT",
+		SystemPrompt:   "MIKOSHI_AGENT_SYSTEM_PROMPT",
+		MaxCalls:       "MIKOSHI_AGENT_MAX_CALLS",
+		Lease:          "MIKOSHI_AGENT_LEASE",
+		ReadTextCap:    "MIKOSHI_AGENT_READ_TEXT_CAP",
+		ExtractTextCap: "MIKOSHI_AGENT_EXTRACT_TEXT_CAP",
+		EventTextCap:   "MIKOSHI_AGENT_EVENT_TEXT_CAP",
 	}
 	if a.Env != want {
 		t.Errorf("Agent.Env = %+v, want %+v", a.Env, want)
@@ -120,19 +126,22 @@ func TestAgent_FinalizeRejectsInvalidAgent(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		"timeout zero":                {map[string]string{"TIMEOUT": "0s"}, "timeout must be positive"},
-		"timeout not a duration":      {map[string]string{"TIMEOUT": "soon"}, "MIKOSHI_AGENT_TIMEOUT"},
-		"lease negative":              {map[string]string{"LEASE": "-1m"}, "lease must be positive"},
-		"lease shorter than timeout":  {map[string]string{"TIMEOUT": "2m", "LEASE": "1m"}, "lease must be at least timeout"},
-		"max calls zero":              {map[string]string{"MAX_CALLS": "0"}, "max_calls must be positive"},
-		"max calls not a number":      {map[string]string{"MAX_CALLS": "many"}, "MIKOSHI_AGENT_MAX_CALLS"},
-		"read text cap negative":      {map[string]string{"READ_TEXT_CAP": "-1"}, "read_text_cap must be positive"},
-		"event text cap zero":         {map[string]string{"EVENT_TEXT_CAP": "0"}, "event_text_cap must be positive"},
-		"event text cap over 512 KiB": {map[string]string{"EVENT_TEXT_CAP": "524289"}, "event_text_cap must be at most"},
-		"base_url unparsable":         {map[string]string{"BASE_URL": "http://[::1"}, "base_url must be an absolute"},
-		"base_url relative":           {map[string]string{"BASE_URL": "agent/v1"}, "base_url must be an absolute"},
-		"base_url without host":       {map[string]string{"BASE_URL": "http:///v1"}, "base_url must be an absolute"},
-		"base_url another scheme":     {map[string]string{"BASE_URL": "ftp://host/v1"}, "base_url must be an absolute"},
+		"timeout zero":                  {map[string]string{"TIMEOUT": "0s"}, "timeout must be positive"},
+		"timeout not a duration":        {map[string]string{"TIMEOUT": "soon"}, "MIKOSHI_AGENT_TIMEOUT"},
+		"lease negative":                {map[string]string{"LEASE": "-1m"}, "lease must be positive"},
+		"lease shorter than timeout":    {map[string]string{"TIMEOUT": "2m", "LEASE": "1m"}, "lease must be at least timeout"},
+		"max calls zero":                {map[string]string{"MAX_CALLS": "0"}, "max_calls must be positive"},
+		"max calls not a number":        {map[string]string{"MAX_CALLS": "many"}, "MIKOSHI_AGENT_MAX_CALLS"},
+		"read text cap negative":        {map[string]string{"READ_TEXT_CAP": "-1"}, "read_text_cap must be positive"},
+		"extract text cap zero":         {map[string]string{"EXTRACT_TEXT_CAP": "0"}, "extract_text_cap must be positive"},
+		"extract text cap negative":     {map[string]string{"EXTRACT_TEXT_CAP": "-5"}, "extract_text_cap must be positive"},
+		"extract text cap not a number": {map[string]string{"EXTRACT_TEXT_CAP": "lots"}, "MIKOSHI_AGENT_EXTRACT_TEXT_CAP"},
+		"event text cap zero":           {map[string]string{"EVENT_TEXT_CAP": "0"}, "event_text_cap must be positive"},
+		"event text cap over 512 KiB":   {map[string]string{"EVENT_TEXT_CAP": "524289"}, "event_text_cap must be at most"},
+		"base_url unparsable":           {map[string]string{"BASE_URL": "http://[::1"}, "base_url must be an absolute"},
+		"base_url relative":             {map[string]string{"BASE_URL": "agent/v1"}, "base_url must be an absolute"},
+		"base_url without host":         {map[string]string{"BASE_URL": "http:///v1"}, "base_url must be an absolute"},
+		"base_url another scheme":       {map[string]string{"BASE_URL": "ftp://host/v1"}, "base_url must be an absolute"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
