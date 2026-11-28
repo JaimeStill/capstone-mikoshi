@@ -16,9 +16,9 @@ the secrets with their descriptions, with no key.
 Each granted task copies `AI_GATEWAY_TOKEN` into `MIKOSHI_EMBEDDING_TOKEN` when that is unset,
 so the service, and the integration tier's live embedding test, send it as the embedding
 endpoint's bearer token ([Search](search.md#configuration)). A `MIKOSHI_EMBEDDING_TOKEN` you
-export yourself takes precedence; the copied one, an environment variable, overrides a token in
-`secrets.json`. The key admits requests to Torii, ai-hosting's model gateway on
-gb10-2, once gb10-2 has rendered the key list that holds its hash.
+export yourself takes precedence over the copy, and either, being an environment variable,
+overrides a token in `secrets.json`. The key admits requests to Torii, ai-hosting's model gateway
+on gb10-2, once gb10-2 has rendered the key list that holds its hash.
 
 The file encrypts to two recipients, `laptop` and `backup`. Without a key that decrypts it, fnox
 warns and leaves the variable unset, and the tasks run as they would without it: the service
@@ -41,8 +41,9 @@ and skips otherwise; `mise run integration` leaves it unset. The test reads the 
 space's model, dimensions, and query prefix from a migrated throwaway database, and expects the
 space to have 1,024 dimensions. With `MIKOSHI_EMBEDDING_TOKEN` as the bearer token, it lists the
 endpoint's models and expects the active space's model among them, embeds the prefixed query
-directly and expects a vector of 1,024 dimensions, then runs the service against the endpoint with
-that model and token and expects a search to rank semantically. To run it against Torii's embedding alias:
+directly and expects a vector of 1,024 dimensions, then runs the service against the endpoint
+with that model and token and expects a search to rank semantically. To run it against Torii's
+embedding alias:
 
 ```sh
 MIKOSHI_INTEGRATION_EMBEDDING=http://gb10-2:3000/embedding/v1 mise run integration

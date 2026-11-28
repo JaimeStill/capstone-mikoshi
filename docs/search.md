@@ -12,7 +12,8 @@ resolves the context's covered items ([Items](items.md#reads-references-and-cove
 A search covers exactly what the context covers: the items the covered-items read pages, those
 referenced in every explicit context of the context's subtree and those each query context of
 the subtree selects. A search of the root therefore covers only the items referenced somewhere
-in the tree or selected by one of its query contexts, never every item. The item facets narrow that set ([Facets](#facets)).
+in the tree or selected by one of its query contexts, never every item. The item facets narrow
+that set ([Facets](#facets)).
 
 The covered items name their content by SHA-256. A chunk is in scope when a source of one of
 those contents, of a kind the source facet allows, has the chunk's source text, so a chunk only
@@ -94,9 +95,9 @@ It answers 200 with the hits, best first, and the semantic ranking's status:
 }
 ```
 
-A search that finds nothing answers an empty `hits` list. Nothing pages a search: there is no
-vector parameter, and a `page`, `cursor`, or `sort` parameter is refused. Every refusal is a
-problem response:
+A search that finds nothing answers an empty `hits` list. Nothing pages a search, and the
+service always embeds the query itself, so a caller passes no vector; a `page`, `cursor`, or
+`sort` parameter is refused. Every refusal is a problem response:
 
 - 400: a malformed id; a missing or blank `q`, or a `q` with an operator or two values; a `page`,
   `cursor`, or `sort`; a facet the search does not take, a facet with no operator, an operator
@@ -143,9 +144,9 @@ Startup refuses the block, naming the field, when a number is not positive, `def
 above `max_size`, `max_size` is above `candidates`, `ef_search` is below `candidates` or above
 pgvector's 1000, or `iterative_scan` is another value.
 
-The `embedding` block is the endpoint a query is embedded through, OpenAI-compatible, which the
-composition root reaches through [go-ai](https://github.com/standards-lab/go-ai). Each field has
-a `MIKOSHI_EMBEDDING_<FIELD>` override, such as `MIKOSHI_EMBEDDING_BASE_URL`.
+The `embedding` block names the OpenAI-compatible endpoint a query is embedded through, which
+the composition root reaches through [go-ai](https://github.com/standards-lab/go-ai). Each field
+has a `MIKOSHI_EMBEDDING_<FIELD>` override, such as `MIKOSHI_EMBEDDING_BASE_URL`.
 
 | Field | Default | Meaning |
 |-------|---------|---------|
@@ -155,12 +156,11 @@ a `MIKOSHI_EMBEDDING_<FIELD>` override, such as `MIKOSHI_EMBEDDING_BASE_URL`.
 | `timeout` | 30s | The most one embedding request may take |
 
 `config.json` leaves `base_url` empty, and `config.local.json` sets it to the development
-endpoint, Torii's embedding alias. The token is a secret: it is never in a plain committed file,
-but in the gitignored `secrets.json` or `MIKOSHI_EMBEDDING_TOKEN`, and never in a log or a
-startup error. `mise run serve`, `mise run dev`, and `mise run integration` set
-`MIKOSHI_EMBEDDING_TOKEN`, when it is unset, from fnox's `AI_GATEWAY_TOKEN`, Mikoshi's gateway
-key ([Secrets](secrets.md)). Startup
-refuses a `base_url` that is not an absolute `http` or `https` URL, a `base_url` with no
+endpoint, Torii's embedding alias. The token is a secret, kept in the gitignored `secrets.json`
+or `MIKOSHI_EMBEDDING_TOKEN`, never in a plain committed file, a log, or a startup error.
+`mise run serve`, `mise run dev`, and `mise run integration` set `MIKOSHI_EMBEDDING_TOKEN`, when
+it is unset, from fnox's `AI_GATEWAY_TOKEN`, Mikoshi's gateway key ([Secrets](secrets.md)).
+Startup refuses a `base_url` that is not an absolute `http` or `https` URL, a `base_url` with no
 `model`, and a timeout that is not positive. The endpoint joins no readiness check: a search
 reaches it only when it embeds a query.
 
@@ -198,6 +198,8 @@ service maps each statement to the space its file name carries. Startup checks e
 statement against the migrated schema, and fails when a registered space has no
 nearest-neighbour statement.
 
-Below roughly a few thousand rows in a space, at the default depth, the planner prefers a
-sequential read and a sort to the HNSW index. The answer is the same, exact rather than
-approximate; the integration suite proves the index scan over 2,000 embeddings.
+The planner skips a small space's HNSW index and sorts the space's rows by distance instead,
+so the answer is exact rather than approximate. At the default depth of 100 candidates, it
+prefers a sequential read below a few thousand rows. At a depth of 5, it reads the primary key
+`pk_embedding` below roughly 750–1,000 rows in space 1, even with sequential scans disabled. The
+integration suite proves the index scan over 2,000 embeddings at a depth of 10.
