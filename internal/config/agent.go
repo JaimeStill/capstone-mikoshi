@@ -31,12 +31,12 @@ const defaultAgentSystemPrompt = "You answer questions about the documents in on
 // base URL, the served model, the bearer token, the timeout of one model
 // call, and the default system prompt; the most model calls one answer
 // makes, the lease a session's answer holds, renewed on each model call,
-// and the most bytes of text the read tool returns, the extract tool
-// sends the model, and a turn's event carries. An empty BaseURL configures no agent: the chat answers no
-// message, and the session routes still serve. Token comes from the
-// secrets layer or the environment, never a committed file, and
-// Finalize's errors never carry it. Pointer fields distinguish unset from
-// zero.
+// and the most bytes of text the read tool returns, the extract tool sends
+// the model, and a turn's event carries. An empty BaseURL configures no
+// agent: the chat answers no message, and the session routes still serve.
+// Token comes from the secrets layer or the environment, never a committed
+// file, and Finalize's errors never carry it. Pointer fields distinguish
+// unset from zero.
 type AgentConfig struct {
 	BaseURL        string              `json:"base_url"`
 	Model          string              `json:"model"`

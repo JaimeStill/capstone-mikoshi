@@ -19,9 +19,8 @@ import (
 var (
 	// ItemCreated is the event a file, a record, or an analysis create
 	// emits, about the item's id, its data the item as the insert stored
-	// it, with an analysis's origin. A repeated or
-	// overlapping completion that returns an item another created emits
-	// nothing.
+	// it, with an analysis's origin. A repeated or overlapping completion
+	// that returns an item another created emits nothing.
 	ItemCreated = event.Define[ItemData]("mikoshi.item.created")
 	// ItemDeleted is the event a delete emits, about the item's id, its
 	// data the deleted item's id. The references the delete removes with

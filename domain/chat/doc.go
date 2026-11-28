@@ -26,13 +26,13 @@
 // of the context's covered items; list, a page of those items; read, one
 // covered item's metadata and its chunk texts in chunk order, capped at
 // the policy's ReadTextCap bytes; and extract, [Service.Extract] over
-// covered items. Each refuses an argument it does not take, a malformed
-// or missing one, and an item outside the context with an error the loop
-// sends the model, and none needs approval. Each search
-// hit and read chunk in their outputs carries a handle, h1, h2, and on,
-// numbered past the highest handle the session's items hold, so a handle
-// is unique within the session; [Handles] resolves the handles in a
-// session's stored items to their occurrences, on any replica.
+// covered items. Each refuses an argument it does not take, a malformed or
+// missing one, and an item outside the context with an error the loop
+// sends the model, and none needs approval. Each search hit and read chunk
+// in their outputs carries a handle, h1, h2, and on, numbered past the
+// highest handle the session's items hold, so a handle is unique within
+// the session; [Handles] resolves the handles in a session's stored items
+// to their occurrences, on any replica.
 //
 // A person's message to a session is a POST of
 // /api/contexts/{id}/sessions/{session}/messages with a JSON body,
@@ -79,9 +79,10 @@
 // call's duration in milliseconds, its token [Usage], the served model,
 // the root of the agent endpoint's /v1/models entry for the policy's
 // Model, looked up once per process and the response's model when the
-// entry has none or the list cannot be read, the names of the tools it called, its citations, and its
-// answer text, cut to the policy's EventTextCap bytes with a flag that
-// says so. Each carries the request's correlation id.
+// entry has none or the list cannot be read, the names of the tools it
+// called, its citations, and its answer text, cut to the policy's
+// EventTextCap bytes with a flag that says so. Each carries the request's
+// correlation id.
 //
 // The route answers 200 with a server-sent event stream, each event's
 // name its type and its data one JSON object, in this order:

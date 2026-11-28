@@ -24,9 +24,9 @@ import (
 )
 
 // Service is the items domain service: the layer's public API, the reads,
-// the file create, the record create, the analysis create, and the placing and withdrawing of
-// an item's reference in a context, every operation delegated to the
-// store.
+// the file create, the record create, the analysis create, and the placing
+// and withdrawing of an item's reference in a context, every operation
+// delegated to the store.
 type Service struct {
 	store *store
 	tree  *contexts.Service
@@ -51,8 +51,8 @@ func FilterFields(db *data.Database) []query.Field {
 	return filterFields(db)
 }
 
-// Find returns the item with the given id, or sql.ErrNoRows, an
-// analysis with its origin. A malformed id is ErrValidation.
+// Find returns the item with the given id, an analysis with its origin,
+// or sql.ErrNoRows. A malformed id is ErrValidation.
 func (s *Service) Find(ctx context.Context, id string) (Item, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return Item{}, fmt.Errorf("%w: id must be a UUID", ErrValidation)

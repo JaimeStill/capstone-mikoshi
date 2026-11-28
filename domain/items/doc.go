@@ -1,20 +1,20 @@
 // Package items is the items domain layer: Mikoshi's unit of work that
 // contexts hold, served under /api/items as a record create, a read by id,
-// a paged read of every item, and a delete by id, created from a
-// completed upload by the Complete function the composition root hands
-// go-web-sdk's upload handler, and created as an analysis by a caller of
-// the service. It owns the references that place items in
-// explicit contexts, served under /api/contexts/{id}/items/{item}, and the
-// paged read of the items a context covers, under /api/contexts/{id}/items,
-// and resolves a context through the contexts service, which imports
-// nothing from it. An item is a named entry over a blob: content-keyed
-// bytes, kept in the object store at sha256/<hex> and shared by every item
-// with that digest. An item is a file, from a completed upload, a
-// record, from a posted JSON body stored byte for byte as
-// application/json, or an analysis, from content a caller derived, a
-// saved chat answer or an extraction, under the media type the caller
-// gives; its route and kind are docproc's route package's output for its
-// whole content, and its duration stays null until ingest fills it.
+// a paged read of every item, and a delete by id, created from a completed
+// upload by the Complete function the composition root hands go-web-sdk's
+// upload handler, and created as an analysis by a caller of the service.
+// It owns the references that place items in explicit contexts, served
+// under /api/contexts/{id}/items/{item}, and the paged read of the items a
+// context covers, under /api/contexts/{id}/items, and resolves a context
+// through the contexts service, which imports nothing from it. An item is
+// a named entry over a blob: content-keyed bytes, kept in the object store
+// at sha256/<hex> and shared by every item with that digest. An item is a
+// file, from a completed upload, a record, from a posted JSON body stored
+// byte for byte as application/json, or an analysis, from content a caller
+// derived, a saved chat answer or an extraction, under the media type the
+// caller gives; its route and kind are docproc's route package's output
+// for its whole content, and its duration stays null until ingest fills
+// it.
 //
 // An analysis keeps its origin in a row of its own, created in the
 // transaction that creates the item and deleted with it by cascade: the
@@ -76,18 +76,17 @@
 // one deleted after it takes the reference with it, by the cascade from
 // the context.
 //
-// Each command that changes an item or a reference emits one event
-// through the recorder the service is built with, in the transaction that
-// makes the change: a create emits [ItemCreated] about the item, with an
+// Each command that changes an item or a reference emits one event through
+// the recorder the service is built with, in the transaction that makes
+// the change: a create emits [ItemCreated] about the item, with an
 // analysis's origin less its prompt text, messages, instruction, and
 // schema, an analysis create that places its analysis then
-// [ContextItemAdded] about the context, a delete
-// [ItemDeleted] about the item, and a placing or a withdrawing
-// [ContextItemAdded] or [ContextItemRemoved] about the context. A command
-// that is refused, fails, or changes nothing emits none: a completion
-// that returns an existing item, a reference already in place or not in
-// place, and the references a delete removes with its item. The
-// reclaimers emit nothing.
+// [ContextItemAdded] about the context, a delete [ItemDeleted] about the
+// item, and a placing or a withdrawing [ContextItemAdded] or
+// [ContextItemRemoved] about the context. A command that is refused,
+// fails, or changes nothing emits none: a completion that returns an
+// existing item, a reference already in place or not in place, and the
+// references a delete removes with its item. The reclaimers emit nothing.
 //
 // The package's API:
 //

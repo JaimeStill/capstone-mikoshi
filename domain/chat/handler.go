@@ -52,24 +52,24 @@ type SaveAnswer struct {
 // session with its turns and its queued messages, a GET of
 // /{id}/sessions/{session}; and the save and unsave of a session, a PUT
 // and a DELETE of /{id}/sessions/{session}/saved, each answering 204
-// whether or not the session was saved before; and a person's message to
-// a session, a POST of /{id}/sessions/{session}/messages with a
+// whether or not the session was saved before; and a person's message to a
+// session, a POST of /{id}/sessions/{session}/messages with a
 // [SendMessage] body, answering 200 with the answer's event stream through
 // stream, each [Event] an event of its name with its data as JSON, or,
 // while another answer holds the session, 202 with the [QueuedMessage]
 // that answer takes, whose id the message_started announcing it carries;
 // and the saving of a turn's answer as an analysis item, a POST of
 // /{id}/sessions/{session}/analyses with a [SaveAnswer] body, answering
-// 201 with the item and a Location of items, the items route group's
-// path, then the item's id. When the stream ends because the service is shutting down, the handler
-// writes a last error event, reason shutdown, and returns. logger records
-// the cause of every 5xx the group's error writer sends, and of an answer
-// that ends with an error. Every refusal is a problem response: a
-// malformed id or body, an empty message, a sort or filter, or a cursor
-// the read did not issue, a turn number below 1, or a turn with no answer
-// text a 400, an unknown context, session, or turn, or a session of
-// another context, a 404, and no configured agent or an unreachable
-// database a 503.
+// 201 with the item and a Location of items, the items route group's path,
+// then the item's id. When the stream ends because the service is shutting
+// down, the handler writes a last error event, reason shutdown, and
+// returns. logger records the cause of every 5xx the group's error writer
+// sends, and of an answer that ends with an error. Every refusal is a
+// problem response: a malformed id or body, an empty message, a sort or
+// filter, or a cursor the read did not issue, a turn number below 1, or a
+// turn with no answer text a 400, an unknown context, session, or turn, or
+// a session of another context, a 404, and no configured agent or an
+// unreachable database a 503.
 func Routes(service *Service, limits web.Limits, stream web.EventStream, items string, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, items: items, limits: limits, stream: stream, logger: logger}
 	g := web.NewGroup("/contexts")
