@@ -2,18 +2,22 @@ package chat_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/format/completions"
+	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate/sqltest"
@@ -77,8 +81,27 @@ func toolReply(t *testing.T, calls ...modelCall) aitest.RawReply {
 
 func agentPolicy(t *testing.T, maxCalls int, replies ...aitest.Reply) chat.Options {
 	t.Helper()
+	return recordingPolicy(t, maxCalls, new(requests), replies...)
+}
+
+type requests struct {
+	mu   sync.Mutex
+	seen [][]aitest.ChatMessage
+}
+
+func (r *requests) messages() [][]aitest.ChatMessage {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.seen)
+}
+
+func recordingPolicy(t *testing.T, maxCalls int, seen *requests, replies ...aitest.Reply) chat.Options {
+	t.Helper()
 	endpoint := aitest.Serve(t, aitest.Routes{
 		ChatCompletions: func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
+			seen.mu.Lock()
+			seen.seen = append(seen.seen, req.Messages)
+			seen.mu.Unlock()
 			return replies[min(req.Arrival, len(replies))-1]
 		},
 	})
@@ -115,11 +138,64 @@ func priorSearch(t *testing.T) string {
 		`{"type":"function_call_output","call_id":"c0","output":` + string(output) + `}]`
 }
 
+const (
+	ownID     = "0190a5d1-7a2b-7c3d-8e4f-0000000000e1"
+	queuedID  = "0190a5d1-7a2b-7c3d-8e4f-0000000000e2"
+	droppedID = "0190a5d1-7a2b-7c3d-8e4f-0000000000e3"
+	question  = "where is the harbor?"
+)
+
+func queuedRows(messages ...chat.QueuedMessage) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"id", "text", "queued_at"}}
+	for _, m := range messages {
+		r.Rows = append(r.Rows, []driver.Value{m.ID, m.Text, stamp})
+	}
+	return r
+}
+
+func queued(id, text string) chat.QueuedMessage {
+	return chat.QueuedMessage{ID: id, Text: text, QueuedAt: stamp}
+}
+
+func begun() []sqltest.Response {
+	return []sqltest.Response{affected(1), affected(1), queuedRows(queued(ownID, question))}
+}
+
+func claimed(messages ...chat.QueuedMessage) []sqltest.Response {
+	if len(messages) == 0 {
+		return []sqltest.Response{affected(1), queuedRows()}
+	}
+	return []sqltest.Response{affected(1), queuedRows(messages...), affected(int64(len(messages)))}
+}
+
+func released() []sqltest.Response {
+	return []sqltest.Response{affected(1), queuedRows(), affected(1)}
+}
+
+func committed() []sqltest.Response {
+	return []sqltest.Response{sessionRows(sessionID), affected(1), eventWritten()}
+}
+
+func script(parts ...[]sqltest.Response) []sqltest.Response {
+	var out []sqltest.Response
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return out
+}
+
+func read(prior ...string) []sqltest.Response {
+	return []sqltest.Response{sessionRows(sessionID), turnRows(prior...)}
+}
+
 func beginAnswer(t *testing.T, s *chat.Service) *chat.Answer {
 	t.Helper()
-	a, err := s.Begin(t.Context(), contextID, sessionID, "where is the harbor?")
+	a, msg, err := s.Begin(t.Context(), contextID, sessionID, question)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if a == nil || msg != nil {
+		t.Fatalf("Begin = %v, %+v, want an answer", a, msg)
 	}
 	return a
 }
@@ -143,15 +219,12 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 		toolReply(t, modelCall{"c1", "nope", `{}`}),
 		textReply(t, "The harbor is north ", "[h1] [h9], again [h1]."),
 	)
-	s, rec := serviceWith(t, opts,
-		affected(1),
-		sessionRows(sessionID), turnRows(priorSearch(t)),
-		affected(1),
-		sessionRows(sessionID), affected(1), eventWritten(),
-		affected(1),
-		sessionRows(sessionID), affected(1), eventWritten(),
-		affected(1),
-	)
+	s, rec := serviceWith(t, opts, script(
+		begun(), read(priorSearch(t)),
+		claimed(queued(ownID, question)), committed(),
+		claimed(), committed(),
+		released(),
+	)...)
 	a := beginAnswer(t, s)
 	events, err := answer(web.WithRequestID(t.Context(), requestID), a)
 	if err != nil {
@@ -164,7 +237,7 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 	if got := names(events); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
-	if got := events[0].Data; got != (chat.MessageStarted{Text: "where is the harbor?"}) {
+	if got := events[0].Data; got != (chat.MessageStarted{ID: ownID, Text: question}) {
 		t.Errorf("message_started = %+v, want the person's message", got)
 	}
 	if got := events[1].Data.(chat.ToolCall); got.CallID != "c1" || got.Name != "nope" || got.Arguments != `{}` {
@@ -185,8 +258,8 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 	take := callsTo(rec, "UPDATE chat_session\nSET lease_holder = ")
 	renew := callsTo(rec, "UPDATE chat_session SET lease_expires_at")
 	release := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL")
-	if len(take) != 1 || len(renew) != 2 || len(release) != 1 {
-		t.Fatalf("lease calls = %d takes, %d renewals, %d releases, want 1, one per model call, 1", len(take), len(renew), len(release))
+	if len(take) != 1 || len(renew) != 3 || len(release) != 1 {
+		t.Fatalf("lease calls = %d takes, %d renewals, %d releases, want 1, one per model call and one at the end, 1", len(take), len(renew), len(release))
 	}
 	holder := take[0].Args[holderArg]
 	for _, c := range append(renew, release...) {
@@ -233,29 +306,54 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 
 func TestAnswer_BeginRefusals(t *testing.T) {
 	s, rec := service(t)
-	if _, err := s.Begin(t.Context(), contextID, sessionID, "hi"); !errors.Is(err, chat.ErrNoAgent) {
+	if _, _, err := s.Begin(t.Context(), contextID, sessionID, "hi"); !errors.Is(err, chat.ErrNoAgent) {
 		t.Errorf("Begin with no agent = %v, want ErrNoAgent", err)
 	}
 	s, rec2 := serviceWith(t, agentPolicy(t, 1, textReply(t, "never")))
-	if _, err := s.Begin(t.Context(), contextID, sessionID, " \n"); !errors.Is(err, chat.ErrValidation) {
+	if _, _, err := s.Begin(t.Context(), contextID, sessionID, " \n"); !errors.Is(err, chat.ErrValidation) {
 		t.Errorf("Begin with an empty message = %v, want ErrValidation", err)
 	}
-	if _, err := s.Begin(t.Context(), contextID, "x", "hi"); !errors.Is(err, chat.ErrValidation) {
+	if _, _, err := s.Begin(t.Context(), contextID, "x", "hi"); !errors.Is(err, chat.ErrValidation) {
 		t.Errorf("Begin with a malformed id = %v, want ErrValidation", err)
 	}
 	sameOps(t, rec)
 	sameOps(t, rec2)
 }
 
-func TestAnswer_BeginOnAHeldOrMissingSession(t *testing.T) {
+func TestAnswer_BeginOnAHeldSessionQueuesTheMessage(t *testing.T) {
 	opts := agentPolicy(t, 1, textReply(t, "never"))
-	s, _ := serviceWith(t, opts, affected(0), sessionRows(sessionID), affected(0), none())
-	if _, err := s.Begin(t.Context(), contextID, sessionID, "hi"); !errors.Is(err, chat.ErrSessionBusy) {
-		t.Errorf("Begin on a held session = %v, want ErrSessionBusy", err)
+	s, rec := serviceWith(t, opts, affected(1), affected(0), queuedRows(queued(queuedID, "and the meadow?")))
+	a, msg, err := s.Begin(t.Context(), contextID, sessionID, "and the meadow?")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := s.Begin(t.Context(), contextID, sessionID, "hi"); !errors.Is(err, chat.ErrSessionNotFound) {
+	if a != nil || msg == nil || *msg != queued(queuedID, "and the meadow?") {
+		t.Fatalf("Begin = %v, %+v, want no answer and the queued message", a, msg)
+	}
+	sameOps(t, rec, begin, x, x, q, commit)
+	calls := rec.Calls()
+	if lock := calls[1]; !strings.HasPrefix(lock.SQL, "UPDATE chat_session SET active_at") || lock.Args[0] != sessionID || lock.Args[1] != contextID {
+		t.Errorf("first statement = %+v, want the session's row locked within its context", lock)
+	}
+	if take := calls[2]; !strings.HasPrefix(take.SQL, "UPDATE chat_session\nSET lease_holder = ") {
+		t.Errorf("second statement = %s, want the lease's take", take.SQL)
+	}
+	insert := calls[3]
+	if !strings.HasPrefix(insert.SQL, "INSERT INTO chat_queued_message") || insert.Args[1] != sessionID || insert.Args[2] != "and the meadow?" {
+		t.Errorf("queuing = %+v, want the message queued on the session", insert)
+	}
+	if id, ok := insert.Args[0].(string); !ok || id == "" || id == sessionID {
+		t.Errorf("minted id = %v, want a fresh UUID", insert.Args[0])
+	}
+}
+
+func TestAnswer_BeginOnAMissingSession(t *testing.T) {
+	opts := agentPolicy(t, 1, textReply(t, "never"))
+	s, rec := serviceWith(t, opts, affected(0))
+	if _, _, err := s.Begin(t.Context(), contextID, sessionID, "hi"); !errors.Is(err, chat.ErrSessionNotFound) {
 		t.Errorf("Begin on a missing session = %v, want ErrSessionNotFound", err)
 	}
+	sameOps(t, rec, begin, x, rollback)
 }
 
 func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
@@ -265,21 +363,28 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 		replies  []aitest.Reply
 		renew    int64
 		commits  int
+		reads    int
 		want     chat.Reason
 	}{
-		{"max calls", 1, []aitest.Reply{toolReply(t, modelCall{"c1", "nope", `{}`})}, 1, 1, chat.ReasonMaxCalls},
-		{"model error", 2, []aitest.Reply{aitest.ErrorReply{Status: 500, Message: "loading"}}, 1, 0, chat.ReasonModelError},
+		{"max calls", 1, []aitest.Reply{toolReply(t, modelCall{"c1", "nope", `{}`})}, 1, 1, 1, chat.ReasonMaxCalls},
+		{"model error", 2, []aitest.Reply{aitest.ErrorReply{Status: 500, Message: "loading"}}, 1, 0, 1, chat.ReasonModelError},
 		{"model error after a committed call", 2, []aitest.Reply{
 			toolReply(t, modelCall{"c1", "nope", `{}`}),
 			aitest.ErrorReply{Status: 500, Message: "loading"},
-		}, 1, 1, chat.ReasonModelError},
-		{"lease lost", 2, []aitest.Reply{textReply(t, "never")}, 0, 0, chat.ReasonLeaseLost},
+		}, 1, 1, 2, chat.ReasonModelError},
+		{"lease lost", 2, []aitest.Reply{textReply(t, "never")}, 0, 0, 0, chat.ReasonLeaseLost},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			responses := []sqltest.Response{affected(1), sessionRows(sessionID), turnRows(), affected(c.renew)}
+			responses := script(begun(), read(), []sqltest.Response{affected(c.renew)})
+			if c.renew == 1 {
+				responses = append(responses, queuedRows(queued(ownID, question)), affected(1))
+			}
 			for range c.commits {
-				responses = append(responses, sessionRows(sessionID), affected(1), eventWritten(), affected(1))
+				responses = append(responses, committed()...)
+			}
+			if c.reads > c.commits {
+				responses = append(responses, claimed()...)
 			}
 			s, rec := serviceWith(t, agentPolicy(t, c.maxCalls, c.replies...), append(responses, affected(1))...)
 			events, err := answer(t.Context(), beginAnswer(t, s))
@@ -293,6 +398,9 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 			if got := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL"); len(got) != 1 {
 				t.Errorf("releases = %d, want 1", len(got))
 			}
+			if got := callsTo(rec, "SELECT id, text, queued_at"); len(got) != c.reads {
+				t.Errorf("queue reads = %d, want one per renewal ahead of a call and none at the error's release", len(got))
+			}
 			if got := outboxtest.Committed(t, rec); len(got) != c.commits {
 				t.Errorf("events committed = %d, want one per committed model call, %d", len(got), c.commits)
 			}
@@ -304,12 +412,9 @@ func TestAnswer_CancelledMidCallAppendsNoTurnAndReleases(t *testing.T) {
 	gate := new(aitest.Gate)
 	reply := textReply(t, "never")
 	reply.Hold, reply.HoldAfter = gate, 1
-	s, rec := serviceWith(t, agentPolicy(t, 2, reply),
-		affected(1),
-		sessionRows(sessionID), turnRows(),
-		affected(1),
-		affected(1),
-	)
+	s, rec := serviceWith(t, agentPolicy(t, 2, reply), script(
+		begun(), read(), claimed(queued(ownID, question)), []sqltest.Response{affected(1)},
+	)...)
 	a := beginAnswer(t, s)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -354,13 +459,9 @@ func post(h http.Handler, path, body string) *httptest.ResponseRecorder {
 const messagesPath = sessionsPath + "/" + sessionID + "/messages"
 
 func TestRoutes_MessageStreamsTheAnswer(t *testing.T) {
-	h, _ := routesWith(t, agentPolicy(t, 2, textReply(t, "hello")),
-		affected(1),
-		sessionRows(sessionID), turnRows(),
-		affected(1),
-		sessionRows(sessionID), affected(1), eventWritten(),
-		affected(1),
-	)
+	h, _ := routesWith(t, agentPolicy(t, 2, textReply(t, "hello")), script(
+		begun(), read(), claimed(queued(ownID, "hi")), committed(), released(),
+	)...)
 	res := post(h, messagesPath, `{"text":"hi"}`)
 	if res.Code != http.StatusOK || res.Header().Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("status = %d, Content-Type %q (body %s), want a 200 event stream", res.Code, res.Header().Get("Content-Type"), res.Body)
@@ -380,7 +481,7 @@ func TestRoutes_MessageStreamsTheAnswer(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
-	for i, d := range []string{`{"text":"hi"}`, `{"delta":"hello"}`, `{"call":1,"citations":[]}`, `{}`} {
+	for i, d := range []string{`{"id":"` + ownID + `","text":"hi"}`, `{"delta":"hello"}`, `{"call":1,"citations":[]}`, `{}`} {
 		if data[i] != d {
 			t.Errorf("%s data = %s, want %s", got[i], data[i], d)
 		}
@@ -393,10 +494,7 @@ func TestRoutes_MessageRefusals(t *testing.T) {
 		t.Errorf("no agent: status = %d, want 503", res.Code)
 	}
 	opts := agentPolicy(t, 1, textReply(t, "never"))
-	h, _ = routesWith(t, opts, affected(0), sessionRows(sessionID), affected(0), none())
-	if res := post(h, messagesPath, `{"text":"hi"}`); res.Code != http.StatusConflict {
-		t.Errorf("held session: status = %d, want 409", res.Code)
-	}
+	h, _ = routesWith(t, opts, affected(0))
 	if res := post(h, messagesPath, `{"text":"hi"}`); res.Code != http.StatusNotFound {
 		t.Errorf("missing session: status = %d, want 404", res.Code)
 	}
@@ -413,4 +511,223 @@ func TestRoutes_MessageRefusals(t *testing.T) {
 		}
 	}
 	sameOps(t, rec)
+}
+
+func started(t *testing.T, events []chat.Event) []chat.MessageStarted {
+	t.Helper()
+	var out []chat.MessageStarted
+	for _, e := range events {
+		if e.Name == chat.EventMessageStarted {
+			out = append(out, e.Data.(chat.MessageStarted))
+		}
+	}
+	return out
+}
+
+func appended(t *testing.T, rec *sqltest.Recorder) []chat.Items {
+	t.Helper()
+	var out []chat.Items
+	for _, c := range callsTo(rec, "INSERT INTO chat_turn") {
+		var items chat.Items
+		if err := json.Unmarshal([]byte(c.Args[1].(string)), &items); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, items)
+	}
+	return out
+}
+
+func userText(item protocol.Item) string {
+	m, ok := item.(protocol.Message)
+	if !ok || m.Role != protocol.RoleUser || len(m.Content) != 1 {
+		return ""
+	}
+	if t, ok := m.Content[0].(protocol.InputText); ok {
+		return t.Text
+	}
+	return ""
+}
+
+func roles(messages []aitest.ChatMessage) []string {
+	var out []string
+	for _, m := range messages {
+		out = append(out, m.Role)
+	}
+	return out
+}
+
+func wantTakenInTheRenewal(t *testing.T, rec *sqltest.Recorder) {
+	t.Helper()
+	calls := rec.Calls()
+	n := 0
+	for i, c := range calls {
+		if !strings.HasPrefix(c.SQL, "DELETE FROM chat_queued_message") {
+			continue
+		}
+		n++
+		if i < 3 || i+1 >= len(calls) || calls[i-3].Op != begin ||
+			!strings.HasPrefix(calls[i-2].SQL, "UPDATE chat_session SET lease_expires_at") ||
+			!strings.HasPrefix(calls[i-1].SQL, "SELECT id, text, queued_at") || calls[i+1].Op != commit {
+			t.Errorf("queue take at call %d is not the renewal's transaction: renew, read, delete, commit", i)
+		}
+	}
+	if n == 0 {
+		t.Error("the queue was never taken")
+	}
+}
+
+func TestAnswer_TakesAQueuedMessageAfterTheToolOutputs(t *testing.T) {
+	seen := new(requests)
+	opts := recordingPolicy(t, 4, seen,
+		toolReply(t, modelCall{"c1", "nope", `{}`}),
+		textReply(t, "both answered"),
+	)
+	s, rec := serviceWith(t, opts, script(
+		begun(), read(),
+		claimed(queued(ownID, question)), committed(),
+		claimed(queued(queuedID, "and the meadow?")), committed(),
+		released(),
+	)...)
+	events, err := answer(t.Context(), beginAnswer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		chat.EventMessageStarted, chat.EventToolCall, chat.EventToolResult, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
+	}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	wantStarted := []chat.MessageStarted{{ID: ownID, Text: question}, {ID: queuedID, Text: "and the meadow?"}}
+	if got := started(t, events); !reflect.DeepEqual(got, wantStarted) {
+		t.Errorf("message_started = %+v, want %+v", got, wantStarted)
+	}
+	calls := seen.messages()
+	if len(calls) != 2 {
+		t.Fatalf("model calls = %d, want 2", len(calls))
+	}
+	second := calls[1]
+	if got, want := roles(second), []string{"system", "user", "assistant", "tool", "user"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("second call's roles = %v, want %v: the queued message after the tool output", got, want)
+	} else if second[4].Text != "and the meadow?" {
+		t.Errorf("second call's last message = %q, want the queued message", second[4].Text)
+	}
+	turns := appended(t, rec)
+	if len(turns) != 2 || len(turns[1]) != 2 || userText(turns[1][0]) != "and the meadow?" {
+		t.Errorf("turns = %v, want the second turn's input to hold the queued message ahead of its answer", turns)
+	}
+	wantTakenInTheRenewal(t, rec)
+}
+
+func TestAnswer_MessagesQueuedAsTheAnswerEndsStartTheNextTurnOnTheSameStream(t *testing.T) {
+	seen := new(requests)
+	opts := recordingPolicy(t, 1, seen, textReply(t, "first"), textReply(t, "second"))
+	s, rec := serviceWith(t, opts, script(
+		begun(), read(),
+		claimed(queued(ownID, question)), committed(),
+		claimed(queued(queuedID, "and the meadow?")),
+		claimed(), committed(),
+		released(),
+	)...)
+	events, err := answer(t.Context(), beginAnswer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
+	}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	wantStarted := []chat.MessageStarted{{ID: ownID, Text: question}, {ID: queuedID, Text: "and the meadow?"}}
+	if got := started(t, events); !reflect.DeepEqual(got, wantStarted) {
+		t.Errorf("message_started = %+v, want each message once: %+v", got, wantStarted)
+	}
+	if got := events[5].Data.(chat.TurnCommitted); got.Call != 1 {
+		t.Errorf("the next turn's turn_committed call = %d, want 1, its run's first call", got.Call)
+	}
+	calls := seen.messages()
+	if len(calls) != 2 {
+		t.Fatalf("model calls = %d, want 2, one per run", len(calls))
+	}
+	if got, want := roles(calls[1]), []string{"system", "user", "assistant", "user"}; !reflect.DeepEqual(got, want) || calls[1][3].Text != "and the meadow?" {
+		t.Errorf("next run's call = %v, want the session so far then the queued message", calls[1])
+	}
+	turns := appended(t, rec)
+	if len(turns) != 2 || userText(turns[1][0]) != "and the meadow?" {
+		t.Errorf("turns = %v, want the next turn's input to hold the queued message", turns)
+	}
+	if got := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL"); len(got) != 1 {
+		t.Errorf("releases = %d, want 1, once the queue is empty", len(got))
+	}
+	if got := callsTo(rec, "UPDATE chat_session\nSET lease_holder = "); len(got) != 1 {
+		t.Errorf("takes = %d, want the one lease held across both runs", len(got))
+	}
+	wantTakenInTheRenewal(t, rec)
+}
+
+func TestAnswer_ReleasesInTheTransactionThatFindsTheQueueEmpty(t *testing.T) {
+	s, rec := serviceWith(t, agentPolicy(t, 1, textReply(t, "done")), script(
+		begun(), read(), claimed(queued(ownID, question)), committed(), released(),
+	)...)
+	events, err := answer(t.Context(), beginAnswer(t, s))
+	if err != nil || names(events)[len(events)-1] != chat.EventDone {
+		t.Fatalf("Run = %v, %v, want done", names(events), err)
+	}
+	calls := rec.Calls()
+	last := calls[len(calls)-5:]
+	ops := []sqltest.Op{last[0].Op, last[1].Op, last[2].Op, last[3].Op, last[4].Op}
+	if !slices.Equal(ops, []sqltest.Op{begin, x, q, x, commit}) ||
+		!strings.HasPrefix(last[1].SQL, "UPDATE chat_session SET lease_expires_at") ||
+		!strings.HasPrefix(last[2].SQL, "SELECT id, text, queued_at") ||
+		!strings.HasPrefix(last[3].SQL, "UPDATE chat_session SET lease_holder = NULL") {
+		t.Errorf("the end = %+v, want renew, read the queue, and release in one transaction", last)
+	}
+}
+
+func TestAnswer_TakesADroppedStreamsMessageAheadOfItsOwn(t *testing.T) {
+	seen := new(requests)
+	opts := recordingPolicy(t, 1, seen, textReply(t, "both"))
+	s, rec := serviceWith(t, opts, script(
+		begun(), read(),
+		claimed(queued(droppedID, "left behind"), queued(ownID, question)), committed(),
+		released(),
+	)...)
+	events, err := answer(t.Context(), beginAnswer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{chat.EventMessageStarted, chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	wantStarted := []chat.MessageStarted{{ID: droppedID, Text: "left behind"}, {ID: ownID, Text: question}}
+	if got := started(t, events); !reflect.DeepEqual(got, wantStarted) {
+		t.Errorf("message_started = %+v, want the dropped message first: %+v", got, wantStarted)
+	}
+	calls := seen.messages()
+	if len(calls) != 1 || !reflect.DeepEqual(roles(calls[0]), []string{"system", "user", "user"}) ||
+		calls[0][1].Text != "left behind" || calls[0][2].Text != question {
+		t.Errorf("model call = %v, want the dropped message then the request's own", calls)
+	}
+	turns := appended(t, rec)
+	if len(turns) != 1 || userText(turns[0][0]) != "left behind" || userText(turns[0][1]) != question {
+		t.Errorf("turn = %v, want both messages in its input, in order", turns)
+	}
+}
+
+func TestRoutes_MessageToAHeldSessionIsAccepted(t *testing.T) {
+	h, _ := routesWith(t, agentPolicy(t, 1, textReply(t, "never")),
+		affected(1), affected(0), queuedRows(queued(queuedID, "hi")),
+	)
+	res := post(h, messagesPath, `{"text":"hi"}`)
+	if res.Code != http.StatusAccepted {
+		t.Fatalf("status = %d (body %s), want 202", res.Code, res.Body)
+	}
+	want := `{"id":"` + queuedID + `","text":"hi","queued_at":"2026-11-28T12:00:00Z"}`
+	if got := strings.TrimSpace(res.Body.String()); got != want {
+		t.Errorf("body = %s, want the queued message %s", got, want)
+	}
 }

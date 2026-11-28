@@ -101,7 +101,7 @@ run = "go test -race ./..."
 
 [tasks.integration]
 depends = ["client:build"]
-description = "Start the isolated integration stack (PostgreSQL on tmpfs, on POSTGRES_PORT, default 5441, the SeaweedFS S3 gateway on tmpfs, on SEAWEEDFS_PORT, default 8337, and NATS with JetStream on tmpfs, on NATS_PORT, default 4229), run the integration tier against the built service as a subprocess, each test on its own throwaway database on the server MIKOSHI_INTEGRATION_DSN names, against the gateway MIKOSHI_INTEGRATION_STORAGE names, and on the NATS server MIKOSHI_INTEGRATION_NATS names, run the live embedding test against the endpoint MIKOSHI_INTEGRATION_EMBEDDING names when it is set, giving AI_GATEWAY_TOKEN to the suite as MIKOSHI_EMBEDDING_TOKEN and MIKOSHI_AGENT_TOKEN, each when it is unset, print the stack's logs on a failure, and tear the stack down"
+description = "Start the isolated integration stack (PostgreSQL on tmpfs, on POSTGRES_PORT, default 5441, the SeaweedFS S3 gateway on tmpfs, on SEAWEEDFS_PORT, default 8337, and NATS with JetStream on tmpfs, on NATS_PORT, default 4229), run the integration tier against the built service as a subprocess, each test on its own throwaway database on the server MIKOSHI_INTEGRATION_DSN names, against the gateway MIKOSHI_INTEGRATION_STORAGE names, and on the NATS server MIKOSHI_INTEGRATION_NATS names, run the live embedding test against the endpoint MIKOSHI_INTEGRATION_EMBEDDING names when it is set, and the live agent test against the endpoint MIKOSHI_INTEGRATION_AGENT names when it is set, giving AI_GATEWAY_TOKEN to the suite as MIKOSHI_EMBEDDING_TOKEN and MIKOSHI_AGENT_TOKEN, each when it is unset, print the stack's logs on a failure, and tear the stack down"
 secrets = ["AI_GATEWAY_TOKEN"]
 run = '''
 set -e

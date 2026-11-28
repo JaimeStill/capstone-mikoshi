@@ -39,21 +39,23 @@ type SendMessage struct {
 // body, answering 201 with the session and a Location of the request's
 // path, then the session's id; the paged read of a context's sessions,
 // newest first, a GET of /{id}/sessions under limits; the read of one
-// session with its turns, a GET of /{id}/sessions/{session}; and the save
-// and unsave of a session, a PUT and a DELETE of
-// /{id}/sessions/{session}/saved, each answering 204 whether or not the
-// session was saved before; and a person's message to a session, a POST
-// of /{id}/sessions/{session}/messages with a [SendMessage] body,
-// answering 200 with the answer's event stream through stream, each
-// [Event] an event of its name with its data as JSON. When the stream
-// ends because the service is shutting down, the handler writes a last
-// error event, reason shutdown, and returns. logger records the cause of
-// every 5xx the group's error writer sends, and of an answer that ends
-// with an error. Every refusal is a problem response: a malformed id or
-// body, an empty message, a sort or filter, or a cursor the read did not
-// issue a 400, an unknown context or session, or a session of another
-// context, a 404, a session another answer holds a 409, and no configured
-// agent or an unreachable database a 503.
+// session with its turns and its queued messages, a GET of
+// /{id}/sessions/{session}; and the save and unsave of a session, a PUT
+// and a DELETE of /{id}/sessions/{session}/saved, each answering 204
+// whether or not the session was saved before; and a person's message to
+// a session, a POST of /{id}/sessions/{session}/messages with a
+// [SendMessage] body, answering 200 with the answer's event stream through
+// stream, each [Event] an event of its name with its data as JSON, or,
+// while another answer holds the session, 202 with the [QueuedMessage]
+// that answer takes, whose id the message_started announcing it carries.
+// When the stream ends because the service is shutting down, the handler
+// writes a last error event, reason shutdown, and returns. logger records
+// the cause of every 5xx the group's error writer sends, and of an answer
+// that ends with an error. Every refusal is a problem response: a
+// malformed id or body, an empty message, a sort or filter, or a cursor
+// the read did not issue a 400, an unknown context or session, or a
+// session of another context, a 404, and no configured agent or an
+// unreachable database a 503.
 func Routes(service *Service, limits web.Limits, stream web.EventStream, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, limits: limits, stream: stream, logger: logger}
 	g := web.NewGroup("/contexts")
@@ -76,9 +78,12 @@ func (h *handler) message(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	answer, err := h.service.Begin(r.Context(), contextID, id, body.Text)
+	answer, queued, err := h.service.Begin(r.Context(), contextID, id, body.Text)
 	if err != nil {
 		return err
+	}
+	if queued != nil {
+		return web.WriteJSON(w, http.StatusAccepted, queued)
 	}
 	defer func() {
 		if err := answer.Release(r.Context()); err != nil {
@@ -204,8 +209,6 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrContextNotFound.Error()}, true
 	case errors.Is(err, ErrSessionNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrSessionNotFound.Error()}, true
-	case errors.Is(err, ErrSessionBusy):
-		return web.Problem{Status: http.StatusConflict, Detail: ErrSessionBusy.Error()}, true
 	case errors.Is(err, ErrNoAgent):
 		return web.Problem{Status: http.StatusServiceUnavailable, Detail: ErrNoAgent.Error()}, true
 	case errors.Is(err, database.ErrNotReady), errors.Is(err, sqlate.ErrConnectionFailed):

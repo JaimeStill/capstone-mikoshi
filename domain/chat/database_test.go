@@ -194,16 +194,22 @@ func TestService_SessionsRefusals(t *testing.T) {
 	sameOps(t, rec)
 }
 
-func TestService_FindReadsTheSessionAndItsTurnsInOneTransaction(t *testing.T) {
+func TestService_FindReadsTheSessionItsTurnsAndItsQueueInOneTransaction(t *testing.T) {
 	s, rec := service(t, sessionRows(sessionID), turnRows(
 		`[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]`,
 		`[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}]`,
-	))
+	), queuedRows(queued(queuedID, "and then?")))
 	got, err := s.Find(t.Context(), contextID, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sameOps(t, rec, begin, q, q, commit)
+	sameOps(t, rec, begin, q, q, q, commit)
+	if !reflect.DeepEqual(got.Queued, []chat.QueuedMessage{queued(queuedID, "and then?")}) {
+		t.Errorf("queued = %+v, want the session's queued message", got.Queued)
+	}
+	if read := rec.Calls()[3]; !strings.Contains(read.SQL, "ORDER BY seq") || read.Args[0] != sessionID {
+		t.Errorf("queue read = %+v, want the session's queue in arrival order", read)
+	}
 	if got.ID != sessionID || len(got.Turns) != 2 || got.Turns[0].Seq != 1 || got.Turns[1].Seq != 2 {
 		t.Fatalf("transcript = %+v, want the session and its two turns", got)
 	}
@@ -225,8 +231,8 @@ func TestService_FindOfAnUnknownSessionIsErrSessionNotFound(t *testing.T) {
 	sameOps(t, rec, begin, q, rollback)
 }
 
-func TestService_FindOfASessionWithNoTurnsHasAnEmptyList(t *testing.T) {
-	s, _ := service(t, sessionRows(sessionID), turnRows())
+func TestService_FindOfASessionWithNoTurnsHasEmptyLists(t *testing.T) {
+	s, _ := service(t, sessionRows(sessionID), turnRows(), queuedRows())
 	got, err := s.Find(t.Context(), contextID, sessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -235,8 +241,8 @@ func TestService_FindOfASessionWithNoTurnsHasAnEmptyList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `"turns":[]`) {
-		t.Errorf("transcript = %s, want an empty turns list", raw)
+	if !strings.Contains(string(raw), `"turns":[]`) || !strings.Contains(string(raw), `"queued":[]`) {
+		t.Errorf("transcript = %s, want empty turns and queued lists", raw)
 	}
 }
 

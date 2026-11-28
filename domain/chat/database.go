@@ -37,6 +37,10 @@ type store struct {
 	takeLease   query.Statement
 	renewLease  query.Statement
 	freeLease   query.Statement
+	lockSession query.Statement
+	queue       query.Returning[QueuedMessage]
+	queuedRows  query.Rows[QueuedMessage]
+	clearQueue  query.Statement
 }
 
 type chunkRow struct {
@@ -68,6 +72,10 @@ func newStore(db *data.Database) *store {
 		takeLease:   stmts.Statement("take_lease"),
 		renewLease:  stmts.Statement("renew_lease"),
 		freeLease:   stmts.Statement("release_lease"),
+		lockSession: stmts.Statement("lock_session"),
+		queue:       stmts.Statement("queue_message").Returning(query.Scanner[QueuedMessage]()),
+		queuedRows:  stmts.Statement("queued_messages").Scan(query.Scanner[QueuedMessage]()),
+		clearQueue:  stmts.Statement("clear_queue"),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -127,7 +135,14 @@ func (s *store) transcript(ctx context.Context, contextID, id string) (Transcrip
 		if turns == nil {
 			turns = []Turn{}
 		}
-		return Transcript{Session: session, Turns: turns}, nil
+		queued, err := s.queuedRows.All(ctx, tx, query.Args{"session_id": id})
+		if err != nil {
+			return Transcript{}, err
+		}
+		if queued == nil {
+			queued = []QueuedMessage{}
+		}
+		return Transcript{Session: session, Turns: turns, Queued: queued}, nil
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
@@ -191,31 +206,56 @@ func (s *store) chunksOf(ctx context.Context, sha256 string) ([]chunkRow, error)
 	return s.chunks.All(ctx, s.db, query.Args{"sha256": sha256})
 }
 
-func (s *store) take(ctx context.Context, contextID, id, holder string, lease time.Duration) error {
-	n, err := s.takeLease.Exec(ctx, s.db, query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease})
-	if err != nil {
-		return err
+func (s *store) send(ctx context.Context, contextID, id, holder, text string, lease time.Duration) (bool, QueuedMessage, error) {
+	type sent struct {
+		took    bool
+		message QueuedMessage
 	}
-	if n == 1 {
-		return nil
-	}
-	if _, err := s.findRows.One(ctx, s.db, query.Args{"id": id, "context_id": contextID}); errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: %s", ErrSessionNotFound, id)
-	} else if err != nil {
-		return err
-	}
-	return fmt.Errorf("%w: %s", ErrSessionBusy, id)
+	r, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (sent, error) {
+		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID})
+		if err != nil {
+			return sent{}, err
+		}
+		if n == 0 {
+			return sent{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		}
+		took, err := s.takeLease.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease})
+		if err != nil {
+			return sent{}, err
+		}
+		message, _, err := s.queue.One(ctx, tx, query.Args{"id": uuid.NewV7().String(), "session_id": id, "text": text})
+		if err != nil {
+			return sent{}, err
+		}
+		return sent{took: took == 1, message: message}, nil
+	}, nil)
+	return r.took, r.message, err
 }
 
-func (s *store) renew(ctx context.Context, id, holder string, lease time.Duration) error {
-	n, err := s.renewLease.Exec(ctx, s.db, query.Args{"id": id, "holder": holder, "lease": lease})
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return errLeaseLost
-	}
-	return nil
+func (s *store) claim(ctx context.Context, id, holder string, lease time.Duration, release bool) ([]QueuedMessage, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) ([]QueuedMessage, error) {
+		n, err := s.renewLease.Exec(ctx, tx, query.Args{"id": id, "holder": holder, "lease": lease})
+		if err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			return nil, errLeaseLost
+		}
+		queued, err := s.queuedRows.All(ctx, tx, query.Args{"session_id": id})
+		if err != nil {
+			return nil, err
+		}
+		if len(queued) == 0 {
+			if release {
+				_, err = s.freeLease.Exec(ctx, tx, query.Args{"id": id, "holder": holder})
+			}
+			return nil, err
+		}
+		if _, err := s.clearQueue.Exec(ctx, tx, query.Args{"session_id": id}); err != nil {
+			return nil, err
+		}
+		return queued, nil
+	}, nil)
 }
 
 func (s *store) release(ctx context.Context, id, holder string) error {

@@ -16,10 +16,6 @@ var (
 	// not belong to the context named with it, a 404.
 	ErrSessionNotFound = errors.New("the session does not exist")
 
-	// ErrSessionBusy reports a message to a session another answer holds
-	// the live lease of, a 409.
-	ErrSessionBusy = errors.New("another answer holds the session")
-
 	// ErrNoAgent reports a message sent while no agent is configured, a
 	// 503.
 	ErrNoAgent = errors.New("no agent is configured")

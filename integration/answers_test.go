@@ -286,26 +286,12 @@ func TestChat_MessageRefusals(t *testing.T) {
 	}
 }
 
-func TestChat_MessageToAHeldSessionIsConflictAndAnExpiredLeaseIsTaken(t *testing.T) {
-	gate := new(aitest.Gate)
-	held := textReply(t, "held")
-	held.Hold, held.HoldAfter = gate, 1
+func TestChat_AnExpiredLeaseIsTaken(t *testing.T) {
 	db := integration.Database(t)
-	s := integration.Start(t, agentOptions(db, agentEndpoint(t, held, textReply(t, "taken"))))
+	s := integration.Start(t, agentOptions(db, agentEndpoint(t, textReply(t, "taken"))))
 	c := s.Client()
-	ctx := createContext(t, c, explicit(contexts.Root, "busy"))
+	ctx := createContext(t, c, explicit(contexts.Root, "expired"))
 	session := createSession(t, c, ctx.ID)
-
-	st := openStream(t, t.Context(), s, messagesOf(ctx.ID, session.ID), "first")
-	if e := st.next(t); e.Type != chat.EventMessageStarted {
-		t.Fatalf("first event = %s, want message_started", e.Type)
-	}
-	gate.Await(t, 1)
-	c.Post(t, messagesOf(ctx.ID, session.ID), chat.SendMessage{Text: "second"}).Expect(t, http.StatusConflict)
-	gate.Open()
-	if events, err := st.rest(); err != nil || events[len(events)-1].Type != chat.EventDone {
-		t.Fatalf("held answer = %v, %v, want it to end with done", eventNames(events), err)
-	}
 
 	exec(t, db.Pool, "UPDATE chat_session SET lease_holder = 'dead-replica', lease_expires_at = now() - interval '1 second' WHERE id = $1", session.ID)
 	taken := openStream(t, t.Context(), s, messagesOf(ctx.ID, session.ID), "third")

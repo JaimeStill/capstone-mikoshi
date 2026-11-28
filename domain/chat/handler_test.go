@@ -72,7 +72,7 @@ func TestRoutes_ListAnswersAPageOfSessions(t *testing.T) {
 }
 
 func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
-	h, _ := routes(t, sessionRows(sessionID), turnRows(`[{"type":"function_call_output","call_id":"c","output":"x"}]`))
+	h, _ := routes(t, sessionRows(sessionID), turnRows(`[{"type":"function_call_output","call_id":"c","output":"x"}]`), queuedRows(queued(queuedID, "next")))
 	res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID)
 	if res.Code != http.StatusOK {
 		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
@@ -87,6 +87,10 @@ func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
 	want := `[{"seq":1,"items":[{"type":"function_call_output","call_id":"c","output":"x"}],"created_at":"2026-11-28T12:00:00Z"}]`
 	if string(got["turns"]) != want {
 		t.Errorf("turns = %s, want %s", got["turns"], want)
+	}
+	wantQueued := `[{"id":"` + queuedID + `","text":"next","queued_at":"2026-11-28T12:00:00Z"}]`
+	if string(got["queued"]) != wantQueued {
+		t.Errorf("queued = %s, want %s", got["queued"], wantQueued)
 	}
 }
 

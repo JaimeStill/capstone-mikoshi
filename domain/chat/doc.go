@@ -35,16 +35,33 @@
 // A person's message to a session is a POST of
 // /api/contexts/{id}/sessions/{session}/messages with a JSON body,
 // {"text": "..."}, answered through the agent configured in [Options].
-// [Service.Begin] takes the session's lease, on its row, for a holder it
-// mints per answer, until the Lease from now: when no lease holds the
-// session, or its lease has expired, as one a dead replica left does.
-// While another answer's live lease holds it, the message is refused
-// with [ErrSessionBusy], a 409. [Answer.Run] renews the lease ahead of
-// each model call and releases it when the answer ends, whether it ends
-// with done or error, or its context ends, the release against a context
-// of its own. Each completed model call is appended to the session as one
-// turn, in one transaction; a model call its context stopped appends
-// none.
+// [Service.Begin] queues the message on the session, an id minted for it,
+// in a transaction that locks the session's row, and takes the session's
+// lease, on its row, for a holder it mints per answer, until the Lease
+// from now: when no lease holds the session, or its lease has expired, as
+// one a dead replica left does. While another answer's live lease holds
+// it, the message stays queued, and the route answers 202 with the
+// [QueuedMessage], its id, text, and queuing time. [Answer.Run] renews the
+// lease ahead of each model call and, in the same transaction, takes the
+// session's queued messages in the order they arrived, deleting them, so
+// no message is taken twice on any replica; it adds them to the call's
+// input after the previous call's tool outputs, announcing each with
+// message_started, and stores them in the turn's input. The first call
+// takes the request's own message behind any an earlier answer left
+// queued, as one whose stream dropped leaves its own. When a call answers
+// with no tool calls, Run renews the lease and reads the queue in one
+// transaction: messages queued meanwhile start a further run of the loop
+// on the same stream; an empty queue releases the lease in that
+// transaction, and done follows. Since a message's queuing locks the same
+// row first, a message sent as the answer ends is either read by that
+// transaction or finds the lease released and takes it itself, so no
+// message waits while no answer runs. An answer ending with error, or
+// whose context ends, releases the lease against a context of its own and
+// leaves the queue to the session's next answer. Each completed model
+// call is appended to the session as one turn, in one transaction; a model
+// call its context stopped appends none. The session read lists the
+// queued messages no answer has taken, and a session's queued messages
+// are deleted with it.
 //
 // Each append emits one event, [ChatTurnCommitted],
 // mikoshi.chat.turn.committed, through the [Recorder] the composition
@@ -60,8 +77,9 @@
 // The route answers 200 with a server-sent event stream, each event's
 // name its type and its data one JSON object, in this order:
 //
-//   - message_started, {"text": "..."}: the person's message the answer
-//     takes, ahead of the first model call.
+//   - message_started, {"id": "...", "text": "..."}: a person's message
+//     the answer takes, ahead of the model call it is added to, once per
+//     message taken.
 //   - text_delta, {"delta": "..."}: text the model's answer appends.
 //   - tool_call, {"call_id": "...", "name": "...", "arguments": "..."}:
 //     a tool call, its arguments the JSON text the model wrote, before
@@ -80,6 +98,9 @@
 //
 // Text deltas, tool calls, and tool results repeat for each model call,
 // each call ending with its turn_committed, and done or error comes last.
+// A further run of the loop, for messages queued after a call answered
+// with no tool calls, starts with their message_started events and numbers
+// its calls from 1 again, with its own most model calls.
 // The model cites a passage by writing its handle in square brackets in
 // its answer, [h3], or [h3, h5] for several, as the default system prompt
 // tells it; a turn's citations are the handles its answer text cites, in
@@ -112,8 +133,9 @@
 //     [TurnCommittedData], and its [Usage].
 //   - [Recorder]: the recorder the layer emits its events through.
 //   - [Routes]: the route group the composition root mounts.
-//   - [Session], [Turn], and [Transcript]: the read shapes, a session, one
-//     of its turns, and a session with its turns.
+//   - [Session], [Turn], [QueuedMessage], and [Transcript]: the read
+//     shapes, a session, one of its turns, a message queued to it, and a
+//     session with its turns and queued messages.
 //   - [Items]: a list of go-ai protocol items with its JSON encoding, a
 //     turn's stored and presented form.
 //   - [Reclaimer], from [Service.Reclaimer]: the idle sessions'
@@ -121,7 +143,5 @@
 //   - [ErrValidation]: a refused input, a 400.
 //   - [ErrContextNotFound] and [ErrSessionNotFound]: an unknown context,
 //     and an unknown session or one of another context, each a 404.
-//   - [ErrSessionBusy]: a message to a session another answer holds, a
-//     409; and [ErrNoAgent]: a message while no agent is configured, a
-//     503.
+//   - [ErrNoAgent]: a message while no agent is configured, a 503.
 package chat

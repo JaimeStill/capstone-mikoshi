@@ -242,6 +242,7 @@ func TestChat_SessionsDeletedWithTheirContext(t *testing.T) {
 		if err := s.Append(t.Context(), id, agent.Turn{Input: []protocol.Item{userText("hi")}}); err != nil {
 			t.Fatal(err)
 		}
+		queueMessage(t, db, id, "waiting")
 	}
 
 	c.Delete(t, "/api/contexts/"+parent.ID+"?confirm=1").Expect(t, http.StatusNoContent)
@@ -251,6 +252,12 @@ func TestChat_SessionsDeletedWithTheirContext(t *testing.T) {
 	}
 	if n := countRows(t, db, "SELECT count(*) FROM chat_turn WHERE session_id = $1", gone.ID); n != 0 {
 		t.Errorf("turns of the deleted subtree's session = %d, want none", n)
+	}
+	if n := queuedCount(t, db, gone.ID); n != 0 {
+		t.Errorf("queued messages of the deleted subtree's session = %d, want none", n)
+	}
+	if n := queuedCount(t, db, keep.ID); n != 1 {
+		t.Errorf("queued messages of the kept session = %d, want its one", n)
 	}
 	if items, err := s.Items(t.Context(), keep.ID); err != nil || len(items) != 1 {
 		t.Errorf("Items of the kept session = %v, %v, want its one item", items, err)
@@ -266,6 +273,7 @@ func TestChat_ReclaimerDeletesIdleSessionsButSavedAndLeasedOnes(t *testing.T) {
 		if err := s.Append(t.Context(), id, agent.Turn{Input: []protocol.Item{userText("hi")}}); err != nil {
 			t.Fatal(err)
 		}
+		queueMessage(t, db, id, "waiting")
 		var leaseHolder any
 		var leaseExpires any
 		if holder {
@@ -311,7 +319,23 @@ func TestChat_ReclaimerDeletesIdleSessionsButSavedAndLeasedOnes(t *testing.T) {
 		if n := countRows(t, db, "SELECT count(*) FROM chat_turn WHERE session_id = $1", id); n != 0 {
 			t.Errorf("turns of reclaimed session %s = %d, want none", id, n)
 		}
+		if n := queuedCount(t, db, id); n != 0 {
+			t.Errorf("queued messages of reclaimed session %s = %d, want none", id, n)
+		}
 	}
+	if n := queuedCount(t, db, saved); n != 1 {
+		t.Errorf("queued messages of the kept saved session = %d, want its one", n)
+	}
+}
+
+func queueMessage(t *testing.T, db *pgtest.Database, sessionID, text string) {
+	t.Helper()
+	exec(t, db.Pool, "INSERT INTO chat_queued_message (id, session_id, text) VALUES ($1, $2, $3)", uuid.NewV7().String(), sessionID, text)
+}
+
+func queuedCount(t *testing.T, db *pgtest.Database, sessionID string) int {
+	t.Helper()
+	return countRows(t, db, "SELECT count(*) FROM chat_queued_message WHERE session_id = $1", sessionID)
 }
 
 func exists(t *testing.T, db *pgtest.Database, id string) bool {

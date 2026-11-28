@@ -31,11 +31,23 @@ type Turn struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Transcript is a session with its turns, oldest first, as the read of
-// one session presents it.
+// Transcript is a session with its turns, oldest first, and the messages
+// queued to it that no answer has taken yet, in the order they arrived, as
+// the read of one session presents it.
 type Transcript struct {
 	Session
-	Turns []Turn `json:"turns"`
+	Turns  []Turn          `json:"turns"`
+	Queued []QueuedMessage `json:"queued"`
+}
+
+// QueuedMessage is a person's message to a session waiting for an answer
+// to take it: its id, minted when it is queued, which the message route's
+// 202 and the message_started event that announces its taking carry; its
+// text; and when it was queued. The json tags are the scan contract.
+type QueuedMessage struct {
+	ID       string    `json:"id"`
+	Text     string    `json:"text"`
+	QueuedAt time.Time `json:"queued_at"`
 }
 
 // TurnCommittedData is the data of ChatTurnCommitted: the session the

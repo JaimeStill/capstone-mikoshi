@@ -18,9 +18,10 @@ import (
 )
 
 // The names of the events an answer's stream carries, in the order
-// [Answer.Run] sends them: message_started, then, for each model call,
-// its text_delta events and each tool call's tool_call and tool_result,
-// then its turn_committed, and last one done or error.
+// [Answer.Run] sends them: for each model call, a message_started for
+// each person's message added ahead of it, its text_delta events and each
+// tool call's tool_call and tool_result, then its turn_committed; and
+// last one done or error.
 const (
 	EventMessageStarted = "message_started"
 	EventTextDelta      = "text_delta"
@@ -55,9 +56,11 @@ type Event struct {
 	Data any
 }
 
-// MessageStarted is a message_started event's data: the text of the
-// person's message the answer takes.
+// MessageStarted is a message_started event's data: the id and the text
+// of a person's message the answer takes, the id the one its queuing
+// minted.
 type MessageStarted struct {
+	ID   string `json:"id"`
 	Text string `json:"text"`
 }
 
@@ -118,60 +121,77 @@ var (
 	releaseAfter = 5 * time.Second
 )
 
-// Answer is one answer to a person's message in a session, holding the
-// session's lease from [Service.Begin] until [Answer.Run] ends or
-// [Answer.Release] releases it.
+// Answer is the answer to a person's message in a session, and to the
+// messages queued to the session while it runs, holding the session's
+// lease from [Service.Begin] until [Answer.Run] ends or [Answer.Release]
+// releases it.
 type Answer struct {
 	service   *Service
 	contextID string
 	session   string
 	holder    string
-	text      string
 	released  bool
 }
 
-// Begin begins an answer to the person's message text in the session
-// with the given id, within the context with the given id: it takes the
-// session's lease for a holder it mints, until the policy's Lease from
-// now, when no lease holds the session or its lease has expired. A
-// malformed id or an empty text is ErrValidation; no configured agent is
-// ErrNoAgent; a session that does not exist, or belongs to another
-// context, ErrSessionNotFound; and a session another answer's live lease
-// holds, ErrSessionBusy.
-func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answer, error) {
+// Begin sends the person's message text to the session with the given id,
+// within the context with the given id, queuing it on the session in one
+// transaction that locks the session's row. When no lease holds the
+// session, or its lease has expired, it takes the lease for a holder it
+// mints, until the policy's Lease from now, and returns the [Answer] that
+// takes the message, behind any message an earlier answer left queued.
+// While another answer's live lease holds the session, it returns the
+// message as queued, for that answer to take. A malformed id or an empty
+// text is ErrValidation; no configured agent is ErrNoAgent; and a session
+// that does not exist, or belongs to another context, ErrSessionNotFound.
+func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answer, *QueuedMessage, error) {
 	if err := ids(contextID, id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if strings.TrimSpace(text) == "" {
-		return nil, fmt.Errorf("%w: the message is empty", ErrValidation)
+		return nil, nil, fmt.Errorf("%w: the message is empty", ErrValidation)
 	}
 	if s.policy.Agent == nil {
-		return nil, ErrNoAgent
+		return nil, nil, ErrNoAgent
 	}
 	holder := uuid.NewV7().String()
-	if err := s.store.take(ctx, contextID, id, holder, s.policy.Lease); err != nil {
-		return nil, err
+	took, queued, err := s.store.send(ctx, contextID, id, holder, text, s.policy.Lease)
+	if err != nil {
+		return nil, nil, err
 	}
-	return &Answer{service: s, contextID: contextID, session: id, holder: holder, text: text}, nil
+	if !took {
+		return nil, &queued, nil
+	}
+	return &Answer{service: s, contextID: contextID, session: id, holder: holder}, nil, nil
 }
 
-// Run answers the message through the agent loop over the session's
-// items and the tools bound to its context, calling emit with each event
-// of the answer's stream in order. Ahead of each model call it renews the
-// lease, and ahead of the first it adds the person's message, announced by
-// message_started. It appends each completed model call to the session as
-// one turn, emitting its ChatTurnCommitted in the same transaction, then
-// sends turn_committed with the turn's citations: each handle its answer
-// text cites, as [h3] or [h3, h5], that a tool's output among the
-// session's items returned, in the order the text first cites it, the
-// same citations the turn's event carries. It releases the lease before the last event, done
-// or error, so a message sent on either is not refused as busy.
+// Run answers the session's queued messages through the agent loop over
+// the session's items and the tools bound to its context, calling emit
+// with each event of the answer's stream in order. Ahead of each model
+// call it renews the lease and takes the messages queued to the session,
+// in the order they arrived, the first call's among them the message
+// [Service.Begin] queued, and adds them to the call's input after the
+// previous call's tool outputs, announcing each with message_started; no
+// message is taken twice, whichever replica holds the lease. It appends
+// each completed model call to the session as one turn, the messages it
+// took in the turn's input, emitting its ChatTurnCommitted in the same
+// transaction, then sends turn_committed with the turn's citations: each
+// handle its answer text cites, as [h3] or [h3, h5], that a tool's output
+// among the session's items returned, in the order the text first cites
+// it, the same citations the turn's event carries.
+//
+// When a model call answers with no tool calls, Run renews the lease and
+// reads the queue in one transaction: it takes the messages queued since
+// the last call, if any, and answers them with a further run of the loop,
+// its calls numbered from 1 again, on the same stream; otherwise it
+// releases the lease in that transaction and sends done, so a message
+// sent after it is not queued behind a released lease but takes the lease
+// itself. On an error it releases the lease, leaving the queue to the
+// session's next answer, and sends error last.
 //
 // It returns the answer's error after error, joined with the lease's
-// release's error, if any; after done, the release's error alone. When
-// ctx ends, it stops the model call or the tool running, appends no turn
-// for it, releases the lease, sends nothing more, and returns ctx's
-// error, wrapped.
+// release's error, if any; after done, nil. When ctx ends, it stops the
+// model call or the tool running, appends no turn for it, releases the
+// lease, sends nothing more, and returns ctx's error, wrapped.
 func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 	s := a.service
 	prior, err := s.store.items(ctx, a.session)
@@ -179,6 +199,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
 	}
 	session := slices.Clone(prior)
+	var taken []QueuedMessage
 	loop := agent.Loop{
 		Client:       s.policy.Agent,
 		Model:        s.policy.Model,
@@ -186,20 +207,24 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		Tools:        s.Tools(a.contextID, prior),
 		MaxCalls:     s.policy.MaxCalls,
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
-			if err := s.store.renew(ctx, a.session, a.holder, s.policy.Lease); err != nil {
+			queued, err := s.store.claim(ctx, a.session, a.holder, s.policy.Lease, false)
+			if err != nil {
 				if errors.Is(err, errLeaseLost) {
 					return nil, err
 				}
 				return nil, fmt.Errorf("%w: %w", errStore, err)
 			}
-			if call > 1 {
-				return nil, nil
+			taken = append(taken, queued...)
+			items := make([]protocol.Item, 0, len(taken))
+			for _, m := range taken {
+				emit(Event{Name: EventMessageStarted, Data: MessageStarted{ID: m.ID, Text: m.Text}})
+				items = append(items, protocol.Message{
+					Role:    protocol.RoleUser,
+					Content: []protocol.ContentPart{protocol.InputText{Text: m.Text}},
+				})
 			}
-			emit(Event{Name: EventMessageStarted, Data: MessageStarted{Text: a.text}})
-			return []protocol.Item{protocol.Message{
-				Role:    protocol.RoleUser,
-				Content: []protocol.ContentPart{protocol.InputText{Text: a.text}},
-			}}, nil
+			taken = nil
+			return items, nil
 		},
 		OnEvent: func(e protocol.Event) {
 			if d, ok := e.(protocol.OutputTextDelta); ok {
@@ -225,8 +250,24 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			return nil
 		},
 	}
-	_, err = loop.Run(ctx, prior)
-	return a.end(ctx, emit, err)
+	for {
+		if _, err := loop.Run(ctx, session); err != nil {
+			return a.end(ctx, emit, err)
+		}
+		queued, err := s.store.claim(ctx, a.session, a.holder, s.policy.Lease, true)
+		if err != nil {
+			if !errors.Is(err, errLeaseLost) {
+				err = fmt.Errorf("%w: %w", errStore, err)
+			}
+			return a.end(ctx, emit, err)
+		}
+		if len(queued) == 0 {
+			a.released = true
+			emit(Event{Name: EventDone, Data: Done{}})
+			return nil
+		}
+		taken = queued
+	}
 }
 
 func (a *Answer) end(ctx context.Context, emit func(Event), err error) error {
@@ -234,12 +275,8 @@ func (a *Answer) end(ctx context.Context, emit func(Event), err error) error {
 	if released != nil {
 		released = fmt.Errorf("chat: release the lease: %w", released)
 	}
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return errors.Join(err, released)
-	case err == nil:
-		emit(Event{Name: EventDone, Data: Done{}})
-		return released
 	}
 	emit(Event{Name: EventError, Data: failure(err, a.service.policy.MaxCalls)})
 	return errors.Join(err, released)
