@@ -19,6 +19,9 @@ Mikoshi runs on one declared stack, with one provider per capability.
   NATS server the compose file builds from [`compose/nats/Dockerfile`](../compose/nats/Dockerfile),
   on `127.0.0.1:4228`, or the capstone stack's through `MIKOSHI_NATS_URL=nats://127.0.0.1:4226`.
   Mikoshi owns the stream `MIKOSHI`, which it creates or updates at startup.
+- Embeddings: an OpenAI-compatible embedding endpoint, through
+  [go-ai](https://github.com/standards-lab/go-ai)'s client, which search embeds a query through.
+  The endpoint is optional and joins no readiness check ([Search](search.md#configuration)).
 
 ## Standard and native tiers
 
@@ -32,13 +35,18 @@ Only these packages import a provider or use pgvector:
 - The composition root, `internal/app`. `infrastructure.go` opens the pool through go-database's
   `postgres` provider, its `sql` node wraps the pool in sqlate's `postgres` dialect, its
   `storage` node wraps go-storage's `s3` client in a `storage.Store`, and its `broker` node is
-  go-messaging's `nats` broker. `admin.go` declares pgvector to the migrator by name, from
+  go-messaging's `nats` broker. Its `embedding` node is go-ai's client of the `embedding` block's
+  endpoint, nil when no `base_url` is set, and `domain.go`'s `embedder` node adapts it to the
+  search domain's `Embedder`. `admin.go` declares pgvector to the migrator by name, from
   sqlate's `postgres/pgvector`, and declares go-messaging's `postgres` migration set beneath
   Mikoshi's own. `reactors.go` builds the messaging runtime over the broker and go-messaging's
   `postgres` statements, and the sweeper's two retentions from that engine.
 - The migrations, `data/migrations`, which create the `vector` column and space 1's HNSW index.
 - The admin domain, `admin/database`, through go-database's admin service alone: it reports
   pgvector's status in the schema status and imports no provider.
+- The search domain's native statement files, which read through pgvector's HNSW index and set
+  its scan settings; the package itself imports no provider and receives the query's embedder
+  as its own `Embedder` interface.
 
 Every other package stays provider-free. The admin service receives the pool as a go-database
 `database.DB`. The domains receive the `sql` node's `data.Database`, the dialect-wrapped session
@@ -53,7 +61,7 @@ review.
 sqlint holds each statement file to its tier. `mise run check` runs it under
 [`sqlint.toml`](../sqlint.toml), which fails a statement file in `domain/*/statements` or
 `data/statements` that is headed `tier: standard` and uses a native form PostgreSQL or pgvector
-declares. Three statement files are native tier, each headed `tier: native` with the form it
+declares. Six statement files are native tier, each headed `tier: native` with the form it
 uses and its ports:
 
 - [`data/statements/lock.sql`](../data/statements/lock.sql), the context tree's advisory lock,
@@ -61,6 +69,11 @@ uses and its ports:
 - [`domain/items/statements/claim_stale_blob.sql`](../domain/items/statements/claim_stale_blob.sql)
   and [`claim_orphan_blob.sql`](../domain/items/statements/claim_orphan_blob.sql), the blob
   reclaimers' claims, `SELECT ... FOR UPDATE SKIP LOCKED` ([Items](items.md#reclamation)).
+- [`domain/search/statements/lexical.sql`](../domain/search/statements/lexical.sql),
+  [`scan_settings.sql`](../domain/search/statements/scan_settings.sql), and
+  [`nearest_space_1.sql`](../domain/search/statements/nearest_space_1.sql), search's full-text
+  ranking, its HNSW scan settings, and space 1's nearest-neighbour read
+  ([Search](search.md#the-native-statements)).
 
 sqlint does not check the migrations' forms, so review holds the migrations list below.
 
@@ -124,6 +137,8 @@ migrations below, and leaves the configuration's shape and the other packages as
 - `0012_item`: the `~` `CHECK` on the item's SHA-256, and `timestamptz` with its `now()` default
   for the creation time.
 - `0013_context_item`: `timestamptz` with its `now()` default for the creation time.
+- `0014_active_space`: the unique partial index that holds at most one space active. Another
+  engine uses a filtered unique index or a single-row pointer table.
 
 A port also changes the native statement files:
 
@@ -133,3 +148,6 @@ A port also changes the native statement files:
 - `domain/items/statements/claim_stale_blob.sql` and `claim_orphan_blob.sql`: the claim that
   locks a row and skips one another transaction holds. Their headers name the replacements:
   `UPDLOCK` with `READPAST` (SQL Server), or `FOR UPDATE SKIP LOCKED` (MySQL 8).
+- `domain/search/statements/lexical.sql`, `scan_settings.sql`, and each `nearest_space_<id>.sql`:
+  the full-text ranking, the HNSW scan settings, and the per-space nearest-neighbour reads. Their
+  headers name the replacements ([Search](search.md#the-native-statements)).

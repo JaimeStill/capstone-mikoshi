@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/lifecycle"
@@ -21,6 +22,7 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/domain/uploads"
 	"github.com/JaimeStill/capstone-mikoshi/internal/config"
 )
@@ -51,13 +53,16 @@ type Nodes struct {
 	// object store, go-storage's Store over its s3 provider; the broker is
 	// go-messaging's NATS JetStream broker, the owner of Mikoshi's stream;
 	// the sql node is the pool's session grouped with the pattern catalog,
-	// the database as the admin service and the domains see it.
+	// the database as the admin service and the domains see it; the
+	// embedding is go-ai's client of the embedding endpoint, nil when none
+	// is configured, which joins no readiness check.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
 	Storage         *graph.Node[*storage.Store]
 	Broker          *graph.Node[*nats.Broker]
 	SQL             *graph.Node[*data.Database]
+	Embedding       *graph.Node[*ai.Client]
 
 	// Admin (admin.go): the gate is the process's quiesce gate, which the
 	// schema-changing admin verbs hold exclusively; the schema is
@@ -69,11 +74,16 @@ type Nodes struct {
 	Schema *graph.Node[*Schema]
 
 	// Domain (domain.go): the contexts service, the context tree; the
-	// uploads service, the resumable uploads in progress; and the items
-	// service, the items and the blobs they name.
+	// uploads service, the resumable uploads in progress; the items
+	// service, the items and the blobs they name; the embedder, the
+	// search's query embedder over the embedding client, nil when none is
+	// configured; and the search service, hybrid search over the chunks of
+	// a context's items.
 	Contexts *graph.Node[*contexts.Service]
 	Uploads  *graph.Node[*uploads.Service]
 	Items    *graph.Node[*items.Service]
+	Embedder *graph.Node[search.Embedder]
+	Search   *graph.Node[*search.Service]
 
 	// Reactors (reactors.go): the group each reactor joins with graph.In.
 	// A reactor is reached by no Use, so the group is one of [App.Roots],

@@ -39,12 +39,12 @@ Each task wraps a plain command, so the repository works without mise:
 
 | Task | Command | What it does |
 |------|---------|--------------|
-| `mise run check` | `client:build`, `client:check`, then build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references` | The check, as CI runs it; it writes nothing but the client's build, `web/dist/`, and the lints run at the project root and, when the project is nested in a git repository, at its top level |
+| `mise run check` | `client:build`, `client:check`, then build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `lint-secrets` | The check, as CI runs it, writing only the client's build, `web/dist/` |
 | `mise run currency` | `bash scripts/currency.sh report` | Report the tools, Go version, requirements, action pins, the PostgreSQL image tag, and the pgvector pin behind their latest; the client's report is `mise -C web run currency` |
 | `mise run upgrade` | `bash scripts/currency.sh upgrade` | Move every trailing pin `currency` reports, rewriting `mise.toml`, `go.mod`, `go.sum`, the workflows, and the compose files |
 | `mise run build` | `go build ./...` | Build the module |
 | `mise run vet` | `go vet -tags integration ./...` | Compile-check and vet, the integration suite included |
-| `mise run serve` | `go run ./cmd/server` | Run the service locally, after `client:build` |
+| `mise run serve` | `go run ./cmd/server` | Run the service locally, after `client:build`, with the gateway key ([Secrets](#secrets)) |
 | `mise run test` | `go test -race ./...` | Run the unit tier, after `client:build` |
 | `mise run integration` | `docker compose up -d --wait --build postgres-integration seaweedfs-integration nats-integration`, `go test -race -count=1 -tags integration ./integration/` | Start the integration stack, run the integration tier against the built service, and tear the stack down, after `client:build` |
 | `mise run db:up` | `docker compose up -d --wait --build` | Build and start the development stack and wait until it is healthy |
@@ -120,10 +120,17 @@ job runs the same task on push to main and on demand. The task:
 2. runs the suite, where each test makes its own empty throwaway database on the server
    `MIKOSHI_INTEGRATION_DSN` names, and points the service at it, the gateway
    `MIKOSHI_INTEGRATION_STORAGE` names, and the NATS server `MIKOSHI_INTEGRATION_NATS` names;
-3. prints the stack's logs if the run fails, and tears the stack down.
+3. runs the live embedding test if `MIKOSHI_INTEGRATION_EMBEDDING` is set
+   ([Secrets](docs/secrets.md#the-live-embedding-test));
+4. prints the stack's logs if the run fails, and tears the stack down.
 
 `POSTGRES_PORT` moves the integration port too, and `MIKOSHI_INTEGRATION_DSN` follows it. The
 integration stack never touches the development stack or its volume.
+
+## Secrets
+
+[Secrets](docs/secrets.md) covers the age-encrypted [`fnox.toml`](fnox.toml), whose gateway key
+`serve`, `dev`, and `integration` pass as the embedding token.
 
 ## Configuration
 
@@ -145,6 +152,7 @@ Configuration layers in a fixed precedence, later sources winning:
    - `MIKOSHI_READS_DEFAULT_SIZE`, `MIKOSHI_READS_MAX_SIZE`
    - `MIKOSHI_UPLOADS_LIFETIME`, `MIKOSHI_UPLOADS_MAX_APPEND_SIZE`
    - `MIKOSHI_SWEEP_<RECLAIMER>_<FIELD>` ([Items](docs/items.md#reclamation))
+   - `MIKOSHI_SEARCH_<FIELD>` and `MIKOSHI_EMBEDDING_<FIELD>` ([Search](docs/search.md#configuration))
    - `MIKOSHI_SHUTDOWN_TIMEOUT`
 
 Every file is optional — a deployment can run on the base file and environment variables alone,
@@ -160,3 +168,5 @@ infrastructure service, an admin service, a reactor, middleware, and configurati
 [Contexts](docs/contexts.md) covers the first domain service, the context tree under
 `/api/contexts`: its model, its filters, its routes, and its tree lock.
 [Items](docs/items.md) covers uploads, records, blobs, references, and reclamation.
+[Search](docs/search.md) covers hybrid search, `/api/contexts/{id}/search`: its scope,
+rankings, facets, configuration, and native statements.

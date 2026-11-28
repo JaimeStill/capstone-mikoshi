@@ -86,6 +86,29 @@ func TestSchema_SpaceOneRegisteredWithItsIndex(t *testing.T) {
 	}
 }
 
+func TestSchema_SpaceOneIsTheOneActiveSpace(t *testing.T) {
+	db := integration.Database(t)
+	integration.Start(t, integration.Options{Database: db})
+	ctx := context.Background()
+
+	var active string
+	err := db.Pool.QueryRowContext(ctx,
+		"SELECT coalesce(string_agg(id::text, ',' ORDER BY id), '') FROM embedding_space WHERE active").Scan(&active)
+	if err != nil {
+		t.Fatalf("read the active spaces: %v", err)
+	}
+	if active != "1" {
+		t.Errorf("active spaces = %q, want 1", active)
+	}
+
+	exec(t, db.Pool,
+		"INSERT INTO embedding_space (id, capability, served_model, settings, dimensions, metric, query_prefix) VALUES (2, 'embeddings', 'second', '{}', 3, 'cosine', '')")
+	_, err = db.Pool.ExecContext(ctx, "UPDATE embedding_space SET active = true WHERE id = 2")
+	if want := "uq_embedding_space_active"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("marking space 2 active = %v, want an error naming %s", err, want)
+	}
+}
+
 const (
 	spaceOneIndex                 = "ix_embedding_space_1"
 	fixturesAboveTheSortThreshold = 2000

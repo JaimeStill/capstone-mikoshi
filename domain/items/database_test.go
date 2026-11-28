@@ -808,6 +808,55 @@ func TestService_CoveredRefusals(t *testing.T) {
 	}
 }
 
+func TestService_ScopeCollectsTheCoveredItemsTheFiltersSelect(t *testing.T) {
+	a, b := itemID[:len(itemID)-1]+"a", itemID[:len(itemID)-1]+"b"
+	f := service(t, subtree([]driver.Value{contextID, "explicit", nil}), page(a, b))
+	filters := []query.Filter{
+		{Field: "type", Op: query.OpEq, Value: "file"},
+		{Field: "created_at", Op: query.OpGe, Value: "2026-11-01T00:00:00Z"},
+	}
+	got, err := f.service.Scope(t.Context(), contextID, filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != a || got[1].ID != b {
+		t.Fatalf("scope = %+v, want a and b", got)
+	}
+	sameOps(t, f.rec, q, q)
+	read := f.rec.Calls()[1]
+	if !strings.Contains(read.SQL, "FROM context_item") || !strings.Contains(read.SQL, "q.type = CAST($3 AS text) AND q.created_at >= CAST($4 AS timestamp with time zone)") {
+		t.Errorf("scope read = %q, want the covered read under type and created_at", read.SQL)
+	}
+	if !reflect.DeepEqual(read.Args[0], []string{contextID}) || read.Args[2] != "file" {
+		t.Errorf("scope read args = %v, want the explicit context and the filters' values", read.Args)
+	}
+}
+
+func TestService_ScopeRefusals(t *testing.T) {
+	cases := []struct {
+		name      string
+		contextID string
+		filters   []query.Filter
+		responses []sqltest.Response
+		want      error
+		ops       []sqltest.Op
+	}{
+		{"a malformed id", "x", nil, nil, items.ErrValidation, nil},
+		{"an unknown context", contextID, nil, []sqltest.Response{subtree()}, items.ErrContextNotFound, []sqltest.Op{q}},
+		{"a field the covered read does not declare", contextID, []query.Filter{{Field: "name", Op: query.OpEq, Value: "n"}},
+			[]sqltest.Response{subtree([]driver.Value{contextID, "explicit", nil})}, items.ErrValidation, []sqltest.Op{q}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := service(t, c.responses...)
+			if _, err := f.service.Scope(t.Context(), c.contextID, c.filters); !errors.Is(err, c.want) {
+				t.Errorf("Scope = %v, want %v", err, c.want)
+			}
+			sameOps(t, f.rec, c.ops...)
+		})
+	}
+}
+
 func TestService_CoveredOverAStoredFilterTheContractRefusesIsAServerError(t *testing.T) {
 	f := service(t, subtree([]driver.Value{contextID, "query", []byte(`[{"field":"title","op":"null"}]`)}))
 	_, _, err := f.service.Covered(t.Context(), contextID, web.Query{Page: 1, Size: 5})

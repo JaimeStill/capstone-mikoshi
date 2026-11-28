@@ -1,12 +1,16 @@
 package app
 
 import (
+	"context"
+
+	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/upload"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/domain/uploads"
 )
 
@@ -20,6 +24,8 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Contexts = g.Define("contexts", n.newContexts)
 	n.Uploads = g.Define("uploads", n.newUploads)
 	n.Items = g.Define("items", n.newItems)
+	n.Embedder = g.Define("embedder", n.newEmbedder)
+	n.Search = g.Define("search", n.newSearch)
 }
 
 func (n *Nodes) newContexts(s *graph.Scope) (*contexts.Service, error) {
@@ -35,6 +41,39 @@ func (n *Nodes) newItems(s *graph.Scope) (*items.Service, error) {
 	return items.New(s.Use(n.SQL), s.Use(n.Storage), s.Use(n.Contexts), s.Use(n.Runtime).Recorder), nil
 }
 
+func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
+	cfg := s.Use(n.Config).Search
+	return search.New(s.Use(n.SQL), s.Use(n.Items), s.Use(n.Embedder), s.Use(n.Logger), search.Options{
+		RRFK:          *cfg.RRFK,
+		Candidates:    *cfg.Candidates,
+		EFSearch:      *cfg.EFSearch,
+		IterativeScan: cfg.IterativeScan,
+		DefaultSize:   *cfg.DefaultSize,
+		MaxSize:       *cfg.MaxSize,
+	}), nil
+}
+
+type queryEmbedder struct {
+	client *ai.Client
+	model  string
+}
+
+func (e queryEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
+	reply, err := e.client.Embed(ctx, &ai.EmbeddingRequest{Model: e.model, Input: []string{text}, InputType: ai.InputNone})
+	if err != nil {
+		return nil, err
+	}
+	return reply.Vectors[0], nil
+}
+
+func (n *Nodes) newEmbedder(s *graph.Scope) (search.Embedder, error) {
+	client := s.Use(n.Embedding)
+	if client == nil {
+		return nil, nil
+	}
+	return queryEmbedder{client: client, model: s.Use(n.Config).Embedding.Model}, nil
+}
+
 func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	api := web.NewGroup(apiPrefix)
 	cfg := s.Use(n.Config)
@@ -46,6 +85,7 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	api.Mount(contexts.Routes(s.Use(n.Contexts), reads, logger))
 	api.Mount(items.Routes(itemService, reads, transfer, logger))
 	api.Mount(items.ReferenceRoutes(itemService, reads, logger))
+	api.Mount(search.Routes(s.Use(n.Search), logger))
 	api.Mount(upload.Handler{
 		Store:    s.Use(n.Uploads),
 		Transfer: transfer,

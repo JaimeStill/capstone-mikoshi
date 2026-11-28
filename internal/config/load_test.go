@@ -23,6 +23,7 @@ func inDir(t *testing.T, files map[string]string) {
 	t.Setenv("MIKOSHI_SHUTDOWN_TIMEOUT", "")
 	t.Setenv("MIKOSHI_DATABASE_PASSWORD", "")
 	t.Setenv("MIKOSHI_STORAGE_KEY", "")
+	t.Setenv("MIKOSHI_EMBEDDING_TOKEN", "")
 }
 
 func TestLoad_ShutdownTimeoutIsTopLevelKey(t *testing.T) {
@@ -196,5 +197,70 @@ func TestLoad_RepositoryConfigOwnsTheStream(t *testing.T) {
 	}
 	if n.Owner == nil || !*n.Owner || n.MaxAge.Duration() != 168*time.Hour {
 		t.Errorf("NATS owner, max_age = %v, %s, want the stream's owner with a 168h max_age", n.Owner, n.MaxAge)
+	}
+}
+
+func TestLoad_EmbeddingTokenFromSecretsFile(t *testing.T) {
+	inDir(t, map[string]string{
+		"config.json":  `{"messaging": {"source": "mikoshi"}, "nats": {"stream": "MIKOSHI", "prefix": "mikoshi"}, "storage": {"container": "mikoshi"}, "database": {"name": "app"}, "embedding": {"model": "m"}}`,
+		"secrets.json": `{"embedding": {"token": "from-secrets"}}`,
+	})
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Embedding.Token != "from-secrets" {
+		t.Errorf("Embedding.Token = %q, want the secrets file's", cfg.Embedding.Token)
+	}
+	if cfg.Embedding.Model != "m" {
+		t.Errorf("Embedding.Model = %q, want the config file's m", cfg.Embedding.Model)
+	}
+}
+
+func TestLoad_EnvOverridesSecretsEmbeddingToken(t *testing.T) {
+	inDir(t, map[string]string{
+		"config.json":  `{"messaging": {"source": "mikoshi"}, "nats": {"stream": "MIKOSHI", "prefix": "mikoshi"}, "storage": {"container": "mikoshi"}, "database": {"name": "app"}}`,
+		"secrets.json": `{"embedding": {"token": "from-secrets"}}`,
+	})
+	t.Setenv("MIKOSHI_EMBEDDING_TOKEN", "from-env")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Embedding.Token != "from-env" {
+		t.Errorf("Embedding.Token = %q, want MIKOSHI_EMBEDDING_TOKEN's", cfg.Embedding.Token)
+	}
+}
+
+func TestLoad_RepositoryConfigSetsSearchAndEmbedding(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("..", "..", "config.json"))
+	if err != nil {
+		t.Fatalf("read the repository's config.json: %v", err)
+	}
+	if strings.Contains(string(body), `"token"`) {
+		t.Errorf("the repository's config.json carries an embedding token")
+	}
+	inDir(t, map[string]string{"config.json": string(body)})
+	for _, name := range []string{"RRF_K", "CANDIDATES", "EF_SEARCH", "ITERATIVE_SCAN", "DEFAULT_SIZE", "MAX_SIZE"} {
+		t.Setenv("MIKOSHI_SEARCH_"+name, "")
+	}
+	for _, name := range []string{"BASE_URL", "MODEL", "TIMEOUT"} {
+		t.Setenv("MIKOSHI_EMBEDDING_"+name, "")
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	s := cfg.Search
+	got := [5]int{*s.RRFK, *s.Candidates, *s.EFSearch, *s.DefaultSize, *s.MaxSize}
+	if want := [5]int{60, 100, 100, 20, 100}; got != want || s.IterativeScan != "relaxed_order" {
+		t.Errorf("search = %v, %q, want %v, relaxed_order", got, s.IterativeScan, want)
+	}
+	e := cfg.Embedding
+	if e.BaseURL != "" || e.Model != "intfloat/multilingual-e5-large" || e.Token != "" {
+		t.Errorf("embedding base_url, model, token = %q, %q, %q, want empty, intfloat/multilingual-e5-large, empty", e.BaseURL, e.Model, e.Token)
 	}
 }
