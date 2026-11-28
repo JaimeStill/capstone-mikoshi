@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -161,6 +163,130 @@ func (s *Service) Unsave(ctx context.Context, contextID, id string) error {
 	return s.store.setSaved(ctx, contextID, id, false)
 }
 
+const answerMediaType = "text/markdown; charset=utf-8"
+
+// SaveAnswer saves the answer of the turn numbered in.Seq of the session
+// with the given id, within the context with the given id, as an analysis
+// item, through the items service, and returns the item as its read by id
+// presents it. The content is the turn's answer text byte for byte, its
+// citation marks as written, with media type text/markdown;
+// charset=utf-8, named in.Name, or answer-<seq>.md when it is empty. Its
+// origin is the context, the session, the turn's number, the person's
+// messages the answer answered, the policy's Instructions, the model
+// that served the turn, and the turn's citations, each handle with its
+// occurrences, resolved over the session's items through the turn as its
+// turn_committed's were. The messages are those in the session's turns
+// after the last turn before this one that called no tools, through this
+// turn, in order. The served model is the one the turn's append recorded,
+// and, for a turn appended before turns recorded it, the one the agent
+// endpoint serves the policy's Model as now. Saving reads the session
+// without touching it: neither its saved flag nor its last activity
+// changes. A malformed id, a turn number below 1, a turn with no answer
+// text, and an origin the items service refuses are ErrValidation; a
+// session that does not exist, or belongs to another context,
+// ErrSessionNotFound; a turn the session does not hold ErrTurnNotFound;
+// and a context deleted before the item is created ErrContextNotFound.
+func (s *Service) SaveAnswer(ctx context.Context, contextID, id string, in SaveAnswer) (items.Item, error) {
+	if err := ids(contextID, id); err != nil {
+		return items.Item{}, err
+	}
+	if in.Seq < 1 {
+		return items.Item{}, fmt.Errorf("%w: seq must be at least 1", ErrValidation)
+	}
+	turns, err := s.store.answerTurns(ctx, contextID, id, in.Seq)
+	if err != nil {
+		return items.Item{}, err
+	}
+	var session []protocol.Item
+	for _, t := range turns {
+		session = append(session, t.Items...)
+	}
+	turn := turns[len(turns)-1]
+	text := answerText(turn.Items)
+	if text == "" {
+		return items.Item{}, fmt.Errorf("%w: turn %d has no answer text", ErrValidation, in.Seq)
+	}
+	name := in.Name
+	if name == "" {
+		name = fmt.Sprintf("answer-%d.md", in.Seq)
+	}
+	model := s.policy.Model
+	if turn.Model != nil && *turn.Model != "" {
+		model = *turn.Model
+	} else {
+		model = s.served(ctx, model)
+	}
+	prompt := s.policy.Instructions
+	item, err := s.scope.CreateAnalysis(ctx, items.CreateAnalysis{
+		Name:      name,
+		MediaType: answerMediaType,
+		Origin: items.Origin{
+			ContextID:    contextID,
+			SessionID:    id,
+			TurnSeq:      &in.Seq,
+			Model:        model,
+			SystemPrompt: &prompt,
+			Messages:     asked(turns),
+			Citations:    origin(cite(text, session)),
+		},
+	}, []byte(text))
+	switch {
+	case errors.Is(err, items.ErrContextNotFound):
+		return items.Item{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+	case errors.Is(err, items.ErrValidation):
+		return items.Item{}, fmt.Errorf("%w: %w", ErrValidation, err)
+	}
+	return item, err
+}
+
+func asked(turns []storedTurn) []string {
+	from := 0
+	for i, t := range turns[:len(turns)-1] {
+		if !slices.ContainsFunc(t.Items, isCall) {
+			from = i + 1
+		}
+	}
+	out := []string{}
+	for _, t := range turns[from:] {
+		for _, item := range t.Items {
+			m, ok := item.(protocol.Message)
+			if !ok || m.Role != protocol.RoleUser {
+				continue
+			}
+			var text strings.Builder
+			for _, part := range m.Content {
+				if p, ok := part.(protocol.InputText); ok {
+					text.WriteString(p.Text)
+				}
+			}
+			out = append(out, text.String())
+		}
+	}
+	return out
+}
+
+func isCall(item protocol.Item) bool {
+	_, ok := item.(protocol.FunctionCall)
+	return ok
+}
+
+func origin(citations []Citation) []items.Citation {
+	out := make([]items.Citation, len(citations))
+	for i, c := range citations {
+		occurrences := make([]items.Occurrence, len(c.Occurrences))
+		for j, o := range c.Occurrences {
+			occurrences[j] = items.Occurrence{
+				ItemID: o.ItemID,
+				Source: o.Source,
+				Chunk:  items.ChunkKey{SourceTextSHA256: o.Chunk.SourceTextSHA256, Chunker: o.Chunk.Chunker, Index: o.Chunk.Index},
+				Span:   items.Span{Start: o.Span.Start, End: o.Span.End},
+			}
+		}
+		out[i] = items.Citation{Handle: c.Handle, Occurrences: occurrences}
+	}
+	return out
+}
+
 func ids(contextID, id string) error {
 	if _, err := uuid.Parse(contextID); err != nil {
 		return fmt.Errorf("%w: context id must be a UUID", ErrValidation)
@@ -208,7 +334,7 @@ func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, h
 				return nil, err
 			}
 		}
-		touched, err := s.store.appendIn(ctx, tx, session, turn)
+		touched, err := s.store.appendIn(ctx, tx, session, turn, model)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +342,7 @@ func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, h
 		if err != nil {
 			return nil, err
 		}
-		citations := cite(turn, items)
+		citations := cite(answerText(turn.Output), items)
 		raiseCommitted(ctx, q, touched.ContextID, session, turn, model, citations, s.policy.EventTextCap)
 		return citations, nil
 	}), nil)

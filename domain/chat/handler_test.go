@@ -5,12 +5,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 )
 
 func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
@@ -26,7 +28,7 @@ func routesWith(t *testing.T, opts chat.Options, responses ...sqltest.Response) 
 		t.Fatal(err)
 	}
 	r := web.NewRouter()
-	r.Mount(web.NewModule(chat.Routes(s, web.Limits{DefaultSize: 10, MaxSize: 100, Cursor: true}, cfg.EventStream(web.EventStreamOptions{}), slog.New(slog.DiscardHandler))))
+	r.Mount(web.NewModule(chat.Routes(s, web.Limits{DefaultSize: 10, MaxSize: 100, Cursor: true}, cfg.EventStream(web.EventStreamOptions{}), "/api/items", slog.New(slog.DiscardHandler))))
 	return r, rec
 }
 
@@ -130,6 +132,7 @@ func TestRoutes_Refusals(t *testing.T) {
 		{"a save of a malformed context id", http.MethodPut, "/contexts/x/sessions/" + sessionID + "/saved", nil, http.StatusBadRequest, ""},
 		{"a save of an unknown session", http.MethodPut, session + "/saved", []sqltest.Response{affected(0)}, http.StatusNotFound, chat.ErrSessionNotFound.Error()},
 		{"an unsave of an unknown session", http.MethodDelete, session + "/saved", []sqltest.Response{affected(0)}, http.StatusNotFound, chat.ErrSessionNotFound.Error()},
+		{"a save of an answer of a malformed session id", http.MethodPost, sessionsPath + "/x/analyses", nil, http.StatusBadRequest, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -137,6 +140,69 @@ func TestRoutes_Refusals(t *testing.T) {
 			res := serve(h, c.method, c.path)
 			if res.Code != c.status || res.Header().Get("Content-Type") != "application/problem+json" {
 				t.Fatalf("status = %d (%s), want a %d problem", res.Code, res.Header().Get("Content-Type"), c.status)
+			}
+			var p web.Problem
+			if err := json.Unmarshal(res.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			if c.detail != "" && p.Detail != c.detail {
+				t.Errorf("detail = %q, want %q", p.Detail, c.detail)
+			}
+		})
+	}
+}
+
+func serveJSON(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestRoutes_SaveAnswerAnswersCreatedWithTheItem(t *testing.T) {
+	answer := "Hello [h1]."
+	h, _ := routesWith(t, savedPolicy(), sessionRows(sessionID), answerTurnRows(storedTurn(1, "model-a", userTurn("hi", answer))),
+		contextRow(), availableBlob(), analysisRow("answer-1.md", len(answer)), affected(1), eventWritten(), affected(1), eventWritten())
+	res := serveJSON(h, http.MethodPost, sessionsPath+"/"+sessionID+"/analyses", `{"seq":1}`)
+	if res.Code != http.StatusCreated {
+		t.Fatalf("status = %d (body %s), want 201", res.Code, res.Body)
+	}
+	if loc := res.Header().Get("Location"); loc != "/api/items/"+itemID {
+		t.Errorf("Location = %q, want /api/items/%s", loc, itemID)
+	}
+	var got items.Item
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != itemID || got.Type != items.TypeAnalysis || got.Origin == nil || got.Origin.SessionID != sessionID ||
+		got.Origin.TurnSeq == nil || *got.Origin.TurnSeq != 1 || got.Origin.Model != "model-a" {
+		t.Errorf("item = %s, want the analysis with its origin", res.Body)
+	}
+}
+
+func TestRoutes_SaveAnswerRefusals(t *testing.T) {
+	path := sessionsPath + "/" + sessionID + "/analyses"
+	cases := []struct {
+		name      string
+		body      string
+		responses []sqltest.Response
+		status    int
+		detail    string
+	}{
+		{"a malformed body", `{"seq":`, nil, http.StatusBadRequest, ""},
+		{"a seq that is not a number", `{"seq":"one"}`, nil, http.StatusBadRequest, ""},
+		{"no seq", `{}`, nil, http.StatusBadRequest, ""},
+		{"an unknown session", `{"seq":1}`, []sqltest.Response{sessionRows()}, http.StatusNotFound, chat.ErrSessionNotFound.Error()},
+		{"an unknown turn", `{"seq":2}`, []sqltest.Response{sessionRows(sessionID), answerTurnRows(storedTurn(1, "m", userTurn("hi", "Hello.")))}, http.StatusNotFound, chat.ErrTurnNotFound.Error()},
+		{"a turn with no answer text", `{"seq":1}`, []sqltest.Response{sessionRows(sessionID), answerTurnRows(storedTurn(1, "m", priorSearch(t)))}, http.StatusBadRequest, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h, _ := routesWith(t, savedPolicy(), c.responses...)
+			res := serveJSON(h, http.MethodPost, path, c.body)
+			if res.Code != c.status || res.Header().Get("Content-Type") != "application/problem+json" {
+				t.Fatalf("status = %d (%s, %s), want a %d problem", res.Code, res.Header().Get("Content-Type"), res.Body, c.status)
 			}
 			var p web.Problem
 			if err := json.Unmarshal(res.Body.Bytes(), &p); err != nil {

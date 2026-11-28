@@ -1,7 +1,8 @@
 // Package chat is the chat domain layer: the sessions a person chats with
 // the agent in, each belonging to one context, served under
 // /api/contexts/{id}/sessions as a create, a paged read of a context's
-// sessions, a read of one session with its turns, and a save and unsave.
+// sessions, a read of one session with its turns, a save and unsave, and
+// the saving of a turn's answer as an analysis item.
 // The service is also the session store the agent loop reads a session's
 // items from and appends each committed model call to, sdk/agent's Store
 // over PostgreSQL.
@@ -118,15 +119,28 @@
 // down, the model call is cancelled, the stream ends with an error event,
 // reason shutdown, and the handler returns.
 //
+// Each turn records the served model its event names. [Service.SaveAnswer],
+// a POST of /api/contexts/{id}/sessions/{session}/analyses with a
+// [SaveAnswer] body, {"seq": 2, "name": "..."}, saves the answer text of
+// the session's turn numbered seq, byte for byte, as a text/markdown
+// analysis item named answer-<seq>.md unless a name is given, through the
+// items service, answering 201 with the item and a Location under
+// /api/items. Its origin is the context, the session, the turn's number,
+// the person's messages since the previous answer ended, the policy's
+// system prompt, the turn's served model, and the turn's citations, so a
+// client resolves the answer's marks from the origin alone. Saving
+// changes neither the session's saved flag nor its last activity.
+//
 // The package's API:
 //
 //   - [Service], built by [New] over the contexts, items, and search
 //     services and a [Recorder] under [Options]: the layer's operations,
 //     one per endpoint, the agent.Store's Items and Append,
-//     [Service.Tools], and [Service.Begin].
+//     [Service.Tools], [Service.Begin], and [Service.SaveAnswer].
 //   - [Answer], from [Service.Begin]: one answer to a message, its
 //     [Answer.Run] and [Answer.Release].
 //   - [SendMessage]: the message route's input.
+//   - [SaveAnswer]: the save route's input.
 //   - [Event], the stream's events, named by EventMessageStarted,
 //     EventTextDelta, EventToolCall, EventToolResult, EventTurnCommitted,
 //     EventDone, and EventError, with their data, [MessageStarted],
@@ -148,7 +162,8 @@
 //   - [Reclaimer], from [Service.Reclaimer]: the idle sessions'
 //     go-database sweep.Reclaimer.
 //   - [ErrValidation]: a refused input, a 400.
-//   - [ErrContextNotFound] and [ErrSessionNotFound]: an unknown context,
-//     and an unknown session or one of another context, each a 404.
+//   - [ErrContextNotFound], [ErrSessionNotFound], and [ErrTurnNotFound]:
+//     an unknown context, an unknown session or one of another context,
+//     and a turn the session does not hold, each a 404.
 //   - [ErrNoAgent]: a message while no agent is configured, a 503.
 package chat

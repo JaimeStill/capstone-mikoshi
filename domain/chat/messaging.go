@@ -28,7 +28,7 @@ var ChatTurnCommitted = event.Define[TurnCommittedData]("mikoshi.chat.turn.commi
 type Recorder = event.Recorder[*sqlate.Tx]
 
 func raiseCommitted(ctx context.Context, q *event.Queue, contextID, session string, turn agent.Turn, model string, citations []Citation, textCap int) {
-	text, truncated := capText(answerText(turn), textCap)
+	text, truncated := capText(answerText(turn.Output), textCap)
 	tools := []string{}
 	for _, item := range turn.Output {
 		if fc, ok := item.(protocol.FunctionCall); ok {

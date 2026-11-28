@@ -319,9 +319,9 @@ func (a *Answer) Release(ctx context.Context) error {
 	return a.service.store.release(ctx, a.session, a.holder)
 }
 
-func answerText(turn agent.Turn) string {
+func answerText(output []protocol.Item) string {
 	var text strings.Builder
-	for _, item := range turn.Output {
+	for _, item := range output {
 		m, ok := item.(protocol.Message)
 		if !ok {
 			continue
@@ -335,9 +335,9 @@ func answerText(turn agent.Turn) string {
 	return text.String()
 }
 
-func cite(turn agent.Turn, session []protocol.Item) []Citation {
+func cite(text string, session []protocol.Item) []Citation {
 	out := []Citation{}
-	marks := citeMarks.FindAllStringSubmatch(answerText(turn), -1)
+	marks := citeMarks.FindAllStringSubmatch(text, -1)
 	if len(marks) == 0 {
 		return out
 	}

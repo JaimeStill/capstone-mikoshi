@@ -55,9 +55,10 @@ func serviceWith(t *testing.T, opts chat.Options, responses ...sqltest.Response)
 	pool, rec := sqltest.Open(t, responses...)
 	db := data.New(sqlate.Wrap(pool, sqltest.ReturningDialect{}), query.MustCatalog(query.Patterns()))
 	tree := contexts.New(db, items.FilterFields(db), nil)
-	scope := items.New(db, nil, tree, nil)
+	events := recorder(t)
+	scope := items.New(db, nil, tree, events)
 	finder := search.New(db, scope, nil, slog.New(slog.DiscardHandler), search.Options{RRFK: 60, Candidates: 10, DefaultSize: 2, MaxSize: 3})
-	return chat.New(db, tree, scope, finder, recorder(t), opts), rec
+	return chat.New(db, tree, scope, finder, events, opts), rec
 }
 
 func recorder(t *testing.T) *chat.Recorder {
@@ -276,6 +277,7 @@ func TestService_AppendTouchesTheSessionThenInsertsTheTurnsItemsInOneTransaction
 		Input:       []protocol.Item{protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: "find it"}}}},
 		Output:      []protocol.Item{protocol.FunctionCall{CallID: "c1", Name: "search", Arguments: `{"query":"it"}`}},
 		ToolOutputs: []protocol.FunctionCallOutput{{CallID: "c1", Output: "found"}},
+		Model:       "model-a",
 	}
 	if err := s.Append(t.Context(), sessionID, turn); err != nil {
 		t.Fatal(err)
@@ -289,8 +291,11 @@ func TestService_AppendTouchesTheSessionThenInsertsTheTurnsItemsInOneTransaction
 	if !strings.HasPrefix(insert.SQL, "INSERT INTO chat_turn") || insert.Args[0] != sessionID {
 		t.Fatalf("insert = %+v, want the turn under the session", insert)
 	}
+	if insert.Args[len(insert.Args)-1] != "model-a" {
+		t.Errorf("insert model = %v, want the served model, the turn's reported one with no agent", insert.Args[len(insert.Args)-1])
+	}
 	var stored chat.Items
-	if err := json.Unmarshal([]byte(insert.Args[len(insert.Args)-1].(string)), &stored); err != nil {
+	if err := json.Unmarshal([]byte(insert.Args[1].(string)), &stored); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual([]protocol.Item(stored), turn.Items()) {
@@ -353,6 +358,160 @@ func TestReclaimer_PassDeletesUpToTheBudgetOfIdleSessions(t *testing.T) {
 			del := callsTo(rec, "DELETE FROM chat_session")
 			if len(del) != 1 || !slices.Contains(del[0].Args, any(30*24*time.Hour)) || !slices.Contains(del[0].Args, any(5)) {
 				t.Errorf("delete = %+v, want the age and the budget bound", del)
+			}
+		})
+	}
+}
+
+const itemID = "0190a5d1-7a2b-7c3d-8e4f-0000000000e1"
+
+func answerTurnRows(rows ...[]driver.Value) sqltest.Response {
+	return sqltest.Response{Columns: []string{"seq", "items", "model"}, Rows: rows}
+}
+
+func storedTurn(seq int64, model driver.Value, items string) []driver.Value {
+	return []driver.Value{seq, []byte(items), model}
+}
+
+func userTurn(text, answer string) string {
+	return `[{"type":"message","role":"user","content":[{"type":"input_text","text":"` + text + `"}]},` +
+		`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"` + answer + `"}]}]`
+}
+
+func analysisRow(name string, size int) sqltest.Response {
+	return sqltest.Response{
+		Columns: []string{"id", "type", "name", "media_type", "sha256", "size", "route", "kind", "duration", "created_at"},
+		Rows:    [][]driver.Value{{itemID, "analysis", name, "text/markdown; charset=utf-8", strings.Repeat("a", 64), int64(size), "text", nil, nil, stamp}},
+	}
+}
+
+func availableBlob() sqltest.Response {
+	return sqltest.Response{Columns: []string{"sha256", "size", "status"}, Rows: [][]driver.Value{{strings.Repeat("a", 64), int64(1), "available"}}}
+}
+
+func savedPolicy() chat.Options {
+	opts := policy
+	opts.Model, opts.Instructions = "agent", "Answer from the context."
+	return opts
+}
+
+func TestService_SaveAnswerSavesTheTurnsTextWithItsOrigin(t *testing.T) {
+	answer := "The harbor is north [h1], not [h9]."
+	s, rec := serviceWith(t, savedPolicy(), sessionRows(sessionID), answerTurnRows(
+		storedTurn(1, "model-a", priorSearch(t)),
+		storedTurn(2, "model-a", `[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"`+answer+`"}]}]`),
+	), contextRow(), availableBlob(), analysisRow("answer-2.md", len(answer)), affected(1), eventWritten(), affected(1), eventWritten())
+	item, err := s.SaveAnswer(t.Context(), contextID, sessionID, chat.SaveAnswer{Seq: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.ID != itemID || item.Type != items.TypeAnalysis || item.Origin == nil {
+		t.Fatalf("SaveAnswer = %+v, want the analysis with its origin", item)
+	}
+	sameOps(t, rec, begin, q, q, commit, q, begin, q, q, x, x, x, x, commit)
+	read := callsTo(rec, "SELECT seq, items, model FROM chat_turn")
+	if len(read) != 1 || read[0].Args[0] != sessionID || read[0].Args[1] != 2 {
+		t.Errorf("turn read = %+v, want the session's turns through 2", read)
+	}
+	insert := callsTo(rec, "INSERT INTO item")
+	if len(insert) != 1 || insert[0].Args[1] != "analysis" || insert[0].Args[2] != "answer-2.md" ||
+		insert[0].Args[3] != "text/markdown; charset=utf-8" || insert[0].Args[5] != int64(len(answer)) {
+		t.Errorf("item insert = %+v, want answer-2.md, markdown, the answer's size", insert)
+	}
+	origin := callsTo(rec, "INSERT INTO analysis")
+	if len(origin) != 1 {
+		t.Fatalf("origin inserts = %+v, want one", origin)
+	}
+	cited, err := json.Marshal([]items.Citation{{Handle: "h1", Occurrences: []items.Occurrence{{
+		ItemID: occurrence.ItemID, Source: occurrence.Source,
+		Chunk: items.ChunkKey{SourceTextSHA256: "ab", Chunker: 1, Index: 2},
+		Span:  items.Span{Start: 3, End: 9},
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []any{contextID, sessionID, 2, "model-a", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited)}
+	if !slices.Equal(origin[0].Args[1:], want) {
+		t.Errorf("origin insert args = %v, want %v", origin[0].Args[1:], want)
+	}
+	if place := callsTo(rec, "INSERT INTO context_item"); len(place) != 1 {
+		t.Errorf("reference inserts = %+v, want the answer placed in its explicit context", place)
+	}
+	if touches := callsTo(rec, "UPDATE chat_session"); len(touches) != 0 {
+		t.Errorf("session writes = %+v, want none: saving changes neither activity nor the saved flag", touches)
+	}
+}
+
+func TestService_SaveAnswerTakesTheMessagesSinceThePreviousAnswerEnded(t *testing.T) {
+	cases := []struct {
+		name  string
+		turns [][]driver.Value
+		want  string
+	}{
+		{"the first answer's", [][]driver.Value{
+			storedTurn(1, "model-a", priorSearch(t)),
+			storedTurn(2, "model-a", userTurn("and north?", "North [h1].")),
+		}, `["harbor?","and north?"]`},
+		{"a later answer's", [][]driver.Value{
+			storedTurn(1, "model-a", userTurn("hello", "Hi.")),
+			storedTurn(2, "model-a", priorSearch(t)),
+			storedTurn(3, "model-a", userTurn("north?", "North [h1].")),
+		}, `["harbor?","north?"]`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			seq := len(c.turns)
+			s, rec := serviceWith(t, savedPolicy(), sessionRows(sessionID), answerTurnRows(c.turns...),
+				contextRow(), availableBlob(), analysisRow("n.md", 1), affected(1), eventWritten(), affected(1), eventWritten())
+			if _, err := s.SaveAnswer(t.Context(), contextID, sessionID, chat.SaveAnswer{Seq: seq, Name: "n.md"}); err != nil {
+				t.Fatal(err)
+			}
+			origin := callsTo(rec, "INSERT INTO analysis")
+			if len(origin) != 1 || origin[0].Args[6] != c.want {
+				t.Errorf("origin insert = %+v, want messages %s", origin, c.want)
+			}
+			if insert := callsTo(rec, "INSERT INTO item"); len(insert) != 1 || insert[0].Args[2] != "n.md" {
+				t.Errorf("item insert = %+v, want the given name", insert)
+			}
+		})
+	}
+}
+
+func TestService_SaveAnswerOfATurnWithNoRecordedModelTakesTheServedModel(t *testing.T) {
+	s, rec := serviceWith(t, savedPolicy(), sessionRows(sessionID), answerTurnRows(storedTurn(1, nil, userTurn("hi", "Hello."))),
+		contextRow(), availableBlob(), analysisRow("answer-1.md", 6), affected(1), eventWritten(), affected(1), eventWritten())
+	if _, err := s.SaveAnswer(t.Context(), contextID, sessionID, chat.SaveAnswer{Seq: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if origin := callsTo(rec, "INSERT INTO analysis"); len(origin) != 1 || origin[0].Args[4] != "agent" {
+		t.Errorf("origin insert = %+v, want the policy's model as the endpoint serves it", origin)
+	}
+}
+
+func TestService_SaveAnswerRefusals(t *testing.T) {
+	cases := []struct {
+		name      string
+		contextID string
+		in        chat.SaveAnswer
+		responses []sqltest.Response
+		want      error
+	}{
+		{"a malformed context id", "x", chat.SaveAnswer{Seq: 1}, nil, chat.ErrValidation},
+		{"a seq below 1", contextID, chat.SaveAnswer{Seq: 0}, nil, chat.ErrValidation},
+		{"an unknown session", contextID, chat.SaveAnswer{Seq: 1}, []sqltest.Response{sessionRows()}, chat.ErrSessionNotFound},
+		{"an unknown turn", contextID, chat.SaveAnswer{Seq: 3}, []sqltest.Response{sessionRows(sessionID), answerTurnRows(storedTurn(1, "m", userTurn("hi", "Hello.")))}, chat.ErrTurnNotFound},
+		{"a session with no turns", contextID, chat.SaveAnswer{Seq: 1}, []sqltest.Response{sessionRows(sessionID), answerTurnRows()}, chat.ErrTurnNotFound},
+		{"a turn with no answer text", contextID, chat.SaveAnswer{Seq: 1}, []sqltest.Response{sessionRows(sessionID), answerTurnRows(storedTurn(1, "m", priorSearch(t)))}, chat.ErrValidation},
+		{"a context deleted before the save", contextID, chat.SaveAnswer{Seq: 1}, []sqltest.Response{sessionRows(sessionID), answerTurnRows(storedTurn(1, "m", userTurn("hi", "Hello."))), none()}, chat.ErrContextNotFound},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, rec := serviceWith(t, savedPolicy(), c.responses...)
+			if _, err := s.SaveAnswer(t.Context(), c.contextID, sessionID, c.in); !errors.Is(err, c.want) {
+				t.Errorf("SaveAnswer = %v, want %v", err, c.want)
+			}
+			if got := callsTo(rec, "INSERT"); len(got) != 0 {
+				t.Errorf("inserts = %+v, want none", got)
 			}
 		})
 	}

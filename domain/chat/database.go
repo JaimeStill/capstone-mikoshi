@@ -32,6 +32,7 @@ type store struct {
 	touch       query.Returning[Session]
 	appendTurn  query.Statement
 	turnRows    query.Rows[Turn]
+	answerRows  query.Rows[storedTurn]
 	reclaimIdle query.Statement
 	chunks      query.Rows[chunkRow]
 	takeLease   query.Statement
@@ -43,6 +44,12 @@ type store struct {
 	waitingRows query.Rows[QueuedMessage]
 	markTaken   query.Statement
 	dequeue     query.Statement
+}
+
+type storedTurn struct {
+	Seq   int     `json:"seq"`
+	Items Items   `json:"items"`
+	Model *string `json:"model"`
 }
 
 type chunkRow struct {
@@ -69,6 +76,7 @@ func newStore(db *data.Database) *store {
 		touch:       stmts.Statement("touch_session").Returning(scan),
 		appendTurn:  stmts.Statement("append_turn"),
 		turnRows:    stmts.Statement("turns").Scan(query.Scanner[Turn]()),
+		answerRows:  stmts.Statement("answer_turns").Scan(query.Scanner[storedTurn]()),
 		reclaimIdle: stmts.Statement("reclaim_idle"),
 		chunks:      stmts.Statement("item_chunks").Scan(query.Scanner[chunkRow]()),
 		takeLease:   stmts.Statement("take_lease"),
@@ -184,7 +192,25 @@ func (s *store) itemsIn(ctx context.Context, tx *sqlate.Tx, id string) (Items, e
 	return out, nil
 }
 
-func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn) (Session, error) {
+func (s *store) answerTurns(ctx context.Context, contextID, id string, seq int) ([]storedTurn, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) ([]storedTurn, error) {
+		if _, err := s.findRows.One(ctx, tx, query.Args{"id": id, "context_id": contextID}); errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		} else if err != nil {
+			return nil, err
+		}
+		turns, err := s.answerRows.All(ctx, tx, query.Args{"session_id": id, "seq": seq})
+		if err != nil {
+			return nil, err
+		}
+		if len(turns) == 0 || turns[len(turns)-1].Seq != seq {
+			return nil, fmt.Errorf("%w: %d", ErrTurnNotFound, seq)
+		}
+		return turns, nil
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+}
+
+func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn, model string) (Session, error) {
 	raw, err := json.Marshal(Items(turn.Items()))
 	if err != nil {
 		return Session{}, err
@@ -196,7 +222,7 @@ func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn age
 	if err != nil {
 		return Session{}, err
 	}
-	if _, err := s.appendTurn.Exec(ctx, tx, query.Args{"session_id": id, "items": string(raw)}); err != nil {
+	if _, err := s.appendTurn.Exec(ctx, tx, query.Args{"session_id": id, "items": string(raw), "model": model}); err != nil {
 		return Session{}, err
 	}
 	return touched, nil
