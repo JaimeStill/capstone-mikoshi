@@ -124,6 +124,8 @@ migrations below, and leaves the configuration's shape and the other packages as
 - `0012_item`: the `~` `CHECK` on the item's SHA-256, and `timestamptz` with its `now()` default
   for the creation time.
 - `0013_context_item`: `timestamptz` with its `now()` default for the creation time.
+- `0014_active_space`: the unique partial index that holds at most one space active. Another
+  engine uses a filtered unique index or a single-row pointer table.
 
 A port also changes the native statement files:
 

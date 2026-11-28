@@ -2,14 +2,15 @@
 //
 //   - [Config] is the root: the library capability blocks (log, server,
 //     database, storage, messaging, nats), the service-owned read, upload,
-//     and sweep policies, and the shutdown timeout. The database block's
-//     password and the storage block's key come from the secrets file
-//     (secrets.json, gitignored, shaped as secrets.example.json) or
-//     MIKOSHI_DATABASE_PASSWORD and MIKOSHI_STORAGE_KEY, never from a
-//     committed configuration file. The storage block is go-storage's: its
-//     container is the bucket, its account the access key ID, its key the
-//     secret access key, and its region option the region requests are
-//     signed for. The messaging block is go-messaging's runtime's, its
+//     sweep, and search policies, the embedding endpoint, and the shutdown
+//     timeout. The database block's password, the storage block's key, and
+//     the embedding block's token come from the secrets file (secrets.json,
+//     gitignored, shaped as secrets.example.json) or
+//     MIKOSHI_DATABASE_PASSWORD, MIKOSHI_STORAGE_KEY, and
+//     MIKOSHI_EMBEDDING_TOKEN, never from a committed configuration file.
+//     The storage block is go-storage's: its container is the bucket, its
+//     account the access key ID, its key the secret access key, and its
+//     region option the region requests are signed for. The messaging block is go-messaging's runtime's, its
 //     source the one every event Mikoshi emits carries; the nats block is
 //     its NATS provider's, naming the server, the stream Mikoshi owns, and
 //     the prefix of Mikoshi's event types. The timeout comes from go-core's
@@ -33,6 +34,16 @@
 //     is stale, and the outbox's and the inbox's retentions each a
 //     [RetentionPolicy] that adds the age past which a row is removed.
 //     [SweepEnv] records the environment-variable names its Finalize read.
+//   - [SearchConfig] is the service-owned hybrid search policy, with its
+//     own Merge and Finalize: the reciprocal rank fusion constant, the
+//     candidates per ranking, pgvector's ef_search and iterative scan, and
+//     the default and largest number of hits. [SearchEnv] records the
+//     environment-variable names its Finalize read.
+//   - [EmbeddingConfig] is the embedding endpoint a query is embedded
+//     through, with its own Merge and Finalize: the base URL, empty for
+//     none, the model, the token, and the request timeout.
+//     [EmbeddingEnv] records the environment-variable names its Finalize
+//     read.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes
 //     the result under the service's env prefix.
 //
