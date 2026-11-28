@@ -38,9 +38,9 @@ func Fuse(k, size int, lexical, semantic []string) []Hit {
 	slices.SortFunc(hits, func(a, b *Hit) int {
 		return cmp.Or(cmp.Compare(b.Score, a.Score), strings.Compare(a.TextSHA256, b.TextSHA256))
 	})
-	out := make([]Hit, 0, min(max(size, 0), len(hits)))
-	for _, h := range hits[:cap(out)] {
-		out = append(out, *h)
+	out := make([]Hit, min(max(size, 0), len(hits)))
+	for i, h := range hits[:len(out)] {
+		out[i] = *h
 	}
 	return out
 }
