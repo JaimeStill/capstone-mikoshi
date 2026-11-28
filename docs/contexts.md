@@ -66,10 +66,10 @@ deletes its references.
 Retrieval narrows chunks through the tree. A context resolves to an item-id set: the items
 referenced in every explicit context of its subtree, plus each query context's matches over all
 items. `Service.Subtree` gives the ids, kinds, and filters this starts from, the context included,
-by a recursive walk down the parent references. The planned chunk statements of `hybrid-search` and
-`context-tools` will take that set and join item → input SHA-256 → source occurrence → source →
-chunk. Chunks and embeddings stay keyed by content and carry no context, as the chunks contract
-keeps them, so a change to a context never rewrites a chunk or an embedding.
+by a recursive walk down the parent references. Search takes that set and joins item → input
+SHA-256 → source → chunk ([Search](search.md#scope)), as `context-tools` will. Chunks and
+embeddings stay keyed by content and carry no context, as the chunks contract keeps them, so a
+change to a context never rewrites a chunk or an embedding.
 
 ## The HTTP API
 

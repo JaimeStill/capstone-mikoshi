@@ -85,6 +85,7 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	api.Mount(contexts.Routes(s.Use(n.Contexts), reads, logger))
 	api.Mount(items.Routes(itemService, reads, transfer, logger))
 	api.Mount(items.ReferenceRoutes(itemService, reads, logger))
+	api.Mount(search.Routes(s.Use(n.Search), logger))
 	api.Mount(upload.Handler{
 		Store:    s.Use(n.Uploads),
 		Transfer: transfer,

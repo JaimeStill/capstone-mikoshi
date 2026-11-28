@@ -26,6 +26,24 @@ type Result struct {
 	Reason Reason `json:"reason,omitempty"`
 }
 
+// Response is a search's answer on the wire: its hits, best first, and
+// the semantic ranking's status.
+type Response struct {
+	Hits     []Hit    `json:"hits"`
+	Semantic Semantic `json:"semantic"`
+}
+
+// Semantic is the semantic ranking's status in a [Response]: Ran, whether
+// it ran, and Reason, when it did not, saying why.
+type Semantic struct {
+	Ran    bool   `json:"ran"`
+	Reason Reason `json:"reason,omitempty"`
+}
+
+func newResponse(r Result) Response {
+	return Response{Hits: r.Hits, Semantic: Semantic{Ran: r.Reason == "", Reason: r.Reason}}
+}
+
 // Reason says why a search ranked lexically only. Each value is a stable
 // code.
 type Reason string

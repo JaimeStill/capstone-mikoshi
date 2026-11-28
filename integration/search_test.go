@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +24,7 @@ import (
 
 	"github.com/standards-lab/go-ai/aitest"
 	libconfig "github.com/standards-lab/go-core/config"
+	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 	"github.com/standards-lab/sqlate/query"
 
@@ -519,4 +522,167 @@ func TestSearch_ASpaceWithoutItsNearestNeighbourStatementFailsStartup(t *testing
 	if err == nil || !strings.Contains(err.Error(), "embedding space 2 has no nearest-neighbour statement") {
 		t.Errorf("Verify = %v, want space 2 named for its missing nearest-neighbour statement", err)
 	}
+}
+
+func searchPath(contextID string, params url.Values) string {
+	return "/api/contexts/" + contextID + "/search?" + params.Encode()
+}
+
+func responseItems(r search.Response) []string {
+	return occurrenceItems(search.Result{Hits: r.Hits})
+}
+
+func TestSearch_RouteAnswersHybridHitsNarrowedByFacets(t *testing.T) {
+	endpoint, _ := vectorEndpoint(t, vectorOf(1024, 8))
+	f := newSearchFixture(t, nil)
+	c := seedCorpus(t, f)
+	client := integration.Start(t, integration.Options{Database: f.db, Env: []string{
+		"MIKOSHI_EMBEDDING_BASE_URL=" + endpoint.URL(),
+		"MIKOSHI_EMBEDDING_TOKEN=" + embeddingToken,
+		"MIKOSHI_SEARCH_CANDIDATES=" + strconv.Itoa(searchPolicy.Candidates),
+		"MIKOSHI_SEARCH_DEFAULT_SIZE=" + strconv.Itoa(searchPolicy.DefaultSize),
+		"MIKOSHI_SEARCH_MAX_SIZE=" + strconv.Itoa(searchPolicy.MaxSize),
+	}}).Client()
+
+	res := client.Get(t, searchPath(c.shelf, url.Values{"q": {"harbor"}, "size": {strconv.Itoa(searchPolicy.MaxSize)}}))
+	r := webtest.Decode[search.Response](t, res, http.StatusOK)
+	if !r.Semantic.Ran || r.Semantic.Reason != "" || len(r.Hits) != searchPolicy.MaxSize {
+		t.Fatalf("search = %d hits, semantic %+v, want %d hybrid hits", len(r.Hits), r.Semantic, searchPolicy.MaxSize)
+	}
+	if n := len(endpoint.Requests()); n != 1 {
+		t.Errorf("embedding requests = %d, want 1", n)
+	}
+	semantic := 0
+	for _, h := range r.Hits {
+		if !c.inScope[h.TextSHA256] || len(h.Occurrences) == 0 || h.Text == "" {
+			t.Errorf("hit %s (%q) is not an in-scope chunk text with its occurrences", h.TextSHA256, h.Text)
+		}
+		if h.Ranks.Semantic != nil {
+			semantic++
+		}
+	}
+	if semantic == 0 {
+		t.Errorf("no hit has a semantic rank: %+v", r.Hits)
+	}
+	if got, want := responseItems(r), sortedStrings(c.note, c.picture); !slices.Equal(got, want) {
+		t.Errorf("occurrences name items %v, want the shelf's %v", got, want)
+	}
+	var shape struct {
+		Hits []struct {
+			Ranks map[string]*int `json:"ranks"`
+		} `json:"hits"`
+		Semantic map[string]any `json:"semantic"`
+	}
+	res.JSON(t, &shape)
+	if len(shape.Semantic) != 1 || shape.Semantic["ran"] != true {
+		t.Errorf("semantic = %v, want {\"ran\": true} alone", shape.Semantic)
+	}
+	for _, h := range shape.Hits {
+		if _, ok := h.Ranks["lexical"]; !ok {
+			t.Errorf("ranks = %v, want lexical present, null when absent", h.Ranks)
+		}
+		if _, ok := h.Ranks["semantic"]; !ok {
+			t.Errorf("ranks = %v, want semantic present, null when absent", h.Ranks)
+		}
+	}
+
+	narrowed := webtest.Decode[search.Response](t, client.Get(t, searchPath(c.shelf, url.Values{"q": {"harbor"}, "route[eq]": {"vision"}})), http.StatusOK)
+	if len(narrowed.Hits) == 0 || !slices.Equal(responseItems(narrowed), []string{c.picture}) {
+		t.Errorf("route[eq]=vision narrows to items %v over %d hits, want the picture alone", responseItems(narrowed), len(narrowed.Hits))
+	}
+
+	typed := webtest.Decode[search.Response](t, client.Get(t, searchPath(c.shelf, url.Values{
+		"q": {"harbor"}, "type[in]": {"record,folder"}, "created_at[le]": {"2999-01-01T00:00:00Z"},
+	})), http.StatusOK)
+	if !slices.Equal(responseItems(typed), []string{c.note}) {
+		t.Errorf("type[in]=record,folder narrows to items %v, want the note alone", responseItems(typed))
+	}
+
+	output := webtest.Decode[search.Response](t, client.Get(t, searchPath(c.shelf, url.Values{"q": {"harbor"}, "source[in]": {"output", "transcript"}})), http.StatusOK)
+	if len(output.Hits) == 0 {
+		t.Error("source[in]=output,transcript found nothing")
+	}
+	for _, h := range output.Hits {
+		for _, o := range h.Occurrences {
+			if o.Source != "output" || o.ItemID != c.note {
+				t.Errorf("source[in]=output,transcript: occurrence %+v, want the note's output alone", o)
+			}
+		}
+	}
+}
+
+func TestSearch_RouteLexicalOnlyAnswerNamesItsReason(t *testing.T) {
+	f := newSearchFixture(t, nil)
+	c := seedCorpus(t, f)
+	client := integration.Start(t, integration.Options{Database: f.db}).Client()
+
+	res := client.Get(t, searchPath(c.shelf, url.Values{"q": {"harbor shared"}}))
+	r := webtest.Decode[search.Response](t, res, http.StatusOK)
+	if r.Semantic.Ran || r.Semantic.Reason != search.ReasonNoEndpoint || len(r.Hits) == 0 || r.Hits[0].TextSHA256 != c.shared {
+		t.Fatalf("search = semantic %+v over %d hits, want no_endpoint and the shared text first", r.Semantic, len(r.Hits))
+	}
+	for _, h := range r.Hits {
+		if h.Ranks.Semantic != nil || h.Ranks.Lexical == nil {
+			t.Errorf("hit %s ranks %+v, want a lexical rank alone", h.TextSHA256, h.Ranks)
+		}
+	}
+	if !strings.Contains(string(res.Body), `"semantic":{"ran":false,"reason":"no_endpoint"}`) {
+		t.Errorf("body = %s, want the semantic status naming no_endpoint", res.Body)
+	}
+}
+
+func TestSearch_RouteRefusals(t *testing.T) {
+	f := newSearchFixture(t, nil)
+	shelf := f.context(t, "shelf", f.item(t, "record", "text", "note"))
+	client := integration.Start(t, integration.Options{Database: f.db}).Client()
+
+	cases := []struct {
+		name   string
+		params url.Values
+	}{
+		{"no query", url.Values{}},
+		{"an empty query", url.Values{"q": {""}}},
+		{"a blank query", url.Values{"q": {"  "}}},
+		{"two queries", url.Values{"q": {"a", "b"}}},
+		{"a query with an operator", url.Values{"q[eq]": {"a"}}},
+		{"a facet the search does not take", url.Values{"q": {"a"}, "name[eq]": {"n"}}},
+		{"an unknown operator", url.Values{"q": {"a"}, "type[about]": {"record"}}},
+		{"a facet with no operator", url.Values{"q": {"a"}, "type": {"record"}}},
+		{"an unknown operator on the source facet", url.Values{"q": {"a"}, "source[like]": {"out%"}}},
+		{"an unknown source kind", url.Values{"q": {"a"}, "source[eq]": {"summary"}}},
+		{"a wrongly typed value", url.Values{"q": {"a"}, "duration[gt]": {"long"}}},
+		{"a wrongly typed time", url.Values{"q": {"a"}, "created_at[ge]": {"the day before"}}},
+		{"two values for one operand", url.Values{"q": {"a"}, "route[eq]": {"text", "vision"}}},
+		{"a size of zero", url.Values{"q": {"a"}, "size": {"0"}}},
+		{"a size above the maximum", url.Values{"q": {"a"}, "size": {"101"}}},
+		{"a size that is not a number", url.Values{"q": {"a"}, "size": {"ten"}}},
+		{"a page", url.Values{"q": {"a"}, "page": {"2"}}},
+		{"a cursor", url.Values{"q": {"a"}, "cursor": {"next"}}},
+		{"a sort", url.Values{"q": {"a"}, "sort": {"score"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if p := client.Get(t, searchPath(shelf, tc.params)).Problem(t, http.StatusBadRequest); p.Detail == "" {
+				t.Error("the problem carries no detail naming the refusal")
+			}
+		})
+	}
+
+	t.Run("a malformed context id", func(t *testing.T) {
+		if p := client.Get(t, searchPath("not-a-uuid", url.Values{"q": {"a"}})).Problem(t, http.StatusBadRequest); !strings.Contains(p.Detail, "not-a-uuid") {
+			t.Errorf("detail = %q, want the malformed id named", p.Detail)
+		}
+	})
+	t.Run("an unknown context", func(t *testing.T) {
+		p := client.Get(t, searchPath(uuid.NewV7().String(), url.Values{"q": {"a"}})).Problem(t, http.StatusNotFound)
+		if p.Detail != search.ErrContextNotFound.Error() {
+			t.Errorf("detail = %q, want %q", p.Detail, search.ErrContextNotFound.Error())
+		}
+	})
+	t.Run("a search that finds nothing answers an empty list", func(t *testing.T) {
+		r := webtest.Decode[search.Response](t, client.Get(t, searchPath(shelf, url.Values{"q": {"a"}, "size": {"100"}})), http.StatusOK)
+		if r.Hits == nil || len(r.Hits) != 0 {
+			t.Errorf("hits = %#v, want an empty list", r.Hits)
+		}
+	})
 }

@@ -145,6 +145,7 @@ Configuration layers in a fixed precedence, later sources winning:
    - `MIKOSHI_READS_DEFAULT_SIZE`, `MIKOSHI_READS_MAX_SIZE`
    - `MIKOSHI_UPLOADS_LIFETIME`, `MIKOSHI_UPLOADS_MAX_APPEND_SIZE`
    - `MIKOSHI_SWEEP_<RECLAIMER>_<FIELD>` ([Items](docs/items.md#reclamation))
+   - `MIKOSHI_SEARCH_<FIELD>` and `MIKOSHI_EMBEDDING_<FIELD>` ([Search](docs/search.md#configuration))
    - `MIKOSHI_SHUTDOWN_TIMEOUT`
 
 Every file is optional — a deployment can run on the base file and environment variables alone,
@@ -160,3 +161,5 @@ infrastructure service, an admin service, a reactor, middleware, and configurati
 [Contexts](docs/contexts.md) covers the first domain service, the context tree under
 `/api/contexts`: its model, its filters, its routes, and its tree lock.
 [Items](docs/items.md) covers uploads, records, blobs, references, and reclamation.
+[Search](docs/search.md) covers hybrid search under `/api/contexts/{id}/search`: its scope, its
+rankings and fusion, its facets, its configuration, and its native statements.

@@ -40,6 +40,8 @@
 //     input, its outcome, and why it ranked lexically only.
 //   - [Hit], [Ranks], [Occurrence], [ChunkKey], and [Span]: a hit and
 //     where its text occurs.
+//   - [Routes]: the HTTP read, GET /contexts/{id}/search, answering a
+//     [Response] with its [Semantic] status.
 //   - [Space]: the active space a query is embedded in.
 //   - [Fuse]: the reciprocal rank fusion of the two rankings.
 //   - [SourceKinds]: the values the source facet takes.
