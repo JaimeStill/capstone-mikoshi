@@ -51,9 +51,9 @@
 // that either set holds, each once, in creation order. [Service.Scope]
 // collects that set whole, narrowed by filters over the covered read's
 // fields, type, route, kind, duration, and created_at, for a search to
-// scope its chunks to. The list read's
-// field contract less its key is [FilterFields], which the composition
-// root hands the contexts service to check a filter against.
+// scope its chunks to. The list read's field contract less its key is
+// [FilterFields], which the composition root hands the contexts service
+// to check a filter against.
 //
 // A reference is a row naming one explicit context and one item, placed
 // and withdrawn idempotently. Its context's kind never changes, so a
@@ -75,8 +75,8 @@
 // The package's API:
 //
 //   - [Service], built by [New] over a [Recorder]: the reads, the covered
-//     read, the covered set a search scopes to, the file create, the record create, the delete, and the
-//     reference's placing and withdrawing.
+//     read, the covered set a search scopes to, the file create, the record
+//     create, the delete, and the reference's placing and withdrawing.
 //   - [Recorder]: the recorder the layer emits its events through.
 //   - [ItemCreated] and [ItemDeleted], with [ItemData] and
 //     [ItemDeletedData], each about the item's id, and

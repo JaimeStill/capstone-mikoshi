@@ -18,10 +18,11 @@ const envPrefix = "mikoshi"
 // Config is the service's root configuration: the library capability blocks
 // (the database, the object store, the messaging runtime, and its NATS
 // broker among them) plus the service-owned read, upload, sweep, and search
-// policies and the embedding endpoint. It embeds the lifecycle Coordinator's configuration by value and
-// untagged, so its shutdown_timeout is a top-level key and ShutdownTimeout a
-// promoted field; Config.Config is that lifecycle block, the one the
-// composition root hands the Coordinator.
+// policies and the embedding endpoint. It embeds the lifecycle
+// Coordinator's configuration by value and untagged, so its
+// shutdown_timeout is a top-level key and ShutdownTimeout a promoted field;
+// Config.Config is that lifecycle block, the one the composition root hands
+// the Coordinator.
 type Config struct {
 	lifecycle.Config
 

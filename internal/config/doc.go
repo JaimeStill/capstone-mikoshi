@@ -10,10 +10,11 @@
 //     MIKOSHI_EMBEDDING_TOKEN, never from a committed configuration file.
 //     The storage block is go-storage's: its container is the bucket, its
 //     account the access key ID, its key the secret access key, and its
-//     region option the region requests are signed for. The messaging block is go-messaging's runtime's, its
-//     source the one every event Mikoshi emits carries; the nats block is
-//     its NATS provider's, naming the server, the stream Mikoshi owns, and
-//     the prefix of Mikoshi's event types. The timeout comes from go-core's
+//     region option the region requests are signed for. The messaging
+//     block is go-messaging's runtime's, its source the one every event
+//     Mikoshi emits carries; the nats block is its NATS provider's, naming
+//     the server, the stream Mikoshi owns, and the prefix of Mikoshi's
+//     event types. The timeout comes from go-core's
 //     lifecycle.Config, embedded by value and untagged, so shutdown_timeout
 //     is a top-level key, and Config.Config is the block the composition
 //     root hands the lifecycle Coordinator. Its Merge and Finalize delegate
