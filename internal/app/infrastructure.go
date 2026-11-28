@@ -31,6 +31,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Broker = g.Define("broker", n.newBroker)
 	n.SQL = g.Define("sql", n.newSQL)
 	n.Embedding = g.Define("embedding", n.newEmbedding)
+	n.Agent = g.Define("agent", n.newAgent)
 }
 
 func (n *Nodes) newLifecycleConfig(s *graph.Scope) (lifecycle.Config, error) {
@@ -65,6 +66,18 @@ func (n *Nodes) newSQL(s *graph.Scope) (*data.Database, error) {
 
 func (n *Nodes) newEmbedding(s *graph.Scope) (*ai.Client, error) {
 	cfg := s.Use(n.Config).Embedding
+	if cfg.BaseURL == "" {
+		return nil, nil
+	}
+	var opts ai.Options
+	if token := cfg.Token; token != "" {
+		opts.Token = func(context.Context) (string, error) { return token, nil }
+	}
+	return ai.New(cfg.BaseURL, &http.Client{Timeout: cfg.Timeout.Duration()}, completions.New(completions.Options{}), opts)
+}
+
+func (n *Nodes) newAgent(s *graph.Scope) (*ai.Client, error) {
+	cfg := s.Use(n.Config).Agent
 	if cfg.BaseURL == "" {
 		return nil, nil
 	}

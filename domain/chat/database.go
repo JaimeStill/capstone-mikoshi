@@ -34,6 +34,9 @@ type store struct {
 	turnRows    query.Rows[Turn]
 	reclaimIdle query.Statement
 	chunks      query.Rows[chunkRow]
+	takeLease   query.Statement
+	renewLease  query.Statement
+	freeLease   query.Statement
 }
 
 type chunkRow struct {
@@ -62,6 +65,9 @@ func newStore(db *data.Database) *store {
 		turnRows:    stmts.Statement("turns").Scan(query.Scanner[Turn]()),
 		reclaimIdle: stmts.Statement("reclaim_idle"),
 		chunks:      stmts.Statement("item_chunks").Scan(query.Scanner[chunkRow]()),
+		takeLease:   stmts.Statement("take_lease"),
+		renewLease:  stmts.Statement("renew_lease"),
+		freeLease:   stmts.Statement("release_lease"),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -177,4 +183,36 @@ func (s *store) reclaim(ctx context.Context, age time.Duration, budget int) (int
 
 func (s *store) chunksOf(ctx context.Context, sha256 string) ([]chunkRow, error) {
 	return s.chunks.All(ctx, s.db, query.Args{"sha256": sha256})
+}
+
+func (s *store) take(ctx context.Context, contextID, id, holder string, lease time.Duration) error {
+	n, err := s.takeLease.Exec(ctx, s.db, query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease})
+	if err != nil {
+		return err
+	}
+	if n == 1 {
+		return nil
+	}
+	if _, err := s.findRows.One(ctx, s.db, query.Args{"id": id, "context_id": contextID}); errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+	} else if err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %s", ErrSessionBusy, id)
+}
+
+func (s *store) renew(ctx context.Context, id, holder string, lease time.Duration) error {
+	n, err := s.renewLease.Exec(ctx, s.db, query.Args{"id": id, "holder": holder, "lease": lease})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errLeaseLost
+	}
+	return nil
+}
+
+func (s *store) release(ctx context.Context, id, holder string) error {
+	_, err := s.freeLease.Exec(ctx, s.db, query.Args{"id": id, "holder": holder})
+	return err
 }

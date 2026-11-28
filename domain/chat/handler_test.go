@@ -15,9 +15,18 @@ import (
 
 func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
-	s, rec := service(t, responses...)
+	return routesWith(t, policy, responses...)
+}
+
+func routesWith(t *testing.T, opts chat.Options, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
+	t.Helper()
+	s, rec := serviceWith(t, opts, responses...)
+	var cfg web.Config
+	if err := cfg.Finalize(""); err != nil {
+		t.Fatal(err)
+	}
 	r := web.NewRouter()
-	r.Mount(web.NewModule(chat.Routes(s, web.Limits{DefaultSize: 10, MaxSize: 100, Cursor: true}, slog.New(slog.DiscardHandler))))
+	r.Mount(web.NewModule(chat.Routes(s, web.Limits{DefaultSize: 10, MaxSize: 100, Cursor: true}, cfg.EventStream(web.EventStreamOptions{}), slog.New(slog.DiscardHandler))))
 	return r, rec
 }
 

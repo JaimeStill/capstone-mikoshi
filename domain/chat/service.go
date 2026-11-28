@@ -8,6 +8,7 @@ import (
 	"time"
 	"uuid"
 
+	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
@@ -21,10 +22,21 @@ import (
 
 // Options is the policy the service is built with: ReadTextCap, the most
 // bytes of chunk text one call of the read tool returns, and Reads, the
-// default and most items one call of the list tool returns.
+// default and most items one call of the list tool returns; and the agent
+// a message is answered through: Agent, go-ai's client of the agent
+// endpoint, nil when none is configured, so [Service.Begin] refuses every
+// message with ErrNoAgent; Model, the model it calls; Instructions, the
+// system prompt; MaxCalls, the most model calls one answer makes; and
+// Lease, how long a session's lease lasts from its take or its latest
+// renewal.
 type Options struct {
-	ReadTextCap int
-	Reads       web.Limits
+	ReadTextCap  int
+	Reads        web.Limits
+	Agent        *ai.Client
+	Model        string
+	Instructions string
+	MaxCalls     int
+	Lease        time.Duration
 }
 
 // Service is the chat domain service: the layer's public API, the
@@ -43,9 +55,10 @@ type Service struct {
 // New constructs the service over the database the domains share, the
 // contexts service it reads a session's context through, and the items
 // and search services the tools read a context through, under its policy.
-// It panics on a nil items or search service, a ReadTextCap below 1, or
-// Reads with a DefaultSize below 1 or a MaxSize below it. Construction
-// compiles and binds the statements and performs no I/O.
+// It panics on a nil items or search service, a ReadTextCap below 1,
+// Reads with a DefaultSize below 1 or a MaxSize below it, or, with an
+// Agent, an empty Model, a MaxCalls below 1, or a Lease not positive.
+// Construction compiles and binds the statements and performs no I/O.
 func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, policy Options) *Service {
 	switch {
 	case scope == nil:
@@ -56,6 +69,12 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 		panic("chat: New requires a positive ReadTextCap")
 	case policy.Reads.DefaultSize < 1 || policy.Reads.MaxSize < policy.Reads.DefaultSize:
 		panic("chat: New requires Reads with a positive DefaultSize and a MaxSize at least it")
+	case policy.Agent != nil && policy.Model == "":
+		panic("chat: New requires a Model with an Agent")
+	case policy.Agent != nil && policy.MaxCalls < 1:
+		panic("chat: New requires a positive MaxCalls with an Agent")
+	case policy.Agent != nil && policy.Lease <= 0:
+		panic("chat: New requires a positive Lease with an Agent")
 	}
 	return &Service{store: newStore(db), tree: tree, scope: scope, finder: finder, policy: policy}
 }

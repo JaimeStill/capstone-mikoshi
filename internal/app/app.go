@@ -55,8 +55,9 @@ type Nodes struct {
 	// go-messaging's NATS JetStream broker, the owner of Mikoshi's stream;
 	// the sql node is the pool's session grouped with the pattern catalog,
 	// the database as the admin service and the domains see it; the
-	// embedding is go-ai's client of the embedding endpoint, nil when none
-	// is configured, which joins no readiness check.
+	// embedding is go-ai's client of the embedding endpoint, and the agent
+	// its client of the agent endpoint the chat answers through, each nil
+	// when none is configured and joining no readiness check.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
@@ -64,6 +65,7 @@ type Nodes struct {
 	Broker          *graph.Node[*nats.Broker]
 	SQL             *graph.Node[*data.Database]
 	Embedding       *graph.Node[*ai.Client]
+	Agent           *graph.Node[*ai.Client]
 
 	// Admin (admin.go): the gate is the process's quiesce gate, which the
 	// schema-changing admin verbs hold exclusively; the schema is
@@ -80,7 +82,8 @@ type Nodes struct {
 	// search's query embedder over the embedding client, nil when none is
 	// configured; the search service, hybrid search over the chunks of a
 	// context's items; and the chat service, the chat sessions of a
-	// context and the agent loop's session store.
+	// context, the agent loop's session store, and the answers to a
+	// person's messages through the agent client.
 	Contexts *graph.Node[*contexts.Service]
 	Uploads  *graph.Node[*uploads.Service]
 	Items    *graph.Node[*items.Service]

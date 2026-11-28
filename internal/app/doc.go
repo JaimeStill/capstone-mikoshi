@@ -76,7 +76,9 @@
 // nats provider constructs from the configuration's nats block, the owner
 // of Mikoshi's stream; and the embedding, go-ai's client of the endpoint
 // the configuration's embedding block names, over go-ai's completions
-// format, nil when the block names no base URL. Each service is its own node, with any order it needs
+// format, nil when the block names no base URL; and the agent, go-ai's
+// client of the endpoint the configuration's agent block names, with its
+// token and timeout, built the same way and nil the same way. Each service is its own node, with any order it needs
 // declared on its Define line. The composition root is the only package
 // that imports a provider: the admin service receives the pool as a
 // go-database database.DB, the domains receive the sql node's
@@ -154,15 +156,18 @@
 // search, hybrid search over the chunks of a context's items, built over
 // the sql node, the items node, the embedder node, the logger, and the
 // policy of the configuration's search block; and chat, the chat
-// sessions of a context and the agent loop's session store, built over
-// the sql node and the contexts node. The embedder node is search's
+// sessions of a context, the agent loop's session store, and the answers
+// to a person's messages, built over the sql node, the contexts node, the
+// items node, the search node, the agent node, and the agent block's
+// model, system prompt, most model calls, lease, and read text cap. The embedder node is search's
 // Embedder over the embedding node and the embedding block's model, nil
 // when the embedding node is. The items layer's reference group, the
 // search layer's group, and the chat layer's group mount at /api/contexts
 // beside the contexts layer's group, their routes under
 // /api/contexts/{id}/items, /api/contexts/{id}/search, and
 // /api/contexts/{id}/sessions, the covered items' and the sessions' reads
-// with the same read limits. go-web-sdk's draft-16 upload handler mounts at /api/uploads, on
+// with the same read limits, and the message route's event stream built
+// by the server block's EventStream. go-web-sdk's draft-16 upload handler mounts at /api/uploads, on
 // the client's origin and so with no
 // CORS, over the uploads service, with the lifetime and max-append-size of
 // the configuration's uploads block, the max-append-size as the limit of

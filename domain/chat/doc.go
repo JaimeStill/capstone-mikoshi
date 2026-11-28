@@ -32,11 +32,69 @@
 // is unique within the session; [Handles] resolves the handles in a
 // session's stored items to their occurrences, on any replica.
 //
+// A person's message to a session is a POST of
+// /api/contexts/{id}/sessions/{session}/messages with a JSON body,
+// {"text": "..."}, answered through the agent configured in [Options].
+// [Service.Begin] takes the session's lease, on its row, for a holder it
+// mints per answer, until the Lease from now: when no lease holds the
+// session, or its lease has expired, as one a dead replica left does.
+// While another answer's live lease holds it, the message is refused
+// with [ErrSessionBusy], a 409. [Answer.Run] renews the lease ahead of
+// each model call and releases it when the answer ends, whether it ends
+// with done or error, or its context ends, the release against a context
+// of its own. Each completed model call is appended to the session as one
+// turn, in one transaction; a model call its context stopped appends
+// none.
+//
+// The route answers 200 with a server-sent event stream, each event's
+// name its type and its data one JSON object, in this order:
+//
+//   - message_started, {"text": "..."}: the person's message the answer
+//     takes, ahead of the first model call.
+//   - text_delta, {"delta": "..."}: text the model's answer appends.
+//   - tool_call, {"call_id": "...", "name": "...", "arguments": "..."}:
+//     a tool call, its arguments the JSON text the model wrote, before
+//     the tool runs.
+//   - tool_result, {"call_id": "...", "name": "...", "output": "..."}:
+//     the call's output, the tool's JSON or {"error": "..."}.
+//   - turn_committed, {"call": 1, "citations": [...]}: a model call's
+//     turn appended, with its place in the answer and its citations, each
+//     {"handle": "h3", "occurrences": [...]}, each occurrence the item, the
+//     source kind, the chunk's key, and the span, as search's hits carry
+//     them.
+//   - done, {}: the answer ended with a model call that called no tools.
+//   - error, {"reason": "...", "message": "..."}: the answer ended
+//     otherwise, the reason one of max_calls, model_error, lease_lost,
+//     shutdown, or internal, and the message for a person.
+//
+// Text deltas, tool calls, and tool results repeat for each model call,
+// each call ending with its turn_committed, and done or error comes last.
+// The model cites a passage by writing its handle in square brackets in
+// its answer, [h3], or [h3, h5] for several, as the default system prompt
+// tells it; a turn's citations are the handles its answer text cites, in
+// the order it first cites them, each resolved with [Handles] over the
+// session's items and the turn's own, and a handle no tool in the session
+// returned is dropped. A client that disconnects ends the answer: its
+// model call is cancelled, and no event follows. When the service shuts
+// down, the model call is cancelled, the stream ends with an error event,
+// reason shutdown, and the handler returns.
+//
 // The package's API:
 //
 //   - [Service], built by [New] over the contexts, items, and search
 //     services under [Options]: the layer's operations, one per endpoint,
-//     the agent.Store's Items and Append, and [Service.Tools].
+//     the agent.Store's Items and Append, [Service.Tools], and
+//     [Service.Begin].
+//   - [Answer], from [Service.Begin]: one answer to a message, its
+//     [Answer.Run] and [Answer.Release].
+//   - [SendMessage]: the message route's input.
+//   - [Event], the stream's events, named by EventMessageStarted,
+//     EventTextDelta, EventToolCall, EventToolResult, EventTurnCommitted,
+//     EventDone, and EventError, with their data, [MessageStarted],
+//     [TextDelta], [ToolCall], [ToolResult], [TurnCommitted] with its
+//     [Citation] list, [Done], and [Failure], whose [Reason] is one of
+//     ReasonMaxCalls, ReasonModelError, ReasonLeaseLost, ReasonShutdown,
+//     and ReasonInternal.
 //   - [Handles]: the handles in a session's items, each with its
 //     occurrences.
 //   - [Routes]: the route group the composition root mounts.
@@ -49,4 +107,7 @@
 //   - [ErrValidation]: a refused input, a 400.
 //   - [ErrContextNotFound] and [ErrSessionNotFound]: an unknown context,
 //     and an unknown session or one of another context, each a 404.
+//   - [ErrSessionBusy]: a message to a session another answer holds, a
+//     409; and [ErrNoAgent]: a message while no agent is configured, a
+//     503.
 package chat
