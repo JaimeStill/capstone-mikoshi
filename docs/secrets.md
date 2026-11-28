@@ -13,17 +13,19 @@ the secrets with their descriptions, with no key.
 |--------|------------|-----|
 | `AI_GATEWAY_TOKEN` | `serve`, `dev`, `integration` | The model gateway key issued to consumer `mikoshi`, class `interactive`, by ai-hosting's [key procedure](https://github.com/standards-lab/ai-hosting/blob/main/docs/gateway.md#keys) |
 
-Each granted task copies `AI_GATEWAY_TOKEN` into `MIKOSHI_EMBEDDING_TOKEN` when that is unset,
-so the service, and the integration tier's live embedding test, send it as the embedding
-endpoint's bearer token ([Search](search.md#configuration)). A `MIKOSHI_EMBEDDING_TOKEN` you
-export yourself takes precedence over the copy, and either, being an environment variable,
-overrides a token in `secrets.json`. The key admits requests to Torii, ai-hosting's model gateway
-on gb10-2, once gb10-2 has rendered the key list that holds its hash.
+Each granted task copies `AI_GATEWAY_TOKEN` into `MIKOSHI_EMBEDDING_TOKEN` and
+`MIKOSHI_AGENT_TOKEN`, each when it is unset, so the service, and the integration tier's live
+tests, send it as the embedding endpoint's and the agent endpoint's bearer token
+([Search](search.md#configuration), [Chat](chat.md#configuration)). A token variable you export
+yourself takes precedence over the copy, and either, being an environment variable, overrides a
+token in `secrets.json`. The key admits requests to Torii, ai-hosting's model gateway on gb10-2,
+once gb10-2 has rendered the key list that holds its hash.
 
 The file encrypts to two recipients, `laptop` and `backup`. Without a key that decrypts it, fnox
 warns and leaves the variable unset, and the tasks run as they would without it: the service
 sends no token, and an endpoint that requires one answers each search's embedding request with
-an error, so the search ranks lexically only.
+an error, so the search ranks lexically only, and each model call with an error, so each answer
+ends with `model_error`.
 
 ## The check's lint
 
@@ -49,4 +51,21 @@ expects a search to rank semantically. To run it against Torii's embedding alias
 
 ```sh
 MIKOSHI_INTEGRATION_EMBEDDING=http://gb10-2:3000/embedding/v1 mise run integration
+```
+
+## The live agent test
+
+The integration tier's two live agent tests run only when `MIKOSHI_INTEGRATION_AGENT` names a
+live OpenAI-compatible endpoint's base URL serving the agent model, and skip otherwise; `mise run
+integration` leaves it unset. Each sends the model name `MIKOSHI_AGENT_MODEL` holds, or `agent`,
+the name of Torii's alias, when that is unset, with `MIKOSHI_AGENT_TOKEN` as the bearer token
+([Chat](chat.md#configuration)). `TestAgent_LiveEndpointCompletesAToolCall` runs the service
+against the endpoint and expects a message's answer to call the `list` tool, read its output, and
+end with `done`. `TestAgent_LiveEndpointAcceptsAUserMessageAfterToolOutputs` calls the endpoint
+directly with a person's message placed after a tool's output, as a queued message is delivered
+([Chat](chat.md#messages-and-the-queue)), and expects the model to answer it. To run them against
+Torii's agent alias:
+
+```sh
+MIKOSHI_INTEGRATION_AGENT=http://gb10-2:3000/agent/v1 mise run integration
 ```

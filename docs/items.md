@@ -1,7 +1,7 @@
 # Items
 
 An item is Mikoshi's unit of work that contexts hold: a file from a completed upload, a record
-from posted JSON, and later an analysis (`context-tools`). The items domain,
+from posted JSON, and later an analysis (`analyses`). The items domain,
 [`domain/items`](../domain/items), creates and reads items, deletes them, places them in
 contexts, and serves them under `/api/items` and `/api/contexts/{id}/items`. The uploads in
 progress belong to [`domain/uploads`](../domain/uploads).
@@ -116,11 +116,12 @@ making it fresh, and the reclaimer passes it by.
 go-database's sweeper, a reactor of the composition root
 ([`internal/app/reactors.go`](../internal/app/reactors.go)), runs three reclaimers, each owned by
 the domain whose data it removes, beside the messaging tables' two retentions
-([Stack](stack.md#messaging)). Each is scheduled by its block under `sweep`: the least time
-between the starts of two of its passes (`interval`) and the most units one pass removes
-(`budget`). The sweeper takes a session advisory lock per reclaimer, `sweep.<name>`, a prefix
-[`data/locks.go`](../data/locks.go) reserves, so two replicas never run one reclaimer at once. The
-sweeper is a readiness check: `/readyz` lists `sweeper`.
+([Stack](stack.md#messaging)) and the chat's `sessions` reclaimer ([Chat](chat.md#sessions)).
+Each is scheduled by its block under `sweep`: the least time between the starts of two of its
+passes (`interval`) and the most units one pass removes (`budget`). The sweeper takes a session
+advisory lock per reclaimer, `sweep.<name>`, a prefix [`data/locks.go`](../data/locks.go)
+reserves, so two replicas never run one reclaimer at once. The sweeper is a readiness check:
+`/readyz` lists `sweeper`.
 
 | Reclaimer | Owner | What it removes | Defaults |
 |-----------|-------|-----------------|----------|
