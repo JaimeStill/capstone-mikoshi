@@ -17,7 +17,7 @@
 9. [x] sse-codec
 10. [x] sse-writer
 11. [x] go-ai-sse
-12. [ ] hybrid-search
+12. [x] hybrid-search
 13. [ ] context-tools
 14. [ ] pgvector-types
 15. [ ] ingest
@@ -34,98 +34,112 @@
 26. [ ] image
 27. [ ] foundation-notes
 
-## Task brief · go-ai-sse
+## Task brief · hybrid-search
 
 **Problem**
 
-go-ai reads a streamed reply's server-sent events through its own copy of an SSE decoder, and
-go-core v0.14.0 now ships that decoder as its `sse` package. Mikoshi's SSE layering puts the codec
-in go-core, and `context-tools` streams through go-ai, so go-ai reads through go-core's codec before
-that task. go-core becomes go-ai's first standards-lab requirement. go-ai sits at the
-infrastructure tier, which allows the core SDK, so the base module's line moves from "the standard
-library only" to "the standard library and go-core", in the check, the lint rule, and the docs
-together. The move ships as go-ai v0.6.0; infer then moves to that release as a patch in the same
-session.
+Mikoshi stores chunks with a `simple` tsvector and embeddings in registered spaces, but nothing
+searches them. context-tools' search tool and chat-client's search view need a ranked search that
+stays inside the selected context: a lexical and a nearest-neighbour ranking fused by reciprocal
+rank fusion, with no reranker, narrowed by item and source-kind facets, embedding the query in the
+active space through Torii's embedding alias, shaped to graduate into `retrieval`. Calling Torii
+needs Mikoshi's own interactive key, so Mikoshi gains a secrets file and a key. Neither
+PostgreSQL, pgvector, sqlate, nor the standard library offers fusion, so Mikoshi builds the small
+part itself.
 
 **Behaviors**
 
-1. `format.SSE` reads each event through go-core's `sse.Decoder`, mapping an event's `Type` and
-   `Data` (a `[]byte` of its own) onto `format.WireEvent` with no extra copy. `EventStream`,
-   `WireEventReader`, `WireEvent`, and `format.SSE`'s media type keep their signatures and docs.
-2. `format.SSE` returns the same events and errors for any body as v0.5.0 did:
-   - the same `Type` and `Data` for every case of go-ai's former decoder table: line endings, BOM,
-     comments, a field with no colon, the leading space, data joining, an event cut off at the
-     body's end, and UTF-8 with replacement;
-   - `io.EOF` at a clean end, and a read error passed through unchanged;
-   - nothing for a block that is only `retry`, `id`, or a comment.
-
-   go-ai's existing `format.SSE` tests and stream tests pass unchanged.
-3. go-ai's own SSE decoder package is deleted; nothing in either module refers to it.
-4. The format packages' stream-test helpers read a recorded body through `format.SSE.NewReader`.
-   No test imports go-core's `sse` directly.
-5. A reply stays bounded as before, by the caller's context and `Options.StreamIdleTimeout`. go-ai
-   adds no size limit and never reads go-core's `Decoder.Retry`.
-6. The base module requires `github.com/standards-lab/go-core` v0.14.0 and nothing else. The
-   check fails, naming the extra requirement, when the base go.mod requires anything besides
-   go-core, and passes on go-core alone.
-7. The base module's lint rule allows the standard library, go-ai's own packages, and go-core as a
-   whole; an import from any other module fails the lint at its line. infer's rule is unchanged.
-8. The line reads "the standard library and go-core" everywhere it is stated: the README's opening
-   and first convention (still tighter than the tier's, which also admits an adjacent library),
-   the context README, the design review's rule 3 (the check's assertion now names go-core alone),
-   and the `format` package comment (imports protocol and go-core's `sse`). The design review's
-   internal-package list drops the deleted decoder.
-9. The design review's rejected alternatives keep only grounds that still hold:
-   - a go-core configuration block or lifecycle part stays rejected because a client holds no
-     resource to start, stop, or report ready; its standard-library clause is dropped;
-   - `sse.Decoder.Retry` names go-core's `Decoder.Retry`, rejected because the client never
-     reconnects;
-   - a rejection that rested only on the standard-library line is dropped.
-10. The base changelog's Unreleased section becomes `[v0.6.0]`. Under Changed it records that
-    `format.SSE` reads through go-core's `sse` with no change to what it returns, and that the
-    base module requires go-core v0.14.0. Nothing is marked Breaking.
-11. infer requires go-core v0.14.0, still on go-ai v0.5.0, with every command's output and exit
-    status unchanged.
-12. After `v0.6.0` is tagged, infer requires go-ai v0.6.0 with no `replace`, its currency reports
-    nothing, and its changelog's `[v0.4.1]` entry says it moves to go-ai v0.6.0 and go-core v0.14.0
-    with no user-visible change.
+1. **Active marker.** An embedding space has an `active` marker; the database refuses a second
+   active space. The migration marks space 1 active. Search reads the active space's ID,
+   dimensions, metric, and query prefix through the marker.
+2. **`search` configuration block**, each field env-overridable: RRF constant 60, 100 candidates
+   per ranking, `ef_search` 100, iterative scan `relaxed_order`, hits 20 by default and 100 at
+   most. Startup refuses, naming the field: a non-positive value, a default above the maximum, a
+   maximum above the candidate depth, an `ef_search` below the candidate depth or above pgvector's
+   limit, an iterative scan other than `off`, `strict_order`, or `relaxed_order`. Nothing edits it
+   at runtime.
+3. **`embedding` configuration block**: `base_url`, `model`, `token`, timeout. The token is a
+   secret the granted mise tasks fill from `AI_GATEWAY_TOKEN` when unset. A malformed URL or
+   non-positive timeout fails startup. With no `base_url`, search runs lexical-only (behavior 10).
+   The endpoint joins no readiness check.
+4. **Statements checked at startup**: every search statement against the migrated schema; startup
+   fails when a registered space has no nearest-neighbour statement of its own.
+5. **Scope.** A search covers exactly the items the context covers (the covered-items read's set),
+   reaching their chunks through their content's source occurrences and sources, and never returns
+   a chunk only out-of-scope items lead to.
+6. **Item facets**: `type`, `kind`, `route`, `duration`, `created_at`, under the context filters'
+   operators. The query-context filter contract stays `route`, `kind`, `duration`.
+7. **Source facet**: the chunk's source kind (output, metadata, vision, transcript).
+8. **Lexical ranking**: in-scope chunk texts by `websearch_to_tsquery` under `simple`, ranked by
+   `ts_rank_cd`, reading the configured candidates.
+9. **Semantic ranking**: the active space's query prefix plus the query text, embedded through
+   go-ai; a vector whose length isn't the space's dimensions is refused. It reads the active
+   space's nearest in-scope embeddings by the space's metric through that space's index, with the
+   configured `ef_search` and iterative scan scoped to the search's read-only transaction, then
+   re-sorts the candidates by exact distance. A chunk whose embedding holds an error ranks
+   lexically only.
+10. **Lexical-only answers**: with no endpoint configured, the endpoint unreachable, an error
+    answer, a wrong dimension, or no active space, the search answers from the lexical ranking
+    alone, says the semantic ranking is missing and why, and logs it. A failed lexical ranking
+    answers 503.
+11. **Fusion**: hits are distinct chunk texts keyed by SHA-256, each scoring the sum of
+    1/(k + rank) over the rankings that hold it, ties broken by the SHA-256. A hit carries its
+    text, fused score, its rank in each ranking (null when absent), and each in-scope occurrence:
+    item ID, source kind, chunk key, span. The top `size` hits return.
+12. **HTTP read**: `GET /api/contexts/{id}/search` takes `q` (required), `size`, and facets as
+    `field[op]=value`; 200 with the hits and the semantic ranking's status. It refuses a page,
+    cursor, or `sort`. 400 for an empty `q`, unknown facet or operator, wrongly typed value, or
+    `size` out of range; 404 for an unknown context; 503 when the database is unreachable.
+13. **One service**: the domain service's search method behaves as the route does, for
+    context-tools in-process; the fusion and hit types import no other Mikoshi domain.
+14. **Index proof**: over ≥2,000 fixture embeddings in space 1, an in-context search's
+    nearest-neighbour statement scans the space's index (EXPLAIN), returns in-scope chunks only,
+    and a facet narrows it.
+15. **Secrets**: Mikoshi commits a secrets file holding `AI_GATEWAY_TOKEN` (its interactive Torii
+    key, described with its issuing page); the check refuses an undescribed secret, a plaintext
+    value, a tracked age key, and an unignored local override. Torii's key list names consumer
+    `mikoshi`, class `interactive`. Once gb10-2 renders, a gated live test embeds a query through
+    Torii and checks 1,024 dimensions and that the served model is the active space's; it skips
+    with no Torii base URL.
+16. **Documentation**: the docs describe search, its configuration, its native statements and
+    ports, and that a root-context search covers only items referenced in the tree; the capability
+    map marks hybrid search built.
 
 **Test seams**
-- `format.SSE` (`EventStream.NewReader` → `WireEventReader.Next`), and the format streams that
-  read through it.
-- `mise run check` for the dependency line, and `mise run currency` for both modules.
+- The domain service's search method, and the pure fusion function.
+- `GET /api/contexts/{id}/search` in the integration tier against go-ai's `aitest` endpoint.
+- Configuration's finalize for the `search` and `embedding` blocks.
+- `mise run check`, `mise run integration`, `mise run currency` in both repositories.
 
 **Slices**
-1. **Upgrade infer:** infer requires go-core v0.14.0 in place of v0.12.0; its tests pass unchanged
-   (behavior 11). The base module is current.
-2. **The codec:** the base module requires go-core v0.14.0; the check's assertion and lint rule
-   admit go-core; `format.SSE` reads through go-core's `sse`; the test helpers read through
-   `format.SSE`; go-ai's decoder package is deleted; `mise run check` passes with every existing
-   test unchanged (behaviors 1–7).
-3. **The line in prose, and the changelog:** README, context README, design review, and `format`
-   package comment state the new line; the rejected alternatives are reworded; the changelog
-   section becomes `[v0.6.0]` (behaviors 8–10).
-4. **Checkpoint · infer on v0.6.0:** once SHIP has merged the task's branch and tagged `v0.6.0`,
-   the same session builds this slice on a `go-ai-sse-infer` branch from the fresh default branch:
-   infer requires go-ai v0.6.0, its changelog gains `[v0.4.1]`, its check and currency pass
-   (behavior 12). It publishes and merges like the task's branch, its pull request body the
-   session brief's infer section, then SHIP tags `tools/infer/v0.4.1`. Accepting the session brief
-   authorizes the checkpoint and both tags.
+1. **Upgrade ai-hosting**: mteb 2.27.27, loki 3.7.11; currency reports only the Python hold; check
+   passes.
+2. **Upgrade capstone-mikoshi**: go-core v0.14.0, go-web-sdk v0.20.0; currency reports nothing;
+   check passes.
+3. **Active space and configuration** (behaviors 1–3).
+4. **Rankings and fusion**: resolver, lexical and nearest-neighbour statements, facets, fusion, a
+   service search over a given vector, the index proof (4–9, 11, 13, 14).
+5. **Query embedding**: go-ai v0.6.0, the client node, prefix, dimension check, lexical-only
+   answer, tested against `aitest` (9, 10).
+6. **HTTP read and docs** (12, 16).
+7. **Secrets and the key**: fnox file, mise wiring, secrets lint; `hosting key issue mikoshi
+   interactive`, ai-hosting's key list on its `hybrid-search` branch; once the architect renders
+   on gb10-2, the live test (15).
 
 **Out of scope**
-- Adopting any go-core package besides `sse` (configuration, lifecycle, `event`).
-- Reading `Decoder.Retry`, reconnecting, or sending `Last-Event-ID`.
-- A size limit or decoder options.
-- go-ai's next-minor items, including the Bedrock event-stream reader.
-- Any change to go-core or to the architecture layer.
+- Space status, re-embedding, rollback, the activation command, per-type spaces (space-switch,
+  pgvector-types).
+- Reranking, per-language text-search configurations, CJK lexical search (`retrieval`).
+- Typed item metadata; choosing among chunkers; moving the covered set into SQL.
+- The client's search view (chat-client); unifying the secrets lint (`shared-secrets-lint`).
+- Any change to go-ai, sqlate, or Torii's routes.
 
 **Door**
 
-One-way for the two tags, `v0.6.0` and `tools/infer/v0.4.1`, once pushed. Everything before each
-tag is two-way.
-
-**Release**
-- go-ai `v0.6.0`, then `tools/infer/v0.4.1` after the checkpoint slice merges.
+Two-way. The branches revert and the migration has its down. The key issue and the gb10-2 render
+reach outside the repositories (Torii admits a new consumer; the key's ciphertext enters Mikoshi's
+public history once pushed) but stay reversible: `hosting key revoke mikoshi` and a render
+withdraw the key, and the ciphertext decrypts only on the recipients' devices.
 
 ## Decisions
 
@@ -142,10 +156,7 @@ tag is two-way.
 - client routes (contexts, items): address by id, or keep the last segment free of dots; go-web-sdk's `NewClient` answers a last segment with an extension as an asset (a 404 problem), never the shell.
 - store: each embedding space is registered by its own migration, so adding a space means a Mikoshi release. Rejected: runtime registration issuing DDL outside the migration history.
 - store: `ingest` registers chunkers at runtime by inserting into the `chunker` table, whose surrogate ID keys each chunk.
-- store: the GIN index on the chunk's `simple` tsvector ships with the chunk table; `hybrid-search` adds no lexical index.
-- store: `hybrid-search` owns the nearest-neighbour statement.
 - store: currency is sqlate's shared script, verbatim.
-- store: below roughly 750–1,000 rows in space 1, the planner reads `pk_embedding` and sorts instead of scanning space 1's HNSW index, even with `enable_seqscan` off; an index proof for `hybrid-search` needs more rows (the store proof uses 2,000).
 - store: `ingest` maps docproc's empty parent and where to NULL (the columns refuse `''`), and writes a source's stage name, version, and configuration hash all or none.
 - store: the schema check caches its readiness for a few seconds, so `/readyz` trails an out-of-band schema change by that long.
 - context-tools: consider a context-bound sub-agent for one-off wider analyses: a tool starts a sub-agent bound to a given context (the root included), whose cited answer is recorded with that boundary in its provenance; settle its approval, budgets, and process model there. Input for `spike-go-harness`.
@@ -167,7 +178,7 @@ tag is two-way.
   annotates.
 - items: the covered read collects each query context's matches in Go on every request, paging
   the item projection 500 at a time, because sqlate ANDs filters only; its cost grows with the
-  matches, and `hybrid-search` or retrieval may revisit it.
+  matches, and search's scope reads the same set. `retrieval` may revisit it.
 - items: a blob reclaimer claims the row `FOR UPDATE SKIP LOCKED` and deletes the object while it
   holds the lock, so no item names a missing object (behavior 14); `ingest`'s writes for a digest
   respect that row's lock and `updated_at` as a create does (docs/items.md, "The blob protocol").
@@ -191,6 +202,30 @@ tag is two-way.
 - sse-writer: `middleware/rate-limit`'s go-core `v0.14.0` and go-web-sdk `v0.19.0` bumps stay Unreleased, and no rate-limit tag ships with `v0.20.0`.
 - go-ai-sse: a sub-module that must require its base's new tag moves at a checkpoint in the same
   session, after SHIP tags the base, on `<slug>-infer`. Rejected: a separate task.
+- hybrid-search: RRF in Go over a lexical and a nearest-neighbour ranking, keyed by chunk text
+  SHA-256, in one read-only transaction. Rejected: SQL-side fusion, ParadeDB `pg_search`,
+  VectorChord-bm25 (each a new native-tier extension).
+- hybrid-search: the `search` block's tuning is startup configuration, never admin-edited.
+- hybrid-search: space-switch's activation command sets `embedding_space.active`. Rejected: the
+  active space as configuration.
+- hybrid-search: the service maps each `nearest_space_<id>` statement to its space by file name,
+  and startup fails without one, so a new space's migration ships with its statement.
+- hybrid-search: the service always embeds the query, with the space row's `query_prefix` and
+  go-ai's `InputNone`; a caller passes no vector. Rejected: a go-ai `EmbeddingProfile` in
+  configuration.
+- hybrid-search: a semantic ranking that can't run leaves a lexical-only answer with reason
+  `no_endpoint`, `no_active_space`, `endpoint_unreachable`, `endpoint_error`, or
+  `dimension_mismatch`; the embedding endpoint joins no readiness check.
+- hybrid-search: any failure in the search's transaction, not only the lexical ranking, answers
+  503 through `ErrRankingFailed`.
+- hybrid-search: the scan settings use `set_config(..., true)` in place of `SET LOCAL`, which
+  takes no parameters.
+- hybrid-search: a hit is a distinct chunk text with its in-scope occurrences (item, source kind,
+  chunk key, span); context-tools' citations and lineage read them.
+- hybrid-search: context-tools' search tool calls `search.Service.Search`, as the route does.
+- hybrid-search: the integration package imports no `internal/*`, so its embedder cases run
+  through the service process, and the live test runs only when `MIKOSHI_INTEGRATION_EMBEDDING`
+  names an endpoint.
 
 ## Pending edits
 
@@ -213,3 +248,22 @@ tag is two-way.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `context-events`: repos gain `go-messaging`; the summary reads go-messaging v0.6.0 (nats/v0.6.0, postgres/v0.5.0) with `Setup.Recorder` in place of v0.4.0.
 - coordinator · same file, `event-relay`: drop "a database reset" from what recreates the stream; a reset arrives as `mikoshi.database.reset` on a kept stream, and only the root's `stack:reset` recreates it.
 - coordinator · backlog: a Mikoshi reset leaves the bucket's objects with no blob rows, which the orphan reclaimer never finds; a candidate fix is an `OnReset` step that clears the bucket.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: goal `repos` gain `ai-hosting`.
+- coordinator · same file, `hybrid-search`: "metadata" reads "source kind"; the summary adds the
+  active marker.
+- coordinator · same file, `space-switch`: drop "the active marker"; it keeps status, re-embed,
+  rollback, and the activation command.
+- coordinator · same file, `ingest` or `space-switch`: a re-chunk leaves the old chunker's chunks,
+  so search returns both chunkings; settle which chunker search reads.
+- coordinator · roadmap/retrieval.toml: record k 60, 100 candidates, `ef_search` 100, and the
+  `relaxed_order` scan re-sorted by exact distance, for the library to carry.
+- coordinator · roadmap/shared-secrets-lint.toml: `repos` gain `capstone-mikoshi` (fourth copy).
+- coordinator · retro topic: sqlate's postgres native forms don't flag full-text search (`@@`,
+  `ts_rank_cd`, `*_tsquery`, `to_tsvector`).
+- coordinator · retro topic: sqlate doesn't classify PostgreSQL's shutdown errors (57P01
+  terminating connection, 57P03 shutting down, an unexpected EOF on connect) as
+  `ErrConnectionFailed`, so during a database shutdown Mikoshi's reads briefly answer 500 instead
+  of 503: items' covered read under search, and likely items' and contexts' routes.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `space-switch` or `ingest`: at
+  the default depth of 100 candidates, the planner reads a space below a few thousand rows by
+  sequential scan and sort rather than its HNSW index; the index proof runs at depth 10.
