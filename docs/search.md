@@ -151,12 +151,15 @@ has a `MIKOSHI_EMBEDDING_<FIELD>` override, such as `MIKOSHI_EMBEDDING_BASE_URL`
 | Field | Default | Meaning |
 |-------|---------|---------|
 | `base_url` | empty | The endpoint's base URL; empty configures none, and every search is lexical-only |
-| `model` | `intfloat/multilingual-e5-large` | The served model a query is embedded with |
+| `model` | `intfloat/multilingual-e5-large` | The name the endpoint serves the embedding model under |
 | `token` | empty | The bearer token, none sent when empty |
 | `timeout` | 30s | The most one embedding request may take |
 
 `config.json` leaves `base_url` empty, and `config.local.json` sets it to the development
-endpoint, Torii's embedding alias. The token is a secret, kept in the gitignored `secrets.json`
+endpoint, Torii's embedding alias. `model` is the name the endpoint serves the model under: an
+endpoint that serves the model directly takes the model's own name, the default; a Torii alias
+takes the alias's name as its only model name, so `config.local.json` sets `model` to
+`embedding`. The token is a secret, kept in the gitignored `secrets.json`
 or `MIKOSHI_EMBEDDING_TOKEN`, never in a plain committed file, a log, or a startup error.
 `mise run serve`, `mise run dev`, and `mise run integration` set `MIKOSHI_EMBEDDING_TOKEN`, when
 it is unset, from fnox's `AI_GATEWAY_TOKEN`, Mikoshi's gateway key ([Secrets](secrets.md)).

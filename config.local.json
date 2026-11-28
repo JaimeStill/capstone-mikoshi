@@ -17,6 +17,7 @@
     "url": "nats://127.0.0.1:4228"
   },
   "embedding": {
-    "base_url": "http://gb10-2:3000/embedding/v1"
+    "base_url": "http://gb10-2:3000/embedding/v1",
+    "model": "embedding"
   }
 }

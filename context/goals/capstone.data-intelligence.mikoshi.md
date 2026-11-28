@@ -226,6 +226,7 @@ withdraw the key, and the ciphertext decrypts only on the recipients' devices.
 - hybrid-search: the integration package imports no `internal/*`, so its embedder cases run
   through the service process, and the live test runs only when `MIKOSHI_INTEGRATION_EMBEDDING`
   names an endpoint.
+- hybrid-search: `embedding.model` is the name the endpoint serves the model under: a Torii alias's name (`embedding`, set in `config.local.json`), whose `/v1/models` entry carries the served model as `root`; the model's own name for a direct endpoint.
 
 ## Pending edits
 
