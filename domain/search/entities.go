@@ -3,10 +3,9 @@ package search
 import "github.com/standards-lab/sqlate/query"
 
 // Request is one search: Context, the id of the context whose covered
-// items it searches; Query, the text the lexical ranking matches; Vector,
-// the query's embedding in the active space, nil to rank lexically only;
-// Filters, the facets that narrow it; and Size, the number of hits to
-// return, 0 for the service's default.
+// items it searches; Query, the text the lexical ranking matches and the
+// semantic ranking embeds; Filters, the facets that narrow it; and Size,
+// the number of hits to return, 0 for the service's default.
 //
 // A filter is in the shape of sqlate's query.Filter, under a query
 // context filter's operators. An item facet names a field of the items a
@@ -16,7 +15,6 @@ import "github.com/standards-lab/sqlate/query"
 type Request struct {
 	Context string
 	Query   string
-	Vector  []float32
 	Filters []query.Filter
 	Size    int
 }
@@ -28,15 +26,27 @@ type Result struct {
 	Reason Reason `json:"reason,omitempty"`
 }
 
-// Reason says why a search ranked lexically only.
+// Reason says why a search ranked lexically only. Each value is a stable
+// code.
 type Reason string
 
 const (
-	// ReasonNoVector is a search given no query vector.
-	ReasonNoVector Reason = "no_vector"
+	// ReasonNoEndpoint is a search made with no embedding endpoint
+	// configured.
+	ReasonNoEndpoint Reason = "no_endpoint"
 	// ReasonNoActiveSpace is a search made while no embedding space is
 	// active.
 	ReasonNoActiveSpace Reason = "no_active_space"
+	// ReasonEndpointUnreachable is a search whose query the embedding
+	// endpoint could not be reached to embed, or did not embed in time.
+	ReasonEndpointUnreachable Reason = "endpoint_unreachable"
+	// ReasonEndpointError is a search whose query the embedding endpoint
+	// answered with an error, or with a reply holding no usable vector.
+	ReasonEndpointError Reason = "endpoint_error"
+	// ReasonDimensionMismatch is a search whose query the embedding
+	// endpoint embedded in a vector whose length is not the active space's
+	// dimensions.
+	ReasonDimensionMismatch Reason = "dimension_mismatch"
 )
 
 // Hit is one distinct chunk text a search found: its SHA-256, its text,

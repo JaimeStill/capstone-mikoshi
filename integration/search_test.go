@@ -3,15 +3,25 @@
 package integration_test
 
 import (
+	"bytes"
+	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"math"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
+	"github.com/standards-lab/go-ai/aitest"
+	libconfig "github.com/standards-lab/go-core/config"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 	"github.com/standards-lab/sqlate/query"
 
@@ -20,6 +30,8 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
+	"github.com/JaimeStill/capstone-mikoshi/internal/app"
+	"github.com/JaimeStill/capstone-mikoshi/internal/config/configtest"
 )
 
 var searchPolicy = search.Options{
@@ -31,26 +43,64 @@ var searchPolicy = search.Options{
 	MaxSize:       10,
 }
 
+const (
+	embeddingModel = "multilingual-e5-large"
+	embeddingToken = "sk-embedding-token"
+)
+
 type searchFixture struct {
 	db       *pgtest.Database
 	sql      *data.Database
 	contexts *contexts.Service
 	items    *items.Service
 	search   *search.Service
+	logs     *bytes.Buffer
 }
 
-func newSearchFixture(t *testing.T) searchFixture {
+func newSearchFixture(t *testing.T, emb search.Embedder) searchFixture {
 	t.Helper()
 	db := integration.Migrated(t)
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
 	events := integration.Recorder(t)
 	tree := contexts.New(d, items.FilterFields(d), events)
 	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
-	s := search.New(d, its, searchPolicy)
+	logs := &bytes.Buffer{}
+	s := search.New(d, its, emb, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})), searchPolicy)
 	if err := d.Verify(t.Context()); err != nil {
 		t.Fatalf("verify the statements: %v", err)
 	}
-	return searchFixture{db: db, sql: d, contexts: tree, items: its, search: s}
+	return searchFixture{db: db, sql: d, contexts: tree, items: its, search: s, logs: logs}
+}
+
+type relay struct{ to search.Embedder }
+
+func (r *relay) Embed(ctx context.Context, text string) ([]float32, error) {
+	return r.to.Embed(ctx, text)
+}
+
+func embedder(t *testing.T, baseURL string, timeout time.Duration) search.Embedder {
+	t.Helper()
+	cfg := configtest.Config(t)
+	cfg.Embedding.BaseURL = baseURL
+	cfg.Embedding.Model = embeddingModel
+	cfg.Embedding.Token = embeddingToken
+	cfg.Embedding.Timeout = new(libconfig.Duration(timeout))
+	a := app.New(cfg, io.Discard)
+	sys, err := a.Graph().Build(a.Nodes().Embedder)
+	if err != nil {
+		t.Fatalf("build the embedder: %v", err)
+	}
+	return sys.Get(a.Nodes().Embedder)
+}
+
+func vectorEndpoint(t *testing.T, vector []float32) (*aitest.Endpoint, search.Embedder) {
+	t.Helper()
+	e := aitest.Serve(t, aitest.Routes{
+		Embeddings: func(_ context.Context, req aitest.EmbeddingRequest) aitest.Reply {
+			return aitest.EmbeddingsReply{Vectors: [][]float32{vector}}
+		},
+	})
+	return e, embedder(t, e.URL(), 5*time.Second)
 }
 
 func (f searchFixture) item(t *testing.T, typ, route, content string) string {
@@ -162,7 +212,8 @@ func occurrenceItems(r search.Result) []string {
 }
 
 func TestSearch_NearestNeighbourStatementScansSpaceOnesIndex(t *testing.T) {
-	f := newSearchFixture(t)
+	endpoint, emb := vectorEndpoint(t, vectorOf(1024, 8))
+	f := newSearchFixture(t, emb)
 	c := seedCorpus(t, f)
 	ctx := t.Context()
 
@@ -222,9 +273,20 @@ func TestSearch_NearestNeighbourStatementScansSpaceOnesIndex(t *testing.T) {
 		t.Errorf("plan of the nearest-neighbour statement does not scan %s:\n%s", spaceOneIndex, got)
 	}
 
-	r, err := f.search.Search(ctx, search.Request{Context: c.shelf, Query: "harbor", Vector: vectorOf(1024, 8), Size: searchPolicy.MaxSize})
+	r, err := f.search.Search(ctx, search.Request{Context: c.shelf, Query: "harbor", Size: searchPolicy.MaxSize})
 	if err != nil {
 		t.Fatal(err)
+	}
+	reqs := endpoint.Requests()
+	if len(reqs) != 1 || reqs[0].Header.Get("Authorization") != "Bearer "+embeddingToken {
+		t.Fatalf("embedding requests = %+v, want one bearing the token", reqs)
+	}
+	var sent struct {
+		Model string   `json:"model"`
+		Input []string `json:"input"`
+	}
+	if err := json.Unmarshal(reqs[0].Body, &sent); err != nil || sent.Model != embeddingModel || !slices.Equal(sent.Input, []string{"query: harbor"}) {
+		t.Errorf("embedding request = %+v, %v, want the model and the space's query prefix before the query", sent, err)
 	}
 	if r.Reason != "" || len(r.Hits) != searchPolicy.MaxSize {
 		t.Fatalf("search = %d hits, reason %q, want %d hybrid hits", len(r.Hits), r.Reason, searchPolicy.MaxSize)
@@ -246,7 +308,7 @@ func TestSearch_NearestNeighbourStatementScansSpaceOnesIndex(t *testing.T) {
 	}
 
 	narrowed, err := f.search.Search(ctx, search.Request{
-		Context: c.shelf, Query: "harbor", Vector: vectorOf(1024, 8),
+		Context: c.shelf, Query: "harbor",
 		Filters: []query.Filter{{Field: "route", Op: query.OpEq, Value: "vision"}},
 	})
 	if err != nil {
@@ -263,11 +325,12 @@ func sortedStrings(s ...string) []string {
 }
 
 func TestSearch_HitsCarryTheirInScopeOccurrencesAndRanks(t *testing.T) {
-	f := newSearchFixture(t)
+	_, emb := vectorEndpoint(t, vectorOf(1024, 8))
+	f := newSearchFixture(t, emb)
 	c := seedCorpus(t, f)
 	ctx := t.Context()
 
-	r, err := f.search.Search(ctx, search.Request{Context: c.shelf, Query: "harbor shared", Vector: vectorOf(1024, 8)})
+	r, err := f.search.Search(ctx, search.Request{Context: c.shelf, Query: "harbor shared"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +346,7 @@ func TestSearch_HitsCarryTheirInScopeOccurrencesAndRanks(t *testing.T) {
 		t.Errorf("shared hit's lexical rank = %v, want 1", top.Ranks.Lexical)
 	}
 
-	failed, err := f.search.Search(ctx, search.Request{Context: c.shelf, Query: "beacon", Vector: vectorOf(1024, 8)})
+	failed, err := f.search.Search(ctx, search.Request{Context: c.shelf, Query: "beacon"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +356,7 @@ func TestSearch_HitsCarryTheirInScopeOccurrencesAndRanks(t *testing.T) {
 	}
 
 	output, err := f.search.Search(ctx, search.Request{
-		Context: c.shelf, Query: "harbor", Vector: vectorOf(1024, 8),
+		Context: c.shelf, Query: "harbor",
 		Filters: []query.Filter{{Field: "source", Op: query.OpEq, Value: "output"}},
 	})
 	if err != nil {
@@ -317,26 +380,24 @@ func TestSearch_HitsCarryTheirInScopeOccurrencesAndRanks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if typed.Reason != search.ReasonNoVector || !slices.Equal(occurrenceItems(typed), []string{c.note}) {
-		t.Errorf("type record without a vector = items %v, reason %q, want the note ranked lexically only", occurrenceItems(typed), typed.Reason)
-	}
-	for _, h := range typed.Hits {
-		if h.Ranks.Semantic != nil {
-			t.Errorf("hit %s has a semantic rank in a search given no vector", h.TextSHA256)
-		}
+	if typed.Reason != "" || !slices.Equal(occurrenceItems(typed), []string{c.note}) {
+		t.Errorf("type record = items %v, reason %q, want the note, ranked hybrid", occurrenceItems(typed), typed.Reason)
 	}
 
 	r, err = f.search.Search(ctx, search.Request{Context: c.elsewhere, Query: "harbor shared"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Hits) != 1 || !slices.Equal(occurrenceItems(r), sortedStrings(c.twin, c.stranger)) {
-		t.Errorf("elsewhere = %+v, want the shared text once, occurring in the twin, which shares the note's content, and the stranger", r.Hits)
+	shared := slices.IndexFunc(r.Hits, func(h search.Hit) bool { return h.TextSHA256 == c.shared })
+	if shared != 0 || !slices.Equal(occurrenceItems(search.Result{Hits: r.Hits[:1]}), sortedStrings(c.twin, c.stranger)) ||
+		!slices.Equal(occurrenceItems(r), sortedStrings(c.twin, c.stranger)) {
+		t.Errorf("elsewhere = %+v, want the shared text first, occurring in the twin, which shares the note's content, and the stranger, and no other item", r.Hits)
 	}
 }
 
 func TestSearch_ActiveSpaceAndItsAbsence(t *testing.T) {
-	f := newSearchFixture(t)
+	endpoint, emb := vectorEndpoint(t, vectorOf(1024, 1))
+	f := newSearchFixture(t, emb)
 	ctx := t.Context()
 	shelf := f.context(t, "shelf")
 
@@ -344,22 +405,89 @@ func TestSearch_ActiveSpaceAndItsAbsence(t *testing.T) {
 	if err != nil || space != (search.Space{ID: 1, Dimensions: 1024, Metric: "cosine", QueryPrefix: "query: "}) {
 		t.Errorf("Space = %+v, %v, want space 1", space, err)
 	}
-	if _, err := f.search.Search(ctx, search.Request{Context: shelf, Query: "q", Vector: vectorOf(3, 1)}); !errors.Is(err, search.ErrValidation) {
-		t.Errorf("a vector of 3 dimensions = %v, want ErrValidation", err)
-	}
 
 	exec(t, f.db.Pool, "UPDATE embedding_space SET active = false")
 	if _, err := f.search.Space(ctx); !errors.Is(err, search.ErrNoActiveSpace) {
 		t.Errorf("Space with none active = %v, want ErrNoActiveSpace", err)
 	}
-	r, err := f.search.Search(ctx, search.Request{Context: shelf, Query: "q", Vector: vectorOf(1024, 1)})
+	r, err := f.search.Search(ctx, search.Request{Context: shelf, Query: "q"})
 	if err != nil || r.Reason != search.ReasonNoActiveSpace {
 		t.Errorf("search with none active = %+v, %v, want a lexical result for no active space", r, err)
+	}
+	if n := len(endpoint.Requests()); n != 0 {
+		t.Errorf("search with none active sent %d embedding requests, want none", n)
+	}
+}
+
+func assertLexicalOnly(t *testing.T, f searchFixture, c corpus, want search.Reason, level string) {
+	t.Helper()
+	const text = "harbor shared"
+	f.logs.Reset()
+	r, err := f.search.Search(t.Context(), search.Request{Context: c.shelf, Query: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Reason != want || len(r.Hits) == 0 || r.Hits[0].TextSHA256 != c.shared {
+		t.Errorf("search = reason %q over %d hits, want %q and the shared text first", r.Reason, len(r.Hits), want)
+	}
+	for _, h := range r.Hits {
+		if h.Ranks.Semantic != nil || h.Ranks.Lexical == nil {
+			t.Errorf("hit %s ranks %+v, want a lexical rank alone", h.TextSHA256, h.Ranks)
+		}
+	}
+	logs := f.logs.String()
+	if !strings.Contains(logs, "level="+level) || !strings.Contains(logs, "reason="+string(want)) {
+		t.Errorf("logs = %q, want a %s record naming %s", logs, level, want)
+	}
+	if strings.Contains(logs, embeddingToken) || strings.Contains(logs, text) {
+		t.Errorf("logs = %q, want neither the token nor the query", logs)
+	}
+}
+
+func TestSearch_LexicalOnlyWithNoEndpoint(t *testing.T) {
+	f := newSearchFixture(t, nil)
+	assertLexicalOnly(t, f, seedCorpus(t, f), search.ReasonNoEndpoint, "DEBUG")
+}
+
+func TestSearch_LexicalOnlyWhenTheQueryCannotBeEmbedded(t *testing.T) {
+	to := &relay{}
+	f := newSearchFixture(t, to)
+	c := seedCorpus(t, f)
+	failing := func(reply aitest.Reply) search.Embedder {
+		e := aitest.Serve(t, aitest.Routes{
+			Embeddings: func(context.Context, aitest.EmbeddingRequest) aitest.Reply { return reply },
+		})
+		return embedder(t, e.URL(), 5*time.Second)
+	}
+	stalled := aitest.Serve(t, aitest.Routes{
+		Embeddings: func(ctx context.Context, _ aitest.EmbeddingRequest) aitest.Reply {
+			<-ctx.Done()
+			return aitest.ErrorReply{}
+		},
+	})
+	nan := vectorOf(1024, 8)
+	nan[3] = float32(math.NaN())
+	cases := []struct {
+		name     string
+		embedder search.Embedder
+		want     search.Reason
+	}{
+		{"an error answer", failing(aitest.ErrorReply{Status: 500, Message: "the model is loading"}), search.ReasonEndpointError},
+		{"a vector holding a NaN", failing(aitest.EmbeddingsReply{Vectors: [][]float32{nan}}), search.ReasonEndpointError},
+		{"a vector of the wrong dimensions", failing(aitest.EmbeddingsReply{Vectors: [][]float32{vectorOf(768, 8)}}), search.ReasonDimensionMismatch},
+		{"an unreachable endpoint", embedder(t, "http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(configtest.ClosedPort(t)))+"/v1", 5*time.Second), search.ReasonEndpointUnreachable},
+		{"an endpoint answering after the timeout", embedder(t, stalled.URL(), 200*time.Millisecond), search.ReasonEndpointUnreachable},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			to.to = tc.embedder
+			assertLexicalOnly(t, f, c, tc.want, "WARN")
+		})
 	}
 }
 
 func TestSearch_Refusals(t *testing.T) {
-	f := newSearchFixture(t)
+	f := newSearchFixture(t, nil)
 	shelf := f.context(t, "shelf")
 	cases := []struct {
 		name string
@@ -384,7 +512,7 @@ func TestSearch_Refusals(t *testing.T) {
 }
 
 func TestSearch_ASpaceWithoutItsNearestNeighbourStatementFailsStartup(t *testing.T) {
-	f := newSearchFixture(t)
+	f := newSearchFixture(t, nil)
 	exec(t, f.db.Pool,
 		"INSERT INTO embedding_space (id, capability, served_model, settings, dimensions, metric, query_prefix) VALUES (2, 'embeddings', 'other', '{}', 8, 'l2', '')")
 	err := f.sql.Verify(t.Context())

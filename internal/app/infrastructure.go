@@ -1,7 +1,12 @@
 package app
 
 import (
+	"context"
 	"log/slog"
+	"net/http"
+
+	ai "github.com/standards-lab/go-ai"
+	"github.com/standards-lab/go-ai/format/completions"
 
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/lifecycle"
@@ -25,6 +30,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Storage = g.Define("storage", n.newStorage)
 	n.Broker = g.Define("broker", n.newBroker)
 	n.SQL = g.Define("sql", n.newSQL)
+	n.Embedding = g.Define("embedding", n.newEmbedding)
 }
 
 func (n *Nodes) newLifecycleConfig(s *graph.Scope) (lifecycle.Config, error) {
@@ -55,4 +61,16 @@ func (n *Nodes) newBroker(s *graph.Scope) (*nats.Broker, error) {
 func (n *Nodes) newSQL(s *graph.Scope) (*data.Database, error) {
 	session := sqlate.Wrap(s.Use(n.Database).Conn(), pgdialect.Dialect{})
 	return data.New(session, query.MustCatalog(query.Patterns())), nil
+}
+
+func (n *Nodes) newEmbedding(s *graph.Scope) (*ai.Client, error) {
+	cfg := s.Use(n.Config).Embedding
+	if cfg.BaseURL == "" {
+		return nil, nil
+	}
+	var opts ai.Options
+	if token := cfg.Token; token != "" {
+		opts.Token = func(context.Context) (string, error) { return token, nil }
+	}
+	return ai.New(cfg.BaseURL, &http.Client{Timeout: cfg.Timeout.Duration()}, completions.New(completions.Options{}), opts)
 }

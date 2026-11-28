@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"slices"
 	"strings"
 	"uuid"
@@ -32,22 +34,34 @@ type Options struct {
 	MaxSize       int
 }
 
+// Embedder embeds a query's text, as given, in one vector. An error that
+// is a net.Error or matches context.DeadlineExceeded says the endpoint
+// was not reached or did not answer in time; any other, that it answered
+// with an error.
+type Embedder interface {
+	Embed(ctx context.Context, text string) ([]float32, error)
+}
+
 // Service is the search domain service: hybrid search over the chunks of
 // the items a context covers, and the active space a query is embedded
 // in.
 type Service struct {
-	store  *store
-	scope  *items.Service
-	policy Options
+	store    *store
+	scope    *items.Service
+	embedder Embedder
+	logger   *slog.Logger
+	policy   Options
 }
 
 // New constructs the service over the database the domains share, the
-// items service it resolves a context's covered items through, and its
+// items service it resolves a context's covered items through, the
+// embedder a query is embedded through, nil when no embedding endpoint is
+// configured, the logger a lexical-only search is logged to, and its
 // policy. Construction compiles and binds the statements, mapping each
 // nearest-neighbour statement to the space its name carries, and
 // performs no I/O.
-func New(db *data.Database, scope *items.Service, policy Options) *Service {
-	return &Service{store: newStore(db), scope: scope, policy: policy}
+func New(db *data.Database, scope *items.Service, embedder Embedder, logger *slog.Logger, policy Options) *Service {
+	return &Service{store: newStore(db), scope: scope, embedder: embedder, logger: logger, policy: policy}
 }
 
 // Space returns the active embedding space: the space a query vector
@@ -68,23 +82,28 @@ const sourceFacet = "source"
 // scope is a set of content SHA-256s, so a chunk only an out-of-scope
 // item leads to is never read.
 //
+// The semantic ranking resolves the active space and embeds its query
+// prefix and the query through the embedder, before the rankings run.
+// When it cannot, the search ranks lexically only, logs why, and the
+// result's Reason says which: no embedder, no active space, an endpoint
+// not reached or not answering in time, an error answer or a vector
+// holding a NaN or an infinity, or a vector whose length is not the
+// space's dimensions.
+//
 // Both rankings run in one read-only transaction. The lexical ranking
 // reads the in-scope chunk texts matching the query, by their full-text
-// rank. The semantic ranking resolves the active space and reads the
-// in-scope chunk texts whose embedding in that space is nearest the
-// request's vector, through the space's nearest-neighbour statement and
-// index under the policy's ef_search and iterative scan, re-sorted by
-// exact distance; a chunk whose embedding holds an error ranks lexically
-// only. A request with no vector, or one made while no space is active,
-// ranks lexically only, and the result's Reason says which. The rankings,
-// each at most the policy's candidates, are fused by [Fuse], and each
-// hit carries its text and its in-scope occurrences.
+// rank. The semantic ranking reads the in-scope chunk texts whose
+// embedding in the space the query was embedded in is nearest the query's
+// vector, through the space's nearest-neighbour statement and index under
+// the policy's ef_search and iterative scan, re-sorted by exact distance;
+// a chunk whose embedding holds an error ranks lexically only. The
+// rankings, each at most the policy's candidates, are fused by [Fuse],
+// and each hit carries its text and its in-scope occurrences.
 //
 // A malformed context id, an empty query, a size below 0 or above the
-// policy's maximum, a facet the search does not take or a value its field
-// does not read, and a vector whose length is not the active space's
-// dimensions or that holds a NaN or an infinity are ErrValidation. An
-// unknown context is ErrContextNotFound.
+// policy's maximum, and a facet the search does not take or a value its
+// field does not read are ErrValidation. An unknown context is
+// ErrContextNotFound.
 func (s *Service) Search(ctx context.Context, r Request) (Result, error) {
 	size, err := s.size(r.Size)
 	if err != nil {
@@ -95,9 +114,6 @@ func (s *Service) Search(ctx context.Context, r Request) (Result, error) {
 	}
 	if strings.TrimSpace(r.Query) == "" {
 		return Result{}, fmt.Errorf("%w: query must not be empty", ErrValidation)
-	}
-	if !finite(r.Vector) {
-		return Result{}, fmt.Errorf("%w: vector must hold finite values", ErrValidation)
 	}
 	facets, kinds, err := split(r.Filters)
 	if err != nil {
@@ -120,15 +136,21 @@ func (s *Service) Search(ctx context.Context, r Request) (Result, error) {
 		}
 		owners[item.SHA256] = append(owners[item.SHA256], item.ID)
 	}
+	sp, vector, reason, err := s.embed(ctx, r.Query)
+	if err != nil {
+		return Result{}, err
+	}
 
 	return s.store.db.Transact(ctx, func(tx *sqlate.Tx) (Result, error) {
 		lexical, err := s.store.rankLexical(ctx, tx, sc, r.Query, s.policy.Candidates)
 		if err != nil {
 			return Result{}, err
 		}
-		semantic, reason, err := s.rankSemantic(ctx, tx, sc, r.Vector)
-		if err != nil {
-			return Result{}, err
+		var semantic []string
+		if vector != nil {
+			if semantic, err = s.store.rankSemantic(ctx, tx, sc, sp, vector, s.policy); err != nil {
+				return Result{}, err
+			}
 		}
 		hits := Fuse(s.policy.RRFK, size, lexical, semantic)
 		if err := s.attach(ctx, tx, sc, owners, hits); err != nil {
@@ -196,22 +218,38 @@ func sourceKinds(f query.Filter) ([]string, error) {
 	return named, nil
 }
 
-func (s *Service) rankSemantic(ctx context.Context, tx *sqlate.Tx, sc scope, vector []float32) ([]string, Reason, error) {
-	if len(vector) == 0 {
-		return nil, ReasonNoVector, nil
+func (s *Service) embed(ctx context.Context, text string) (Space, []float32, Reason, error) {
+	if s.embedder == nil {
+		s.logger.DebugContext(ctx, "search ranked lexically only", "reason", ReasonNoEndpoint)
+		return Space{}, nil, ReasonNoEndpoint, nil
 	}
-	sp, err := s.store.space(ctx, tx)
+	sp, err := s.store.space(ctx, s.store.db)
 	if errors.Is(err, ErrNoActiveSpace) {
-		return nil, ReasonNoActiveSpace, nil
+		s.logger.WarnContext(ctx, "search ranked lexically only", "reason", ReasonNoActiveSpace)
+		return Space{}, nil, ReasonNoActiveSpace, nil
 	}
 	if err != nil {
-		return nil, "", err
+		return Space{}, nil, "", err
 	}
-	if len(vector) != sp.Dimensions {
-		return nil, "", fmt.Errorf("%w: vector has %d dimensions, not the active space %d's %d", ErrValidation, len(vector), sp.ID, sp.Dimensions)
+	vector, err := s.embedder.Embed(ctx, sp.QueryPrefix+text)
+	if err != nil && ctx.Err() != nil {
+		return Space{}, nil, "", ctx.Err()
 	}
-	ranked, err := s.store.rankSemantic(ctx, tx, sc, sp, vector, s.policy)
-	return ranked, "", err
+	reason := ReasonEndpointError
+	var netErr net.Error
+	switch {
+	case err == nil && len(vector) != sp.Dimensions:
+		reason = ReasonDimensionMismatch
+		err = fmt.Errorf("vector has %d dimensions, not the active space %d's %d", len(vector), sp.ID, sp.Dimensions)
+	case err == nil && !finite(vector):
+		err = errors.New("vector holds a NaN or an infinity")
+	case err == nil:
+		return sp, vector, "", nil
+	case errors.As(err, &netErr) || errors.Is(err, context.DeadlineExceeded):
+		reason = ReasonEndpointUnreachable
+	}
+	s.logger.WarnContext(ctx, "search ranked lexically only", "reason", reason, "space", sp.ID, "error", err)
+	return Space{}, nil, reason, nil
 }
 
 func (s *Service) attach(ctx context.Context, tx *sqlate.Tx, sc scope, owners map[string][]string, hits []Hit) error {
