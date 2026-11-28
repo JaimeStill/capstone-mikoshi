@@ -112,23 +112,37 @@ func (s *store) page(ctx context.Context, q web.Query) ([]Item, web.Paging, erro
 	return read(ctx, s.db, s.list, q)
 }
 
-const matchPageSize = 500
+const collectPageSize = 500
 
 func (s *store) matching(ctx context.Context, filters []query.Filter) ([]string, error) {
+	list, err := collect(ctx, s.db, s.list, filters)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(list))
+	for i, item := range list {
+		ids[i] = item.ID
+	}
+	return ids, nil
+}
+
+func (s *store) scoped(ctx context.Context, contexts, matches []string, filters []query.Filter) ([]Item, error) {
+	return collect(ctx, s.db, s.covered, filters, query.Args{"contexts": contexts, "matches": matches})
+}
+
+func collect(ctx context.Context, db *data.Database, view query.Projection[Item], filters []query.Filter, base ...query.Args) ([]Item, error) {
 	d := query.Directives{Filters: filters, Total: query.TotalNone}
-	var ids []string
-	c, err := s.list.List(ctx, s.db, d, query.Page{Number: 1, Size: matchPageSize})
+	var out []Item
+	c, err := view.List(ctx, db, d, query.Page{Number: 1, Size: collectPageSize}, base...)
 	for {
 		if err != nil {
 			return nil, err
 		}
-		for _, item := range c.Items {
-			ids = append(ids, item.ID)
-		}
+		out = append(out, c.Items...)
 		if c.Next == "" {
-			return ids, nil
+			return out, nil
 		}
-		c, err = s.list.Continue(ctx, s.db, d, c.Next, matchPageSize)
+		c, err = view.Continue(ctx, db, d, c.Next, collectPageSize, base...)
 	}
 }
 

@@ -89,14 +89,43 @@ func (s *Service) Covered(ctx context.Context, contextID string, q web.Query) ([
 	if len(q.Sort) > 0 || len(q.Filters) > 0 {
 		return nil, web.Paging{}, fmt.Errorf("%w: a context's items are read in creation order and take no sort or filter", ErrValidation)
 	}
-	nodes, err := s.tree.Subtree(ctx, contextID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, web.Paging{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
-	}
+	explicit, matches, err := s.cover(ctx, contextID)
 	if err != nil {
 		return nil, web.Paging{}, err
 	}
-	var explicit, matches []string
+	return s.store.pageCovered(ctx, explicit, matches, q)
+}
+
+// Scope returns every item the context with the given id covers, the set
+// [Service.Covered] pages, that every filter selects, in the order of
+// their ids. A filter names a field of the covered read, type, route,
+// kind, duration, or created_at, under the operators of sqlate's
+// query.Filter, its value cast to the field's type. A malformed id, or a
+// filter naming another field or holding a value its field does not
+// read, is ErrValidation. An unknown context is ErrContextNotFound.
+func (s *Service) Scope(ctx context.Context, contextID string, filters []query.Filter) ([]Item, error) {
+	if _, err := uuid.Parse(contextID); err != nil {
+		return nil, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
+	}
+	explicit, matches, err := s.cover(ctx, contextID)
+	if err != nil {
+		return nil, err
+	}
+	scoped, err := s.store.scoped(ctx, explicit, matches, filters)
+	if errors.Is(err, query.ErrDirectives) {
+		return nil, fmt.Errorf("%w: %w", ErrValidation, err)
+	}
+	return scoped, err
+}
+
+func (s *Service) cover(ctx context.Context, contextID string) (explicit, matches []string, err error) {
+	nodes, err := s.tree.Subtree(ctx, contextID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, n := range nodes {
 		if n.Kind != contexts.KindQuery {
 			explicit = append(explicit, n.ID)
@@ -104,11 +133,11 @@ func (s *Service) Covered(ctx context.Context, contextID string, q web.Query) ([
 		}
 		ids, err := s.matching(ctx, n)
 		if err != nil {
-			return nil, web.Paging{}, err
+			return nil, nil, err
 		}
 		matches = append(matches, ids...)
 	}
-	return s.store.pageCovered(ctx, explicit, matches, q)
+	return explicit, matches, nil
 }
 
 func (s *Service) matching(ctx context.Context, n contexts.Node) ([]string, error) {

@@ -48,7 +48,10 @@
 // subtree and the items each query context of the subtree selects from
 // every item. Each query context's filter is read over the list read, its
 // matches gathered page by page, and the covered read pages the items
-// that either set holds, each once, in creation order. The list read's
+// that either set holds, each once, in creation order. [Service.Scope]
+// collects that set whole, narrowed by filters over the covered read's
+// fields, type, route, kind, duration, and created_at, for a search to
+// scope its chunks to. The list read's
 // field contract less its key is [FilterFields], which the composition
 // root hands the contexts service to check a filter against.
 //
@@ -72,7 +75,7 @@
 // The package's API:
 //
 //   - [Service], built by [New] over a [Recorder]: the reads, the covered
-//     read, the file create, the record create, the delete, and the
+//     read, the covered set a search scopes to, the file create, the record create, the delete, and the
 //     reference's placing and withdrawing.
 //   - [Recorder]: the recorder the layer emits its events through.
 //   - [ItemCreated] and [ItemDeleted], with [ItemData] and
