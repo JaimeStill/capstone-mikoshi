@@ -20,6 +20,9 @@ const (
 	defaultMessagesInterval       = 5 * time.Minute
 	defaultMessagesBudget         = 500
 	defaultMessagesAge            = 168 * time.Hour
+	defaultSessionsInterval       = 15 * time.Minute
+	defaultSessionsBudget         = 100
+	defaultSessionsAge            = 30 * 24 * time.Hour
 )
 
 // SweepConfig is the service-owned sweep policy: the schedule of each
@@ -28,14 +31,17 @@ const (
 // the age past which a pending blob row is stale; OrphanBlobs the
 // orphaned blobs' reclaimer's, with the age past which content no item
 // names is stale; OutboxMessages the outbox's retention, with the age past
-// which a published outbox row is removed; and InboxMessages the inbox's
-// retention, with the age past which a handled inbox row is removed.
+// which a published outbox row is removed; InboxMessages the inbox's
+// retention, with the age past which a handled inbox row is removed; and
+// Sessions the chat sessions' reclaimer's, with the idle time past which
+// a session neither saved nor under a live lease is removed.
 type SweepConfig struct {
 	ExpiredUploads SweepPolicy     `json:"expired_uploads"`
 	PendingBlobs   StalePolicy     `json:"pending_blobs"`
 	OrphanBlobs    StalePolicy     `json:"orphan_blobs"`
 	OutboxMessages RetentionPolicy `json:"outbox_messages"`
 	InboxMessages  RetentionPolicy `json:"inbox_messages"`
+	Sessions       RetentionPolicy `json:"sessions"`
 	// Env records the environment-variable names Finalize composed and read.
 	Env SweepEnv `json:"-"`
 }
@@ -56,9 +62,10 @@ type StalePolicy struct {
 	StaleAge *libconfig.Duration `json:"stale_age"`
 }
 
-// RetentionPolicy is the schedule of a reclaimer that removes a messaging
-// table's rows once they are done with, and the age, since a row was
-// published or handled, past which the reclaimer removes it.
+// RetentionPolicy is the schedule of a reclaimer that removes a table's
+// rows once they are done with, and the age past which the reclaimer
+// removes one: since a messaging row was published or handled, or since a
+// chat session was last active.
 type RetentionPolicy struct {
 	SweepPolicy
 	Age *libconfig.Duration `json:"age"`
@@ -80,6 +87,9 @@ type SweepEnv struct {
 	InboxMessagesInterval  string
 	InboxMessagesBudget    string
 	InboxMessagesAge       string
+	SessionsInterval       string
+	SessionsBudget         string
+	SessionsAge            string
 }
 
 // Merge overlays src's set fields onto the receiver.
@@ -92,6 +102,7 @@ func (c *SweepConfig) Merge(src *SweepConfig) {
 	c.OrphanBlobs.merge(&src.OrphanBlobs)
 	c.OutboxMessages.merge(&src.OutboxMessages)
 	c.InboxMessages.merge(&src.InboxMessages)
+	c.Sessions.merge(&src.Sessions)
 }
 
 func (p *RetentionPolicy) merge(src *RetentionPolicy) {
@@ -125,8 +136,10 @@ func (p *SweepPolicy) merge(src *SweepPolicy) {
 // minute, the pending blobs' every five minutes, and the orphaned blobs'
 // every fifteen minutes, each pass reclaiming at most 100, a pending blob
 // row stale after an hour, and content no item names stale after a day;
-// and the outbox's and the inbox's retentions every five minutes, each
-// pass removing at most 500 rows older than a week; reads the block's
+// the outbox's and the inbox's retentions every five minutes, each pass
+// removing at most 500 rows older than a week; and the sessions'
+// reclaimer every fifteen minutes, each pass removing at most 100
+// sessions idle for more than 30 days; reads the block's
 // environment overrides; and validates: every interval and age positive
 // and every budget at least 1, the bounds the sweeper and the retentions
 // refuse otherwise. An empty prefix composes empty names, which
@@ -147,6 +160,9 @@ func (c *SweepConfig) Finalize(envPrefix string) error {
 		InboxMessagesInterval:  libconfig.EnvName(envPrefix, "sweep_inbox_messages_interval"),
 		InboxMessagesBudget:    libconfig.EnvName(envPrefix, "sweep_inbox_messages_budget"),
 		InboxMessagesAge:       libconfig.EnvName(envPrefix, "sweep_inbox_messages_age"),
+		SessionsInterval:       libconfig.EnvName(envPrefix, "sweep_sessions_interval"),
+		SessionsBudget:         libconfig.EnvName(envPrefix, "sweep_sessions_budget"),
+		SessionsAge:            libconfig.EnvName(envPrefix, "sweep_sessions_age"),
 	}
 	err := c.ExpiredUploads.finalize("expired_uploads", c.Env.ExpiredUploadsInterval, c.Env.ExpiredUploadsBudget,
 		defaultExpiredUploadsInterval, defaultExpiredUploadsBudget)
@@ -163,19 +179,26 @@ func (c *SweepConfig) Finalize(envPrefix string) error {
 	if err != nil {
 		return err
 	}
-	err = c.OutboxMessages.finalize("outbox_messages", c.Env.OutboxMessagesInterval, c.Env.OutboxMessagesBudget, c.Env.OutboxMessagesAge)
+	err = c.OutboxMessages.finalize("outbox_messages", c.Env.OutboxMessagesInterval, c.Env.OutboxMessagesBudget, c.Env.OutboxMessagesAge,
+		defaultMessagesInterval, defaultMessagesBudget, defaultMessagesAge)
 	if err != nil {
 		return err
 	}
-	return c.InboxMessages.finalize("inbox_messages", c.Env.InboxMessagesInterval, c.Env.InboxMessagesBudget, c.Env.InboxMessagesAge)
+	err = c.InboxMessages.finalize("inbox_messages", c.Env.InboxMessagesInterval, c.Env.InboxMessagesBudget, c.Env.InboxMessagesAge,
+		defaultMessagesInterval, defaultMessagesBudget, defaultMessagesAge)
+	if err != nil {
+		return err
+	}
+	return c.Sessions.finalize("sessions", c.Env.SessionsInterval, c.Env.SessionsBudget, c.Env.SessionsAge,
+		defaultSessionsInterval, defaultSessionsBudget, defaultSessionsAge)
 }
 
-func (p *RetentionPolicy) finalize(name, intervalEnv, budgetEnv, ageEnv string) error {
-	if err := p.SweepPolicy.finalize(name, intervalEnv, budgetEnv, defaultMessagesInterval, defaultMessagesBudget); err != nil {
+func (p *RetentionPolicy) finalize(name, intervalEnv, budgetEnv, ageEnv string, interval time.Duration, budget int, age time.Duration) error {
+	if err := p.SweepPolicy.finalize(name, intervalEnv, budgetEnv, interval, budget); err != nil {
 		return err
 	}
 	if p.Age == nil {
-		p.Age = new(libconfig.Duration(defaultMessagesAge))
+		p.Age = new(libconfig.Duration(age))
 	}
 	if err := libconfig.SetDurationFromEnv(&p.Age, ageEnv); err != nil {
 		return err

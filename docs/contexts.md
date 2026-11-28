@@ -67,9 +67,10 @@ Retrieval narrows chunks through the tree. A context resolves to an item-id set:
 referenced in every explicit context of its subtree, plus each query context's matches over all
 items. `Service.Subtree` gives the ids, kinds, and filters this starts from, the context included,
 by a recursive walk down the parent references. Search takes that set and joins item → input
-SHA-256 → source → chunk ([Search](search.md#scope)), as `context-tools` will. Chunks and
-embeddings stay keyed by content and carry no context, as the chunks contract keeps them, so a
-change to a context never rewrites a chunk or an embedding.
+SHA-256 → source → chunk ([Search](search.md#scope)), and the chat's tools read the context
+through search and the covered items ([Chat](chat.md#the-tools)). Chunks and embeddings stay
+keyed by content and carry no context, as the chunks contract keeps them, so a change to a
+context never rewrites a chunk or an embedding.
 
 ## The HTTP API
 
@@ -152,8 +153,9 @@ publish no event. Reads and the subtree resolution emit nothing.
 
 Every event's subject is the context's id, and the data is the context as stored after the
 command, `filter` null on an explicit context. A delete emits one event, on the context it names;
-its descendants and their item references are deleted with it and emit none. Every event carries
-the attributes and extensions [Stack](stack.md#messaging) lists.
+its descendants, their item references, and their chat sessions ([Chat](chat.md#sessions)) are
+deleted with it and emit none. Every event carries the attributes and extensions
+[Stack](stack.md#messaging) lists.
 
 ## Rejected alternatives
 

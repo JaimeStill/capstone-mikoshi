@@ -16,9 +16,9 @@ the capstone's domain, not theirs.
 
 ## Capability map
 
-- **Analyses as items** (planned): `context-tools` adds analyses beside files and records; the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
+- **Analyses as items** (planned): `analyses` adds analyses beside files and records; the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Batch commit** (planned): `ingest` commits chunks and their embeddings into the records **Database** holds; the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
-- **Context tools and chat** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
+- **Bound analyses** (planned): `bound-analyses` adds approval, proposals, bound sub-agents, and the tool permission policy, `context-history` adds the event-history tool, and `agent-prompt` adds the stored system prompt override; the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Standing analyses** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Lineage** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Signal-flow view** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
@@ -30,4 +30,5 @@ the capstone's domain, not theirs.
 - **Object storage** (built): an S3 bucket through go-storage's `s3` provider, SeaweedFS locally, which the composition root opens as the `storage` node and hands the items domain for its blobs at `sha256/<hex>` (`internal/app/infrastructure.go`, [Stack](../docs/stack.md)).
 - **Reclamation** (built): go-database's sweeper, a reactor of the composition root, runs the `expired_uploads`, `pending_blobs`, and `orphan_blobs` reclaimers and go-messaging's `outbox_messages` and `inbox_messages` retentions on the schedules the `sweep` configuration block sets (`internal/app/reactors.go`, [Items](../docs/items.md#reclamation), [Stack](../docs/stack.md#messaging)).
 - **Database administration** (built): the `admin/database` package serves go-database's admin operations at `/admin/database`, among them the reset to the `empty` seed state, which emits `mikoshi.database.reset` ([Admin](../docs/admin.md)).
+- **Chat** (built): the `domain/chat` package serves a context's chat sessions under `/api/contexts/{id}/sessions` and answers a person's messages as an SSE stream through the agent loop in `sdk/agent`, its search, list, and read tools bound to the session's context, emitting `mikoshi.chat.turn.committed` per model call ([Chat](../docs/chat.md)).
 - **Events** (built): the contexts and items domains emit their commands' events through go-messaging's outbox, and the relay publishes them to the `MIKOSHI` NATS JetStream stream the broker node owns, each stamped with `layer` and the `correlation` package's `correlationid` (`internal/app/reactors.go`, [Stack](../docs/stack.md#messaging), [Contexts](../docs/contexts.md#events), [Items](../docs/items.md#events)).

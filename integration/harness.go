@@ -45,6 +45,13 @@ const NATSEnv = "MIKOSHI_INTEGRATION_NATS"
 // The integration task leaves it unset.
 const EmbeddingEnv = "MIKOSHI_INTEGRATION_EMBEDDING"
 
+// AgentEnv names the environment variable that holds the base URL of a
+// live OpenAI-compatible agent endpoint, such as Torii's agent alias; the
+// live agent test runs a service process against it, and calls it
+// directly, with MIKOSHI_AGENT_TOKEN as its bearer token, and skips when
+// it is unset. The integration task leaves it unset.
+const AgentEnv = "MIKOSHI_INTEGRATION_AGENT"
+
 const (
 	storageAccount = "admin"
 	storageKey     = "secret"

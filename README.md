@@ -120,8 +120,8 @@ job runs the same task on push to main and on demand. The task:
 2. runs the suite, where each test makes its own empty throwaway database on the server
    `MIKOSHI_INTEGRATION_DSN` names, and points the service at it, the gateway
    `MIKOSHI_INTEGRATION_STORAGE` names, and the NATS server `MIKOSHI_INTEGRATION_NATS` names;
-3. runs the live embedding test if `MIKOSHI_INTEGRATION_EMBEDDING` is set
-   ([Secrets](docs/secrets.md#the-live-embedding-test));
+3. runs the live embedding and agent tests if `MIKOSHI_INTEGRATION_EMBEDDING` or
+   `MIKOSHI_INTEGRATION_AGENT` is set ([Secrets](docs/secrets.md));
 4. prints the stack's logs if the run fails, and tears the stack down.
 
 `POSTGRES_PORT` moves the integration port too, and `MIKOSHI_INTEGRATION_DSN` follows it. The
@@ -130,7 +130,7 @@ integration stack never touches the development stack or its volume.
 ## Secrets
 
 [Secrets](docs/secrets.md) covers the age-encrypted [`fnox.toml`](fnox.toml), whose gateway key
-`serve`, `dev`, and `integration` pass as the embedding token.
+`serve`, `dev`, and `integration` pass as the embedding and agent tokens.
 
 ## Configuration
 
@@ -153,6 +153,7 @@ Configuration layers in a fixed precedence, later sources winning:
    - `MIKOSHI_UPLOADS_LIFETIME`, `MIKOSHI_UPLOADS_MAX_APPEND_SIZE`
    - `MIKOSHI_SWEEP_<RECLAIMER>_<FIELD>` ([Items](docs/items.md#reclamation))
    - `MIKOSHI_SEARCH_<FIELD>` and `MIKOSHI_EMBEDDING_<FIELD>` ([Search](docs/search.md#configuration))
+   - `MIKOSHI_AGENT_<FIELD>` ([Chat](docs/chat.md#configuration))
    - `MIKOSHI_SHUTDOWN_TIMEOUT`
 
 Every file is optional — a deployment can run on the base file and environment variables alone,
@@ -163,10 +164,11 @@ not declare fails the load.
 
 The composition root, `internal/app`, is laid out as one file per layer of the architecture,
 and those files are the build points. [Building out the service](docs/building-out.md) covers
-how the layer files define and mount their nodes, and walks through adding a domain service, an
-infrastructure service, an admin service, a reactor, middleware, and configuration.
+how the layer files define and mount their nodes, and walks through adding each kind of service,
+a reactor, middleware, and configuration.
 [Contexts](docs/contexts.md) covers the first domain service, the context tree under
-`/api/contexts`: its model, its filters, its routes, and its tree lock.
-[Items](docs/items.md) covers uploads, records, blobs, references, and reclamation.
-[Search](docs/search.md) covers hybrid search, `/api/contexts/{id}/search`: its scope,
-rankings, facets, configuration, and native statements.
+`/api/contexts`.
+[Items](docs/items.md) covers uploads, records, blobs, and references.
+[Search](docs/search.md) covers hybrid search, `/api/contexts/{id}/search`.
+[Chat](docs/chat.md) covers the chat under `/api/contexts/{id}/sessions`, its agent loop, and
+the ingress rules.

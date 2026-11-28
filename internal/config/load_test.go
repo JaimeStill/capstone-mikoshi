@@ -264,3 +264,47 @@ func TestLoad_RepositoryConfigSetsSearchAndEmbedding(t *testing.T) {
 		t.Errorf("embedding base_url, model, token = %q, %q, %q, want empty, intfloat/multilingual-e5-large, empty", e.BaseURL, e.Model, e.Token)
 	}
 }
+
+func TestLoad_RepositoryConfigSetsAgentAndSessions(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("..", "..", "config.json"))
+	if err != nil {
+		t.Fatalf("read the repository's config.json: %v", err)
+	}
+	inDir(t, map[string]string{"config.json": string(body)})
+	for _, name := range []string{"BASE_URL", "MODEL", "TOKEN", "TIMEOUT", "SYSTEM_PROMPT", "MAX_CALLS", "LEASE", "READ_TEXT_CAP", "EVENT_TEXT_CAP"} {
+		t.Setenv("MIKOSHI_AGENT_"+name, "")
+	}
+	for _, name := range []string{"INTERVAL", "BUDGET", "AGE"} {
+		t.Setenv("MIKOSHI_SWEEP_SESSIONS_"+name, "")
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	a := cfg.Agent
+	if a.BaseURL != "" || a.Model != "agent" || a.Token != "" {
+		t.Errorf("agent base_url, model, token = %q, %q, %q, want empty, agent, empty", a.BaseURL, a.Model, a.Token)
+	}
+	if a.Timeout.Duration() != 2*time.Minute || a.Lease.Duration() != 5*time.Minute || *a.MaxCalls != 8 || *a.ReadTextCap != 32768 || *a.EventTextCap != 65536 {
+		t.Errorf("agent timeout, lease, max_calls, caps = %s, %s, %d, %d, %d, want 2m, 5m, 8, 32768, 65536", a.Timeout, a.Lease, *a.MaxCalls, *a.ReadTextCap, *a.EventTextCap)
+	}
+	if p := cfg.Sweep.Sessions; p.Interval.Duration() != 15*time.Minute || *p.Budget != 100 || p.Age.Duration() != 720*time.Hour {
+		t.Errorf("sweep sessions = {%s %d %s}, want {15m 100 720h}", p.Interval, *p.Budget, p.Age)
+	}
+}
+
+func TestLoad_AgentTokenFromSecretsFile(t *testing.T) {
+	inDir(t, map[string]string{
+		"config.json":  `{"messaging": {"source": "mikoshi"}, "nats": {"stream": "MIKOSHI", "prefix": "mikoshi"}, "storage": {"container": "mikoshi"}, "database": {"name": "app"}}`,
+		"secrets.json": `{"agent": {"token": "from-secrets"}}`,
+	})
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Agent.Token != "from-secrets" {
+		t.Errorf("Agent.Token = %q, want the secrets file's", cfg.Agent.Token)
+	}
+}

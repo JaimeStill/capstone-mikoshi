@@ -499,6 +499,9 @@ func TestSweep_FinalizeDefaults(t *testing.T) {
 			t.Errorf("%s = {%s %d %s}, want {5m 500 168h}", name, p.Interval, *p.Budget, p.Age)
 		}
 	}
+	if p := s.Sessions; p.Interval.Duration() != 15*time.Minute || *p.Budget != 100 || p.Age.Duration() != 720*time.Hour {
+		t.Errorf("Sessions = {%s %d %s}, want {15m 100 720h}", p.Interval, *p.Budget, p.Age)
+	}
 	if s.Env != (config.SweepEnv{}) {
 		t.Errorf("Sweep.Env = %+v, want empty under the empty prefix", s.Env)
 	}
@@ -518,6 +521,7 @@ func TestSweep_MergeOverlaysSetFields(t *testing.T) {
 	overlay.Sweep.OrphanBlobs.StaleAge = new(libconfig.Duration(48 * time.Hour))
 	overlay.Sweep.OutboxMessages.Budget = new(40)
 	overlay.Sweep.InboxMessages.Age = new(libconfig.Duration(72 * time.Hour))
+	overlay.Sweep.Sessions.Age = new(libconfig.Duration(48 * time.Hour))
 
 	base.Merge(overlay)
 
@@ -540,6 +544,9 @@ func TestSweep_MergeOverlaysSetFields(t *testing.T) {
 	if i := s.InboxMessages; i.Interval != nil || i.Budget != nil || i.Age.Duration() != 72*time.Hour {
 		t.Errorf("InboxMessages = {%v %v %s}, want {unset unset 72h}", i.Interval, i.Budget, i.Age)
 	}
+	if p := s.Sessions; p.Interval != nil || p.Budget != nil || p.Age.Duration() != 48*time.Hour {
+		t.Errorf("Sessions = {%v %v %s}, want {unset unset 48h}", p.Interval, p.Budget, p.Age)
+	}
 }
 
 func TestSweep_FinalizeEnvOverrides(t *testing.T) {
@@ -557,6 +564,9 @@ func TestSweep_FinalizeEnvOverrides(t *testing.T) {
 	t.Setenv("MIKOSHI_SWEEP_INBOX_MESSAGES_INTERVAL", "3m")
 	t.Setenv("MIKOSHI_SWEEP_INBOX_MESSAGES_BUDGET", "13")
 	t.Setenv("MIKOSHI_SWEEP_INBOX_MESSAGES_AGE", "336h")
+	t.Setenv("MIKOSHI_SWEEP_SESSIONS_INTERVAL", "1h")
+	t.Setenv("MIKOSHI_SWEEP_SESSIONS_BUDGET", "17")
+	t.Setenv("MIKOSHI_SWEEP_SESSIONS_AGE", "240h")
 
 	cfg := configtest.Minimal()
 	if err := cfg.Finalize("mikoshi"); err != nil {
@@ -585,6 +595,9 @@ func TestSweep_FinalizeEnvOverrides(t *testing.T) {
 	if got := s.InboxMessages; got.Interval.Duration() != 3*time.Minute || *got.Budget != 13 || got.Age.Duration() != 336*time.Hour {
 		t.Errorf("InboxMessages = {%s %d %s}, want {3m 13 336h}", got.Interval, *got.Budget, got.Age)
 	}
+	if got := s.Sessions; got.Interval.Duration() != time.Hour || *got.Budget != 17 || got.Age.Duration() != 240*time.Hour {
+		t.Errorf("Sessions = {%s %d %s}, want {1h 17 240h}", got.Interval, *got.Budget, got.Age)
+	}
 	want := config.SweepEnv{
 		ExpiredUploadsInterval: "MIKOSHI_SWEEP_EXPIRED_UPLOADS_INTERVAL",
 		ExpiredUploadsBudget:   "MIKOSHI_SWEEP_EXPIRED_UPLOADS_BUDGET",
@@ -600,6 +613,9 @@ func TestSweep_FinalizeEnvOverrides(t *testing.T) {
 		InboxMessagesInterval:  "MIKOSHI_SWEEP_INBOX_MESSAGES_INTERVAL",
 		InboxMessagesBudget:    "MIKOSHI_SWEEP_INBOX_MESSAGES_BUDGET",
 		InboxMessagesAge:       "MIKOSHI_SWEEP_INBOX_MESSAGES_AGE",
+		SessionsInterval:       "MIKOSHI_SWEEP_SESSIONS_INTERVAL",
+		SessionsBudget:         "MIKOSHI_SWEEP_SESSIONS_BUDGET",
+		SessionsAge:            "MIKOSHI_SWEEP_SESSIONS_AGE",
 	}
 	if s.Env != want {
 		t.Errorf("Sweep.Env = %+v, want %+v", s.Env, want)
@@ -626,6 +642,9 @@ func TestSweep_FinalizeRejectsInvalidPolicy(t *testing.T) {
 		"outbox messages age zero":               {"MIKOSHI_SWEEP_OUTBOX_MESSAGES_AGE", "0s", "outbox_messages.age"},
 		"inbox messages age negative":            {"MIKOSHI_SWEEP_INBOX_MESSAGES_AGE", "-1h", "inbox_messages.age"},
 		"inbox messages age not a duration":      {"MIKOSHI_SWEEP_INBOX_MESSAGES_AGE", "later", "MIKOSHI_SWEEP_INBOX_MESSAGES_AGE"},
+		"sessions interval zero":                 {"MIKOSHI_SWEEP_SESSIONS_INTERVAL", "0s", "sessions.interval"},
+		"sessions budget zero":                   {"MIKOSHI_SWEEP_SESSIONS_BUDGET", "0", "sessions.budget"},
+		"sessions age negative":                  {"MIKOSHI_SWEEP_SESSIONS_AGE", "-1h", "sessions.age"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

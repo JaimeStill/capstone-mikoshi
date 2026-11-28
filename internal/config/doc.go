@@ -2,12 +2,13 @@
 //
 //   - [Config] is the root: the library capability blocks (log, server,
 //     database, storage, messaging, nats), the service-owned read, upload,
-//     sweep, and search policies, the embedding endpoint, and the shutdown
-//     timeout. The database block's password, the storage block's key, and
-//     the embedding block's token come from the secrets file (secrets.json,
-//     gitignored, shaped as secrets.example.json) or
-//     MIKOSHI_DATABASE_PASSWORD, MIKOSHI_STORAGE_KEY, and
-//     MIKOSHI_EMBEDDING_TOKEN, never from a committed configuration file.
+//     sweep, and search policies, the embedding endpoint, the agent, and
+//     the shutdown timeout. The database block's password, the storage
+//     block's key, and the embedding and agent blocks' tokens come from
+//     the secrets file (secrets.json, gitignored, shaped as
+//     secrets.example.json) or MIKOSHI_DATABASE_PASSWORD,
+//     MIKOSHI_STORAGE_KEY, MIKOSHI_EMBEDDING_TOKEN, and
+//     MIKOSHI_AGENT_TOKEN, never from a committed configuration file.
 //     The storage block is go-storage's: its container is the bucket, its
 //     account the access key ID, its key the secret access key, and its
 //     region option the region requests are signed for. The messaging
@@ -32,8 +33,9 @@
 //     and Finalize: a [SweepPolicy], the interval and budget, for each
 //     reclaimer the sweeper runs, the pending blobs' and the orphaned
 //     blobs' each a [StalePolicy] that adds the age past which a blob row
-//     is stale, and the outbox's and the inbox's retentions each a
-//     [RetentionPolicy] that adds the age past which a row is removed.
+//     is stale, and the outbox's and the inbox's retentions and the chat
+//     sessions' reclaimer each a [RetentionPolicy] that adds the age past
+//     which a row is removed.
 //     [SweepEnv] records the environment-variable names its Finalize read.
 //   - [SearchConfig] is the service-owned hybrid search policy, with its
 //     own Merge and Finalize: the reciprocal rank fusion constant, the
@@ -44,6 +46,13 @@
 //     through, with its own Merge and Finalize: the base URL, empty for
 //     none, the model, the token, and the request timeout.
 //     [EmbeddingEnv] records the environment-variable names its Finalize
+//     read.
+//   - [AgentConfig] is the agent the chat answers through, with its own
+//     Merge and Finalize: the base URL, empty for none, the model, the
+//     token, the timeout of one model call, the default system prompt,
+//     the most model calls per answer, the lease an answer holds on its
+//     session, and the read tool's and the turn event's text caps.
+//     [AgentEnv] records the environment-variable names its Finalize
 //     read.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes
 //     the result under the service's env prefix.

@@ -1,0 +1,408 @@
+package chat
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"unicode/utf8"
+	"uuid"
+
+	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/sqlate/query"
+
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
+	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
+)
+
+const (
+	searchTool   = "search"
+	listTool     = "list"
+	readTool     = "read"
+	handlePrefix = "h"
+)
+
+const searchDescription = `Search the text of the items in this chat's context, lexically and by meaning, and return the best matching passages, best first. Each hit carries a handle, such as h1, its text, and its occurrences: the item it occurs in, the kind of source its text comes from, the chunk's key, and its span. Cite a passage by its handle. Narrow the search with facets: a field of the item (type, kind, route, duration, or created_at) or source, the kind of source a passage comes from (output, metadata, vision, or transcript).`
+
+const searchParameters = `{
+  "type": "object",
+  "properties": {
+    "query": {"type": "string", "description": "The text to search for."},
+    "size": {"type": "integer", "minimum": 1, "description": "The number of hits to return; the search's default when absent."},
+    "facets": {
+      "type": "array",
+      "description": "Conditions every hit meets.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "field": {"type": "string", "enum": ["type", "kind", "route", "duration", "created_at", "source"]},
+          "op": {"type": "string", "enum": ["eq", "ne", "gt", "ge", "lt", "le", "like", "null", "notnull", "in"]},
+          "value": {"description": "The value compared: a string or a number; for in, a non-empty array of them; none for null and notnull.", "type": ["string", "number", "array"], "items": {"type": ["string", "number"]}}
+        },
+        "required": ["field", "op"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["query"],
+  "additionalProperties": false
+}`
+
+const listDescription = `List the items in this chat's context, a page at a time, in the order they were created: each item's id, type, name, media type, size, route, kind, duration, and creation time. Pass the next cursor a page returns to read the page after it.`
+
+const listParameters = `{
+  "type": "object",
+  "properties": {
+    "cursor": {"type": "string", "description": "The next cursor of the page before; absent for the first page."},
+    "size": {"type": "integer", "minimum": 1, "description": "The number of items to return; the default when absent."}
+  },
+  "additionalProperties": false
+}`
+
+const readDescription = `Read one item of this chat's context: its metadata and the text of its chunks, in order, up to a cap; the output says when the text was cut at the cap. Each chunk carries a handle, such as h4, its source kind, its key, its span, and its text. Cite a chunk by its handle. An item that has not been ingested has no chunks.`
+
+const readParameters = `{
+  "type": "object",
+  "properties": {
+    "item_id": {"type": "string", "format": "uuid", "description": "The id of the item, as list or search returns it."}
+  },
+  "required": ["item_id"],
+  "additionalProperties": false
+}`
+
+// Tools returns the agent tools a session's agent calls, bound to the
+// context with the given id, the session's: search, the search service's
+// search of the context's covered items; list, a page of those items; and
+// read, one of those items' metadata and its chunk texts in chunk order,
+// at most the policy's ReadTextCap bytes of text. None needs approval.
+// Each refuses malformed or missing arguments, an argument the tool does
+// not take, and an item outside the context with an error, which the
+// agent loop sends the model as the call's output.
+//
+// Each search hit and each read chunk in a tool's output carries a handle,
+// h followed by a number, numbered past the highest handle in prior, the
+// session's items, and counting up across the tools' calls, so a handle
+// is unique within the session. [Handles] resolves the handles in a
+// session's items to their occurrences.
+func (s *Service) Tools(contextID string, prior []protocol.Item) []agent.Tool {
+	b := &binding{service: s, contextID: contextID}
+	for h := range Handles(prior) {
+		if n, ok := handleNumber(h); ok && n > b.last.Load() {
+			b.last.Store(n)
+		}
+	}
+	return []agent.Tool{
+		{Name: searchTool, Description: searchDescription, Parameters: jsontext.Value(searchParameters), Run: b.search},
+		{Name: listTool, Description: listDescription, Parameters: jsontext.Value(listParameters), Run: b.list},
+		{Name: readTool, Description: readDescription, Parameters: jsontext.Value(readParameters), Run: b.read},
+	}
+}
+
+// Handles returns the handles the search and read tools' outputs among a
+// session's items carry, each mapped to its occurrences: a search hit's
+// handle to the hit's occurrences, a read chunk's handle to the one
+// occurrence of the item it was read from, its source kind, chunk key, and
+// span. A tool is known by the name of the function call an output
+// answers, each call ahead of its output in the session. An error output,
+// or one that is not a tool's JSON, carries no handle.
+func Handles(session []protocol.Item) map[string][]search.Occurrence {
+	names := map[string]string{}
+	out := map[string][]search.Occurrence{}
+	for _, item := range session {
+		switch v := item.(type) {
+		case protocol.FunctionCall:
+			names[v.CallID] = v.Name
+		case protocol.FunctionCallOutput:
+			switch names[v.CallID] {
+			case searchTool:
+				var o searchOutput
+				if json.Unmarshal([]byte(v.Output), &o) != nil {
+					continue
+				}
+				for _, h := range o.Hits {
+					if h.Handle != "" {
+						out[h.Handle] = h.Occurrences
+					}
+				}
+			case readTool:
+				var o readOutput
+				if json.Unmarshal([]byte(v.Output), &o) != nil {
+					continue
+				}
+				for _, c := range o.Chunks {
+					if c.Handle != "" {
+						out[c.Handle] = []search.Occurrence{{ItemID: o.Item.ID, Source: c.Source, Chunk: c.Chunk, Span: c.Span}}
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func handleNumber(h string) (int64, bool) {
+	digits, ok := strings.CutPrefix(h, handlePrefix)
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(digits, 10, 64)
+	return n, err == nil && n > 0
+}
+
+type binding struct {
+	service   *Service
+	contextID string
+	last      atomic.Int64
+}
+
+func (b *binding) handle() string {
+	return handlePrefix + strconv.FormatInt(b.last.Add(1), 10)
+}
+
+func decodeArgs(tool string, args jsontext.Value, v any) error {
+	if len(args) == 0 {
+		args = jsontext.Value("{}")
+	}
+	if err := json.Unmarshal(args, v, json.RejectUnknownMembers(true)); err != nil {
+		return fmt.Errorf("%s: the arguments must be a JSON object of the parameters the tool declares: %w", tool, err)
+	}
+	return nil
+}
+
+type searchArgs struct {
+	Query  string     `json:"query"`
+	Size   int        `json:"size"`
+	Facets []facetArg `json:"facets"`
+}
+
+type facetArg struct {
+	Field string         `json:"field"`
+	Op    string         `json:"op"`
+	Value jsontext.Value `json:"value"`
+}
+
+type searchOutput struct {
+	Hits []hitOutput `json:"hits"`
+}
+
+type hitOutput struct {
+	Handle      string              `json:"handle"`
+	Text        string              `json:"text"`
+	Occurrences []search.Occurrence `json:"occurrences"`
+}
+
+func (b *binding) search(ctx context.Context, args jsontext.Value) (string, error) {
+	var a searchArgs
+	if err := decodeArgs(searchTool, args, &a); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(a.Query) == "" {
+		return "", errors.New("search: query is required and must not be empty")
+	}
+	if a.Size < 0 {
+		return "", errors.New("search: size must be positive")
+	}
+	r := search.Request{Context: b.contextID, Query: a.Query, Size: a.Size}
+	for i, f := range a.Facets {
+		filter, err := f.filter()
+		if err != nil {
+			return "", fmt.Errorf("search: facets[%d]: %w", i, err)
+		}
+		r.Filters = append(r.Filters, filter)
+	}
+	result, err := b.service.finder.Search(ctx, r)
+	if err != nil {
+		return "", fmt.Errorf("search: %w", err)
+	}
+	out := searchOutput{Hits: make([]hitOutput, len(result.Hits))}
+	for i, h := range result.Hits {
+		out.Hits[i] = hitOutput{Handle: b.handle(), Text: h.Text, Occurrences: h.Occurrences}
+	}
+	return encode(out)
+}
+
+func (f facetArg) filter() (query.Filter, error) {
+	if f.Field == "" {
+		return query.Filter{}, errors.New("field is required")
+	}
+	if f.Op == "" {
+		return query.Filter{}, errors.New("op is required")
+	}
+	filter := query.Filter{Field: f.Field, Op: query.Op(f.Op)}
+	switch filter.Op {
+	case query.OpIsNull, query.OpIsNotNull:
+		if len(f.Value) != 0 && f.Value.Kind() != 'n' {
+			return query.Filter{}, fmt.Errorf("op %q takes no value", f.Op)
+		}
+		return filter, nil
+	case query.OpIn:
+		var list []jsontext.Value
+		if len(f.Value) == 0 || json.Unmarshal(f.Value, &list) != nil || len(list) == 0 {
+			return query.Filter{}, errors.New(`op "in" takes a non-empty array of strings or numbers`)
+		}
+		values := make([]any, len(list))
+		for i, v := range list {
+			s, ok := scalar(v)
+			if !ok {
+				return query.Filter{}, fmt.Errorf(`op "in" takes strings or numbers, and value %d is %s`, i, v)
+			}
+			values[i] = s
+		}
+		filter.Value = values
+		return filter, nil
+	}
+	s, ok := scalar(f.Value)
+	if !ok {
+		return query.Filter{}, fmt.Errorf("op %q takes one value, a string or a number", f.Op)
+	}
+	filter.Value = s
+	return filter, nil
+}
+
+func scalar(v jsontext.Value) (string, bool) {
+	if len(v) == 0 {
+		return "", false
+	}
+	switch v.Kind() {
+	case '"':
+		var s string
+		return s, json.Unmarshal(v, &s) == nil
+	case '0':
+		return string(v), true
+	}
+	return "", false
+}
+
+type listArgs struct {
+	Cursor string `json:"cursor"`
+	Size   int    `json:"size"`
+}
+
+type listOutput struct {
+	Items []items.Item `json:"items"`
+	More  bool         `json:"more"`
+	Next  string       `json:"next,omitempty"`
+	Total *int         `json:"total,omitempty"`
+}
+
+func (b *binding) list(ctx context.Context, args jsontext.Value) (string, error) {
+	var a listArgs
+	if err := decodeArgs(listTool, args, &a); err != nil {
+		return "", err
+	}
+	limits := b.service.policy.Reads
+	size := a.Size
+	switch {
+	case size == 0:
+		size = limits.DefaultSize
+	case size < 0 || size > limits.MaxSize:
+		return "", fmt.Errorf("list: size must be between 1 and %d", limits.MaxSize)
+	}
+	q := web.Query{Size: size, Cursor: a.Cursor}
+	if a.Cursor == "" {
+		q.Page = 1
+	}
+	page, paging, err := b.service.scope.Covered(ctx, b.contextID, q)
+	if errors.Is(err, query.ErrDirectives) {
+		return "", fmt.Errorf("list: the cursor is not one a page of this list returned: %w", err)
+	}
+	if err != nil {
+		return "", fmt.Errorf("list: %w", err)
+	}
+	if page == nil {
+		page = []items.Item{}
+	}
+	return encode(listOutput{Items: page, More: paging.More, Next: paging.Next, Total: paging.Total})
+}
+
+type readArgs struct {
+	ItemID string `json:"item_id"`
+}
+
+type readOutput struct {
+	Item      items.Item    `json:"item"`
+	Chunks    []chunkOutput `json:"chunks"`
+	Truncated bool          `json:"truncated,omitzero"`
+	Note      string        `json:"note,omitempty"`
+}
+
+type chunkOutput struct {
+	Handle string          `json:"handle"`
+	Source string          `json:"source"`
+	Chunk  search.ChunkKey `json:"chunk"`
+	Span   search.Span     `json:"span"`
+	Text   string          `json:"text"`
+}
+
+func (b *binding) read(ctx context.Context, args jsontext.Value) (string, error) {
+	var a readArgs
+	if err := decodeArgs(readTool, args, &a); err != nil {
+		return "", err
+	}
+	if a.ItemID == "" {
+		return "", errors.New("read: item_id is required")
+	}
+	if _, err := uuid.Parse(a.ItemID); err != nil {
+		return "", errors.New("read: item_id must be a UUID, an item's id as list or search returns it")
+	}
+	covered, err := b.service.scope.Scope(ctx, b.contextID, nil)
+	if err != nil {
+		return "", fmt.Errorf("read: %w", err)
+	}
+	at := slices.IndexFunc(covered, func(it items.Item) bool { return it.ID == a.ItemID })
+	if at < 0 {
+		return "", fmt.Errorf("read: item %s is not in this chat's context", a.ItemID)
+	}
+	item := covered[at]
+	rows, err := b.service.store.chunksOf(ctx, item.SHA256)
+	if err != nil {
+		return "", fmt.Errorf("read: %w", err)
+	}
+	limit := b.service.policy.ReadTextCap
+	budget := limit
+	out := readOutput{Item: item, Chunks: []chunkOutput{}}
+	for _, r := range rows {
+		text := r.Text
+		if len(text) > budget {
+			text = cut(text, budget)
+			out.Truncated = true
+		}
+		if text != "" || !out.Truncated {
+			out.Chunks = append(out.Chunks, chunkOutput{
+				Handle: b.handle(),
+				Source: r.Kind,
+				Chunk:  search.ChunkKey{SourceTextSHA256: r.SourceTextSHA256, Chunker: r.Chunker, Index: r.ChunkIndex},
+				Span:   search.Span{Start: r.SpanStart, End: r.SpanEnd},
+				Text:   text,
+			})
+		}
+		budget -= len(text)
+		if out.Truncated {
+			out.Note = fmt.Sprintf("the item's text is capped at %d bytes: %d of its %d chunks are shown, and the text stops at the cap", limit, len(out.Chunks), len(rows))
+			break
+		}
+	}
+	return encode(out)
+}
+
+func cut(text string, n int) string {
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return text[:n]
+}
+
+func encode(v any) (string, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}

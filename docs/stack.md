@@ -22,6 +22,21 @@ Mikoshi runs on one declared stack, with one provider per capability.
 - Embeddings: an OpenAI-compatible embedding endpoint, through
   [go-ai](https://github.com/standards-lab/go-ai)'s client, which search embeds a query through.
   The endpoint is optional and joins no readiness check ([Search](search.md#configuration)).
+- Models: an OpenAI-compatible endpoint serving the chat's agent model, Torii's `agent` alias,
+  through go-ai's client, which the chat's agent loop calls. The endpoint is optional and joins
+  no readiness check ([Chat](chat.md#configuration)).
+
+## The `sdk/` boundary
+
+`sdk/` holds code shaped to graduate into a library. Its one package,
+[`sdk/agent`](../sdk/agent/doc.go), holds the agent loop, its tool contract, and its session
+store interface, shaped to become go-ai's agent loop ([Chat](chat.md#the-agent-loop)). A package
+under `sdk/` imports go-ai and the standard library alone, and no Mikoshi package outside `sdk/`:
+it takes whatever it needs from Mikoshi as a parameter or through an interface it declares, as
+the loop takes its session store. `mise run check` refuses any other import through
+golangci-lint's depguard ([`.golangci.yml`](../.golangci.yml)). Outside `sdk/`, only the domain
+packages that use it and the integration tier import from it, a convention review holds. The
+chat domain is one: it implements the store and fills the tool contract.
 
 ## Standard and native tiers
 
@@ -37,10 +52,11 @@ Only these packages import a provider or use pgvector:
   `storage` node wraps go-storage's `s3` client in a `storage.Store`, and its `broker` node is
   go-messaging's `nats` broker. Its `embedding` node is go-ai's client of the `embedding` block's
   endpoint, nil when no `base_url` is set, and `domain.go`'s `embedder` node adapts it to the
-  search domain's `Embedder`. `admin.go` declares pgvector to the migrator by name, from
-  sqlate's `postgres/pgvector`, and declares go-messaging's `postgres` migration set beneath
-  Mikoshi's own. `reactors.go` builds the messaging runtime over the broker and go-messaging's
-  `postgres` statements, and the sweeper's two retentions from that engine.
+  search domain's `Embedder`; its `agent` node is go-ai's client of the `agent` block's endpoint,
+  nil the same way, which `domain.go` hands the chat domain. `admin.go` declares pgvector to the
+  migrator by name, from sqlate's `postgres/pgvector`, and declares go-messaging's `postgres`
+  migration set beneath Mikoshi's own. `reactors.go` builds the messaging runtime over the broker
+  and go-messaging's `postgres` statements, and the sweeper's two retentions from that engine.
 - The migrations, `data/migrations`, which create the `vector` column and space 1's HNSW index.
 - The admin domain, `admin/database`, through go-database's admin service alone: it reports
   pgvector's status in the schema status and imports no provider.
@@ -139,6 +155,11 @@ migrations below, and leaves the configuration's shape and the other packages as
 - `0013_context_item`: `timestamptz` with its `now()` default for the creation time.
 - `0014_active_space`: the unique partial index that holds at most one space active. Another
   engine uses a filtered unique index or a single-row pointer table.
+- `0015_chat_session`: `timestamptz` with its `now()` default for the creation and activity
+  times, and for the lease's expiry.
+- `0016_chat_turn`: `jsonb` for a turn's items, checked with `jsonb_typeof`, and `timestamptz`
+  with its `now()` default for the commit time.
+- `0017_chat_queued_message`: `timestamptz` with its `now()` default for the queuing time.
 
 A port also changes the native statement files:
 
