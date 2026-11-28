@@ -145,13 +145,16 @@
 // the items layer's FilterFields, the field contract its query filters are
 // checked against, and the runtime's Recorder, which its commands emit
 // their events through, and mounted at /api/contexts; uploads, the resumable
-// uploads in progress, built over the sql node; and items, built over the
+// uploads in progress, built over the sql node; items, built over the
 // sql node, the storage node, the contexts node, and the runtime's
 // Recorder, which its commands emit their events through, and mounted at
-// /api/items, each read with the read limits allowing a cursor. The items
-// layer's reference group mounts at /api/contexts beside the contexts
-// layer's group, its routes under /api/contexts/{id}/items, the covered
-// items' read with the same read limits. go-web-sdk's draft-16 upload
+// /api/items, each read with the read limits allowing a cursor; and
+// search, hybrid search over the chunks of a context's items, built over
+// the sql node, the items node, and the policy of the configuration's
+// search block, with no route yet. The items layer's reference group
+// mounts at /api/contexts beside the contexts layer's group, its routes
+// under /api/contexts/{id}/items, the covered items' read with the same
+// read limits. go-web-sdk's draft-16 upload
 // handler mounts at /api/uploads, on the client's origin and so with no
 // CORS, over the uploads service, with the lifetime and max-append-size of
 // the configuration's uploads block, the max-append-size as the limit of

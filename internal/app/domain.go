@@ -7,6 +7,7 @@ import (
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/domain/uploads"
 )
 
@@ -20,6 +21,7 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Contexts = g.Define("contexts", n.newContexts)
 	n.Uploads = g.Define("uploads", n.newUploads)
 	n.Items = g.Define("items", n.newItems)
+	n.Search = g.Define("search", n.newSearch)
 }
 
 func (n *Nodes) newContexts(s *graph.Scope) (*contexts.Service, error) {
@@ -33,6 +35,18 @@ func (n *Nodes) newUploads(s *graph.Scope) (*uploads.Service, error) {
 
 func (n *Nodes) newItems(s *graph.Scope) (*items.Service, error) {
 	return items.New(s.Use(n.SQL), s.Use(n.Storage), s.Use(n.Contexts), s.Use(n.Runtime).Recorder), nil
+}
+
+func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
+	cfg := s.Use(n.Config).Search
+	return search.New(s.Use(n.SQL), s.Use(n.Items), search.Options{
+		RRFK:          *cfg.RRFK,
+		Candidates:    *cfg.Candidates,
+		EFSearch:      *cfg.EFSearch,
+		IterativeScan: cfg.IterativeScan,
+		DefaultSize:   *cfg.DefaultSize,
+		MaxSize:       *cfg.MaxSize,
+	}), nil
 }
 
 func mountAPI(s *graph.Scope, n *Nodes) *web.Group {

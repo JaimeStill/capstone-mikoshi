@@ -21,6 +21,7 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/domain/uploads"
 	"github.com/JaimeStill/capstone-mikoshi/internal/config"
 )
@@ -69,11 +70,13 @@ type Nodes struct {
 	Schema *graph.Node[*Schema]
 
 	// Domain (domain.go): the contexts service, the context tree; the
-	// uploads service, the resumable uploads in progress; and the items
-	// service, the items and the blobs they name.
+	// uploads service, the resumable uploads in progress; the items
+	// service, the items and the blobs they name; and the search service,
+	// hybrid search over the chunks of a context's items.
 	Contexts *graph.Node[*contexts.Service]
 	Uploads  *graph.Node[*uploads.Service]
 	Items    *graph.Node[*items.Service]
+	Search   *graph.Node[*search.Service]
 
 	// Reactors (reactors.go): the group each reactor joins with graph.In.
 	// A reactor is reached by no Use, so the group is one of [App.Roots],
