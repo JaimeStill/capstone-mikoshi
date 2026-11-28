@@ -14,23 +14,50 @@ import (
 
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
-// Service is the chat domain service: the layer's public API, the
-// sessions' create, reads, and save and unsave, and the session store the
-// agent loop reads a session's items from and appends its turns to, every
-// operation delegated to the store. It is an agent.Store.
-type Service struct {
-	store *store
-	tree  *contexts.Service
+// Options is the policy the service is built with: ReadTextCap, the most
+// bytes of chunk text one call of the read tool returns, and Reads, the
+// default and most items one call of the list tool returns.
+type Options struct {
+	ReadTextCap int
+	Reads       web.Limits
 }
 
-// New constructs the service over the database the domains share and the
-// contexts service it reads a session's context through. Construction
+// Service is the chat domain service: the layer's public API, the
+// sessions' create, reads, and save and unsave, the session store the
+// agent loop reads a session's items from and appends its turns to, every
+// operation delegated to the store, and the tools a session's agent calls
+// over its context. It is an agent.Store.
+type Service struct {
+	store  *store
+	tree   *contexts.Service
+	scope  *items.Service
+	finder *search.Service
+	policy Options
+}
+
+// New constructs the service over the database the domains share, the
+// contexts service it reads a session's context through, and the items
+// and search services the tools read a context through, under its policy.
+// It panics on a nil items or search service, a ReadTextCap below 1, or
+// Reads with a DefaultSize below 1 or a MaxSize below it. Construction
 // compiles and binds the statements and performs no I/O.
-func New(db *data.Database, tree *contexts.Service) *Service {
-	return &Service{store: newStore(db), tree: tree}
+func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, policy Options) *Service {
+	switch {
+	case scope == nil:
+		panic("chat: New requires an items service")
+	case finder == nil:
+		panic("chat: New requires a search service")
+	case policy.ReadTextCap < 1:
+		panic("chat: New requires a positive ReadTextCap")
+	case policy.Reads.DefaultSize < 1 || policy.Reads.MaxSize < policy.Reads.DefaultSize:
+		panic("chat: New requires Reads with a positive DefaultSize and a MaxSize at least it")
+	}
+	return &Service{store: newStore(db), tree: tree, scope: scope, finder: finder, policy: policy}
 }
 
 // Create creates a session under the context with the given id, with an

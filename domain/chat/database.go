@@ -33,6 +33,17 @@ type store struct {
 	appendTurn  query.Statement
 	turnRows    query.Rows[Turn]
 	reclaimIdle query.Statement
+	chunks      query.Rows[chunkRow]
+}
+
+type chunkRow struct {
+	Kind             string `json:"kind"`
+	SourceTextSHA256 string `json:"source_text_sha256"`
+	Chunker          int    `json:"chunker"`
+	ChunkIndex       int    `json:"chunk_index"`
+	SpanStart        int    `json:"span_start"`
+	SpanEnd          int    `json:"span_end"`
+	Text             string `json:"text"`
 }
 
 func newStore(db *data.Database) *store {
@@ -50,6 +61,7 @@ func newStore(db *data.Database) *store {
 		appendTurn:  stmts.Statement("append_turn"),
 		turnRows:    stmts.Statement("turns").Scan(query.Scanner[Turn]()),
 		reclaimIdle: stmts.Statement("reclaim_idle"),
+		chunks:      stmts.Statement("item_chunks").Scan(query.Scanner[chunkRow]()),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -161,4 +173,8 @@ func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn age
 
 func (s *store) reclaim(ctx context.Context, age time.Duration, budget int) (int64, error) {
 	return s.reclaimIdle.Exec(ctx, s.db, query.Args{"age": age, "budget": budget})
+}
+
+func (s *store) chunksOf(ctx context.Context, sha256 string) ([]chunkRow, error) {
+	return s.chunks.All(ctx, s.db, query.Args{"sha256": sha256})
 }

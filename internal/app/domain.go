@@ -56,7 +56,11 @@ func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
 }
 
 func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
-	return chat.New(s.Use(n.SQL), s.Use(n.Contexts)), nil
+	cfg := s.Use(n.Config)
+	return chat.New(s.Use(n.SQL), s.Use(n.Contexts), s.Use(n.Items), s.Use(n.Search), chat.Options{
+		ReadTextCap: *cfg.Agent.ReadTextCap,
+		Reads:       cfg.Reads.Limits(),
+	}), nil
 }
 
 type queryEmbedder struct {

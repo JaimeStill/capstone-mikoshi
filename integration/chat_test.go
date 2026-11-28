@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
@@ -30,7 +32,10 @@ func chatService(t *testing.T) (*chat.Service, *pgtest.Database, *webtest.Client
 	db := integration.Database(t)
 	c := integration.Start(t, integration.Options{Database: db}).Client()
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
-	s := chat.New(d, contexts.New(d, items.FilterFields(d), integration.Recorder(t)))
+	events := integration.Recorder(t)
+	tree := contexts.New(d, items.FilterFields(d), events)
+	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
+	s := chat.New(d, tree, its, search.New(d, its, nil, slog.New(slog.DiscardHandler), searchPolicy), chatPolicy)
 	if err := d.Verify(t.Context()); err != nil {
 		t.Fatalf("verify the statements: %v", err)
 	}

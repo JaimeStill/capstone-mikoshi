@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,6 +20,8 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
@@ -37,11 +40,21 @@ var _ agent.Store = (*chat.Service)(nil)
 
 var stamp = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
+var policy = chat.Options{ReadTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
+
 func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
+	t.Helper()
+	return serviceWith(t, policy, responses...)
+}
+
+func serviceWith(t *testing.T, opts chat.Options, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
 	t.Helper()
 	pool, rec := sqltest.Open(t, responses...)
 	db := data.New(sqlate.Wrap(pool, sqltest.ReturningDialect{}), query.MustCatalog(query.Patterns()))
-	return chat.New(db, contexts.New(db, nil, nil)), rec
+	tree := contexts.New(db, items.FilterFields(db), nil)
+	scope := items.New(db, nil, tree, nil)
+	finder := search.New(db, scope, nil, slog.New(slog.DiscardHandler), search.Options{RRFK: 60, Candidates: 10, DefaultSize: 2, MaxSize: 3})
+	return chat.New(db, tree, scope, finder, opts), rec
 }
 
 var sessionColumns = []string{"id", "context_id", "saved", "created_at", "active_at"}

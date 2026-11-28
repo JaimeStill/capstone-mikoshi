@@ -20,11 +20,25 @@
 // expired, is deleted with its turns by the [Reclaimer] go-database's
 // sweeper runs.
 //
+// [Service.Tools] builds the tools a session's agent calls, bound to the
+// session's context: search, the search service's search of the
+// context's covered items; list, a page of those items; and read, one
+// covered item's metadata and its chunk texts in chunk order, capped at
+// the policy's ReadTextCap bytes. Each refuses an argument it does not
+// take, a malformed or missing one, and an item outside the context with
+// an error the loop sends the model, and none needs approval. Each search
+// hit and read chunk in their outputs carries a handle, h1, h2, and on,
+// numbered past the highest handle the session's items hold, so a handle
+// is unique within the session; [Handles] resolves the handles in a
+// session's stored items to their occurrences, on any replica.
+//
 // The package's API:
 //
-//   - [Service], built by [New] over the contexts service: the layer's
-//     operations, one per endpoint, and the agent.Store's Items and
-//     Append.
+//   - [Service], built by [New] over the contexts, items, and search
+//     services under [Options]: the layer's operations, one per endpoint,
+//     the agent.Store's Items and Append, and [Service.Tools].
+//   - [Handles]: the handles in a session's items, each with its
+//     occurrences.
 //   - [Routes]: the route group the composition root mounts.
 //   - [Session], [Turn], and [Transcript]: the read shapes, a session, one
 //     of its turns, and a session with its turns.
