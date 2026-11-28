@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	"net"
@@ -19,11 +18,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 	"uuid"
 
 	"github.com/standards-lab/go-ai/aitest"
-	libconfig "github.com/standards-lab/go-core/config"
+	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 	"github.com/standards-lab/sqlate/query"
@@ -33,8 +31,6 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
-	"github.com/JaimeStill/capstone-mikoshi/internal/app"
-	"github.com/JaimeStill/capstone-mikoshi/internal/config/configtest"
 )
 
 var searchPolicy = search.Options{
@@ -75,35 +71,14 @@ func newSearchFixture(t *testing.T, emb search.Embedder) searchFixture {
 	return searchFixture{db: db, sql: d, contexts: tree, items: its, search: s, logs: logs}
 }
 
-type relay struct{ to search.Embedder }
-
-func (r *relay) Embed(ctx context.Context, text string) ([]float32, error) {
-	return r.to.Embed(ctx, text)
+type fixedEmbedder struct {
+	vector []float32
+	texts  []string
 }
 
-func embedder(t *testing.T, baseURL string, timeout time.Duration) search.Embedder {
-	t.Helper()
-	cfg := configtest.Config(t)
-	cfg.Embedding.BaseURL = baseURL
-	cfg.Embedding.Model = embeddingModel
-	cfg.Embedding.Token = embeddingToken
-	cfg.Embedding.Timeout = new(libconfig.Duration(timeout))
-	a := app.New(cfg, io.Discard)
-	sys, err := a.Graph().Build(a.Nodes().Embedder)
-	if err != nil {
-		t.Fatalf("build the embedder: %v", err)
-	}
-	return sys.Get(a.Nodes().Embedder)
-}
-
-func vectorEndpoint(t *testing.T, vector []float32) (*aitest.Endpoint, search.Embedder) {
-	t.Helper()
-	e := aitest.Serve(t, aitest.Routes{
-		Embeddings: func(_ context.Context, req aitest.EmbeddingRequest) aitest.Reply {
-			return aitest.EmbeddingsReply{Vectors: [][]float32{vector}}
-		},
-	})
-	return e, embedder(t, e.URL(), 5*time.Second)
+func (e *fixedEmbedder) Embed(_ context.Context, text string) ([]float32, error) {
+	e.texts = append(e.texts, text)
+	return e.vector, nil
 }
 
 func (f searchFixture) item(t *testing.T, typ, route, content string) string {
@@ -215,7 +190,7 @@ func occurrenceItems(r search.Result) []string {
 }
 
 func TestSearch_NearestNeighbourStatementScansSpaceOnesIndex(t *testing.T) {
-	endpoint, emb := vectorEndpoint(t, vectorOf(1024, 8))
+	emb := &fixedEmbedder{vector: vectorOf(1024, 8)}
 	f := newSearchFixture(t, emb)
 	c := seedCorpus(t, f)
 	ctx := t.Context()
@@ -280,16 +255,8 @@ func TestSearch_NearestNeighbourStatementScansSpaceOnesIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reqs := endpoint.Requests()
-	if len(reqs) != 1 || reqs[0].Header.Get("Authorization") != "Bearer "+embeddingToken {
-		t.Fatalf("embedding requests = %+v, want one bearing the token", reqs)
-	}
-	var sent struct {
-		Model string   `json:"model"`
-		Input []string `json:"input"`
-	}
-	if err := json.Unmarshal(reqs[0].Body, &sent); err != nil || sent.Model != embeddingModel || !slices.Equal(sent.Input, []string{"query: harbor"}) {
-		t.Errorf("embedding request = %+v, %v, want the model and the space's query prefix before the query", sent, err)
+	if !slices.Equal(emb.texts, []string{"query: harbor"}) {
+		t.Errorf("embedded texts = %q, want the space's query prefix before the query", emb.texts)
 	}
 	if r.Reason != "" || len(r.Hits) != searchPolicy.MaxSize {
 		t.Fatalf("search = %d hits, reason %q, want %d hybrid hits", len(r.Hits), r.Reason, searchPolicy.MaxSize)
@@ -328,8 +295,7 @@ func sortedStrings(s ...string) []string {
 }
 
 func TestSearch_HitsCarryTheirInScopeOccurrencesAndRanks(t *testing.T) {
-	_, emb := vectorEndpoint(t, vectorOf(1024, 8))
-	f := newSearchFixture(t, emb)
+	f := newSearchFixture(t, &fixedEmbedder{vector: vectorOf(1024, 8)})
 	c := seedCorpus(t, f)
 	ctx := t.Context()
 
@@ -399,7 +365,7 @@ func TestSearch_HitsCarryTheirInScopeOccurrencesAndRanks(t *testing.T) {
 }
 
 func TestSearch_ActiveSpaceAndItsAbsence(t *testing.T) {
-	endpoint, emb := vectorEndpoint(t, vectorOf(1024, 1))
+	emb := &fixedEmbedder{vector: vectorOf(1024, 1)}
 	f := newSearchFixture(t, emb)
 	ctx := t.Context()
 	shelf := f.context(t, "shelf")
@@ -417,21 +383,21 @@ func TestSearch_ActiveSpaceAndItsAbsence(t *testing.T) {
 	if err != nil || r.Reason != search.ReasonNoActiveSpace {
 		t.Errorf("search with none active = %+v, %v, want a lexical result for no active space", r, err)
 	}
-	if n := len(endpoint.Requests()); n != 0 {
-		t.Errorf("search with none active sent %d embedding requests, want none", n)
+	if n := len(emb.texts); n != 0 {
+		t.Errorf("search with none active embedded %d texts, want none", n)
 	}
 }
 
-func assertLexicalOnly(t *testing.T, f searchFixture, c corpus, want search.Reason, level string) {
-	t.Helper()
+func TestSearch_LexicalOnlyWithNoEndpoint(t *testing.T) {
+	f := newSearchFixture(t, nil)
+	c := seedCorpus(t, f)
 	const text = "harbor shared"
-	f.logs.Reset()
 	r, err := f.search.Search(t.Context(), search.Request{Context: c.shelf, Query: text})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Reason != want || len(r.Hits) == 0 || r.Hits[0].TextSHA256 != c.shared {
-		t.Errorf("search = reason %q over %d hits, want %q and the shared text first", r.Reason, len(r.Hits), want)
+	if r.Reason != search.ReasonNoEndpoint || len(r.Hits) == 0 || r.Hits[0].TextSHA256 != c.shared {
+		t.Errorf("search = reason %q over %d hits, want %q and the shared text first", r.Reason, len(r.Hits), search.ReasonNoEndpoint)
 	}
 	for _, h := range r.Hits {
 		if h.Ranks.Semantic != nil || h.Ranks.Lexical == nil {
@@ -439,53 +405,11 @@ func assertLexicalOnly(t *testing.T, f searchFixture, c corpus, want search.Reas
 		}
 	}
 	logs := f.logs.String()
-	if !strings.Contains(logs, "level="+level) || !strings.Contains(logs, "reason="+string(want)) {
-		t.Errorf("logs = %q, want a %s record naming %s", logs, level, want)
+	if !strings.Contains(logs, "level=DEBUG") || !strings.Contains(logs, "reason="+string(search.ReasonNoEndpoint)) {
+		t.Errorf("logs = %q, want a DEBUG record naming %s", logs, search.ReasonNoEndpoint)
 	}
-	if strings.Contains(logs, embeddingToken) || strings.Contains(logs, text) {
-		t.Errorf("logs = %q, want neither the token nor the query", logs)
-	}
-}
-
-func TestSearch_LexicalOnlyWithNoEndpoint(t *testing.T) {
-	f := newSearchFixture(t, nil)
-	assertLexicalOnly(t, f, seedCorpus(t, f), search.ReasonNoEndpoint, "DEBUG")
-}
-
-func TestSearch_LexicalOnlyWhenTheQueryCannotBeEmbedded(t *testing.T) {
-	to := &relay{}
-	f := newSearchFixture(t, to)
-	c := seedCorpus(t, f)
-	failing := func(reply aitest.Reply) search.Embedder {
-		e := aitest.Serve(t, aitest.Routes{
-			Embeddings: func(context.Context, aitest.EmbeddingRequest) aitest.Reply { return reply },
-		})
-		return embedder(t, e.URL(), 5*time.Second)
-	}
-	stalled := aitest.Serve(t, aitest.Routes{
-		Embeddings: func(ctx context.Context, _ aitest.EmbeddingRequest) aitest.Reply {
-			<-ctx.Done()
-			return aitest.ErrorReply{}
-		},
-	})
-	nan := vectorOf(1024, 8)
-	nan[3] = float32(math.NaN())
-	cases := []struct {
-		name     string
-		embedder search.Embedder
-		want     search.Reason
-	}{
-		{"an error answer", failing(aitest.ErrorReply{Status: 500, Message: "the model is loading"}), search.ReasonEndpointError},
-		{"a vector holding a NaN", failing(aitest.EmbeddingsReply{Vectors: [][]float32{nan}}), search.ReasonEndpointError},
-		{"a vector of the wrong dimensions", failing(aitest.EmbeddingsReply{Vectors: [][]float32{vectorOf(768, 8)}}), search.ReasonDimensionMismatch},
-		{"an unreachable endpoint", embedder(t, "http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(configtest.ClosedPort(t)))+"/v1", 5*time.Second), search.ReasonEndpointUnreachable},
-		{"an endpoint answering after the timeout", embedder(t, stalled.URL(), 200*time.Millisecond), search.ReasonEndpointUnreachable},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			to.to = tc.embedder
-			assertLexicalOnly(t, f, c, tc.want, "WARN")
-		})
+	if strings.Contains(logs, text) {
+		t.Errorf("logs = %q, want no query", logs)
 	}
 }
 
@@ -533,11 +457,16 @@ func responseItems(r search.Response) []string {
 }
 
 func TestSearch_RouteAnswersHybridHitsNarrowedByFacets(t *testing.T) {
-	endpoint, _ := vectorEndpoint(t, vectorOf(1024, 8))
+	endpoint := aitest.Serve(t, aitest.Routes{
+		Embeddings: func(context.Context, aitest.EmbeddingRequest) aitest.Reply {
+			return aitest.EmbeddingsReply{Vectors: [][]float32{vectorOf(1024, 8)}}
+		},
+	})
 	f := newSearchFixture(t, nil)
 	c := seedCorpus(t, f)
 	client := integration.Start(t, integration.Options{Database: f.db, Env: []string{
 		"MIKOSHI_EMBEDDING_BASE_URL=" + endpoint.URL(),
+		"MIKOSHI_EMBEDDING_MODEL=" + embeddingModel,
 		"MIKOSHI_EMBEDDING_TOKEN=" + embeddingToken,
 		"MIKOSHI_SEARCH_CANDIDATES=" + strconv.Itoa(searchPolicy.Candidates),
 		"MIKOSHI_SEARCH_DEFAULT_SIZE=" + strconv.Itoa(searchPolicy.DefaultSize),
@@ -549,8 +478,16 @@ func TestSearch_RouteAnswersHybridHitsNarrowedByFacets(t *testing.T) {
 	if !r.Semantic.Ran || r.Semantic.Reason != "" || len(r.Hits) != searchPolicy.MaxSize {
 		t.Fatalf("search = %d hits, semantic %+v, want %d hybrid hits", len(r.Hits), r.Semantic, searchPolicy.MaxSize)
 	}
-	if n := len(endpoint.Requests()); n != 1 {
-		t.Errorf("embedding requests = %d, want 1", n)
+	reqs := endpoint.Requests()
+	if len(reqs) != 1 || reqs[0].Header.Get("Authorization") != "Bearer "+embeddingToken {
+		t.Fatalf("embedding requests = %+v, want one bearing the token", reqs)
+	}
+	var sent struct {
+		Model string   `json:"model"`
+		Input []string `json:"input"`
+	}
+	if err := json.Unmarshal(reqs[0].Body, &sent); err != nil || sent.Model != embeddingModel || !slices.Equal(sent.Input, []string{"query: harbor"}) {
+		t.Errorf("embedding request = %+v, %v, want the model and the space's query prefix before the query", sent, err)
 	}
 	semantic := 0
 	for _, h := range r.Hits {
@@ -628,6 +565,72 @@ func TestSearch_RouteLexicalOnlyAnswerNamesItsReason(t *testing.T) {
 	}
 	if !strings.Contains(string(res.Body), `"semantic":{"ran":false,"reason":"no_endpoint"}`) {
 		t.Errorf("body = %s, want the semantic status naming no_endpoint", res.Body)
+	}
+}
+
+func TestSearch_RouteLexicalOnlyWhenTheQueryCannotBeEmbedded(t *testing.T) {
+	f := newSearchFixture(t, nil)
+	c := seedCorpus(t, f)
+	replying := func(reply aitest.Reply) string {
+		return aitest.Serve(t, aitest.Routes{
+			Embeddings: func(context.Context, aitest.EmbeddingRequest) aitest.Reply { return reply },
+		}).URL()
+	}
+	stalled := aitest.Serve(t, aitest.Routes{
+		Embeddings: func(ctx context.Context, _ aitest.EmbeddingRequest) aitest.Reply {
+			<-ctx.Done()
+			return aitest.ErrorReply{}
+		},
+	})
+	nan := vectorOf(1024, 8)
+	nan[3] = float32(math.NaN())
+	cases := []struct {
+		name    string
+		baseURL string
+		timeout string
+		want    search.Reason
+	}{
+		{"an error answer", replying(aitest.ErrorReply{Status: 500, Message: "the model is loading"}), "5s", search.ReasonEndpointError},
+		{"a vector holding a NaN", replying(aitest.EmbeddingsReply{Vectors: [][]float32{nan}}), "5s", search.ReasonEndpointError},
+		{"a vector of the wrong dimensions", replying(aitest.EmbeddingsReply{Vectors: [][]float32{vectorOf(768, 8)}}), "5s", search.ReasonDimensionMismatch},
+		{"an unreachable endpoint", "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t))) + "/v1", "5s", search.ReasonEndpointUnreachable},
+		{"an endpoint answering after the timeout", stalled.URL(), "200ms", search.ReasonEndpointUnreachable},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := integration.Start(t, integration.Options{Database: f.db, Env: []string{
+				"MIKOSHI_EMBEDDING_BASE_URL=" + tc.baseURL,
+				"MIKOSHI_EMBEDDING_MODEL=" + embeddingModel,
+				"MIKOSHI_EMBEDDING_TOKEN=" + embeddingToken,
+				"MIKOSHI_EMBEDDING_TIMEOUT=" + tc.timeout,
+			}})
+			const text = "harbor shared"
+			r := webtest.Decode[search.Response](t, s.Client().Get(t, searchPath(c.shelf, url.Values{"q": {text}})), http.StatusOK)
+			if r.Semantic.Ran || r.Semantic.Reason != tc.want || len(r.Hits) == 0 || r.Hits[0].TextSHA256 != c.shared {
+				t.Errorf("search = semantic %+v over %d hits, want %q and the shared text first", r.Semantic, len(r.Hits), tc.want)
+			}
+			for _, h := range r.Hits {
+				if h.Ranks.Semantic != nil || h.Ranks.Lexical == nil {
+					t.Errorf("hit %s ranks %+v, want a lexical rank alone", h.TextSHA256, h.Ranks)
+				}
+			}
+			var record string
+			s.Await(t, "the lexical-only record", func() bool {
+				for line := range strings.Lines(s.Output()) {
+					if strings.Contains(line, "search ranked lexically only") {
+						record = line
+						return true
+					}
+				}
+				return false
+			})
+			if !strings.Contains(record, "level=WARN") || !strings.Contains(record, "reason="+string(tc.want)) {
+				t.Errorf("record = %q, want a WARN record naming %s", record, tc.want)
+			}
+			if strings.Contains(record, embeddingToken) || strings.Contains(record, "harbor") {
+				t.Errorf("record = %q, want neither the token nor the query", record)
+			}
+		})
 	}
 }
 

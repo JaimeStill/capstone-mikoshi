@@ -40,7 +40,7 @@ const NATSEnv = "MIKOSHI_INTEGRATION_NATS"
 
 // EmbeddingEnv names the environment variable that holds the base URL of
 // a live OpenAI-compatible embedding endpoint, such as Torii's embedding
-// alias; the live embedding test runs against it, sending
+// alias; the live embedding test runs a service process against it, with
 // MIKOSHI_EMBEDDING_TOKEN as its bearer token, and skips when it is unset.
 // The integration task leaves it unset.
 const EmbeddingEnv = "MIKOSHI_INTEGRATION_EMBEDDING"

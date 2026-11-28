@@ -38,9 +38,9 @@ yq.
 `TestEmbedding_LiveEndpointServesTheActiveSpace`, in the integration tier, runs only when
 `MIKOSHI_INTEGRATION_EMBEDDING` names a live OpenAI-compatible embedding endpoint's base URL,
 and skips otherwise; `mise run integration` leaves it unset. The test reads the active embedding
-space from a migrated throwaway database, then, through go-ai with `MIKOSHI_EMBEDDING_TOKEN` as
-the bearer token, expects the endpoint's models to include the active space's model and a query
-embedded in that space to have its 1,024 dimensions. To run it against Torii's embedding alias:
+space's model from a migrated throwaway database, runs the service against the endpoint with that
+model and `MIKOSHI_EMBEDDING_TOKEN` as the bearer token, and expects a search to rank semantically:
+the endpoint embedded the query in a vector of the active space's 1,024 dimensions. To run it against Torii's embedding alias:
 
 ```sh
 MIKOSHI_INTEGRATION_EMBEDDING=http://gb10-2:3000/embedding/v1 mise run integration
