@@ -154,8 +154,8 @@ publish no event. Reads and the subtree resolution emit nothing.
 Every event's subject is the context's id, and the data is the context as stored after the
 command, `filter` null on an explicit context. A delete emits one event, on the context it names;
 its descendants, their item references, and their chat sessions ([Chat](chat.md#sessions)) are
-deleted with it and emit none. Every event carries
-the attributes and extensions [Stack](stack.md#messaging) lists.
+deleted with it and emit none. Every event carries the attributes and extensions
+[Stack](stack.md#messaging) lists.
 
 ## Rejected alternatives
 

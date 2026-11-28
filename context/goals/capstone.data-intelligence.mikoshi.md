@@ -147,7 +147,7 @@ that note too.
 
 ## Progress
 
-slices 7/7 committed · standards — · spec — · editor —
+slices 7/7 committed · standards ✓ · spec ✓ (round 1: 2 gaps, closed in 114c353) · editor ✓
 
 ## Decisions
 
@@ -156,7 +156,6 @@ slices 7/7 committed · standards — · spec — · editor —
 - capstone: the SSE tasks are Mikoshi's (moved from `.bunrei`, which keeps docproc, docinfer, and go-messaging).
 - signal boundary: a model's token stream travels as direct SSE inside the one request that asked for it; only committed outcomes become go-messaging events (one per committed turn or analysis, with lineage); live views read events, never streams. Rejected: token deltas on go-messaging (a JetStream ack per publish, an outbox row and transaction, retention, lost cancellation).
 - SSE layering: the codec is go-core's `sse` package, and the HTTP writer is go-web-sdk's `EventStream`. Rejected: a Mikoshi-local relay package, tmaxmax/go-sse, r3labs/sse.
-- context-tools: SSE holds under replicas (request-scoped, no sticky sessions); settle ingress buffering and idle timeout, HTTP/2, any end-of-stream event (go-web-sdk's writer sends none), and the drain policy for in-flight answers there.
 - evidence 15: the browser's transport is Mikoshi's SSE relay (`event-relay`), which also serves
   the job subjects of the jobs Mikoshi submitted from Bunrei's job stream, so the live views see
   Bunrei's stages through Mikoshi; `ingest` re-raises none of them. Rejected: re-raising each
@@ -178,7 +177,7 @@ slices 7/7 committed · standards — · spec — · editor —
   Rejected: a test server command in go-web-sdk, and tusd as the peer (v2.10.4 speaks interop
   versions 3–6 only).
 - browser-upload: `create` also repeats a creation answered 429 or 5xx, as go-web-sdk's `Client.Create` does (no behavior asked it; flagged at the session brief).
-- items: `context-tools` adds the `analysis` item type by a migration that widens `item`'s
+- items: `analyses` adds the `analysis` item type by a migration that widens `item`'s
   `cc_item_type` check.
 - items: `ingest` fills an item's `duration` from docproc's media metadata, and ingests a
   record's `application/json` blob as it does a file's; a record keeps no link to the files it
@@ -198,11 +197,9 @@ slices 7/7 committed · standards — · spec — · editor —
   `chat-client`, `admin-overlay` (an overlay in `sl-settings`' Settings pattern), and
   `signal-flow` follow. New elements live in `web/src/components`, shaped to graduate.
   Rejected: `items-client` right after `items`; admin views as a backlog goal.
-- context-tools: each committed turn's event carries the model call's timing (`took_ms`) and
-  `usage`, which the signal-flow view's go-ai and Torii rows read.
 - event-extensions: go-core names no extension and derives none; `ingest` sets `causationid` from the batch in Mikoshi's own code, as the `correlation` package sets `correlationid`. Rejected: correlation constants and a causing-event helper in go-core.
 - event-extensions: go-core's envelope stays standard-library-only. Rejected: CloudEvents sdk-go v2.16.2 (no correlation helper; would replace the envelope every consumer reads).
-- context-events: an item's creation is `mikoshi.item.created` whatever its type; `context-tools`' analyses emit it and add no type.
+- context-events: an item's creation is `mikoshi.item.created` whatever its type; `analyses` emits it for an analysis and adds no type.
 - context-events: `standing-analyses` resolves a deleted item's contexts itself, since `mikoshi.item.deleted` carries only `{"id"}` and the references it withdraws emit none.
 - sse-writer: a handler on `EventStream.Serve` must return once its context ends, or the drain outlasts `ShutdownTimeout` and `Service.Run` exits 1. Rejected: a run context the caller passes to `Serve`.
 - sse-writer: `Last-Event-ID` is left for the handler to read. `event-relay` and `sse-event-sequence` settle how the relay's cursor travels.
@@ -228,32 +225,18 @@ slices 7/7 committed · standards — · spec — · editor —
 - hybrid-search: the scan settings use `set_config(..., true)` in place of `SET LOCAL`, which
   takes no parameters.
 - hybrid-search: a hit is a distinct chunk text with its in-scope occurrences (item, source kind,
-  chunk key, span); context-tools' citations and lineage read them.
-- hybrid-search: context-tools' search tool calls `search.Service.Search`, as the route does.
+  chunk key, span); the chat's citations carry them, and `lineage` reads them.
 - hybrid-search: the integration package imports no `internal/*`, so its embedder cases run
   through the service process, and the live test runs only when `MIKOSHI_INTEGRATION_EMBEDDING`
   names an endpoint.
 - hybrid-search: `embedding.model` is the name the endpoint serves the model under: a Torii alias's name (`embedding`, set in `config.local.json`), whose `/v1/models` entry carries the served model as `root`; the model's own name for a direct endpoint.
-
 - context-chat: the agent loop lives in Mikoshi's `sdk/` (packages in Mikoshi's module importing
   no Mikoshi package, held by the check) over go-ai's `GenerateStream` and `Accumulator`, shaped
   to graduate into go-ai for the harness goal. Rejected: eino, langchaingo, Genkit, ADK-Go (each
   its own model client), and a go-ai loop now.
-- context-chat: sessions are stored in PostgreSQL behind `sdk/`'s session store interface; any
-  replica serves any session; each model call appends one turn. Rejected: the client resending
-  the transcript.
-- context-chat: idle sessions expire after 30 days by default through the `sessions` reclaimer,
-  except saved ones; a context's sessions are deleted with it.
-- context-chat: a session-row lease names the replica running the loop: renewed each model call,
-  released at the end, expiring with a dead replica.
-- context-chat: a message sent during an answer is queued (202) and delivered before the next
-  model call after tool outputs, or starts the next turn on the same stream, announced by
-  `message_started`. Rejected: 409; delivery only after the answer (the fallback if gpt-oss
-  refuses).
-- context-chat: one `mikoshi.chat.turn.committed` per model call, subject the context ID, carrying
-  `took_ms`, `usage`, the served model, tool names, citations, and capped text.
-- context-chat: the chat stream ends with `done` or `error`; at shutdown or disconnect the model
-  call is cancelled and commits no turn.
+- context-chat: every message goes through the session's queue, and one sent during an answer
+  answers 202 and joins that answer (docs/chat.md, "Messages and the queue"). Rejected: 409, and
+  delivery only after the answer ends.
 - context-chat: Mikoshi stays on HTTP/1.1; HTTP/2 comes from a TLS ingress in `.showcase`
   `services`. Rejected: h2c (no browser speaks it), TLS in Mikoshi.
 - context-chat: the default system prompt is the `agent` block's; `agent-prompt` adds the stored
@@ -316,7 +299,17 @@ slices 7/7 committed · standards — · spec — · editor —
 - coordinator · roadmap/capstone.data-intelligence.showcase.toml, `services`: a TLS ingress
   speaking HTTP/2 to the browser, no buffering of `text/event-stream`, idle timeout above 15 s.
 - go-ai · next-minor list: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools`
-  and a tool message's `tool_call_id`.
+  and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item`, so
+  Mikoshi's chat keeps its own Open Responses-shaped codec (`domain/chat/entities.go`), and
+  `protocol.Usage` has no JSON tags.
+- go-web-sdk · next-minor list: `EventSender` refuses every send once the stream's context ends,
+  so a service can't send a final event at drain. Mikoshi's chat writes its shutdown `error`
+  itself with go-core's `sse.Encoder` after `Serve` returns (`domain/chat/handler.go`); a
+  final-event hook on `EventStream` would carry it.
+- coordinator · standards-lab/context/messaging.md, "Which commands emit events": Mikoshi's chat
+  emits `mikoshi.chat.turn.committed` per committed model call, as activity, not a change.
+- capstone-data-intelligence · context/events.md, "Ownership": `context-tools` reads
+  `context-chat`, with the manifest's rename.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml: reads Mikoshi's `sdk/` loop,
   session store, queued messages, and (after `bound-analyses`) its approval primitive and
   permission policy as design input.

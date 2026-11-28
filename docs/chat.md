@@ -16,9 +16,9 @@ calls, appends their outputs, and calls the model again, until the model answers
 calling a tool. A call to an unknown tool, or with arguments that are not a JSON object of the
 tool's parameters, is not an error of the answer: the loop sends the model an error as that
 call's output, `{"error": "..."}`, and goes on, as it does for an error a tool returns. An
-answer that reaches its most model calls with the last still calling tools ends with an error.
-The loop's caller watches the stream, each tool call and result, and each completed model call,
-and adds items, such as queued messages, ahead of each call.
+answer whose last allowed model call still calls tools ends with an error. The loop's caller
+watches the stream, each tool call and result, and each completed model call, and can add items,
+such as queued messages, ahead of each call.
 
 The package declares the session store interface, `Store`, that the chat domain implements over
 PostgreSQL, and the tool contract, `Tool`, that the chat's tools fill. It imports go-ai and the
@@ -39,8 +39,8 @@ replica serves any session, and a client never resends the transcript.
 A session is deleted, with its turns and its queued messages, when its context is deleted,
 directly or with the subtree above it, by cascade. Nothing deletes a session by request.
 
-A session is idle from its last activity: its creation, a person's message reaching it, and each
-committed model call move it. The `sessions` reclaimer on go-database's sweeper deletes the
+A session's last activity is its creation, a person's message reaching it, or a committed model
+call, whichever came last, and it is idle from then. The `sessions` reclaimer on go-database's sweeper deletes the
 sessions idle longer than its `age`, longest idle first, skipping a saved session and one under
 a lease that has not expired ([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)).
 Saving a session exempts it until it is unsaved; saving changes no activity.
@@ -56,8 +56,8 @@ It runs as the items domain's reclaimers do, under its own advisory lock and the
 
 ### The lease
 
-An answer holds its session's lease: the holder, minted per answer, and its expiry, on the
-session's row. A message takes the lease when no lease holds the session or the lease has
+An answer holds its session's lease, which the session's row records as a holder minted per
+answer and an expiry. A message takes the lease when no lease holds the session or the lease has
 expired. The holder renews it, to `lease` from now, ahead of each model call, and releases it
 when the answer ends, even when its request has ended. A replica that dies holding a lease
 leaves it to expire, and the session's next message takes it then. An answer whose renewal finds
@@ -103,9 +103,9 @@ the id the 202 returned, and stores them in that call's turn. A message leaves t
 the transaction that appends the turn holding it, which renews the lease first, so a holder that
 has lost its lease appends nothing and no message is delivered twice on any replica. When a call
 answers with no tool calls, the holder reads the queue once more in the transaction that would
-release the lease: messages queued meanwhile start the next turn on the same stream, its calls
-numbered from 1 again with their own most model calls; an empty queue releases the lease, and
-`done` follows. A message's queuing locks the same row first, so a message sent as an answer
+release the lease. Messages queued meanwhile start the next turn on the same stream, its calls
+numbered from 1 again under a fresh `agent.max_calls`; an empty queue releases the lease, and
+`done` follows. Queuing a message locks the session's row first, so a message sent as an answer
 ends is either taken by that answer or finds the lease released and takes it itself.
 
 An answer that ends with `error`, or whose stream drops, releases the lease and leaves the queue
@@ -134,7 +134,7 @@ Text deltas, tool calls, and tool results repeat for each model call, each call 
 
 | Reason | When |
 |--------|------|
-| `max_calls` | The answer made its most model calls, `agent.max_calls`, and the last still called tools |
+| `max_calls` | The answer made `agent.max_calls` model calls, and the last still called tools |
 | `model_error` | A model call failed |
 | `lease_lost` | Another answer took the session's lease after this one's expired |
 | `shutdown` | The service is shutting down |
@@ -198,9 +198,9 @@ extensions [Stack](stack.md#messaging) lists.
 
 ## Configuration
 
-The `agent` block names the OpenAI-compatible endpoint the chat answers through, which the
-composition root reaches through go-ai's client, and the answer's policy. It is fixed at
-startup. Each field has a `MIKOSHI_AGENT_<FIELD>` override, such as `MIKOSHI_AGENT_BASE_URL`.
+The `agent` block configures the OpenAI-compatible endpoint the chat answers through, which the
+composition root reaches through go-ai's client, and the prompt and limits each answer runs
+under. It is fixed at startup. Each field has a `MIKOSHI_AGENT_<FIELD>` override, such as `MIKOSHI_AGENT_BASE_URL`.
 
 | Field | Default | Meaning |
 |-------|---------|---------|
@@ -236,4 +236,4 @@ Mikoshi must:
   model thinks or a tool runs.
 
 The stream is request-scoped: no answer needs a sticky session, since any replica serves any
-session and the lease names the one running it.
+session and the lease names the answer running on it.

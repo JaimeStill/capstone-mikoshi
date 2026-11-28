@@ -18,7 +18,7 @@ the capstone's domain, not theirs.
 
 - **Analyses as items** (planned): `analyses` adds analyses beside files and records; the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Batch commit** (planned): `ingest` commits chunks and their embeddings into the records **Database** holds; the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
-- **Bound analyses** (planned): `bound-analyses` adds approval, proposals, bound sub-agents, and the tool permission policy; `context-history` the event-history tool; `agent-prompt` the stored system prompt override; the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
+- **Bound analyses** (planned): `bound-analyses` adds approval, proposals, bound sub-agents, and the tool permission policy, `context-history` adds the event-history tool, and `agent-prompt` adds the stored system prompt override; the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Standing analyses** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Lineage** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Signal-flow view** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.

@@ -26,17 +26,17 @@ Mikoshi runs on one declared stack, with one provider per capability.
   through go-ai's client, which the chat's agent loop calls. The endpoint is optional and joins
   no readiness check ([Chat](chat.md#configuration)).
 
-## The sdk boundary
+## The `sdk/` boundary
 
-`sdk/` holds code shaped to graduate into a library: today the agent loop, its tool contract,
-and its session store interface, [`sdk/agent`](../sdk/agent/doc.go), which is to become go-ai's
-agent loop ([Chat](chat.md#the-agent-loop)). A package under `sdk/` imports go-ai and the
-standard library alone, and no Mikoshi package outside `sdk/`: whatever it needs from Mikoshi it
-takes as a parameter or through an interface it declares, as the loop takes its session store.
-`mise run check` refuses any other import through golangci-lint's depguard
-([`.golangci.yml`](../.golangci.yml)). Outside `sdk/`, only the domain packages that use it and
-the integration tier import from `sdk/`, a convention held in review; the chat domain does,
-implementing the store and filling the tool contract.
+`sdk/` holds code shaped to graduate into a library. Its one package,
+[`sdk/agent`](../sdk/agent/doc.go), holds the agent loop, its tool contract, and its session
+store interface, shaped to become go-ai's agent loop ([Chat](chat.md#the-agent-loop)). A package
+under `sdk/` imports go-ai and the standard library alone, and no Mikoshi package outside `sdk/`:
+it takes whatever it needs from Mikoshi as a parameter or through an interface it declares, as
+the loop takes its session store. `mise run check` refuses any other import through
+golangci-lint's depguard ([`.golangci.yml`](../.golangci.yml)). Outside `sdk/`, only the domain
+packages that use it and the integration tier import from it, a convention review holds. The
+chat domain is one: it implements the store and fills the tool contract.
 
 ## Standard and native tiers
 
