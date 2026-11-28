@@ -166,12 +166,12 @@ turns, so any replica resolves them, and a handle no tool in the session returne
 
 ## Saving an answer
 
-`POST .../sessions/{session}/analyses` saves the answer of one turn, the one numbered `seq`, as
-an analysis item ([Items](items.md#analyses)). Its content is the turn's answer text, byte for
-byte, its `[hN]` marks as written, as `text/markdown; charset=utf-8`, named `name`, or
-`answer-<seq>.md` when it is empty. Its origin is the context, the session, the turn's number,
-the turn's served model (for a turn without one, the model the endpoint serves `agent.model` as
-now), the agent's system prompt, the person's messages the answer answered, and the turn's
+`POST .../sessions/{session}/analyses` saves the answer of the turn numbered `seq` as an
+analysis item ([Items](items.md#analyses)). Its content is the turn's answer text byte for byte,
+`[hN]` marks as written, with media type `text/markdown; charset=utf-8`. It is named `name`, or
+`answer-<seq>.md` when `name` is empty. Its origin is the context, the session, the turn's
+number, the turn's served model (for a turn that records none, the model the endpoint serves
+`agent.model` as now), the agent's system prompt, the person's messages the answer answered, and the turn's
 citations. The messages are those in the session's turns after the last earlier turn that called
 no tools, through this turn, in order, so queued messages the answer took count. The citations
 are resolved as the turn's `turn_committed`'s were, so a client resolves the answer's marks from
@@ -209,13 +209,13 @@ calls the model once, apart from the session's turns, with the texts and the ins
 output held to the schema by go-ai's strict structured output (a JSON Schema format named
 `extraction`). Output that decodes as a JSON object is saved at once as an `application/json`
 analysis named `name`, with no approval, and stands whatever becomes of the answer, even when the
-answer is cancelled after it. Its origin is the context, the session, the instruction, the schema, the served
-model, and one citation per chunk sent, handles `h1`, `h2`, and on, numbered within the
-extraction, not the session.
+answer is cancelled after it. Its origin is the context, the session, the instruction, the
+schema, the served model, and one citation per chunk sent, with handles `h1`, `h2`, and on,
+numbered within the extraction, not the session.
 
-`extract` refuses, saving nothing and calling no model, an item the context does not cover, an
-item with no chunks, a malformed argument, and a schema that is not a JSON object whose `type` is
-`object`. Output that is not a JSON object saves nothing. Each refusal is an error output the
+`extract` refuses an item the context does not cover, an item with no chunks, a malformed
+argument, and a schema that is not a JSON object whose `type` is `object`, saving nothing and
+calling no model. Output that is not a JSON object saves nothing. Each refusal is an error output the
 model reads.
 
 ## The turn event
