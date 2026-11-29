@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** bound-analyses
+- **Branch:** bound-analyses
 
 ## Tasks
 
@@ -38,100 +38,117 @@
 30. [ ] image
 31. [ ] foundation-notes
 
-## Task brief · analyses
+## Task brief · bound-analyses
 
 **Problem**
 
-The chat's answers vanish with their session, and nothing a model derives can sit beside files
-and records. bound-analyses, standing-analyses, lineage, and chat-client each need an analysis
-item: a saved answer or a schema-shaped extraction, held as an item, placed in its context, and
-carrying its `origin`, a copy of what produced it, that outlives the session it came from.
+The chat runs every tool the model calls and can't reach past the session's context. It needs a
+policy deciding each call (allow, deny, or ask), an answer that stops for the person's response
+and resumes from saved state, a queue a person can send past, and an analysis bound to another
+context that runs only on approval, its origin naming both contexts and the approval. The policy
+and the pause are proven in `sdk/`, shaped to graduate into go-ai.
 
 **Behaviors**
 
-1. **The type.** Migration 0018 widens `cc_item_type` to `analysis`, and its down narrows it. An
-   analysis is an item like any other: listed, read, placed, withdrawn, and deleted as files and
-   records are, its blob following the blob protocol as a record's does.
-2. **`analysis` table.** One row per analysis, keyed by the item id and deleted with the item,
-   holds `origin`, with its cited occurrences as a jsonb array in the chat citations' shape
-   (`{"handle", "occurrences"}`). Session, turn, and cited item ids are plain values with no
-   foreign key, so deleting a session, context, or cited item leaves the analysis whole.
-3. **Saving an answer.** A route under a session takes the turn's `seq` and an optional name,
-   and answers 201 with the item and a `Location` of `/api/items/{id}`. The content is the
-   turn's answer text byte for byte, citation marks such as `[h3]` kept as written, with media
-   type `text/markdown; charset=utf-8`; with no name given, the name is `answer-<seq>.md`. Its
-   `origin`: context id, session id, turn seq, the person's messages the answer answered, the
-   system prompt, the served model, and the turn's citations, each handle with its occurrences,
-   so a client resolves the marks from `origin` alone. An unknown context, session, or turn is
-   404; a malformed id or seq is 400; a turn with no answer text is refused with 400. Saving
-   changes neither the session's saved flag nor its expiry.
-4. **Placement.** A new analysis is placed by reference in its context in the item's
-   transaction, emitting `mikoshi.context.item.added`, when that context is explicit. Under a
-   query context nothing is placed, and the analysis is reachable through `/api/items`.
-5. **The extraction tool.** A fourth chat tool, `extract`, takes a name, an instruction, a JSON
-   Schema, and covered item ids. It reads each item's chunk texts in chunk order as `read`
-   returns them, capped in total by `agent.extract_text_cap` (env override
-   `MIKOSHI_AGENT_EXTRACT_TEXT_CAP`, refused at startup when non-positive), and calls the model
-   with go-ai's `JSONSchemaFormat{Strict: true}`. Output that decodes as a JSON object becomes
-   an analysis whose content is that JSON, `application/json`, saved while the tool runs with no
-   approval. The tool output is the new item's id and its JSON. Its `origin`: context id,
-   session id, no turn, the instruction, the schema, the served model, and one cited occurrence
-   per chunk given. An extraction stands if the answer is later cancelled.
-6. **Extraction refusals**, each an error output the model reads, saving nothing: an item the
-   context doesn't cover, an item with no chunks, a malformed schema or argument, and output
-   that isn't a JSON object.
-7. **Session-free service.** Extraction is a chat service method taking a context, items,
-   instruction, and schema, with no session; the tool calls it with its session. It has no
-   route.
-8. **Created event.** `mikoshi.item.created` for an analysis carries `type` `analysis` and an
-   `origin` member: context id, session id, turn seq (absent for an extraction), served model,
-   and the cited occurrences. Prompt text, messages, and schema stay in the database. The root's
-   events note says so, on this task's branch.
-9. **Reads.** `GET /api/items/{id}` for an analysis includes its `origin`; paged reads leave it
-   out and stay unchanged.
-10. **Live tier**, gated on the agent endpoint: an extraction through Torii's `agent` alias
-    (vLLM 0.34.0) returns schema-conforming JSON under strict structured output.
-11. **Documentation.** The items doc's "file or record" lines (The model, Events) name analyses,
-    and the doc gains the analysis, its `origin`, and placement; the chat doc gains the save
-    route and `extract` in its tool list, and the `agent` block gains `extract_text_cap`. The
-    capability map marks Analyses built.
+1. **The policy.** `sdk/agent` checks every tool call against rules, each a tool, an optional
+   argument with its values, and an effect: a deny wins, then ask, then allow, then the tool's
+   declared default. A denied call's output is an error the model reads. A tool may declare a
+   permission key (an argument) and a normalizing step that runs before the check.
+2. **Stop and resume.** A model call's allowed and denied calls run; when any call asks, the loop
+   reports the turn and returns its pending calls. Resume takes one decision per pending call
+   (approve, or deny with an optional note), checks the policy again (a deny added since wins),
+   runs the approved calls, sends a denial as `{"error": "the person denied the call", "note"}`,
+   and continues, stopping again at the next ask.
+3. **Stored rules.** Rules attach to a context, apply down its subtree, and are deleted with it.
+   The search, list, read, and extract tools default to allow. A context's effective rules (its
+   own and those on its path to the root) come from one recursive query over the parent chain,
+   standard tier as the contexts walks are, serving both the check and the read. A deny anywhere
+   on the path wins; otherwise the nearest matching allow or ask decides.
+4. **Rule routes.** `GET` and `POST /api/contexts/{id}/rules` and `DELETE .../rules/{rule}`. The
+   read returns the context's rules and its ancestors' as `inherited`. An add answers 201 with
+   the rule's id; a rule is never updated. An unknown tool, an argument the tool doesn't declare,
+   an effect other than allow, deny, or ask, or an empty value list is 400 naming the rule. Each
+   edit emits `mikoshi.chat.rule.added` or `mikoshi.chat.rule.removed`, its subject the context.
+5. **The stop.** The chat commits the turn, stores each pending call (session, turn, call id,
+   tool, arguments), releases the lease, and ends the stream with `interaction_required`,
+   `{"interactions": [{"id", "call_id", "name", "arguments"}]}`. The session read gains
+   `pending`. A pending call outlives a restart and lasts as long as its session.
+6. **The response.** `POST .../sessions/{session}/decisions` with
+   `{"decisions": [{"call_id", "decision", "note", "always"}]}` takes the lease and answers 200
+   with the resumed answer's stream, the message route's events and endings. A body that doesn't
+   decide every pending call exactly once is 400; nothing pending is 409. It emits one
+   `mikoshi.chat.interaction.decided`: session, each call's interaction, tool, and decision,
+   never the arguments. Each decision records its id, time, and request id, with no approver.
+7. **Always allow.** An approval with `always` writes an allow rule at the session's context on
+   the tool's permission key and the call's value, or for the whole tool when it declares none;
+   the decided event names the rule, and no `rule.added` is emitted.
+8. **The queue.** The message body gains `interrupt`. A plain message waits for the answer to
+   settle and starts the next loop run on the same stream; an interrupting one is taken at the
+   next model-call boundary, the call or tool in flight finishing first. While calls are pending,
+   a plain message answers 202 and waits for the resumed answer to settle, and an interrupting one
+   takes the lease, denies the pending calls with its text as the note, and answers 200. The
+   default system prompt tells the model a message mid-answer may change the task.
+9. **The bound analysis.** A fifth tool takes a target context, by id or by path from the root
+   (the contexts service resolves paths; the tool normalizes to an id before the check), an
+   instruction, and a name. Its default is ask and its permission key the target. An unknown
+   target is an error output.
+10. **The sub-agent.** An approved call runs a child session bound to the target, under the same
+    agent settings, its tools search, list, and read over the target, numbering its own handles.
+    Child sessions stay out of the session list and are deleted with their parent. An ask in the
+    child stops the whole answer; its pending calls appear in the parent's `pending`, are decided
+    through the parent's route, and resume the child, then the parent.
+11. **The result.** The child's answer is saved as a markdown analysis, placed in the target when
+    explicit. Its origin is a third shape (instruction and system prompt, no turn, no schema)
+    naming the source context, the target context, the parent session, the served model, the
+    citations, and the approval's facts. The tool output is the item's id and content.
+12. **Created event.** `mikoshi.item.created`'s `origin` gains the target context and the
+    approval's facts.
+13. **Live tier**, gated on the agent endpoint: through Torii's `agent` alias, an answer stops on
+    the bound-analysis tool, and an approval resumes it to a saved analysis.
+14. **Documentation.** The chat doc gains the policy, rules and their routes, the stop, the
+    decisions route, `interrupt`, the fifth tool, and child sessions; the items doc the third
+    origin shape and target placement; the capability map marks this task's part built. The
+    root's events note gains `mikoshi.chat.rule.added`, `mikoshi.chat.rule.removed`,
+    `mikoshi.chat.interaction.decided`, and the origin's target context and approval, on this
+    task's branch.
 
 **Test seams**
-- The items domain service and store for the analysis type, its row, placement, and events.
-- The chat domain service: saving a turn, the session-free extraction, and `extract` against
-  `aitest` with tool calls scripted as `aitest.RawReply` frames.
-- The save route and `GET /api/items/{id}` in the integration tier, the created event read from
-  the stream.
-- Configuration's finalize for `extract_text_cap`.
+- `sdk/agent`'s `Loop` (policy, stop, resume, permission key, normalizing) against `aitest`.
+- The chat domain service: rules and their recursive composition, stop and resume, the queue,
+  and the bound analysis, against `aitest` with tool calls scripted as `aitest.RawReply` frames.
+- The contexts service's path resolution.
+- The rule, message, and decisions routes in the integration tier, events read from the stream.
 - `mise run check`, `mise run integration` in capstone-mikoshi; capstone-data-intelligence's
   check.
 
 **Slices**
-1. **Upgrade capstone-mikoshi**: go-messaging v0.6.0 → v0.7.0, with nats/v0.7.0 and
-   postgres/v0.6.0 moved together, and jdx/mise-action v5.3.0 → v5.4.0. Done when
-   `mise run currency` exits 0 or reports only held items, with `mise run check` passing.
-2. **The analysis item**: migration 0018, the `analysis` table, creation with `origin`,
-   placement, the created event's `origin` member, and the single read's `origin` (1, 2, 4, 8,
-   9), and the events note on capstone-data-intelligence's branch.
-3. **Saving an answer**: the save route and its refusals (3).
-4. **Extraction**: `extract_text_cap`, the session-free method, the tool, its refusals (5–7).
-5. **The live tier** (10).
-6. **Documentation** (11).
+1. **The policy primitive** in `sdk/agent` (1, 2).
+2. **Stored rules** with their routes, validation, and events (3, 4).
+3. **Stop and resume in the chat**: the stop, the response, always allow (5–7).
+4. **The queue** (8).
+5. **The bound analysis**: path resolution, the tool, the child session, the result, and the
+   created event (9–12).
+6. **The live tier** (13).
+7. **Documentation**, and the events note on capstone-data-intelligence's branch (14).
 
 **Out of scope**
-- Approval before an extraction saves, proposals, and bound sub-agents (`bound-analyses`).
-- Rerunning an analysis from its `origin` (`standing-analyses`); lineage reads (`lineage`).
-- Extraction or saving by route outside a chat; any client view (chat-client, items-client).
-- Validating output against the schema in Mikoshi; a JSON Schema library.
+- Any client view: the rules modal, the pending calls, `interrupt` (client tasks).
+- An approver identity (v1.auth); expiry of pending calls apart from their session.
+- Promoting a message already queued to `interrupt`; a tool for browsing the context tree;
+  updating a rule in place.
+- Rerunning a bound analysis (`standing-analyses`); graduating the loop into go-ai.
 - Any change to go-ai, go-messaging, sqlate, or Torii.
 
 **Door**
 
-Two-way. The branches revert, and migration 0018 has its down, though the down fails while an
-analysis row exists, so a revert after use deletes analyses first. The `origin` member enters
-the root's events note, which `event-relay`, `signal-flow`, and `lineage` read, so renaming it
-later means editing that note too.
+Two-way. The branches revert and each migration has its down, though the origin's down fails
+while a bound analysis exists, so a revert after use deletes those first. A plain message no
+longer joins a running answer, which a client sees. The new event types and origin members enter
+the root's events note, which `event-relay`, `signal-flow`, and `lineage` read.
 
+## Progress
+
+slices 0/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -215,9 +232,6 @@ later means editing that note too.
   no Mikoshi package, held by the check) over go-ai's `GenerateStream` and `Accumulator`, shaped
   to graduate into go-ai for the harness goal. Rejected: eino, langchaingo, Genkit, ADK-Go (each
   its own model client), and a go-ai loop now.
-- context-chat: every message goes through the session's queue, and one sent during an answer
-  answers 202 and joins that answer (docs/chat.md, "Messages and the queue"). Rejected: 409, and
-  delivery only after the answer ends.
 - context-chat: Mikoshi stays on HTTP/1.1; HTTP/2 comes from a TLS ingress in `.showcase`
   `services`. Rejected: h2c (no browser speaks it), TLS in Mikoshi.
 - context-chat: the default system prompt is the `agent` block's; `agent-prompt` adds the stored
@@ -236,14 +250,23 @@ later means editing that note too.
   structured output, and Mikoshi checks only that it is a JSON object. Rejected:
   santhosh-tekuri/jsonschema v6.0.3.
 - analyses: extraction is a chat service method that loads no session, which `standing-analyses`
-  reruns from `origin`; it has no route, and `extract` saves without approval (`bound-analyses` may
-  make it ask).
+  reruns from `origin`; it has no route.
 - analyses: `Extract` requires a session id (`analysis.session_id` is NOT NULL) though it never
   reads the session; `standing-analyses` settles whether a session-less rerun relaxes it.
 - analyses: each chat turn records its served model (`chat_turn.model`), which a saved answer's
   origin names; a turn from before migration 0020 falls back to the model served now.
 - analyses: an extraction numbers its own handles (`h1`, `h2`, …) per chunk sent, apart from the
   session's handles; its content carries no marks.
+- bound-analyses: `sdk/agent` decides every tool call by its own allow/deny/ask rules (tool, optional argument and values, effect; deny, then ask, then allow, then the tool's default), graduating into go-ai with the loop. Rejected: cedar-go, OPA, casbin (none is a Go standard, and each breaks `sdk/`'s go-ai-and-standard-library-only rule).
+- bound-analyses: a call the policy marks ask commits the turn, stores the pending call, and ends the answer with `interaction_required`; one response deciding every pending call resumes the loop from the stored turns, under the lease, as a stream, and a pending call lasts as long as its session. Rejected: holding the answer open in its stream while it waits for the person.
+- bound-analyses: rules are stored per context, apply down its subtree, and are edited at runtime through `/api/contexts/{id}/rules` (add and remove, never update), each edit emitting `mikoshi.chat.rule.added` or `.removed`. One recursive query over the parent chain composes the effective rules, a deny anywhere on the path winning and otherwise the nearest allow or ask. Rejected: startup configuration, a whole-list PUT, rules per session, and a global rule set.
+- bound-analyses: pre-authorized and denied target contexts are allow or deny rules on the bound-analysis tool's target argument. Rejected: a table of source/target pairs.
+- bound-analyses: an "always allow" in a response writes an allow rule at the session's context on the tool's permission key, and the response's one event, `mikoshi.chat.interaction.decided`, names it.
+- bound-analyses: a decided call records the decision's id, time, and request id with no approver, until v1.auth supplies a subject. Rejected: a name the response supplies, and a configured operator.
+- bound-analyses: an approved bound analysis runs as a child session bound to the target context with search, list, and read; an ask inside it stops the whole answer. The result is a markdown analysis placed only in the target, its origin naming the source and target contexts. Rejected: an extraction-only bound analysis, and placement in the source context.
+- bound-analyses: a policy check runs again at resume, and a deny added after the stop overrides the person's approval.
+- context-chat: every message goes through the session's queue. A plain message sent during an answer answers 202 and is answered when that answer settles; one sent with `interrupt` joins the answer at its next model-call boundary. While calls are pending, a plain message waits for the resumed answer, and an interrupting one denies the pending calls with its text as the note. Whether to fold the message into the work or start over is the model's choice. Rejected: 409, cancelling the call or tool in flight.
+- analyses: `extract` saves without approval; its default effect is allow, and a stored rule can set it to ask.
 
 ## Pending edits
 
@@ -297,3 +320,7 @@ later means editing that note too.
   final-event hook on `EventStream` would carry it.
 - capstone-bunrei · goal record: override-library sharing is decided at whichever of `.bunrei`
   `prompts` and `.mikoshi` `agent-prompt` is planned first.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: give the rules modal a client task (Admin/Settings/Help modal pattern, oriented to the selected context, rules defined from the tree's path over `/api/contexts/{id}/rules` and its `inherited`): in `chat-client`'s summary or its own task after `client-design`.
+- coordinator · same file, `chat-client`: the summary gains the `interaction_required` ending, the decisions route with "always allow", sending with `interrupt`, and the session read's `pending`.
+- coordinator · same file, `bound-analyses`: the summary reads "origin" in place of "provenance".
+- coordinator · retro topic: the chat's session create, save, unsave, and queue are state-changing public commands that emit no event, despite messaging.md's one-event rule.
