@@ -180,6 +180,7 @@ slices 8/8 committed · standards done (555307f, 2b236c7, f9f4e37) · spec — �
 - spec round 1: 4 gaps. Undelivered ended results lost on a cut-off (5/11), a child's queue unread at its first call (7), and two held results of one child overwriting (5) went to an implementer. A paused child counting toward `max_subagents` (3) escalated.
 - escalation, spec gap 3: does a paused sub-agent keep its `max_subagents` slot? no: free it; the limit counts and names only running sub-agents; decisions resume paused ones up to the free slots, the rest stay paused with decisions recorded and resume at a later answer with a free slot.
 - spec gaps 1, 2, 4 closed (0e79bb3): results in `chat_child_result` (amended 0030), one row per result, deleted in the turn that delivers it; a child takes its queue at its first call, at launch.
+- spec gap 3 closed (5f96d67): a paused sub-agent frees its slot; a decided child waiting for a slot stays paused with `decision_id` (amended 0030), listed in `pending` with its decision, resumed oldest first when a slot frees or at the next answer. Decided: the chat no longer sets `Loop.MaxTasks`; `stop_subagent` answers once the child has ended (fixes the flaky stop test).
 
 ## Decisions
 
