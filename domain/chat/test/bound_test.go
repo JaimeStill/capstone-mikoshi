@@ -71,19 +71,20 @@ func childPending(parentCall, call string, p chat.Interaction) sqltest.Response 
 }
 
 type held struct {
-	id     string
-	status chat.ChildStatus
-	result string
+	id       string
+	status   chat.ChildStatus
+	resultID string
+	result   string
 }
 
 func heldRows(rows ...held) sqltest.Response {
-	r := sqltest.Response{Columns: []string{"id", "target", "name", "status", "result"}}
+	r := sqltest.Response{Columns: []string{"id", "target", "name", "status", "result_id", "result"}}
 	for _, h := range rows {
-		var result driver.Value
+		var resultID, result driver.Value
 		if h.result != "" {
-			result = h.result
+			resultID, result = h.resultID, h.result
 		}
-		r.Rows = append(r.Rows, []driver.Value{h.id, targetID, "harbor.md", string(h.status), result})
+		r.Rows = append(r.Rows, []driver.Value{h.id, targetID, "harbor.md", string(h.status), resultID, result})
 	}
 	return r
 }
@@ -123,7 +124,7 @@ func callTurn(seq int) sqltest.Response {
 }
 
 func childStarted(id string) []sqltest.Response {
-	return []sqltest.Response{callTurn(1), childRow(id)}
+	return []sqltest.Response{callTurn(1), childRow(id), affected(1), queuedRows()}
 }
 
 func childCommitted(id string, pending bool) []sqltest.Response {
@@ -139,7 +140,16 @@ func analysisSaved(name string) []sqltest.Response {
 }
 
 func childEnded() []sqltest.Response {
-	return []sqltest.Response{affected(1)}
+	return []sqltest.Response{affected(1), affected(1)}
+}
+
+func delivering(took ...chat.QueuedMessage) []sqltest.Response {
+	out := committed(took...)
+	at := 1
+	if len(took) > 0 {
+		at = 2
+	}
+	return slices.Insert(out, at, affected(1))
 }
 
 type agents struct {
@@ -491,7 +501,7 @@ func TestAnswer_AnApprovalStartsTheChildAtOnceAndItsResultWakesTheParent(t *test
 		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		claimed(), committed(),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
-		claimed(), committed(), released(),
+		claimed(), delivering(), released(),
 	)...)
 	a := resumeAnswer(t, s, chat.Decision{CallID: "c1", Decision: chat.DecisionApprove})
 	events, err := answerWith(web.WithRequestID(t.Context(), requestID), a, g.openAfter(map[int]string{1: harborTask}))
@@ -531,6 +541,13 @@ func TestAnswer_AnApprovalStartsTheChildAtOnceAndItsResultWakesTheParent(t *test
 	if got := results(main[1]); len(got) != 1 || got[0] != (subagentResult{SubagentID: childID, Target: targetID, Name: "harbor.md", Status: "finished", ItemID: itemID, Content: findings}) {
 		t.Errorf("results = %+v, want the child's result delivered ahead of the next call", got)
 	}
+	kept := callsTo(rec, "INSERT INTO chat_child_result")
+	if len(kept) != 1 || kept[0].Args[1] != childID || kept[0].Args[2] != main[1].Messages[len(main[1].Messages)-1].Text {
+		t.Fatalf("held results = %+v, want the child's result held as it ended", kept)
+	}
+	if got := callsTo(rec, "DELETE FROM chat_child_result"); len(got) != 1 || got[0].Args[0] != kept[0].Args[0] || got[0].Args[1] != sessionID {
+		t.Errorf("deliveries = %+v, want the result deleted once, with the turn taking it", got)
+	}
 	appends := callsTo(rec, "INSERT INTO chat_turn")
 	if len(appends) != 4 || appends[0].Args[0] != sessionID || appends[1].Args[0] != sessionID || appends[2].Args[0] != childID || appends[3].Args[0] != sessionID {
 		t.Fatalf("appends = %+v, want the parent's decided call and answer, the child's turn, then the parent's next", appends)
@@ -569,9 +586,9 @@ func TestAnswer_SubAgentsRunAtOnceUpToTheLimitAndTheirResultsWakeTheParent(t *te
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
-		claimed(), committed(),
+		claimed(), delivering(),
 		childCommitted(childB, false), analysisSaved("meadow.md"), childEnded(),
-		claimed(), committed(), released(),
+		claimed(), delivering(), released(),
 	)...)
 	events, err := answerWith(t.Context(), beginAnswer(t, s), g.openAfter(map[int]string{2: harborTask, 3: meadowTask}))
 	if err != nil {
@@ -780,7 +797,7 @@ func TestAnswer_APlainMessageIsTakenAtOnceWhileTheMainAgentWaitsOnlyOnSubAgents(
 		[]sqltest.Response{affected(1), affected(0), queuedRows(queued(queuedID, next))},
 		claimed(queued(queuedID, next)), committed(queued(queuedID, next)),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
-		claimed(), committed(), released(),
+		claimed(), delivering(), released(),
 	)...)
 	send, sent := sendAfter(t, s, 2, chat.SendMessage{Text: next}, nil)
 	opens := g.openAfter(map[int]string{3: harborTask})
@@ -825,7 +842,7 @@ func TestAnswer_AMessageToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T
 		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildRunning, targeted), affected(1)},
 		[]sqltest.Response{affected(1), affected(1), childRow(childID), affected(1)},
 		analysisSaved("harbor.md"), childEnded(),
-		claimed(), committed(), released(),
+		claimed(), delivering(), released(),
 	)...)
 	send, sent := sendAfter(t, s, 2, chat.SendMessage{Text: relay, To: childID}, func() { g.open(harborTask) })
 	events, err := answerWith(t.Context(), beginAnswer(t, s), send)
@@ -1034,7 +1051,7 @@ func TestAnswer_ARelayToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T) 
 		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildRunning, relayed), affected(1)},
 		[]sqltest.Response{affected(1), affected(1), childRow(childID), affected(1)},
 		analysisSaved("harbor.md"), childEnded(),
-		claimed(), committed(), released(),
+		claimed(), delivering(), released(),
 	)...)
 	events, err := answerWith(t.Context(), beginAnswer(t, s), g.openAfter(map[int]string{3: harborTask}))
 	if err != nil {
@@ -1083,14 +1100,14 @@ func TestAnswer_ARelayToAFinishedSubAgentResumesItFromItsTurnsAndSavesANewAnalys
 	)
 	s, rec := serviceWith(t, g.policy(t, 3), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{pathRows(), childRun(chat.ChildFinished, previousID, true)}, childTurns(t), []sqltest.Response{askStart, affected(1)},
+		[]sqltest.Response{pathRows(), childRun(chat.ChildFinished, previousID, true)}, childTurns(t), []sqltest.Response{askStart, affected(1), affected(1), queuedRows()},
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		childCommitted(childID, false),
 		[]sqltest.Response{affected(1), queuedRows()}, childCommitted(childID, false),
 		[]sqltest.Response{affected(1), queuedRows()}, childCommitted(childID, false),
 		analysisSaved("harbor.md"), childEnded(),
-		claimed(), committed(), released(),
+		claimed(), delivering(), released(),
 	)...)
 	ctx := web.WithRequestID(t.Context(), requestID)
 	events, err := answerWith(ctx, beginAnswer(t, s), g.openAfter(map[int]string{2: harborTask}))
@@ -1189,7 +1206,7 @@ func TestAnswer_AResumeOverTheLimitIsRefused(t *testing.T) {
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
-		claimed(), committed(), released(),
+		claimed(), delivering(), released(),
 	)...)
 	events, err := answerWith(t.Context(), beginAnswer(t, s), g.openAfter(map[int]string{2: harborTask}))
 	if err != nil {
@@ -1244,11 +1261,11 @@ func TestAnswer_StopCancelsARunningSubAgentWhichSavesNothing(t *testing.T) {
 		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
 		committed(queued(ownID, question)),
 		claimed(), []sqltest.Response{pathRows()}, childEnded(), committed(),
-		claimed(), committed(), released(),
+		claimed(), delivering(), released(),
 	)...)
 	events, err := answerWith(t.Context(), beginAnswer(t, s), func(e chat.Event) {
 		if r, ok := e.Data.(chat.ToolResult); ok && r.CallID == "s1" {
-			awaitCalls(t, rec, "UPDATE chat_session SET status = CAST", 1)
+			awaitCalls(t, rec, "INSERT INTO chat_child_result", 1)
 		}
 	})
 	if err != nil {
@@ -1310,6 +1327,8 @@ func TestAnswer_StoppingASubAgentThatIsNotRunningOrRelayingToNoSubAgentIsAnError
 const (
 	ownAskID   = "0190a5d1-7a2b-7c3d-8e4f-0000000000b7"
 	childAskID = "0190a5d1-7a2b-7c3d-8e4f-0000000000b9"
+	resultA    = "0190a5d1-7a2b-7c3d-8e4f-0000000000c3"
+	resultB    = "0190a5d1-7a2b-7c3d-8e4f-0000000000c4"
 )
 
 var readArgs = `{"item_id":"` + itemA + `"}`
@@ -1355,7 +1374,7 @@ func TestAnswer_AChildsAskPausesOnlyItWhileASiblingFinishesAndTheAnswerEndsListi
 		claimed(), []sqltest.Response{askReadInContext()}, stopped(),
 		[]sqltest.Response{askRead()}, childCommitted(childID, true), []sqltest.Response{affected(1)},
 		childCommitted(childB, false), analysisSaved("meadow.md"), childEnded(),
-		[]sqltest.Response{affected(1), affected(1)},
+		[]sqltest.Response{affected(1)},
 	)...)
 	opens := g.openAfter(map[int]string{2: harborTask})
 	events, err := answerWith(t.Context(), beginAnswer(t, s), func(e chat.Event) {
@@ -1398,13 +1417,16 @@ func TestAnswer_AChildsAskPausesOnlyItWhileASiblingFinishesAndTheAnswerEndsListi
 	if len(asked) != 2 || asked[0].Args[1] != sessionID || asked[1].Args[1] != childID || asked[1].Args[3] != "k1" {
 		t.Errorf("interactions stored = %+v, want the main agent's under its session and the child's under the child", asked)
 	}
-	held := callsTo(rec, "UPDATE chat_session SET result")
-	if len(held) != 1 || held[0].Args[1] != childB || held[0].Args[2] != sessionID {
+	held := callsTo(rec, "INSERT INTO chat_child_result")
+	if len(held) != 1 || held[0].Args[1] != childB {
 		t.Fatalf("held results = %+v, want the sibling's result held for the main agent", held)
 	}
 	var result subagentResult
-	if err := json.Unmarshal([]byte(held[0].Args[0].(string)), &result); err != nil || result != (subagentResult{SubagentID: childB, Target: targetID, Name: "meadow.md", Status: "finished", ItemID: itemID, Content: findings}) {
-		t.Errorf("held result = %s, want the sibling's finished result", held[0].Args[0])
+	if err := json.Unmarshal([]byte(held[0].Args[2].(string)), &result); err != nil || result != (subagentResult{SubagentID: childB, Target: targetID, Name: "meadow.md", Status: "finished", ItemID: itemID, Content: findings}) {
+		t.Errorf("held result = %s, want the sibling's finished result", held[0].Args[2])
+	}
+	if got := callsTo(rec, "DELETE FROM chat_child_result"); len(got) != 0 {
+		t.Errorf("deliveries = %+v, want none: the result waits for the decisions", got)
 	}
 	if main := g.requests(true); len(main) != 2 {
 		t.Errorf("main model calls = %d, want 2: the result waits for the decisions", len(main))
@@ -1427,7 +1449,7 @@ func TestAnswer_DecisionsResumeThePausedChildAndTheMainAgentWhichTakesTheHeldRes
 	g.after[1] = harborTask
 	s, rec := serviceWith(t, g.policy(t, 4), script(
 		[]sqltest.Response{affected(1), bothPending(), affected(1)},
-		[]sqltest.Response{sessionRows(sessionID), turnRows(mainTurn), heldRows(held{id: childB, status: chat.ChildFinished, result: meadowResult()})},
+		[]sqltest.Response{sessionRows(sessionID), turnRows(mainTurn), heldRows(held{id: childB, status: chat.ChildFinished, resultID: resultA, result: meadowResult()})},
 		pausedChild(t),
 		[]sqltest.Response{affected(1), affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildRunning, waitingMsg)},
@@ -1436,7 +1458,7 @@ func TestAnswer_DecisionsResumeThePausedChildAndTheMainAgentWhichTakesTheHeldRes
 		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildRunning, waitingMsg), affected(1)},
 		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten()},
 		[]sqltest.Response{affected(1), affected(1), childRow(childID), affected(1)}, analysisSaved("harbor.md"), childEnded(),
-		claimed(), committed(), released(),
+		claimed(), delivering(), released(),
 	)...)
 	a := resumeAnswer(t, s,
 		chat.Decision{CallID: "m1", Decision: chat.DecisionDeny},
@@ -1493,9 +1515,13 @@ func TestAnswer_DecisionsResumeThePausedChildAndTheMainAgentWhichTakesTheHeldRes
 	if got := results(main[1]); len(got) != 2 || got[1].SubagentID != childID || got[1].Status != "finished" || got[1].ItemID != itemID {
 		t.Errorf("second call's results = %+v, want the resumed child's finished result", got)
 	}
-	delivered := callsTo(rec, "UPDATE chat_session SET result = NULL")
-	if len(delivered) != 1 || delivered[0].Args[0] != sessionID || delivered[0].Args[1] != childB {
-		t.Errorf("deliveries = %+v, want the held result cleared with the turn taking it", delivered)
+	kept := callsTo(rec, "INSERT INTO chat_child_result")
+	if len(kept) != 1 || kept[0].Args[1] != childID {
+		t.Fatalf("held results = %+v, want the resumed child's", kept)
+	}
+	delivered := callsTo(rec, "DELETE FROM chat_child_result")
+	if len(delivered) != 2 || delivered[0].Args[0] != resultA || delivered[0].Args[1] != sessionID || delivered[1].Args[0] != kept[0].Args[0] {
+		t.Errorf("deliveries = %+v, want the held result, then the resumed child's, each deleted with the turn taking it", delivered)
 	}
 	origin := callsTo(rec, "INSERT INTO analysis")
 	if len(origin) != 1 || origin[0].Args[7] != harborTask {
@@ -1544,7 +1570,7 @@ func TestAnswer_APausedChildAloneResumesWhileTheMainAgentWaitsForItsResult(t *te
 				[]sqltest.Response{affected(1), affected(1), eventWritten()},
 				[]sqltest.Response{affected(1)}, childCommitted(childID, false), c.take,
 				c.commit, analysisSaved("harbor.md"), childEnded(),
-				claimed(), committed(), released(),
+				claimed(), delivering(), released(),
 			)...)
 			ctx := web.WithRequestID(t.Context(), requestID)
 			var a *chat.Answer
@@ -1637,9 +1663,9 @@ func TestAnswer_ACutOffAnswersRunningChildIsMarkedStoppedByTheNextAnswerWhichDel
 	s, rec = serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "It was cut off.")), script(
 		begun(),
 		[]sqltest.Response{sessionRows(sessionID), turnRows(), heldRows(held{id: childID, status: chat.ChildRunning})},
-		[]sqltest.Response{affected(1)},
+		[]sqltest.Response{affected(1), affected(1)},
 		claimed(queued(ownID, question)),
-		[]sqltest.Response{affected(1), affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten()},
+		delivering(queued(ownID, question)),
 		released(),
 	)...)
 	events, err := answer(t.Context(), beginAnswer(t, s))
@@ -1650,19 +1676,282 @@ func TestAnswer_ACutOffAnswersRunningChildIsMarkedStoppedByTheNextAnswerWhichDel
 		t.Fatalf("events = %v", got)
 	}
 	cut := callsTo(rec, "UPDATE chat_session SET status = 'stopped'")
-	if len(cut) != 1 || cut[0].Args[1] != childID {
+	if len(cut) != 1 || cut[0].Args[0] != childID {
 		t.Fatalf("cuts = %+v, want the running child stopped", cut)
 	}
+	kept := callsTo(rec, "INSERT INTO chat_child_result")
+	if len(kept) != 1 || kept[0].Args[1] != childID {
+		t.Fatalf("held results = %+v, want the stopped child's", kept)
+	}
 	var result subagentResult
-	if err := json.Unmarshal([]byte(cut[0].Args[0].(string)), &result); err != nil || result.SubagentID != childID || result.Status != "stopped" ||
+	if err := json.Unmarshal([]byte(kept[0].Args[2].(string)), &result); err != nil || result.SubagentID != childID || result.Status != "stopped" ||
 		result.Target != targetID || result.Name != "harbor.md" || !strings.Contains(result.Error, "cut off") {
-		t.Errorf("held result = %s, want the child stopped, cut off", cut[0].Args[0])
+		t.Errorf("held result = %s, want the child stopped, cut off", kept[0].Args[2])
 	}
 	calls := seen.Messages()
-	if len(calls) != 1 || !reflect.DeepEqual(roles(calls[0]), []string{"system", "user", "user"}) || calls[0][1].Text != cut[0].Args[0] || calls[0][2].Text != question {
+	if len(calls) != 1 || !reflect.DeepEqual(roles(calls[0]), []string{"system", "user", "user"}) || calls[0][1].Text != kept[0].Args[2] || calls[0][2].Text != question {
 		t.Errorf("model calls = %v, want the stopped result ahead of the person's message", calls)
 	}
-	if got := callsTo(rec, "UPDATE chat_session SET result = NULL"); len(got) != 1 || got[0].Args[1] != childID {
-		t.Errorf("deliveries = %+v, want the result cleared with the first turn", got)
+	if got := callsTo(rec, "DELETE FROM chat_child_result"); len(got) != 1 || got[0].Args[0] != kept[0].Args[0] || got[0].Args[1] != sessionID {
+		t.Errorf("deliveries = %+v, want the result deleted with the first turn", got)
+	}
+}
+
+func heldResults(messages []aitest.ChatMessage) []subagentResult {
+	return results(aitest.ChatRequest{Messages: messages})
+}
+
+func TestAnswer_AResultThatEndedUndeliveredWhenTheAnswerWasCutOffReachesTheNextAnswerOnce(t *testing.T) {
+	g := newAgents(
+		[]aitest.Reply{toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}), textReply(t, "Waiting.")},
+		map[string][]aitest.Reply{harborTask: {textReply(t, findings)}},
+	)
+	s, rec := serviceWith(t, g.policy(t, 4), script(
+		begun(), read(), claimed(queued(ownID, question)),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		committed(queued(ownID, question)),
+		claimed(), committed(),
+		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
+		[]sqltest.Response{affected(1)},
+	)...)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	opens := g.openAfter(map[int]string{2: harborTask})
+	_, err := answerWith(ctx, beginAnswer(t, s), func(e chat.Event) {
+		opens(e)
+		if e.Name == chat.EventSubagentFinished {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run = %v, want the cancellation", err)
+	}
+	kept := callsTo(rec, "INSERT INTO chat_child_result")
+	if len(kept) != 1 || kept[0].Args[1] != childID {
+		t.Fatalf("held results = %+v, want the finished child's result held as it ended", kept)
+	}
+	var result subagentResult
+	if err := json.Unmarshal([]byte(kept[0].Args[2].(string)), &result); err != nil || result != (subagentResult{SubagentID: childID, Target: targetID, Name: "harbor.md", Status: "finished", ItemID: itemID, Content: findings}) {
+		t.Errorf("held result = %s, want the child's finished result", kept[0].Args[2])
+	}
+	if got := callsTo(rec, "DELETE FROM chat_child_result"); len(got) != 0 {
+		t.Errorf("deliveries = %+v, want none: no turn took the result before the cut", got)
+	}
+	for _, req := range g.requests(true) {
+		if got := results(req); len(got) != 0 {
+			t.Errorf("main model call's results = %+v, want none before the cut", got)
+		}
+	}
+
+	seen := new(requests)
+	s, rec = serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "It finished.")), script(
+		begun(),
+		[]sqltest.Response{sessionRows(sessionID), turnRows(), heldRows(held{id: childID, status: chat.ChildFinished, resultID: resultA, result: kept[0].Args[2].(string)})},
+		claimed(queued(ownID, question)),
+		delivering(queued(ownID, question)),
+		released(),
+	)...)
+	events, err := answer(t.Context(), beginAnswer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(events); !reflect.DeepEqual(got, []string{chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}) {
+		t.Fatalf("events = %v", got)
+	}
+	calls := seen.Messages()
+	if len(calls) != 1 || !reflect.DeepEqual(roles(calls[0]), []string{"system", "user", "user"}) || calls[0][1].Text != kept[0].Args[2] || calls[0][2].Text != question {
+		t.Errorf("model calls = %v, want the held result ahead of the person's message", calls)
+	}
+	if got := callsTo(rec, "UPDATE chat_session SET status = 'stopped'"); len(got) != 0 {
+		t.Errorf("cuts = %+v, want none for a child that ended", got)
+	}
+	if got := callsTo(rec, "DELETE FROM chat_child_result"); len(got) != 1 || got[0].Args[0] != resultA || got[0].Args[1] != sessionID {
+		t.Errorf("deliveries = %+v, want the held result deleted once, with the first turn", got)
+	}
+}
+
+func TestAnswer_AMessageQueuedForASubAgentBeforeItsFirstCallIsTakenAtThatCall(t *testing.T) {
+	const early = "Start with the lighthouse."
+	message := queued(queuedID, early)
+	g := newAgents(
+		[]aitest.Reply{toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}), textReply(t, "Waiting."), textReply(t, "Done.")},
+		map[string][]aitest.Reply{harborTask: {textReply(t, findings)}},
+	)
+	s, rec := serviceWith(t, g.policy(t, 4), script(
+		begun(), read(), claimed(queued(ownID, question)),
+		[]sqltest.Response{target(), allowBound()},
+		[]sqltest.Response{callTurn(1), childRow(childID), affected(1), targetedRows(childID, chat.ChildRunning, message), affected(1)},
+		committed(queued(ownID, question)),
+		claimed(), committed(),
+		[]sqltest.Response{affected(1), affected(1), childRow(childID), affected(1)},
+		analysisSaved("harbor.md"), childEnded(),
+		claimed(), delivering(), released(),
+	)...)
+	events, err := answerWith(t.Context(), beginAnswer(t, s), g.openAfter(map[int]string{2: harborTask}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{chat.EventSubagentStarted, chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventSubagentFinished}
+	if got := agentEvents(events, childID); !reflect.DeepEqual(got, want) {
+		t.Fatalf("child's events = %v, want %v", got, want)
+	}
+	if !slices.ContainsFunc(events, func(e chat.Event) bool {
+		d, ok := e.Data.(chat.MessageStarted)
+		return ok && d == chat.MessageStarted{ID: queuedID, Text: early, Agent: childID}
+	}) {
+		t.Errorf("events = %v, want the message started by the sub-agent", names(events))
+	}
+	child := g.requests(false)
+	if len(child) != 1 || !reflect.DeepEqual(roles(child[0].Messages), []string{"system", "user", "user"}) || child[0].Messages[1].Text != harborTask || child[0].Messages[2].Text != early {
+		t.Fatalf("child's model calls = %+v, want its first to take the instruction, then the message", child)
+	}
+	for _, req := range g.requests(true) {
+		for _, m := range req.Messages {
+			if m.Text == early {
+				t.Error("the main agent took the sub-agent's message")
+			}
+		}
+	}
+	if got := callsTo(rec, "DELETE FROM chat_queued_message"); len(got) != 2 || got[1].Args[1] != queuedID {
+		t.Errorf("dequeues = %+v, want the message dequeued with the sub-agent's first turn", got)
+	}
+}
+
+func TestAnswer_TwoResultsOfOneSubAgentHeldAcrossAStopAreBothDeliveredByTheNextAnswer(t *testing.T) {
+	const south = "The harbor lies south [h1]."
+	var (
+		mu            sync.Mutex
+		mainN, childN int
+		mainSeen      []aitest.ChatRequest
+		waiting       = make(chan struct{})
+		ended         = make(chan struct{})
+		second        = make(chan struct{})
+		endedOnce     sync.Once
+	)
+	start := toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)})
+	relayAndAsk := toolReply(t, modelCall{ID: "r1", Name: "relay_to_subagent", Args: relayCall(childID, tides)}, modelCall{ID: "m1", Name: "read", Args: readArgs})
+	answers := []aitest.Reply{textReply(t, findings), textReply(t, south)}
+	route := func(ctx context.Context, req aitest.ChatRequest) aitest.Reply {
+		mu.Lock()
+		if isMain(req) {
+			n := mainN
+			mainN++
+			mainSeen = append(mainSeen, req)
+			mu.Unlock()
+			if n == 0 {
+				return start
+			}
+			close(waiting)
+			select {
+			case <-ended:
+			case <-ctx.Done():
+			}
+			return relayAndAsk
+		}
+		n := childN
+		childN++
+		mu.Unlock()
+		gate := waiting
+		if n > 0 {
+			gate = second
+		}
+		select {
+		case <-gate:
+		case <-ctx.Done():
+		}
+		return answers[min(n, 1)]
+	}
+	s, rec := serviceWith(t, endpointPolicy(t, 4, aitest.Serve(t, aitest.Routes{ChatCompletions: route})), script(
+		begun(), read(), claimed(queued(ownID, question)),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		committed(queued(ownID, question)),
+		claimed(),
+		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
+		[]sqltest.Response{pathRows(), childRun(chat.ChildFinished, itemID, false)}, childTurns(t),
+		[]sqltest.Response{allowBound(), affected(1), affected(1), queuedRows()},
+		[]sqltest.Response{askReadInContext()},
+		stopped(),
+		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
+		[]sqltest.Response{affected(1)},
+	)...)
+	events, err := answerWith(t.Context(), beginAnswer(t, s), func(e chat.Event) {
+		switch d := e.Data.(type) {
+		case chat.SubagentFinished:
+			endedOnce.Do(func() { close(ended) })
+		case chat.TurnCommitted:
+			if d.Agent == "" && d.Call == 2 {
+				close(second)
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := events[len(events)-1]
+	if last.Name != chat.EventInteractionRequired {
+		t.Fatalf("events = %v, want interaction_required last", names(events))
+	}
+	if got := last.Data.(chat.InteractionRequired).Interactions; len(got) != 1 || got[0].CallID != "m1" {
+		t.Fatalf("interactions = %+v, want the main agent's read", got)
+	}
+	if got := agentEvents(events, childID); len(slices.DeleteFunc(got, func(n string) bool { return n != chat.EventSubagentFinished })) != 2 {
+		t.Fatalf("child's events = %v, want it to finish twice", agentEvents(events, childID))
+	}
+	kept := callsTo(rec, "INSERT INTO chat_child_result")
+	if len(kept) != 2 || kept[0].Args[1] != childID || kept[1].Args[1] != childID || kept[0].Args[0] == kept[1].Args[0] {
+		t.Fatalf("held results = %+v, want each of the child's two runs' results held apart", kept)
+	}
+	var first, then subagentResult
+	if err := json.Unmarshal([]byte(kept[0].Args[2].(string)), &first); err != nil || first.Content != findings {
+		t.Errorf("first held result = %s, want the first run's", kept[0].Args[2])
+	}
+	if err := json.Unmarshal([]byte(kept[1].Args[2].(string)), &then); err != nil || then.Content != south {
+		t.Errorf("second held result = %s, want the resumed run's", kept[1].Args[2])
+	}
+	if got := callsTo(rec, "DELETE FROM chat_child_result"); len(got) != 0 {
+		t.Errorf("deliveries = %+v, want none: both results wait for the decision", got)
+	}
+	mu.Lock()
+	for _, req := range mainSeen {
+		if got := results(req); len(got) != 0 {
+			t.Errorf("main model call's results = %+v, want none before the stop", got)
+		}
+	}
+	mu.Unlock()
+
+	var turns []string
+	for _, c := range callsTo(rec, "INSERT INTO chat_turn") {
+		if c.Args[0] == sessionID {
+			turns = append(turns, c.Args[1].(string))
+		}
+	}
+	ask := callsTo(rec, "INSERT INTO chat_interaction")[0].Args
+	pending := chat.Interaction{ID: ask[0].(string), CallID: ask[3].(string), Name: ask[4].(string), Arguments: ask[5].(string)}
+	seen := new(requests)
+	s, rec = serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "Both are in.")), script(
+		opened(pending),
+		[]sqltest.Response{sessionRows(sessionID), turnRows(turns...), heldRows(
+			held{id: childID, status: chat.ChildFinished, resultID: resultA, result: kept[0].Args[2].(string)},
+			held{id: childID, status: chat.ChildFinished, resultID: resultB, result: kept[1].Args[2].(string)},
+		)},
+		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		claimed(), delivering(), released(),
+	)...)
+	resumed, err := answer(web.WithRequestID(t.Context(), requestID), resumeAnswer(t, s, chat.Decision{CallID: "m1", Decision: chat.DecisionDeny}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names(resumed)[len(resumed)-1] != chat.EventDone {
+		t.Fatalf("events = %v, want done last", names(resumed))
+	}
+	calls := seen.Messages()
+	if len(calls) != 1 {
+		t.Fatalf("model calls = %d, want 1", len(calls))
+	}
+	if got := heldResults(calls[0]); len(got) != 2 || got[0].Content != findings || got[1].Content != south {
+		t.Errorf("results = %+v, want both of the child's results, in the order its runs ended", got)
+	}
+	if got := callsTo(rec, "DELETE FROM chat_child_result"); len(got) != 1 || len(got[0].Args) != 3 || got[0].Args[0] != resultA || got[0].Args[1] != resultB || got[0].Args[2] != sessionID {
+		t.Errorf("deliveries = %+v, want both results deleted once, with the turn taking them", got)
 	}
 }

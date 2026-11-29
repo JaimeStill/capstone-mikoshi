@@ -65,7 +65,7 @@ type store struct {
 	continueRun query.Statement
 	heldRows    query.Rows[heldRow]
 	cutRun      query.Statement
-	holdResult  query.Statement
+	addResult   query.Statement
 	deliverRuns query.Statement
 }
 
@@ -101,11 +101,12 @@ type childRun struct {
 }
 
 type heldRow struct {
-	ID     string      `json:"id"`
-	Target string      `json:"target"`
-	Name   *string     `json:"name"`
-	Status ChildStatus `json:"status"`
-	Result *string     `json:"result"`
+	ID       string      `json:"id"`
+	Target   string      `json:"target"`
+	Name     *string     `json:"name"`
+	Status   ChildStatus `json:"status"`
+	ResultID *string     `json:"result_id"`
+	Result   *string     `json:"result"`
 }
 
 func (r childRun) approval() *items.Approval {
@@ -236,7 +237,7 @@ func newStore(db *data.Database) *store {
 		continueRun: stmts.Statement("continue_child"),
 		heldRows:    stmts.Statement("held_results").Scan(query.Scanner[heldRow]()),
 		cutRun:      stmts.Statement("cut_child"),
-		holdResult:  stmts.Statement("hold_result"),
+		addResult:   stmts.Statement("add_result"),
 		deliverRuns: stmts.Statement("deliver_results"),
 	}
 	db.Register("chat", stmts, s)
@@ -692,13 +693,18 @@ func (s *store) startChild(ctx context.Context, parent, callID, contextID, name,
 	return created, err
 }
 
-func (s *store) endChild(ctx context.Context, id string, status ChildStatus, itemID string) error {
+func (s *store) endChild(ctx context.Context, id string, status ChildStatus, itemID, result string) (string, error) {
 	args := query.Args{"id": id, "status": string(status), "item_id": nil}
 	if itemID != "" {
 		args["item_id"] = itemID
 	}
-	_, err := s.endRun.Exec(ctx, s.db, args)
-	return err
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (string, error) {
+		n, err := s.endRun.Exec(ctx, tx, args)
+		if err != nil || n == 0 || result == "" {
+			return "", err
+		}
+		return s.keepIn(ctx, tx, id, result)
+	}, nil)
 }
 
 func (s *store) child(ctx context.Context, parent, id string) (childRun, error) {
@@ -732,14 +738,20 @@ func (s *store) held(ctx context.Context, parent string) ([]heldRow, error) {
 	return s.heldRows.All(ctx, s.db, query.Args{"parent_session_id": parent})
 }
 
-func (s *store) cutChild(ctx context.Context, id, result string) error {
-	_, err := s.cutRun.Exec(ctx, s.db, query.Args{"id": id, "result": result})
-	return err
+func (s *store) cutChild(ctx context.Context, id, result string) (string, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (string, error) {
+		n, err := s.cutRun.Exec(ctx, tx, query.Args{"id": id})
+		if err != nil || n == 0 {
+			return "", err
+		}
+		return s.keepIn(ctx, tx, id, result)
+	}, nil)
 }
 
-func (s *store) holdResultOf(ctx context.Context, parent, id, result string) error {
-	_, err := s.holdResult.Exec(ctx, s.db, query.Args{"id": id, "parent_session_id": parent, "result": result})
-	return err
+func (s *store) keepIn(ctx context.Context, tx *sqlate.Tx, id, result string) (string, error) {
+	held := uuid.NewV7().String()
+	_, err := s.addResult.Exec(ctx, tx, query.Args{"id": held, "session_id": id, "result": result})
+	return held, err
 }
 
 func (s *store) deliverIn(ctx context.Context, tx *sqlate.Tx, parent string, ids []string) error {

@@ -299,18 +299,27 @@
 // with its own decisions, or, with none, waits for its sub-agents' results
 // before its first model call. Results of sub-agents that ended after the
 // main agent's last model call, when the answer stopped for a decision,
-// are held on their child sessions and delivered ahead of the resumed
-// answer's first model call. An interrupting message, to the main agent or
+// stay held, each apart, and are delivered ahead of the resumed answer's
+// first model call. An interrupting message, to the main agent or
 // to a paused sub-agent, denies every pending call, the sub-agents'
 // among them, with its text as the note, and the sub-agents go on.
+//
+// Each run's result is held for the main agent in the transaction that
+// ends the run, each result apart, so a child that ends more than once
+// before the main agent takes its results holds each, until the
+// transaction that appends the main agent's turn taking it deletes it,
+// whether the answer running it delivers it or a later one does.
 //
 // A disconnect or a shutdown cancels the answer's running sub-agents,
 // which record nothing. The session's next answer marks each child it
 // finds still running stopped, holding its result, a JSON object as a
 // sub-agent's result is, its status stopped and its error naming the cut,
 // and delivers every result held on the session's children ahead of its
-// first model call, before the messages it takes; the transaction that
-// appends that call's turn clears them, so each is delivered once.
+// first model call, before the messages it takes: those of cut-off
+// sub-agents, and those of sub-agents that ended before an answer was cut
+// off, ended with an error, or stopped for a decision, without delivering
+// them; the transaction that appends that call's turn deletes them, so
+// each is delivered once.
 //
 // The main agent alone holds relay_to_subagent and stop_subagent, which
 // take a sub-agent's id, {"subagent_id": "..."}, the relay with a text;

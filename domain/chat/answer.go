@@ -216,6 +216,7 @@ type Answer struct {
 	resume    *resumption
 	decided   *resumption
 	children  *children
+	kept      *kept
 	late      []protocol.Item
 	emit      func(Event)
 	wake      chan struct{}
@@ -341,10 +342,9 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // decide is stored the same way under its child session, and pauses the
 // sub-agent alone: the child is paused, Run sends subagent_paused, and the
 // main agent and the other sub-agents go on. Once no sub-agent runs, when
-// the main agent stopped at an ask or a sub-agent paused, Run holds on
-// their child sessions the results of the sub-agents that ended after the
-// main agent's last model call, releases the lease, and sends
-// interaction_required with the pending calls, the main agent's, then each
+// the main agent stopped at an ask or a sub-agent paused, Run releases the
+// lease, leaving held the results of the sub-agents that ended after the
+// main agent's last model call, and sends interaction_required with the pending calls, the main agent's, then each
 // paused sub-agent's, so the session waits, on no replica, for
 // [Service.Resume] or an interrupting message. An answer from
 // [Service.Resume], or from [Service.Begin] for an interrupting message
@@ -363,18 +363,22 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // session still running, which only an answer that was cut off leaves,
 // stopped, holding its result, and adds every result held on the
 // session's children to the first call's input, ahead of the messages it
-// takes; the transaction that appends that call's turn clears them.
+// takes; the transaction that appends that call's turn deletes them.
 //
 // An allowed or approved start_subagent call starts its sub-agent as a
 // background task of the answer and answers at once; the sub-agent's
-// events and its subagent_finished go to emit as it runs, and its result
-// is added to the input ahead of the main agent's next model call. A model
+// events and its subagent_finished go to emit as it runs, and its result,
+// held on its child session in the transaction that ends its run, is
+// added to the input ahead of the main agent's next model call, whose
+// turn's transaction deletes it, so a result an answer does not deliver
+// before it ends reaches the session's next answer. A model
 // call that calls no tools while sub-agents run waits for one to end, or
 // for a message for the main agent, which [Service.Begin] on this replica
 // signals and which Run reads the queue for every second while it waits,
 // rather than settling, so the answer, and its request, last until no
 // sub-agent runs. A running sub-agent takes the messages sent to it ahead
-// of each of its model calls after its first, announcing each with a
+// of each of its model calls, at its first after its instruction,
+// announcing each with a
 // message_started carrying its id, and its turn's transaction deletes
 // them from the queue. A message sent to a running or paused sub-agent
 // does not keep the answer from settling. The main agent's
@@ -400,6 +404,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 	}
 	a.emit = emit
 	a.children = &children{max: s.policy.MaxSubagents}
+	a.kept = &kept{}
 	a.wake = make(chan struct{}, 1)
 	s.live.Store(a.session, a)
 	defer s.live.CompareAndDelete(a.session, a)
@@ -414,12 +419,11 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 	}
 	session := slices.Clone(prior)
 	var (
-		taken      []queuedRow
-		stopped    []Interaction
-		plain      bool
-		waited     bool
-		delivering []string
-		waiting    []paused
+		taken   []queuedRow
+		stopped []Interaction
+		plain   bool
+		waited  bool
+		waiting []paused
 	)
 	resumed := a.resume
 	a.resume = nil
@@ -465,10 +469,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			}
 			taken = queued
 			items := make([]protocol.Item, 0, len(held)+len(a.late)+len(taken))
-			for _, h := range held {
-				items = append(items, h.item)
-				delivering = append(delivering, h.child)
-			}
+			items = append(items, held...)
 			held = nil
 			items = append(items, a.late...)
 			a.late = nil
@@ -519,10 +520,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 				resumed = nil
 				return nil
 			}
-			delivered := delivering
-			if turn.Call == 0 {
-				delivered = nil
-			}
+			delivered := a.kept.taken(turn.Input)
 			hold := func(ctx context.Context, tx *sqlate.Tx, q *event.Queue) error {
 				if err := s.store.takeIn(ctx, tx, a.session, a.holder, s.policy.Lease, taken); err != nil {
 					return err
@@ -551,9 +549,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			if decided != nil {
 				resumed = nil
 			}
-			if turn.Call != 0 {
-				delivering = nil
-			}
+			a.kept.drop(delivered)
 			emit(Event{Name: EventTurnCommitted, Data: TurnCommitted{Call: turn.Call, Citations: citations}})
 			return nil
 		},
@@ -596,7 +592,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			if len(result.Pending) > 0 {
 				own = stopped
 			}
-			return a.stop(ctx, emit, append(own, asks...), result.Ended)
+			return a.stop(ctx, emit, append(own, asks...))
 		}
 		released, err := s.store.settle(ctx, a.session, a.holder, s.policy.Lease)
 		if err != nil {
@@ -679,10 +675,7 @@ func (s *Service) holdDecided(ctx context.Context, a *Answer, decided *resumptio
 	return err
 }
 
-func (a *Answer) stop(ctx context.Context, emit func(Event), pending []Interaction, ended []protocol.Item) error {
-	if err := a.hold(ctx, ended); err != nil && ctx.Err() == nil {
-		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
-	}
+func (a *Answer) stop(ctx context.Context, emit func(Event), pending []Interaction) error {
 	err := a.Release(ctx)
 	if ctx.Err() != nil {
 		return errors.Join(fmt.Errorf("chat: the answer stopped for a decision: %w", ctx.Err()), err)

@@ -396,12 +396,15 @@ func pausedOf(t *testing.T, events []sse.Event) []chat.SubagentPaused {
 	return out
 }
 
-func childStatus(t *testing.T, db *pgtest.Database, id string) (status string, result *string) {
+func childStatus(t *testing.T, db *pgtest.Database, id string) (status string, held int) {
 	t.Helper()
-	if err := db.Pool.QueryRowContext(t.Context(), `SELECT status, result FROM chat_session WHERE id = $1`, id).Scan(&status, &result); err != nil {
+	err := db.Pool.QueryRowContext(t.Context(),
+		`SELECT status, (SELECT count(*) FROM chat_child_result WHERE session_id = $1) FROM chat_session WHERE id = $1`, id,
+	).Scan(&status, &held)
+	if err != nil {
 		t.Fatalf("read child %s: %v", id, err)
 	}
-	return status, result
+	return status, held
 }
 
 func TestChat_AnAskInTheSubAgentPausesItAloneAndTheDecisionsRouteResumesIt(t *testing.T) {
@@ -708,8 +711,8 @@ func TestChat_ADisconnectCutsOffARunningSubAgentWhichTheNextAnswerMarksStoppedAn
 	cancel()
 	processtest.WaitFor(t, "the lease released", func() bool { return !leased(t, db, session.ID) })
 	childID, _ := childOf(t, db, session.ID)
-	if status, result := childStatus(t, db, childID); status != "running" || result != nil {
-		t.Fatalf("child after the cut = %s, %v, want left running, holding nothing", status, result)
+	if status, held := childStatus(t, db, childID); status != "running" || held != 0 {
+		t.Fatalf("child after the cut = %s, %d held, want left running, holding nothing", status, held)
 	}
 
 	events, err := openStream(t, t.Context(), s, path, "what happened?").rest()
@@ -719,8 +722,8 @@ func TestChat_ADisconnectCutsOffARunningSubAgentWhichTheNextAnswerMarksStoppedAn
 	if last := events[len(events)-1]; last.Type != chat.EventDone {
 		t.Fatalf("events = %v, want done", eventNames(events))
 	}
-	if status, result := childStatus(t, db, childID); status != "stopped" || result != nil {
-		t.Errorf("child = %s, %v, want stopped, its result delivered", status, result)
+	if status, held := childStatus(t, db, childID); status != "stopped" || held != 0 {
+		t.Errorf("child = %s, %d held, want stopped, its result delivered", status, held)
 	}
 	main := sentRequests(t, endpoint, true)
 	last := main[len(main)-1]
@@ -734,6 +737,81 @@ func TestChat_ADisconnectCutsOffARunningSubAgentWhichTheNextAnswerMarksStoppedAn
 	read := readSession(t, c, source.ID, session.ID)
 	if len(read.Children) != 1 || read.Children[0].Status != chat.ChildStopped || read.Children[0].EndedAt == nil {
 		t.Errorf("children = %+v, want the child stopped, ended", read.Children)
+	}
+}
+
+func TestChat_ADisconnectAfterASubAgentFinishesLeavesItsResultForTheNextAnswerWhichDeliversItOnce(t *testing.T) {
+	db := integration.Database(t)
+	gate := new(aitest.Gate)
+	start := toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})
+	waiting, answered, findings := textReply(t, "Waiting."), textReply(t, "It finished."), textReply(t, boundFindings)
+	endpoint := aitest.Serve(t, aitest.Routes{
+		ChatCompletions: func(ctx context.Context, req aitest.ChatRequest) aitest.Reply {
+			if !isMainRequest(req) {
+				_ = gate.Wait(ctx)
+				return findings
+			}
+			last := req.Messages[len(req.Messages)-1]
+			switch {
+			case strings.Contains(last.Text, "summarize the harbor files"):
+				return start
+			case last.Role == "user" && strings.Contains(last.Text, `"subagent_id"`):
+				<-ctx.Done()
+				return waiting
+			case last.Text == "what happened?":
+				return answered
+			}
+			return waiting
+		},
+	})
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	session := createSession(t, c, source.ID)
+	path := messagesOf(source.ID, session.ID)
+
+	reqCtx, cancel := context.WithCancel(t.Context())
+	st := openStream(t, reqCtx, s, path, "summarize the harbor files")
+	until(t, st, mainTurnCommitted(t, 2))
+	gate.Open()
+	until(t, st, func(e sse.Event) bool { return e.Type == chat.EventSubagentFinished })
+	cancel()
+	processtest.WaitFor(t, "the lease released", func() bool { return !leased(t, db, session.ID) })
+	childID, _ := childOf(t, db, session.ID)
+	if status, held := childStatus(t, db, childID); status != "finished" || held != 1 {
+		t.Fatalf("child after the cut = %s, %d held, want finished, holding its result", status, held)
+	}
+
+	events, err := openStream(t, t.Context(), s, path, "what happened?").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if last := events[len(events)-1]; last.Type != chat.EventDone {
+		t.Fatalf("events = %v, want done", eventNames(events))
+	}
+	if status, held := childStatus(t, db, childID); status != "finished" || held != 0 {
+		t.Errorf("child = %s, %d held, want finished, its result delivered", status, held)
+	}
+	main := sentRequests(t, endpoint, true)
+	last := main[len(main)-1]
+	var taken []subagentResult
+	for _, m := range last {
+		var text string
+		var r subagentResult
+		if m.Role == "user" && json.Unmarshal(m.Content, &text) == nil && json.Unmarshal([]byte(text), &r) == nil && r.SubagentID != "" {
+			taken = append(taken, r)
+		}
+	}
+	if len(taken) != 1 || taken[0].SubagentID != childID || taken[0].Status != "finished" || taken[0].Content != boundFindings {
+		t.Errorf("results in the last model call = %+v, want the finished result once", taken)
+	}
+	var first, second string
+	_ = json.Unmarshal(last[len(last)-2].Content, &first)
+	_ = json.Unmarshal(last[len(last)-1].Content, &second)
+	if !strings.Contains(first, `"status":"finished"`) || second != "what happened?" {
+		t.Errorf("last model call ends %q, %q, want the held result ahead of the message", first, second)
 	}
 }
 
@@ -1522,20 +1600,21 @@ func TestChat_TheChildHoldMigrationGoesDownAndUp(t *testing.T) {
 		t.Helper()
 		c.Post(t, "/admin/database/schema/steps", fmt.Sprintf(`{"set":"app","steps":%d}`, n)).Expect(t, http.StatusOK)
 	}
-	columns := `SELECT count(*) FROM information_schema.columns WHERE table_name = 'chat_session' AND column_name IN ('instruction', 'result')`
-	if n := countRows(t, db, columns); n != 2 {
-		t.Fatalf("instruction and result columns = %d, want 2", n)
+	held := `SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'chat_session' AND column_name = 'instruction') +
+		(SELECT count(*) FROM information_schema.tables WHERE table_name = 'chat_child_result')`
+	if n := countRows(t, db, held); n != 2 {
+		t.Fatalf("instruction column and result table = %d, want 2", n)
 	}
 	session := createSession(t, c, createContext(t, c, explicit(contexts.Root, "desk")).ID)
-	if _, err := db.Pool.ExecContext(t.Context(), `UPDATE chat_session SET result = 'x' WHERE id = $1`, session.ID); err == nil {
-		t.Error("a session a person created was given a result")
+	if _, err := db.Pool.ExecContext(t.Context(), `UPDATE chat_session SET instruction = 'x' WHERE id = $1`, session.ID); err == nil {
+		t.Error("a session a person created was given an instruction")
 	}
 	step(-steps)
-	if n := countRows(t, db, columns); n != 0 {
-		t.Errorf("columns after the down = %d, want none", n)
+	if n := countRows(t, db, held); n != 0 {
+		t.Errorf("instruction column and result table after the down = %d, want none", n)
 	}
 	step(steps)
-	if n := countRows(t, db, columns); n != 2 {
-		t.Errorf("columns after the up = %d, want 2", n)
+	if n := countRows(t, db, held); n != 2 {
+		t.Errorf("instruction column and result table after the up = %d, want 2", n)
 	}
 }

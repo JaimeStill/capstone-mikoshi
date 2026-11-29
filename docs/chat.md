@@ -79,7 +79,7 @@ its served model, the one its [turn event](#the-turn-event) names
 that column has none.
 
 A session is deleted, with its turns, its queued messages, its pending calls, and its child
-sessions ([Sub-agents](#sub-agents)), when its context is deleted, directly or with the
+sessions with their held results ([Sub-agents](#sub-agents)), when its context is deleted, directly or with the
 subtree above it, by cascade. Nothing deletes a session by request.
 
 A session's last activity is its creation, a person's message reaching it, or a committed model
@@ -344,7 +344,8 @@ step. A sub-agent's ask pauses that sub-agent alone ([Asks](#asks)). Once no sub
 lease is released and the stream ends with `interaction_required`, `{"interactions": [{"id",
 "call_id", "name", "arguments"}]}`, the main agent's calls first, then each paused sub-agent's. The
 session read lists the same calls as `pending`. The results of sub-agents that ended after the main
-agent's last model call are held for the resumed answer ([Cut-off](#cut-off)). A pending call
+agent's last model call stay held for the resumed answer ([Cut-off](#cut-off)), each apart, so a
+sub-agent that ended twice before the stop has both delivered. A pending call
 outlives a restart, any replica serves it, and it lasts as long as its session, deleted with it by
 cascade, with no expiry of its own. While a call is pending, no message takes the lease: a plain
 message is queued and an interrupting one answers the pending calls ([Messages and the
@@ -486,7 +487,8 @@ a 404. The message queues on the session, under its one lease, and who takes it 
 is taken, by the sub-agent's status then:
 
 - **Running**: the route answers 202 without taking the lease, and the sub-agent takes the message
-  at its next model call after its first, announced by a `message_started` that carries `agent`.
+  at its next model call, at its first after its instruction, announced by a `message_started` that
+  carries `agent`.
 - **Paused**: the message is held for the sub-agent, which takes it after its decided turn once
   the decisions resume it. A plain one answers 202; an interrupting one denies every pending call
   as an interrupting message to the main agent does ([Messages and the
@@ -552,11 +554,15 @@ sub-agents' among them, with its text as the note, and the sub-agents take their
 A disconnect or a shutdown cancels the answer's running sub-agents, which record nothing; their
 children read `running` until the session's next answer. That answer marks each `stopped` and
 holds its result, `{"subagent_id", "target", "name", "status": "stopped", "error"}`, the error
-naming the cut, sending no `subagent_finished`. A child paused at the cut stays paused. Ahead of
-its first model call, before the messages it takes, the answer delivers every result held on the
-session's children: those of cut-off sub-agents, and those of sub-agents that ended after the main
-agent's last model call when an answer stopped for a decision. The transaction that appends that
-call's turn clears them, so each is delivered once.
+naming the cut, sending no `subagent_finished`. A child paused at the cut stays paused.
+
+Each run's result is held on its child session in the transaction that ends the run, each result
+apart, and the transaction that appends the main agent's turn taking it deletes it. Ahead of its
+first model call, before the messages it takes, an answer delivers every result held on the
+session's children: those of cut-off sub-agents, and those of sub-agents that ended without the
+main agent taking the result before an answer was cut off, ended with an error, or stopped for a
+decision. So each result is delivered once, by the answer that ran its sub-agent or by the
+session's next.
 
 ## The turn event
 

@@ -219,7 +219,6 @@ type child struct {
 	name      string
 	status    ChildStatus
 	asks      []Interaction
-	result    string
 	ended     bool
 	held      bool
 	saving    bool
@@ -248,10 +247,10 @@ func (cs *children) add(c *child) {
 	cs.list = append(cs.list, c)
 }
 
-func (cs *children) end(c *child, status ChildStatus, result string) {
+func (cs *children) end(c *child, status ChildStatus) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	c.status, c.ended, c.result = status, true, result
+	c.status, c.ended = status, true
 	c.halted()
 }
 
@@ -281,17 +280,6 @@ func (cs *children) paused() []Interaction {
 		out = append(out, c.asks...)
 	}
 	return out
-}
-
-func (cs *children) ended(text string) (string, bool) {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
-	for _, c := range slices.Backward(cs.list) {
-		if c.ended && c.result == text {
-			return c.id, true
-		}
-	}
-	return "", false
 }
 
 func (cs *children) stop(id string) (status ChildStatus, found, stopped bool) {
@@ -360,30 +348,38 @@ type runOf struct {
 	approval    *items.Approval
 	continues   string
 	decisions   []agent.Decision
+	queued      []queuedRow
 }
 
 func (a *Answer) launch(ctx context.Context, tool string, c *child, r runOf) (string, error) {
+	s := a.service
 	a.children.add(c)
 	callID := c.callID
 	if callID == "" {
 		callID = c.startCall
 	}
 	a.emit(Event{Name: EventSubagentStarted, Data: SubagentStarted{Agent: c.id, CallID: callID, Target: c.target, Name: c.name}})
-	err := agent.Start(ctx, func(ctx context.Context) []protocol.Item {
-		running, cancel := context.WithCancel(ctx)
-		unhook := context.AfterFunc(c.halt, cancel)
-		item, text, err := a.run(running, c, r)
-		unhook()
-		cancel()
-		if p, ok := errors.AsType[pausedError](err); ok {
-			if err = a.pause(ctx, c, p.asks); err == nil {
-				return nil
+	var err error
+	if r.decisions == nil {
+		r.queued, err = s.store.take(ctx, a.session, a.holder, s.policy.Lease, func(m queuedRow) bool { return m.to(c.id) })
+	}
+	if err == nil {
+		err = agent.Start(ctx, func(ctx context.Context) []protocol.Item {
+			running, cancel := context.WithCancel(ctx)
+			unhook := context.AfterFunc(c.halt, cancel)
+			item, text, err := a.run(running, c, r)
+			unhook()
+			cancel()
+			if p, ok := errors.AsType[pausedError](err); ok {
+				if err = a.pause(ctx, c, p.asks); err == nil {
+					return nil
+				}
 			}
-		}
-		return a.finish(ctx, c, item, text, err)
-	})
+			return a.finish(ctx, c, item, text, err, true)
+		})
+	}
 	if err != nil {
-		ended := a.finish(ctx, c, "", "", err)
+		ended := a.finish(ctx, c, "", "", err, c.callID == "")
 		if c.callID == "" {
 			a.late = append(a.late, ended...)
 		}
@@ -517,15 +513,17 @@ func (a *Answer) run(ctx context.Context, c *child, r runOf) (string, string, er
 		Policy:       s.Policy(c.target),
 		MaxCalls:     s.policy.MaxCalls,
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
+			var items []protocol.Item
 			if call == 1 && r.decisions == nil {
-				return []protocol.Item{userText(r.instruction)}, nil
+				items = append(items, userText(r.instruction))
+				taken = r.queued
+			} else {
+				queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease, func(m queuedRow) bool { return m.to(c.id) })
+				if err != nil {
+					return nil, err
+				}
+				taken = queued
 			}
-			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease, func(m queuedRow) bool { return m.to(c.id) })
-			if err != nil {
-				return nil, err
-			}
-			taken = queued
-			items := make([]protocol.Item, 0, len(taken))
 			for _, m := range taken {
 				a.emit(Event{Name: EventMessageStarted, Data: MessageStarted{ID: m.ID, Text: m.Text, Agent: c.id}})
 				items = append(items, userText(m.Text))
@@ -604,7 +602,7 @@ func (a *Answer) run(ctx context.Context, c *child, r runOf) (string, string, er
 	return item.ID, text, nil
 }
 
-func (a *Answer) finish(ctx context.Context, c *child, itemID, text string, err error) []protocol.Item {
+func (a *Answer) finish(ctx context.Context, c *child, itemID, text string, err error, keep bool) []protocol.Item {
 	status := ChildFinished
 	switch {
 	case err != nil && a.children.stopped(c):
@@ -612,18 +610,28 @@ func (a *Answer) finish(ctx context.Context, c *child, itemID, text string, err 
 	case err != nil:
 		status = ChildFailed
 	}
-	if ended := a.service.store.endChild(ctx, c.id, status, itemID); ended != nil {
-		status, err = ChildFailed, errors.Join(err, fmt.Errorf("record the sub-agent's end: %w", ended))
-	}
-	finished := SubagentFinished{Agent: c.id, Status: status}
 	result := subagentResult{SubagentID: c.id, Target: c.target, Name: c.name, Status: status, ItemID: itemID, Content: text}
-	if status == ChildFinished {
-		finished.ItemID = itemID
-	} else {
+	if status != ChildFinished {
 		result.Error = err.Error()
 	}
+	var held string
+	if keep {
+		held = result.encode()
+	}
+	kept, ended := a.service.store.endChild(ctx, c.id, status, itemID, held)
+	if ended != nil {
+		status, err = ChildFailed, errors.Join(err, fmt.Errorf("record the sub-agent's end: %w", ended))
+		result.Status, result.Error = status, err.Error()
+	}
 	raw := result.encode()
-	a.children.end(c, status, raw)
+	if ended == nil && kept != "" {
+		a.kept.add(kept, raw)
+	}
+	finished := SubagentFinished{Agent: c.id, Status: status}
+	if status == ChildFinished {
+		finished.ItemID = itemID
+	}
+	a.children.end(c, status)
 	a.emit(Event{Name: EventSubagentFinished, Data: finished})
 	return []protocol.Item{userText(raw)}
 }
@@ -633,58 +641,83 @@ func (r subagentResult) encode() string {
 	return string(raw)
 }
 
-type heldResult struct {
-	child string
-	item  protocol.Item
+type kept struct {
+	mu   sync.Mutex
+	list []keptResult
 }
 
-func (a *Answer) sweep(ctx context.Context) ([]heldResult, error) {
-	rows, err := a.service.store.held(ctx, a.session)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]heldResult, 0, len(rows))
-	for _, row := range rows {
-		var text string
-		switch {
-		case row.Status == ChildRunning:
-			r := subagentResult{SubagentID: row.ID, Target: row.Target, Status: ChildStopped, Error: cutOff}
-			if row.Name != nil {
-				r.Name = *row.Name
-			}
-			text = r.encode()
-			if err := a.service.store.cutChild(ctx, row.ID, text); err != nil {
-				return nil, err
-			}
-		case row.Result != nil:
-			text = *row.Result
-		default:
-			continue
-		}
-		out = append(out, heldResult{child: row.ID, item: userText(text)})
-	}
-	return out, nil
+type keptResult struct {
+	id   string
+	text string
 }
 
-func (a *Answer) hold(ctx context.Context, ended []protocol.Item) error {
-	for _, item := range ended {
+func (k *kept) add(id, text string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.list = append(k.list, keptResult{id: id, text: text})
+}
+
+func (k *kept) taken(input []protocol.Item) []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var ids []string
+	for _, item := range input {
 		m, ok := item.(protocol.Message)
-		if !ok || len(m.Content) != 1 {
+		if !ok || m.Role != protocol.RoleUser || len(m.Content) != 1 {
 			continue
 		}
 		t, ok := m.Content[0].(protocol.InputText)
 		if !ok {
 			continue
 		}
-		id, ok := a.children.ended(t.Text)
-		if !ok {
-			continue
-		}
-		if err := a.service.store.holdResultOf(ctx, a.session, id, t.Text); err != nil {
-			return err
+		at := slices.IndexFunc(k.list, func(r keptResult) bool { return r.text == t.Text && !slices.Contains(ids, r.id) })
+		if at >= 0 {
+			ids = append(ids, k.list[at].id)
 		}
 	}
-	return nil
+	return ids
+}
+
+func (k *kept) drop(ids []string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.list = slices.DeleteFunc(k.list, func(r keptResult) bool { return slices.Contains(ids, r.id) })
+}
+
+func (a *Answer) sweep(ctx context.Context) ([]protocol.Item, error) {
+	rows, err := a.service.store.held(ctx, a.session)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		out []protocol.Item
+		cut []heldRow
+	)
+	for _, row := range rows {
+		if row.ResultID != nil && row.Result != nil {
+			a.kept.add(*row.ResultID, *row.Result)
+			out = append(out, userText(*row.Result))
+		}
+		if row.Status == ChildRunning && (len(cut) == 0 || cut[len(cut)-1].ID != row.ID) {
+			cut = append(cut, row)
+		}
+	}
+	for _, row := range cut {
+		r := subagentResult{SubagentID: row.ID, Target: row.Target, Status: ChildStopped, Error: cutOff}
+		if row.Name != nil {
+			r.Name = *row.Name
+		}
+		text := r.encode()
+		id, err := a.service.store.cutChild(ctx, row.ID, text)
+		if err != nil {
+			return nil, err
+		}
+		if id != "" {
+			a.kept.add(id, text)
+			out = append(out, userText(text))
+		}
+	}
+	return out, nil
 }
 
 type paused struct {
