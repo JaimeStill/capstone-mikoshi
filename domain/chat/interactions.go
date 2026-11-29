@@ -81,24 +81,24 @@ func unanswered(session []protocol.Item) []protocol.FunctionCall {
 // Resume answers a person's response to the calls the session with the
 // given id, within the context with the given id, holds pending, its own
 // and those of each child session a bound analysis of it still waits on:
-// one [Decision] per pending call. In one transaction that locks the session's
-// row, it reads the pending calls, checks the decisions against them, and
-// takes the session's lease for a holder it mints, until the policy's
-// Lease from now, returning the [Answer] whose [Answer.Run] resumes the
-// stopped answer. Run checks each approved call against [Service.Policy]
-// again, so a deny added since the stop wins, runs it, sends each denied
-// call {"error": "the person denied the call", "note": "..."}, and appends
-// the decided calls' outputs as one turn, in a transaction that records
-// each call's decision, the response's id minted here, the decision time,
-// and the request's id, writes the allow rule of each always approval at
-// the context of the session holding the call, on the tool's permission
-// key and the call's value of it, or on the whole tool when the tool
-// declares no key, and emits one ChatInteractionDecided and the turn's
-// ChatTurnCommitted. A child session's decided calls are recorded the same
-// way in the child's own decided turn, when its parent's waiting call
-// resumes it, with a ChatInteractionDecided about the parent session. It
-// then answers as a message's answer does, stopping again at the next
-// ask.
+// one [Decision] per pending call. In one transaction that locks the
+// session's row, it reads the pending calls, checks the decisions against
+// them, and takes the session's lease for a holder it mints, until the
+// policy's Lease from now, returning the [Answer] whose [Answer.Run]
+// resumes the stopped answer. Run checks each approved call against
+// [Service.Policy] again, so a deny added since the stop wins, runs it,
+// sends each denied call {"error": "the person denied the call", "note":
+// "..."}, and appends the decided calls' outputs as one turn, in a
+// transaction that records each call's decision, the response's id minted
+// here, the decision time, and the request's id, writes the allow rule of
+// each always approval at the context of the session holding the call, on
+// the tool's permission key and the call's value of it, or on the whole
+// tool when the tool declares no key, and emits one
+// ChatInteractionDecided and the turn's ChatTurnCommitted. A child
+// session's decided calls are recorded the same way in the child's own
+// decided turn, when its parent's waiting call resumes it, with a
+// ChatInteractionDecided about the parent session. It then answers as a
+// message's answer does, stopping again at the next ask.
 //
 // A malformed id, a decision other than approve or deny, always on a
 // denial, always on a call that names no value of its tool's permission

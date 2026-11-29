@@ -178,20 +178,21 @@ const answerMediaType = "text/markdown; charset=utf-8"
 // citation marks as written, with media type text/markdown;
 // charset=utf-8, named in.Name, or answer-<seq>.md when it is empty. Its
 // origin is the context, the session, the turn's number, the person's
-// messages the answer answered, the policy's Instructions, the model
-// that served the turn, and the turn's citations, each handle with its
+// messages the answer answered, the policy's Instructions, the model that
+// served the turn, and the turn's citations, each handle with its
 // occurrences, resolved over the session's items through the turn as its
 // turn_committed's were. The messages are those in the session's turns
 // after the last turn before this one that called no tools and holds no
-// decided call's output, through this turn, in order. The served model is the one the turn's append recorded,
-// and, for a turn appended before turns recorded it, the one the agent
-// endpoint serves the policy's Model as now. Saving reads the session
-// without touching it: neither its saved flag nor its last activity
-// changes. A malformed id, a turn number below 1, a turn with no answer
-// text, and an origin the items service refuses are ErrValidation; a
-// session that does not exist, or belongs to another context,
-// ErrSessionNotFound; a turn the session does not hold ErrTurnNotFound;
-// and a context deleted before the item is created ErrContextNotFound.
+// decided call's output, through this turn, in order. The served model is
+// the one the turn's append recorded, and, for a turn appended before
+// turns recorded it, the one the agent endpoint serves the policy's Model
+// as now. Saving reads the session without touching it: neither its saved
+// flag nor its last activity changes. A malformed id, a turn number below
+// 1, a turn with no answer text, and an origin the items service refuses
+// are ErrValidation; a session that does not exist, or belongs to another
+// context, ErrSessionNotFound; a turn the session does not hold
+// ErrTurnNotFound; and a context deleted before the item is created
+// ErrContextNotFound.
 func (s *Service) SaveAnswer(ctx context.Context, contextID, id string, in SaveAnswer) (items.Item, error) {
 	if err := ids(contextID, id); err != nil {
 		return items.Item{}, err

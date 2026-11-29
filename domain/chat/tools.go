@@ -101,17 +101,16 @@ const extractParameters = `{
 // texts in chunk order, at most the policy's ReadTextCap bytes of text;
 // extract, [Service.Extract] over those items, its origin naming the
 // session, which saves an analysis while it runs and outputs the new
-// item's id and its JSON content; and bound_analysis, which takes a target
-// context by id or by path from the root, normalized to its id before the
-// policy check, its permission key, and defaults to ask, and which runs
-// only within an [Answer], its sub-agent in a child session over the
-// target. The first four default to allow, so a call no rule decides runs
-// without approval. Each refuses
-// malformed or missing arguments, an argument the tool does not take,
-// and an item outside the context with an error, which the agent loop
-// sends the model as the call's output; extract also refuses, saving
-// nothing, an item with no chunks and model output that is not a JSON
-// object.
+// item's id and its JSON content; and bound_analysis, which takes a
+// target context by id or by path from the root, normalized to its id
+// before the policy check, its permission key, and defaults to ask, and
+// which runs only within an [Answer], its sub-agent in a child session
+// over the target. The first four default to allow, so a call no rule
+// decides runs without approval. Each refuses malformed or missing
+// arguments, an argument the tool does not take, and an item outside the
+// context with an error, which the agent loop sends the model as the
+// call's output; extract also refuses, saving nothing, an item with no
+// chunks and model output that is not a JSON object.
 //
 // Each search hit and each read chunk in a tool's output carries a handle,
 // h followed by a number, numbered past the highest handle in prior, the

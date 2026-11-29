@@ -95,41 +95,41 @@ type Decision struct {
 // session with its turns and its queued messages, a GET of
 // /{id}/sessions/{session}; and the save and unsave of a session, a PUT
 // and a DELETE of /{id}/sessions/{session}/saved, each answering 204
-// whether or not the session was saved before; and a person's message to a
-// session, a POST of /{id}/sessions/{session}/messages with a
-// [SendMessage] body, answering 200 with the answer's event stream through
-// stream, each [Event] an event of its name with its data as JSON, or,
-// while another answer holds the session, or the session holds calls
-// pending a decision and the message does not interrupt, 202 with the
-// [QueuedMessage] an answer takes, whose id the message_started
+// whether or not the session was saved before; and a person's message to
+// a session, a POST of /{id}/sessions/{session}/messages with a
+// [SendMessage] body, answering 200 with the answer's event stream
+// through stream, each [Event] an event of its name with its data as
+// JSON, or, while another answer holds the session, or the session holds
+// calls pending a decision and the message does not interrupt, 202 with
+// the [QueuedMessage] an answer takes, whose id the message_started
 // announcing it carries; an interrupting message to a session holding
 // calls pending a decision denies them with its text as the note and
-// answers 200 with the stream of the answer to it; a person's
-// response to the session's pending calls, a POST of
+// answers 200 with the stream of the answer to it; a person's response to
+// the session's pending calls, a POST of
 // /{id}/sessions/{session}/decisions with a [Decisions] body, answering
 // 200 with the resumed answer's event stream as the message route does,
 // or 409 when the session holds no pending call or another answer holds
-// its lease; and the saving of a turn's answer as an analysis item, a POST of
-// /{id}/sessions/{session}/analyses with a [SaveAnswer] body, answering
-// 201 with the item and a Location of items, the items route group's path,
-// then the item's id; the read of a context's rules, its own and those it
-// inherits, a GET of /{id}/rules answering 200 with [ContextRules]; the
-// add of a rule, a POST of /{id}/rules with a [CreateRule] body, answering
-// 201 with the [Rule] and a Location of the request's path, then the
-// rule's id; and the removal of a rule, a DELETE of /{id}/rules/{rule},
-// answering 204. When the stream ends because the service is shutting
-// down, the handler writes a last error event, reason shutdown, and
-// returns. logger records the cause of every 5xx the group's error writer
-// sends, and of an answer that ends with an error. Every refusal is a
-// problem response: a malformed id or body, an empty message, a sort or
-// filter, or a cursor the read did not issue, a turn number below 1, a
-// turn with no answer text, a rule naming an unknown tool, an argument
-// its tool does not declare, an effect other than allow, deny, or ask, or
-// an argument with no values, or decisions that do not decide each pending
-// call exactly once, or name a decision other than approve or deny, or
-// always on a denial, a 400, an unknown context, session, turn, or
-// rule, or a session or rule of another context, a 404, and no configured agent or an
-// unreachable database a 503.
+// its lease; and the saving of a turn's answer as an analysis item, a
+// POST of /{id}/sessions/{session}/analyses with a [SaveAnswer] body,
+// answering 201 with the item and a Location of items, the items route
+// group's path, then the item's id; the read of a context's rules, its
+// own and those it inherits, a GET of /{id}/rules answering 200 with
+// [ContextRules]; the add of a rule, a POST of /{id}/rules with a
+// [CreateRule] body, answering 201 with the [Rule] and a Location of the
+// request's path, then the rule's id; and the removal of a rule, a DELETE
+// of /{id}/rules/{rule}, answering 204. When the stream ends because the
+// service is shutting down, the handler writes a last error event, reason
+// shutdown, and returns. logger records the cause of every 5xx the
+// group's error writer sends, and of an answer that ends with an error.
+// Every refusal is a problem response: a malformed id or body, an empty
+// message, a sort or filter, or a cursor the read did not issue, a turn
+// number below 1, a turn with no answer text, a rule naming an unknown
+// tool, an argument its tool does not declare, an effect other than
+// allow, deny, or ask, or an argument with no values, or decisions that
+// do not decide each pending call exactly once, or name a decision other
+// than approve or deny, or always on a denial, a 400, an unknown context,
+// session, turn, or rule, or a session or rule of another context, a 404,
+// and no configured agent or an unreachable database a 503.
 func Routes(service *Service, limits web.Limits, stream web.EventStream, items string, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, items: items, limits: limits, stream: stream, logger: logger}
 	g := web.NewGroup("/contexts")

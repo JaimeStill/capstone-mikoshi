@@ -79,17 +79,18 @@
 // one deleted after it takes the reference with it, by the cascade from
 // the context.
 //
-// Each command that changes an item or a reference emits one event through
-// the recorder the service is built with, in the transaction that makes
-// the change: a create emits [ItemCreated] about the item, with an
+// Each command that changes an item or a reference emits one event
+// through the recorder the service is built with, in the transaction that
+// makes the change: a create emits [ItemCreated] about the item, with an
 // analysis's origin less its prompt text, messages, instruction, and
-// schema, its target and approval included, an analysis create that places its analysis then
-// [ContextItemAdded] about the context, a delete [ItemDeleted] about the
-// item, and a placing or a withdrawing [ContextItemAdded] or
-// [ContextItemRemoved] about the context. A command that is refused,
-// fails, or changes nothing emits none: a completion that returns an
-// existing item, a reference already in place or not in place, and the
-// references a delete removes with its item. The reclaimers emit nothing.
+// schema, its target and approval included, an analysis create that
+// places its analysis then [ContextItemAdded] about the context, a delete
+// [ItemDeleted] about the item, and a placing or a withdrawing
+// [ContextItemAdded] or [ContextItemRemoved] about the context. A command
+// that is refused, fails, or changes nothing emits none: a completion
+// that returns an existing item, a reference already in place or not in
+// place, and the references a delete removes with its item. The
+// reclaimers emit nothing.
 //
 // The package's API:
 //

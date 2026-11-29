@@ -203,11 +203,12 @@ type Loop struct {
 // tool or Normalize returns an error, and the answer goes on; a call whose arguments aren't JSON
 // at all keeps them, in its response's output and in its Turn, as a JSON string, so the session
 // can be sent again. When a model call's calls ask, or a tool suspends its call, its allowed and
-// denied calls still run, and the answer stops once its turn is reported to OnTurn. It returns an error matching ErrPending when
-// items hold a function call with no output, ErrMaxCalls when the model still calls tools after
-// MaxCalls calls, and an error when the policy fails, a call fails, its stream breaks, or its
-// response is failed or incomplete. A cancelled ctx stops the call or the tool running and ends
-// the answer with ctx's error, wrapped; the model call it stopped is reported to no OnTurn.
+// denied calls still run, and the answer stops once its turn is reported to OnTurn. It returns an
+// error matching ErrPending when items hold a function call with no output, ErrMaxCalls when the
+// model still calls tools after MaxCalls calls, and an error when the policy fails, a call fails,
+// its stream breaks, or its response is failed or incomplete. A cancelled ctx stops the call or
+// the tool running and ends the answer with ctx's error, wrapped; the model call it stopped is
+// reported to no OnTurn.
 func (l Loop) Run(ctx context.Context, items []protocol.Item) (Result, error) {
 	tools, specs := l.prepare()
 	if p := pending(items); len(p) > 0 {

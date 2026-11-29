@@ -201,23 +201,23 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // call it renews the lease and takes messages queued to the session, in
 // the order they arrived: ahead of the first call of an answer to
 // messages, every queued message, the message [Service.Begin] queued
-// among them; ahead of any other call, and each call of a resumed
-// answer, only the interrupting ones, so a plain message waits for the
-// answer to settle, while the model call or tool in flight finishes
-// before an interrupting one is taken. It marks the messages it takes
-// with its holder so the session read leaves them out while it holds the
-// lease, and adds them to the call's input after the previous call's
-// tool outputs, announcing each with message_started. It appends each
-// completed model call to the session as one turn, the messages it took in the turn's input, in a
-// transaction that renews the lease, deletes those messages from the
-// queue, and emits the turn's ChatTurnCommitted, so a message is
-// delivered once, whichever replica holds the lease, and a call that does
-// not commit leaves the messages it took queued; a holder that lost the
-// lease ends with lease_lost. It then sends turn_committed with the
-// turn's citations: each handle its answer text cites, as [h3] or [h3,
-// h5], that a tool's output among the session's items returned, in the
-// order the text first cites it, the same citations the turn's event
-// carries.
+// among them; ahead of any other call, and each call of a resumed answer,
+// only the interrupting ones, so a plain message waits for the answer to
+// settle, while the model call or tool in flight finishes before an
+// interrupting one is taken. It marks the messages it takes with its
+// holder so the session read leaves them out while it holds the lease,
+// and adds them to the call's input after the previous call's tool
+// outputs, announcing each with message_started. It appends each
+// completed model call to the session as one turn, the messages it took
+// in the turn's input, in a transaction that renews the lease, deletes
+// those messages from the queue, and emits the turn's ChatTurnCommitted,
+// so a message is delivered once, whichever replica holds the lease, and
+// a call that does not commit leaves the messages it took queued; a
+// holder that lost the lease ends with lease_lost. It then sends
+// turn_committed with the turn's citations: each handle its answer text
+// cites, as [h3] or [h3, h5], that a tool's output among the session's
+// items returned, in the order the text first cites it, the same
+// citations the turn's event carries.
 //
 // When a model call answers with no tool calls, the answer settles: Run
 // renews the lease and reads the queue in one transaction, and when
@@ -247,10 +247,10 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // settles.
 //
 // It returns the answer's error after error, joined with the lease's
-// release's error, if any; after done or interaction_required, nil, or the
-// release's error. When ctx ends, it stops the
-// model call or the tool running, appends no turn for it, releases the
-// lease, sends nothing more, and returns ctx's error, wrapped.
+// release's error, if any; after done or interaction_required, nil, or
+// the release's error. When ctx ends, it stops the model call or the tool
+// running, appends no turn for it, releases the lease, sends nothing
+// more, and returns ctx's error, wrapped.
 func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 	s := a.service
 	prior, err := s.store.items(ctx, a.session)

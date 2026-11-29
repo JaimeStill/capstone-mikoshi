@@ -3,11 +3,11 @@
 -- database's clock, that are not saved and that no live lease holds, the
 -- longest idle first, and by cascade their turns and their child
 -- sessions: the sessions' reclaimer's pass. A child session is never
--- reclaimed of its own; it goes with its parent. The subquery reads ix_chat_session_active_at in
--- activity order and stops at the budget; the outer conditions repeat
--- its own, so a session an answer touched or leased, or a person saved,
--- after the subquery read it is checked again under its row lock and
--- kept.
+-- reclaimed of its own; it goes with its parent. The subquery reads
+-- ix_chat_session_active_at in activity order and stops at the budget;
+-- the outer conditions repeat its own, so a session an answer touched or
+-- leased, or a person saved, after the subquery read it is checked again
+-- under its row lock and kept.
 DELETE FROM chat_session
 WHERE id IN (
     SELECT s.id FROM chat_session s
