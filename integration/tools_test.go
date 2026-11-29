@@ -279,11 +279,6 @@ func TestTools_HistoryReturnsOnlyTheContextsEvents(t *testing.T) {
 	db := integration.Database(t)
 	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
 	stream := integration.Subscribe(t, contexts.ContextCreated.Type(), items.ItemCreated.Type(), items.ContextItemAdded.Type())
-	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
-	events := integration.Recorder(t)
-	tree := contexts.New(d, items.FilterFields(d), events)
-	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
-	s := chat.New(d, tree, its, search.New(d, its, nil, slog.New(slog.DiscardHandler), searchPolicy), events, integration.Broker(t), chatPolicy)
 
 	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
 	child := createContext(t, c, explicit(shelf.ID, "child"))
@@ -294,12 +289,7 @@ func TestTools_HistoryReturnsOnlyTheContextsEvents(t *testing.T) {
 	c.Put(t, referencePath(elsewhere.ID, outside.ID), nil).Expect(t, http.StatusNoContent)
 	stream.AwaitType(t, items.ContextItemAdded.Type(), elsewhere.ID)
 
-	var tool agent.Tool
-	for _, candidate := range s.Tools(shelf.ID, toolSession, nil) {
-		if candidate.Name == "history" {
-			tool = candidate
-		}
-	}
+	tool := historyOf(t, db, shelf.ID)
 	want := []historyEvent{
 		{Type: items.ContextItemAdded.Type(), Subject: shelf.ID},
 		{Type: items.ItemCreated.Type(), Subject: inside.ID},
