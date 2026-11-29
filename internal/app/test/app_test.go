@@ -13,6 +13,7 @@ import (
 	"github.com/standards-lab/go-core/graph"
 
 	"github.com/JaimeStill/capstone-mikoshi/internal/app"
+	"github.com/JaimeStill/capstone-mikoshi/internal/app/apptest"
 	"github.com/JaimeStill/capstone-mikoshi/internal/config/configtest"
 )
 
@@ -38,7 +39,7 @@ func (b *syncBuffer) String() string {
 func TestRun_FailsStartupWithoutDatabaseOrBroker(t *testing.T) {
 	buf, stderr := &syncBuffer{}, &syncBuffer{}
 	a := app.New(configtest.Config(t), buf)
-	fakeStorage(t, a)
+	apptest.FakeStorage(t, a)
 
 	done := make(chan int, 1)
 	go func() { done <- a.Run(context.Background(), stderr) }()

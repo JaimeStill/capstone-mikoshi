@@ -15,6 +15,7 @@ import (
 	"github.com/standards-lab/go-core/lifecycle"
 
 	"github.com/JaimeStill/capstone-mikoshi/internal/app"
+	"github.com/JaimeStill/capstone-mikoshi/internal/app/apptest"
 	"github.com/JaimeStill/capstone-mikoshi/internal/config/configtest"
 )
 
@@ -94,7 +95,7 @@ func TestGraph_EmbeddingJoinsNoReadinessCheck(t *testing.T) {
 	cfg.Embedding.BaseURL = "http://" + net.JoinHostPort("127.0.0.1", "1") + "/v1"
 	cfg.Embedding.Model = "e5"
 	a := app.New(cfg, io.Discard)
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	if !sys.Has(a.Nodes().Embedding) {
 		t.Fatalf("the run set does not build the embedding client\nlayers:\n%s", sys)
 	}
