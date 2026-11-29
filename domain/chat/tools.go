@@ -140,13 +140,13 @@ func (b *binding) reading() []agent.Tool {
 }
 
 func (b *binding) tools() []agent.Tool {
-	return append(append(b.reading(),
+	return append(b.reading(),
 		agent.Tool{Name: extractTool, Description: extractDescription, Parameters: jsontext.Value(extractParameters), Run: b.extract, Default: agent.Allow},
 		agent.Tool{
 			Name: boundTool, Description: boundDescription, Parameters: jsontext.Value(boundParameters),
 			Run: b.analyze, Key: boundKey, Normalize: b.target, Default: agent.Ask,
 		},
-	), b.service.extra...)
+	)
 }
 
 // Handles returns the handles the search and read tools' outputs among a

@@ -63,7 +63,6 @@ type Service struct {
 	events *Recorder
 	policy Options
 	model  servedModel
-	extra  []agent.Tool
 }
 
 type servedModel struct {

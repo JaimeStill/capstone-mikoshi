@@ -1,9 +1,7 @@
-// Package chattest holds the chat package's test helpers that more than
-// one of its test packages uses: the tests beside export_test.go, which
-// reach the AddTool hook, and the tests in domain/chat/test. It builds a
-// chat service over sqlate's scripted driver and an agent endpoint over
-// go-ai's aitest, and scripts the driver's responses to the statements an
-// answer runs.
+// Package chattest holds the test helpers of the chat package's tests in
+// domain/chat/test. It builds a chat service over sqlate's scripted driver
+// and an agent endpoint over go-ai's aitest, and scripts the driver's
+// responses to the statements an answer runs.
 //
 // The package exports:
 //
