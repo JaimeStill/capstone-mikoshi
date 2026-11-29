@@ -31,7 +31,8 @@ The tables are `upload` and `upload_chunk`
 ([`0012_item`](../data/migrations/0012_item.up.sql)), `context_item`
 ([`0013_context_item`](../data/migrations/0013_context_item.up.sql)), and `analysis`
 ([`0019_analysis`](../data/migrations/0019_analysis.up.sql), widened by
-[`0025_analysis_bound`](../data/migrations/0025_analysis_bound.up.sql)).
+[`0025_analysis_bound`](../data/migrations/0025_analysis_bound.up.sql) and
+[`0029_analysis_subagent`](../data/migrations/0029_analysis_subagent.up.sql)).
 [`0018_item_analysis`](../data/migrations/0018_item_analysis.up.sql) widens the item types to
 `analysis`, and its down is refused while analysis items exist. An item names its blob by a
 foreign key that does not cascade, so a blob an item names is never deleted.
@@ -74,7 +75,7 @@ same.
 
 An analysis is an item whose content a caller derived: a chat turn's saved answer
 ([Chat](chat.md#saving-an-answer)), an extraction ([Chat](chat.md#extraction)), or a bound
-analysis, a sub-agent's answer over another context ([Chat](chat.md#bound-analyses)).
+analysis, a sub-agent's answer over another context ([Chat](chat.md#sub-agents)).
 `items.Service.CreateAnalysis` takes the name, the media type, and the origin from its caller. It
 stores the content as a record's is, by the blob protocol at `sha256/<hex>`, and routes it with
 docproc as a file's is. An analysis is idempotent on nothing.
@@ -95,13 +96,17 @@ which a check holds to one of three kinds:
 | `schema` | Absent | The JSON Schema its output follows | Absent |
 | `citations` | The handles the answer cites | One handle per chunk it sent | The handles the answer cites, resolved over the sub-agent's session |
 | `approval` | Absent | Absent | `{"decision_id", "decided_at", "request_id"}`, absent when a rule allowed the call |
+| `subagent_session_id` | Absent | Absent | The child session whose sub-agent answered |
+| `continues` | Absent | Absent | The sub-agent's previous analysis, when a relayed message resumed it; absent on its first answer and when it had saved none |
 
 Each citation is `{"handle", "occurrences"}`, in the shape of the chat's
 [citations](chat.md#citations). An approval names the response that approved the call
 ([Chat](chat.md#the-decisions)), when it was decided, and the request that carried it,
 `request_id` absent when the request had none; it names no approver until requests carry an
-identity. The contexts, session, and cited items are plain values with no foreign key, so the
-analysis outlives its session, its contexts, and the items it cites. The down of
+identity. A sub-agent's answers share its `subagent_session_id`, and each resumed answer's
+`continues` names the one before it ([Chat](chat.md#relay-stop-and-resume)). The contexts,
+sessions, continued analysis, and cited items are plain values with no foreign key, so the
+analysis outlives its sessions, its contexts, and the items it names. The down of
 `0025_analysis_bound` fails while a bound analysis exists.
 
 The create first resolves the context the analysis belongs in, a bound analysis's target and
@@ -206,9 +211,11 @@ reclaimers emit nothing; a reclaimer removing an orphaned blob is not an item co
 
 A created item's data is the item as the read presents it, without `created_at`, its `type`
 `file`, `record`, or `analysis`. Only an analysis's data has `origin`: `{"context_id",
-"target_context_id", "session_id", "turn_seq", "model", "citations", "approval"}`. `turn_seq` is
-absent for an extraction and a bound analysis; `target_context_id` and `approval` are present
-only for a bound analysis, and `approval` only when a person approved it. The origin never carries
+"target_context_id", "session_id", "turn_seq", "model", "citations", "approval",
+"subagent_session_id", "continues"}`. `turn_seq` is absent for an extraction and a bound analysis;
+`target_context_id`, `subagent_session_id`, `continues`, and `approval` are present only for a
+bound analysis, `continues` only for a resumed sub-agent's answer that follows an earlier one,
+and `approval` only when a person approved it. The origin never carries
 the system prompt, the messages, the instruction, or the schema. An analysis create that places
 its analysis emits `mikoshi.context.item.added` after it, in the same transaction. A
 file's event is written by the transaction that creates the item: the first transaction when the

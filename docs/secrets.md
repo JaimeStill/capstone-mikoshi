@@ -55,7 +55,7 @@ MIKOSHI_INTEGRATION_EMBEDDING=http://gb10-2:3000/embedding/v1 mise run integrati
 
 ## The live agent tests
 
-The integration tier's four live agent tests run only when `MIKOSHI_INTEGRATION_AGENT` names a
+The integration tier's five live agent tests run only when `MIKOSHI_INTEGRATION_AGENT` names a
 live OpenAI-compatible endpoint's base URL serving the agent model, and skip otherwise; `mise run
 integration` leaves it unset. Each sends the model name `MIKOSHI_AGENT_MODEL` holds, or `agent`,
 the name of Torii's alias, when that is unset, with `MIKOSHI_AGENT_TOKEN` as the bearer token
@@ -69,7 +69,11 @@ saves an analysis whose JSON its schema holds ([Chat](chat.md#extraction)).
 `TestAgent_LiveEndpointStopsOnStartSubagentAndItsApprovalSavesItInTheTarget` expects a message
 to stop with `interaction_required` on a `start_subagent` call naming its target by path, and an
 approval through the decisions route to resume it to `done` with a markdown analysis placed in
-the target ([Chat](chat.md#bound-analyses)). To run them against Torii's agent alias:
+the target ([Chat](chat.md#sub-agents)).
+`TestAgent_LiveEndpointStartsTwoAllowedSubAgentsThatRunTogetherAndSaveAnAnalysisInEachTarget`
+allows `start_subagent` on two targets and expects a message asking for an analysis of each to
+start a sub-agent on both before either finishes, save an analysis in each target, and end with
+`done`. To run them against Torii's agent alias:
 
 ```sh
 MIKOSHI_INTEGRATION_AGENT=http://gb10-2:3000/agent/v1 mise run integration
