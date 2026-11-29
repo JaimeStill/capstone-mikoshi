@@ -130,14 +130,29 @@ func Start(t testing.TB, opts Options) *Service {
 // MIKOSHI_NATS_URL, owning the configured stream.
 func Launch(t testing.TB, opts Options) *Service {
 	t.Helper()
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
+	s := &Service{addr: addr, client: webtest.NewClient("http://" + addr)}
+	s.Process = processtest.Launch(t, serviceEnvironment(t, opts, addr)...)
+	return s
+}
+
+// Run runs the service once with opts on a reserved loopback port, as
+// [Launch] configures it, waits for it to exit, and returns its stdout,
+// stderr, and exit code apart: the shape of a case whose service is
+// expected to exit on its own.
+func Run(t testing.TB, opts Options) processtest.Result {
+	t.Helper()
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
+	return processtest.Run(t, processtest.Cmd{Env: serviceEnvironment(t, opts, addr)})
+}
+
+func serviceEnvironment(t testing.TB, opts Options, addr string) []string {
+	t.Helper()
 	db := opts.Database
 	if db == nil {
 		db = Database(t)
 	}
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
-	s := &Service{addr: addr, client: webtest.NewClient("http://" + addr)}
-	s.Process = processtest.Launch(t, environment(t, opts, addr, db.DSN, storageEndpoint(t), natsURL(t))...)
-	return s
+	return environment(t, opts, addr, db.DSN, storageEndpoint(t), natsURL(t))
 }
 
 // Ready waits until the service's liveness probe answers, failing the test

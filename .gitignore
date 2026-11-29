@@ -12,6 +12,6 @@ go.work
 go.work.sum
 tmp/
 
-# marathon
+.agent/state/
 .claude/plans/
-.claude/briefs/
+mise.local.toml

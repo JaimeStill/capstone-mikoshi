@@ -1,6 +1,6 @@
 // The lint the check runs: the recommended rules over the code, a description on every ESLint and
-// TypeScript directive, the browser's globals in src/, and node's in the config, the scripts, and
-// the tests, and the layers' imports in src/. test/unit/layers.test.ts runs it over
+// TypeScript directive, the browser's globals in src/, and node's in the config, the scripts, the
+// tests, and the agent area, and the layers' imports in src/. test/unit/layers.test.ts runs it over
 // test/unit/layers-tree.ts.
 // See README.md
 
@@ -66,7 +66,7 @@ const declarations = {
 };
 
 export default defineConfig([
-  globalIgnores(["dist/"]),
+  globalIgnores(["dist/", ".agent/state/"]),
   { files: code, extends: [js.configs.recommended, tseslint.configs.recommended] },
   {
     files: code,
@@ -86,7 +86,7 @@ export default defineConfig([
   },
   { files: code, languageOptions: { globals: globals.browser } },
   {
-    files: ["test/**", "scripts/**", "*.config.js", "*.config.ts"],
+    files: ["test/**", "scripts/**", ".agent/**", "*.config.js", "*.config.ts"],
     languageOptions: { globals: globals.node },
   },
   {

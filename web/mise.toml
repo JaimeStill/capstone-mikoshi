@@ -20,70 +20,13 @@ linux-arm64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/
 macos-x64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/mac-x64/chrome-headless-shell-mac-x64.zip", checksum = "sha256:dc1ac31965cb2ec7794aed8c66127aceea304ae15353cd56fc4b8bde44091548", size = "112314759" }
 macos-arm64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/mac-arm64/chrome-headless-shell-mac-arm64.zip", checksum = "sha256:69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3", size = "105060087" }
 
-[tasks.preflight]
-description = "Fail naming mise run install when a tool the tasks need is missing"
-hide = true
-run = "scripts/preflight.sh"
-
 [tasks.install]
 description = "Install the pins and node_modules from pnpm-lock.yaml, the layers at their tags; reads the network"
 run = ["mise install", "pnpm install --frozen-lockfile"]
 
-[tasks.lint]
-description = "Run the linters: ESLint, Prettier, and shellcheck"
-depends = ["lint:eslint", "lint:format", "lint:shell"]
-
-[tasks."lint:eslint"]
-description = "Lint the code with ESLint"
-depends = ["preflight"]
-run = "pnpm exec eslint ."
-
-[tasks."lint:format"]
-description = "Check the code, JSON, and CSS format with Prettier"
-depends = ["preflight"]
-run = "pnpm exec prettier --check ."
-
-[tasks."lint:shell"]
-description = "Shellcheck the scripts"
-run = "shellcheck scripts/*.sh"
-
-[tasks.types]
-description = "Type-check the app and the tests with tsc"
-depends = ["types:src", "types:test"]
-
-[tasks."types:src"]
-description = "Type-check the app, its Vite config, and its ESLint config with tsc"
-depends = ["preflight"]
-run = "tsc -p ."
-
-[tasks."types:test"]
-description = "Type-check the tests and the scripts, which node runs as TypeScript, with tsc"
-depends = ["preflight"]
-run = "tsc -p tsconfig.test.json"
-
-[tasks."test:unit"]
-description = "Run the unit tier under node --test"
-depends = ["preflight"]
-run = "node --test 'test/unit/*.test.ts'"
-
 [tasks.build]
 description = "Build the app with Vite (vite.config.ts) into dist/"
-depends = ["preflight"]
-run = "pnpm exec vite build"
-
-[tasks.size]
-description = "Print the build's raw, gzip, and brotli totals, a report with no budget"
-depends = ["build"]
-run = "node scripts/size.ts"
-
-[tasks."test:browser"]
-description = "Run the browser tier on the build in the pinned chrome-headless-shell"
-depends = ["preflight browser", "build"]
-run = "BROWSER_EXECUTABLE=$(mise which chrome-headless-shell) node --test 'test/browser/*.test.ts'"
-
-[tasks.check]
-description = "Run every check: lint, types, the unit tier, the build, its size, and the browser tier; reads no network; writes dist/"
-depends = ["lint", "types", "test:unit", "build", "size", "test:browser"]
+run = ["scripts/preflight.sh", "pnpm exec vite build"]
 
 [tasks.currency]
 description = "Report every mise tool, package.json pin, and layer's tag behind its latest, exiting nonzero if any; reads the network"

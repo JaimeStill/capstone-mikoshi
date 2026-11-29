@@ -25,6 +25,9 @@
 //   - [Start] runs the service on a reserved port, against its own
 //     throwaway database unless [Options] shares one, and returns once it
 //     is live; [Launch] returns without waiting, and [Service.Ready] waits.
+//   - [Run] runs the service once to its exit and returns its stdout,
+//     stderr, and exit code apart, for a case whose service exits on its
+//     own.
 //   - [Service] is one running process: [Service.Addr], [Service.URL], and
 //     [Service.Client] reach it, and the embedded processtest.Process
 //     stops it and reads its output and exit code.

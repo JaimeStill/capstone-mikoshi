@@ -29,7 +29,7 @@ ends with `model_error`.
 
 ## The check's lint
 
-`mise run check` runs [`scripts/lint-secrets.sh`](../scripts/lint-secrets.sh), which reads the
+`mise run check` runs [`scripts/check/secrets.sh`](../scripts/check/secrets.sh), which reads the
 file without a key and refuses a secret with no description, an age-provider value that is not
 age ciphertext, a tracked file holding an age secret key, and a `fnox.local.toml` or
 `.fnox.local.toml` that git doesn't ignore or that is tracked. It needs git, jq, and the pinned

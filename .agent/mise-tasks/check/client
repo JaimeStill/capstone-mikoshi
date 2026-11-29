@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's client step, the web client's own build and check in web"
+# Runs scripts/check/client.sh, one step of the check.
+set -euo pipefail
+exec scripts/check/client.sh "$@"

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's lint gate, golangci-lint with the integration suite, in every module, then its sqlint step"
+# Runs the lint gate of scripts/check/go.sh, then scripts/check/sqlint.sh.
+set -euo pipefail
+scripts/check/go.sh lint
+scripts/check/sqlint.sh
