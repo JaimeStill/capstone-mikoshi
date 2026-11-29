@@ -28,6 +28,242 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/internal/outboxtest"
 )
 
+type modelCall struct {
+	ID, Name, Args string
+}
+
+func frame(t *testing.T, delta map[string]any, finish any, usage any) aitest.Frame {
+	t.Helper()
+	c := map[string]any{
+		"id":      "chatcmpl-1",
+		"object":  "chat.completion.chunk",
+		"model":   "served",
+		"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}},
+	}
+	if usage != nil {
+		c["choices"] = []any{}
+		c["usage"] = usage
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return aitest.Frame{Data: string(b)}
+}
+
+func ending(t *testing.T, finish string) []aitest.Frame {
+	return []aitest.Frame{
+		frame(t, map[string]any{}, finish, nil),
+		frame(t, nil, nil, map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}),
+		{Data: "[DONE]"},
+	}
+}
+
+func textReply(t *testing.T, texts ...string) aitest.RawReply {
+	frames := []aitest.Frame{frame(t, map[string]any{"role": "assistant"}, nil, nil)}
+	for _, text := range texts {
+		frames = append(frames, frame(t, map[string]any{"content": text}, nil, nil))
+	}
+	return aitest.RawReply{Frames: append(frames, ending(t, "stop")...)}
+}
+
+func toolReply(t *testing.T, calls ...modelCall) aitest.RawReply {
+	frames := []aitest.Frame{frame(t, map[string]any{"role": "assistant"}, nil, nil)}
+	for i, c := range calls {
+		frames = append(frames, frame(t, map[string]any{"tool_calls": []any{map[string]any{
+			"index": i, "id": c.ID, "type": "function",
+			"function": map[string]any{"name": c.Name, "arguments": c.Args},
+		}}}, nil, nil))
+	}
+	return aitest.RawReply{Frames: append(frames, ending(t, "tool_calls")...)}
+}
+
+type requests struct {
+	mu   sync.Mutex
+	seen [][]aitest.ChatMessage
+}
+
+func (r *requests) Messages() [][]aitest.ChatMessage {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.seen)
+}
+
+func chatRoute(seen *requests, replies ...aitest.Reply) func(context.Context, aitest.ChatRequest) aitest.Reply {
+	return func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
+		seen.mu.Lock()
+		seen.seen = append(seen.seen, req.Messages)
+		seen.mu.Unlock()
+		return replies[min(req.Arrival, len(replies))-1]
+	}
+}
+
+func agentPolicy(t *testing.T, maxCalls int, replies ...aitest.Reply) chat.Options {
+	t.Helper()
+	return recordingPolicy(t, maxCalls, new(requests), replies...)
+}
+
+func recordingPolicy(t *testing.T, maxCalls int, seen *requests, replies ...aitest.Reply) chat.Options {
+	t.Helper()
+	return endpointPolicy(t, maxCalls, aitest.Serve(t, aitest.Routes{ChatCompletions: chatRoute(seen, replies...)}))
+}
+
+func endpointPolicy(t *testing.T, maxCalls int, endpoint *aitest.Endpoint) chat.Options {
+	t.Helper()
+	client, err := ai.New(endpoint.URL(), http.DefaultClient, completions.New(completions.Options{}), ai.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := policy
+	opts.Agent, opts.Model, opts.Instructions, opts.MaxCalls, opts.Lease = client, "agent", "Answer from the context.", maxCalls, 5*time.Minute
+	return opts
+}
+
+func roles(messages []aitest.ChatMessage) []string {
+	var out []string
+	for _, m := range messages {
+		out = append(out, m.Role)
+	}
+	return out
+}
+
+const (
+	ownID    = "0190a5d1-7a2b-7c3d-8e4f-0000000000e1"
+	queuedID = "0190a5d1-7a2b-7c3d-8e4f-0000000000e2"
+	question = "where is the harbor?"
+)
+
+func queuedRows(messages ...chat.QueuedMessage) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"id", "text", "interrupt", "queued_at"}}
+	for _, m := range messages {
+		r.Rows = append(r.Rows, []driver.Value{m.ID, m.Text, m.Interrupt, stamp})
+	}
+	return r
+}
+
+func queued(id, text string) chat.QueuedMessage {
+	return chat.QueuedMessage{ID: id, Text: text, QueuedAt: stamp}
+}
+
+func interrupting(id, text string) chat.QueuedMessage {
+	m := queued(id, text)
+	m.Interrupt = true
+	return m
+}
+
+func begun() []sqltest.Response {
+	return []sqltest.Response{affected(1), affected(1), queuedRows(queued(ownID, question))}
+}
+
+func read(prior ...string) []sqltest.Response {
+	return []sqltest.Response{sessionRows(sessionID), turnRows(prior...)}
+}
+
+func claimed(messages ...chat.QueuedMessage) []sqltest.Response {
+	if len(messages) == 0 {
+		return []sqltest.Response{affected(1), queuedRows()}
+	}
+	return []sqltest.Response{affected(1), queuedRows(messages...), affected(int64(len(messages)))}
+}
+
+func waiting(messages ...chat.QueuedMessage) []sqltest.Response {
+	return []sqltest.Response{affected(1), queuedRows(messages...)}
+}
+
+func released() []sqltest.Response {
+	return []sqltest.Response{affected(1), queuedRows(), affected(1)}
+}
+
+func committed(took ...chat.QueuedMessage) []sqltest.Response {
+	out := []sqltest.Response{affected(1)}
+	if len(took) > 0 {
+		out = append(out, affected(int64(len(took))))
+	}
+	return append(out, sessionRows(sessionID), affected(1), eventWritten())
+}
+
+func stopped(took ...chat.QueuedMessage) []sqltest.Response {
+	out := []sqltest.Response{affected(1)}
+	if len(took) > 0 {
+		out = append(out, affected(int64(len(took))))
+	}
+	return append(out, sessionRows(sessionID), affected(1), affected(1), eventWritten())
+}
+
+func opened(pending ...chat.Interaction) []sqltest.Response {
+	return []sqltest.Response{affected(1), pendingRows(pending...), affected(1)}
+}
+
+func script(parts ...[]sqltest.Response) []sqltest.Response {
+	var out []sqltest.Response
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return out
+}
+
+func beginAnswer(t *testing.T, s *chat.Service) *chat.Answer {
+	t.Helper()
+	a, msg, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: question})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a == nil || msg != nil {
+		t.Fatalf("Begin = %v, %+v, want an answer", a, msg)
+	}
+	return a
+}
+
+func answer(ctx context.Context, a *chat.Answer) ([]chat.Event, error) {
+	var events []chat.Event
+	err := a.Run(ctx, func(e chat.Event) { events = append(events, e) })
+	return events, err
+}
+
+func names(events []chat.Event) []string {
+	var out []string
+	for _, e := range events {
+		out = append(out, e.Name)
+	}
+	return out
+}
+
+func started(t *testing.T, events []chat.Event) []chat.MessageStarted {
+	t.Helper()
+	var out []chat.MessageStarted
+	for _, e := range events {
+		if e.Name == chat.EventMessageStarted {
+			out = append(out, e.Data.(chat.MessageStarted))
+		}
+	}
+	return out
+}
+
+func wantTakenWithTheirTurns(t *testing.T, rec *sqltest.Recorder, want ...[]string) {
+	t.Helper()
+	calls := rec.Calls()
+	var got [][]string
+	for i, c := range calls {
+		if !strings.HasPrefix(c.SQL, "DELETE FROM chat_queued_message") {
+			continue
+		}
+		var ids []string
+		for _, a := range c.Args[1:] {
+			ids = append(ids, a.(string))
+		}
+		got = append(got, ids)
+		if i < 2 || i+2 >= len(calls) || calls[i-2].Op != sqltest.OpBegin || c.Args[0] != sessionID ||
+			!strings.HasPrefix(calls[i-1].SQL, "UPDATE chat_session SET lease_expires_at") ||
+			!strings.HasPrefix(calls[i+1].SQL, "UPDATE chat_session SET active_at") ||
+			!strings.HasPrefix(calls[i+2].SQL, "INSERT INTO chat_turn") {
+			t.Errorf("queue delete at call %d is not the turn's transaction: renew, delete, touch, append", i)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("queue deletes = %v, want each turn's messages deleted with it: %v", got, want)
+	}
+}
+
 const holderArg = 0
 
 var occurrence = search.Occurrence{
@@ -764,241 +1000,5 @@ func TestAnswer_TheTurnEventKeepsTheReportedModelWithoutARoot(t *testing.T) {
 				t.Errorf("model lists = %d, want 1, its answer kept", got)
 			}
 		})
-	}
-}
-
-type modelCall struct {
-	ID, Name, Args string
-}
-
-func frame(t *testing.T, delta map[string]any, finish any, usage any) aitest.Frame {
-	t.Helper()
-	c := map[string]any{
-		"id":      "chatcmpl-1",
-		"object":  "chat.completion.chunk",
-		"model":   "served",
-		"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}},
-	}
-	if usage != nil {
-		c["choices"] = []any{}
-		c["usage"] = usage
-	}
-	b, err := json.Marshal(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return aitest.Frame{Data: string(b)}
-}
-
-func ending(t *testing.T, finish string) []aitest.Frame {
-	return []aitest.Frame{
-		frame(t, map[string]any{}, finish, nil),
-		frame(t, nil, nil, map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}),
-		{Data: "[DONE]"},
-	}
-}
-
-func textReply(t *testing.T, texts ...string) aitest.RawReply {
-	frames := []aitest.Frame{frame(t, map[string]any{"role": "assistant"}, nil, nil)}
-	for _, text := range texts {
-		frames = append(frames, frame(t, map[string]any{"content": text}, nil, nil))
-	}
-	return aitest.RawReply{Frames: append(frames, ending(t, "stop")...)}
-}
-
-func toolReply(t *testing.T, calls ...modelCall) aitest.RawReply {
-	frames := []aitest.Frame{frame(t, map[string]any{"role": "assistant"}, nil, nil)}
-	for i, c := range calls {
-		frames = append(frames, frame(t, map[string]any{"tool_calls": []any{map[string]any{
-			"index": i, "id": c.ID, "type": "function",
-			"function": map[string]any{"name": c.Name, "arguments": c.Args},
-		}}}, nil, nil))
-	}
-	return aitest.RawReply{Frames: append(frames, ending(t, "tool_calls")...)}
-}
-
-type requests struct {
-	mu   sync.Mutex
-	seen [][]aitest.ChatMessage
-}
-
-func (r *requests) Messages() [][]aitest.ChatMessage {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.seen)
-}
-
-func chatRoute(seen *requests, replies ...aitest.Reply) func(context.Context, aitest.ChatRequest) aitest.Reply {
-	return func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
-		seen.mu.Lock()
-		seen.seen = append(seen.seen, req.Messages)
-		seen.mu.Unlock()
-		return replies[min(req.Arrival, len(replies))-1]
-	}
-}
-
-func agentPolicy(t *testing.T, maxCalls int, replies ...aitest.Reply) chat.Options {
-	t.Helper()
-	return recordingPolicy(t, maxCalls, new(requests), replies...)
-}
-
-func recordingPolicy(t *testing.T, maxCalls int, seen *requests, replies ...aitest.Reply) chat.Options {
-	t.Helper()
-	return endpointPolicy(t, maxCalls, aitest.Serve(t, aitest.Routes{ChatCompletions: chatRoute(seen, replies...)}))
-}
-
-func endpointPolicy(t *testing.T, maxCalls int, endpoint *aitest.Endpoint) chat.Options {
-	t.Helper()
-	client, err := ai.New(endpoint.URL(), http.DefaultClient, completions.New(completions.Options{}), ai.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	opts := policy
-	opts.Agent, opts.Model, opts.Instructions, opts.MaxCalls, opts.Lease = client, "agent", "Answer from the context.", maxCalls, 5*time.Minute
-	return opts
-}
-
-func roles(messages []aitest.ChatMessage) []string {
-	var out []string
-	for _, m := range messages {
-		out = append(out, m.Role)
-	}
-	return out
-}
-
-const (
-	ownID    = "0190a5d1-7a2b-7c3d-8e4f-0000000000e1"
-	queuedID = "0190a5d1-7a2b-7c3d-8e4f-0000000000e2"
-	question = "where is the harbor?"
-)
-
-func queuedRows(messages ...chat.QueuedMessage) sqltest.Response {
-	r := sqltest.Response{Columns: []string{"id", "text", "interrupt", "queued_at"}}
-	for _, m := range messages {
-		r.Rows = append(r.Rows, []driver.Value{m.ID, m.Text, m.Interrupt, stamp})
-	}
-	return r
-}
-
-func queued(id, text string) chat.QueuedMessage {
-	return chat.QueuedMessage{ID: id, Text: text, QueuedAt: stamp}
-}
-
-func interrupting(id, text string) chat.QueuedMessage {
-	m := queued(id, text)
-	m.Interrupt = true
-	return m
-}
-
-func begun() []sqltest.Response {
-	return []sqltest.Response{affected(1), affected(1), queuedRows(queued(ownID, question))}
-}
-
-func read(prior ...string) []sqltest.Response {
-	return []sqltest.Response{sessionRows(sessionID), turnRows(prior...)}
-}
-
-func claimed(messages ...chat.QueuedMessage) []sqltest.Response {
-	if len(messages) == 0 {
-		return []sqltest.Response{affected(1), queuedRows()}
-	}
-	return []sqltest.Response{affected(1), queuedRows(messages...), affected(int64(len(messages)))}
-}
-
-func waiting(messages ...chat.QueuedMessage) []sqltest.Response {
-	return []sqltest.Response{affected(1), queuedRows(messages...)}
-}
-
-func released() []sqltest.Response {
-	return []sqltest.Response{affected(1), queuedRows(), affected(1)}
-}
-
-func committed(took ...chat.QueuedMessage) []sqltest.Response {
-	out := []sqltest.Response{affected(1)}
-	if len(took) > 0 {
-		out = append(out, affected(int64(len(took))))
-	}
-	return append(out, sessionRows(sessionID), affected(1), eventWritten())
-}
-
-func stopped(took ...chat.QueuedMessage) []sqltest.Response {
-	out := []sqltest.Response{affected(1)}
-	if len(took) > 0 {
-		out = append(out, affected(int64(len(took))))
-	}
-	return append(out, sessionRows(sessionID), affected(1), affected(1), eventWritten())
-}
-
-func opened(pending ...chat.Interaction) []sqltest.Response {
-	return []sqltest.Response{affected(1), pendingRows(pending...), affected(1)}
-}
-
-func script(parts ...[]sqltest.Response) []sqltest.Response {
-	var out []sqltest.Response
-	for _, p := range parts {
-		out = append(out, p...)
-	}
-	return out
-}
-
-func beginAnswer(t *testing.T, s *chat.Service) *chat.Answer {
-	t.Helper()
-	a, msg, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: question})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a == nil || msg != nil {
-		t.Fatalf("Begin = %v, %+v, want an answer", a, msg)
-	}
-	return a
-}
-
-func answer(ctx context.Context, a *chat.Answer) ([]chat.Event, error) {
-	var events []chat.Event
-	err := a.Run(ctx, func(e chat.Event) { events = append(events, e) })
-	return events, err
-}
-
-func names(events []chat.Event) []string {
-	var out []string
-	for _, e := range events {
-		out = append(out, e.Name)
-	}
-	return out
-}
-
-func started(t *testing.T, events []chat.Event) []chat.MessageStarted {
-	t.Helper()
-	var out []chat.MessageStarted
-	for _, e := range events {
-		if e.Name == chat.EventMessageStarted {
-			out = append(out, e.Data.(chat.MessageStarted))
-		}
-	}
-	return out
-}
-
-func wantTakenWithTheirTurns(t *testing.T, rec *sqltest.Recorder, want ...[]string) {
-	t.Helper()
-	calls := rec.Calls()
-	var got [][]string
-	for i, c := range calls {
-		if !strings.HasPrefix(c.SQL, "DELETE FROM chat_queued_message") {
-			continue
-		}
-		var ids []string
-		for _, a := range c.Args[1:] {
-			ids = append(ids, a.(string))
-		}
-		got = append(got, ids)
-		if i < 2 || i+2 >= len(calls) || calls[i-2].Op != sqltest.OpBegin || c.Args[0] != sessionID ||
-			!strings.HasPrefix(calls[i-1].SQL, "UPDATE chat_session SET lease_expires_at") ||
-			!strings.HasPrefix(calls[i+1].SQL, "UPDATE chat_session SET active_at") ||
-			!strings.HasPrefix(calls[i+2].SQL, "INSERT INTO chat_turn") {
-			t.Errorf("queue delete at call %d is not the turn's transaction: renew, delete, touch, append", i)
-		}
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("queue deletes = %v, want each turn's messages deleted with it: %v", got, want)
 	}
 }

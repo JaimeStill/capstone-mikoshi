@@ -29,6 +29,81 @@ import (
 )
 
 const (
+	contextID = "0190a5d1-7a2b-7c3d-8e4f-0000000000c1"
+	sessionID = "0190a5d1-7a2b-7c3d-8e4f-0000000000a1"
+	itemID    = "0190a5d1-7a2b-7c3d-8e4f-0000000000e1"
+	requestID = "req-0190a5d1"
+)
+
+var stamp = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+
+var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
+
+func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
+	t.Helper()
+	return serviceWith(t, policy, responses...)
+}
+
+func serviceWith(t *testing.T, opts chat.Options, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
+	t.Helper()
+	pool, rec := sqltest.Open(t, responses...)
+	db := data.New(sqlate.Wrap(pool, sqltest.ReturningDialect{}), query.MustCatalog(query.Patterns()))
+	tree := contexts.New(db, items.FilterFields(db), nil)
+	events := recorder(t)
+	scope := items.New(db, nil, tree, events)
+	finder := search.New(db, scope, nil, slog.New(slog.DiscardHandler), search.Options{RRFK: 60, Candidates: 10, DefaultSize: 2, MaxSize: 3})
+	return chat.New(db, tree, scope, finder, events, opts), rec
+}
+
+func recorder(t *testing.T) *chat.Recorder {
+	t.Helper()
+	ob, err := outbox.New(msgpg.Outbox())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outboxtest.Stamped(ob.Sink())
+}
+
+func sameOps(t *testing.T, rec *sqltest.Recorder, want ...sqltest.Op) {
+	t.Helper()
+	if got := rec.Ops(); !slices.Equal(got, want) {
+		t.Errorf("ops = %v, want %v", got, want)
+	}
+}
+
+func callsTo(rec *sqltest.Recorder, prefix string) []sqltest.Call {
+	var out []sqltest.Call
+	for _, c := range rec.Calls() {
+		if strings.HasPrefix(c.SQL, prefix) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func affected(n int64) sqltest.Response { return sqltest.Response{Affected: n} }
+
+func eventWritten() sqltest.Response { return sqltest.Response{Affected: 1} }
+
+var sessionColumns = []string{"id", "context_id", "saved", "created_at", "active_at"}
+
+func sessionRows(ids ...string) sqltest.Response {
+	r := sqltest.Response{Columns: sessionColumns}
+	for _, id := range ids {
+		r.Rows = append(r.Rows, []driver.Value{id, contextID, false, stamp, stamp})
+	}
+	return r
+}
+
+func turnRows(items ...string) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"seq", "items", "created_at"}}
+	for i, raw := range items {
+		r.Rows = append(r.Rows, []driver.Value{int64(i + 1), []byte(raw), stamp})
+	}
+	return r
+}
+
+const (
 	begin    = sqltest.OpBegin
 	q        = sqltest.OpQuery
 	x        = sqltest.OpExec
@@ -453,79 +528,4 @@ func TestService_SaveAnswerRefusals(t *testing.T) {
 			}
 		})
 	}
-}
-
-const (
-	contextID = "0190a5d1-7a2b-7c3d-8e4f-0000000000c1"
-	sessionID = "0190a5d1-7a2b-7c3d-8e4f-0000000000a1"
-	itemID    = "0190a5d1-7a2b-7c3d-8e4f-0000000000e1"
-	requestID = "req-0190a5d1"
-)
-
-var stamp = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-
-var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
-
-func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
-	t.Helper()
-	return serviceWith(t, policy, responses...)
-}
-
-func serviceWith(t *testing.T, opts chat.Options, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
-	t.Helper()
-	pool, rec := sqltest.Open(t, responses...)
-	db := data.New(sqlate.Wrap(pool, sqltest.ReturningDialect{}), query.MustCatalog(query.Patterns()))
-	tree := contexts.New(db, items.FilterFields(db), nil)
-	events := recorder(t)
-	scope := items.New(db, nil, tree, events)
-	finder := search.New(db, scope, nil, slog.New(slog.DiscardHandler), search.Options{RRFK: 60, Candidates: 10, DefaultSize: 2, MaxSize: 3})
-	return chat.New(db, tree, scope, finder, events, opts), rec
-}
-
-func recorder(t *testing.T) *chat.Recorder {
-	t.Helper()
-	ob, err := outbox.New(msgpg.Outbox())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return outboxtest.Stamped(ob.Sink())
-}
-
-func sameOps(t *testing.T, rec *sqltest.Recorder, want ...sqltest.Op) {
-	t.Helper()
-	if got := rec.Ops(); !slices.Equal(got, want) {
-		t.Errorf("ops = %v, want %v", got, want)
-	}
-}
-
-func callsTo(rec *sqltest.Recorder, prefix string) []sqltest.Call {
-	var out []sqltest.Call
-	for _, c := range rec.Calls() {
-		if strings.HasPrefix(c.SQL, prefix) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-func affected(n int64) sqltest.Response { return sqltest.Response{Affected: n} }
-
-func eventWritten() sqltest.Response { return sqltest.Response{Affected: 1} }
-
-var sessionColumns = []string{"id", "context_id", "saved", "created_at", "active_at"}
-
-func sessionRows(ids ...string) sqltest.Response {
-	r := sqltest.Response{Columns: sessionColumns}
-	for _, id := range ids {
-		r.Rows = append(r.Rows, []driver.Value{id, contextID, false, stamp, stamp})
-	}
-	return r
-}
-
-func turnRows(items ...string) sqltest.Response {
-	r := sqltest.Response{Columns: []string{"seq", "items", "created_at"}}
-	for i, raw := range items {
-		r.Rows = append(r.Rows, []driver.Value{int64(i + 1), []byte(raw), stamp})
-	}
-	return r
 }

@@ -18,6 +18,11 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
+const (
+	targetID = "0190a5d1-7a2b-7c3d-8e4f-0000000000c9"
+	childID  = "0190a5d1-7a2b-7c3d-8e4f-0000000000a9"
+)
+
 const findings = "The harbor lies north [h1]."
 
 func boundCall(target string) string {
@@ -511,8 +516,3 @@ func TestAnswer_ATargetThatNamesAnotherContextSinceTheApprovalIsRefused(t *testi
 		t.Errorf("child sessions = %+v, want none", got)
 	}
 }
-
-const (
-	targetID = "0190a5d1-7a2b-7c3d-8e4f-0000000000c9"
-	childID  = "0190a5d1-7a2b-7c3d-8e4f-0000000000a9"
-)

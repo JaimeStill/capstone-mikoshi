@@ -22,6 +22,27 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
+const interactionID = "0190a5d1-7a2b-7c3d-8e4f-0000000000b1"
+
+var asked = chat.Interaction{ID: interactionID, CallID: "c1", Name: "read", Arguments: `{"item_id":"` + itemID + `"}`}
+
+func pendingRows(pending ...chat.Interaction) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"id", "call_id", "name", "arguments", "session_id", "context_id"}}
+	for _, p := range pending {
+		r.Rows = append(r.Rows, []driver.Value{p.ID, p.CallID, p.Name, p.Arguments, sessionID, contextID})
+	}
+	return r
+}
+
+func resumeAnswer(t *testing.T, s *chat.Service, decisions ...chat.Decision) *chat.Answer {
+	t.Helper()
+	a, err := s.Resume(web.WithRequestID(t.Context(), requestID), contextID, sessionID, chat.Decisions{Decisions: decisions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
 func turnJSON(t *testing.T, items ...any) string {
 	t.Helper()
 	b, err := json.Marshal(items)
@@ -507,25 +528,4 @@ func TestAnswer_APlainMessageWhileCallsArePendingIsAnsweredOnceTheResumedAnswerS
 		t.Errorf("model calls = %v, want the resumed call without the plain message", calls)
 	}
 	wantTakenWithTheirTurns(t, rec, []string{queuedID})
-}
-
-const interactionID = "0190a5d1-7a2b-7c3d-8e4f-0000000000b1"
-
-var asked = chat.Interaction{ID: interactionID, CallID: "c1", Name: "read", Arguments: `{"item_id":"` + itemID + `"}`}
-
-func pendingRows(pending ...chat.Interaction) sqltest.Response {
-	r := sqltest.Response{Columns: []string{"id", "call_id", "name", "arguments", "session_id", "context_id"}}
-	for _, p := range pending {
-		r.Rows = append(r.Rows, []driver.Value{p.ID, p.CallID, p.Name, p.Arguments, sessionID, contextID})
-	}
-	return r
-}
-
-func resumeAnswer(t *testing.T, s *chat.Service, decisions ...chat.Decision) *chat.Answer {
-	t.Helper()
-	a, err := s.Resume(web.WithRequestID(t.Context(), requestID), contextID, sessionID, chat.Decisions{Decisions: decisions})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
 }

@@ -20,6 +20,51 @@ import (
 )
 
 const (
+	ruleA = "0190a5d1-7a2b-7c3d-8e4f-0000000000f1"
+	ruleC = "0190a5d1-7a2b-7c3d-8e4f-0000000000f3"
+)
+
+type stepRule struct {
+	Context  string
+	Depth    int64
+	ID       string
+	Tool     string
+	Argument string
+	Values   string
+	Effect   agent.Effect
+}
+
+func pathRows(rules ...stepRule) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"context_id", "depth", "id", "tool", "argument", "argument_values", "effect", "created_at"}}
+	if len(rules) == 0 {
+		rules = []stepRule{{Context: contextID}, {Context: contexts.Root, Depth: 1}}
+	}
+	for _, s := range rules {
+		if s.ID == "" {
+			r.Rows = append(r.Rows, []driver.Value{s.Context, s.Depth, nil, nil, nil, nil, nil, nil})
+			continue
+		}
+		var argument, values driver.Value
+		if s.Argument != "" {
+			argument, values = s.Argument, []byte(s.Values)
+		}
+		r.Rows = append(r.Rows, []driver.Value{s.Context, s.Depth, s.ID, s.Tool, argument, values, string(s.Effect), stamp})
+	}
+	return r
+}
+
+func ruleRows(id, tool, argument, values string, effect agent.Effect) sqltest.Response {
+	var arg, vals driver.Value
+	if argument != "" {
+		arg, vals = argument, []byte(values)
+	}
+	return sqltest.Response{
+		Columns: []string{"id", "context_id", "tool", "argument", "argument_values", "effect", "created_at"},
+		Rows:    [][]driver.Value{{id, contextID, tool, arg, vals, string(effect), stamp}},
+	}
+}
+
+const (
 	parentID = "0190a5d1-7a2b-7c3d-8e4f-0000000000c2"
 	ruleB    = "0190a5d1-7a2b-7c3d-8e4f-0000000000f2"
 )
@@ -346,50 +391,5 @@ func TestRoutes_RuleRefusals(t *testing.T) {
 				t.Errorf("status = %d (body %s), want %d with %q", res.Code, res.Body, c.status, c.detail)
 			}
 		})
-	}
-}
-
-const (
-	ruleA = "0190a5d1-7a2b-7c3d-8e4f-0000000000f1"
-	ruleC = "0190a5d1-7a2b-7c3d-8e4f-0000000000f3"
-)
-
-type stepRule struct {
-	Context  string
-	Depth    int64
-	ID       string
-	Tool     string
-	Argument string
-	Values   string
-	Effect   agent.Effect
-}
-
-func pathRows(rules ...stepRule) sqltest.Response {
-	r := sqltest.Response{Columns: []string{"context_id", "depth", "id", "tool", "argument", "argument_values", "effect", "created_at"}}
-	if len(rules) == 0 {
-		rules = []stepRule{{Context: contextID}, {Context: contexts.Root, Depth: 1}}
-	}
-	for _, s := range rules {
-		if s.ID == "" {
-			r.Rows = append(r.Rows, []driver.Value{s.Context, s.Depth, nil, nil, nil, nil, nil, nil})
-			continue
-		}
-		var argument, values driver.Value
-		if s.Argument != "" {
-			argument, values = s.Argument, []byte(s.Values)
-		}
-		r.Rows = append(r.Rows, []driver.Value{s.Context, s.Depth, s.ID, s.Tool, argument, values, string(s.Effect), stamp})
-	}
-	return r
-}
-
-func ruleRows(id, tool, argument, values string, effect agent.Effect) sqltest.Response {
-	var arg, vals driver.Value
-	if argument != "" {
-		arg, vals = argument, []byte(values)
-	}
-	return sqltest.Response{
-		Columns: []string{"id", "context_id", "tool", "argument", "argument_values", "effect", "created_at"},
-		Rows:    [][]driver.Value{{id, contextID, tool, arg, vals, string(effect), stamp}},
 	}
 }

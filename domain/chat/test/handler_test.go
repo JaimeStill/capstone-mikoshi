@@ -15,6 +15,8 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 )
 
+const sessionsPath = "/contexts/" + contextID + "/sessions"
+
 func serve(h http.Handler, method, path string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
@@ -216,5 +218,3 @@ func TestRoutes_SaveAnswerRefusals(t *testing.T) {
 		})
 	}
 }
-
-const sessionsPath = "/contexts/" + contextID + "/sessions"
