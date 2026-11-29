@@ -15,6 +15,7 @@ const (
 	defaultAgentModel          = "agent"
 	defaultAgentTimeout        = 2 * time.Minute
 	defaultAgentMaxCalls       = 8
+	defaultAgentMaxSubagents   = 4
 	defaultAgentLease          = 5 * time.Minute
 	defaultAgentReadTextCap    = 32 << 10
 	defaultAgentExtractTextCap = 128 << 10
@@ -31,7 +32,7 @@ const defaultAgentSystemPrompt = "You answer questions about the documents in on
 // AgentConfig is the agent the chat answers through: its OpenAI-compatible
 // base URL, the served model, the bearer token, the timeout of one model
 // call, and the default system prompt; the most model calls one answer
-// makes, the lease a session's answer holds, renewed on each model call,
+// makes, the most sub-agents one answer runs at once, the lease a session's answer holds, renewed on each model call,
 // and the most bytes of text the read tool returns, the extract tool sends
 // the model, and a turn's event carries. An empty BaseURL configures no
 // agent: the chat answers no message, and the session routes still serve.
@@ -45,6 +46,7 @@ type AgentConfig struct {
 	Timeout        *libconfig.Duration `json:"timeout"`
 	SystemPrompt   string              `json:"system_prompt"`
 	MaxCalls       *int                `json:"max_calls"`
+	MaxSubagents   *int                `json:"max_subagents"`
 	Lease          *libconfig.Duration `json:"lease"`
 	ReadTextCap    *int                `json:"read_text_cap"`
 	ExtractTextCap *int                `json:"extract_text_cap"`
@@ -61,6 +63,7 @@ type AgentEnv struct {
 	Timeout        string
 	SystemPrompt   string
 	MaxCalls       string
+	MaxSubagents   string
 	Lease          string
 	ReadTextCap    string
 	ExtractTextCap string
@@ -85,17 +88,18 @@ func (c *AgentConfig) Merge(src *AgentConfig) {
 	mergePtr(&c.Timeout, src.Timeout)
 	mergePtr(&c.Lease, src.Lease)
 	mergePtr(&c.MaxCalls, src.MaxCalls)
+	mergePtr(&c.MaxSubagents, src.MaxSubagents)
 	mergePtr(&c.ReadTextCap, src.ReadTextCap)
 	mergePtr(&c.ExtractTextCap, src.ExtractTextCap)
 	mergePtr(&c.EventTextCap, src.EventTextCap)
 }
 
 // Finalize applies the defaults, the model agent, Torii's alias, a 2m
-// timeout, the default system prompt, 8 model calls per answer, a 5m
-// lease, 32 KiB of read text, 128 KiB of extract text, and 64 KiB of
-// event text; reads the block's environment overrides; and validates: a
-// timeout, a lease, a most model calls, and the three text caps
-// positive, the lease at least the timeout, the event text cap at most
+// timeout, the default system prompt, 8 model calls per answer, 4
+// sub-agents at once, a 5m lease, 32 KiB of read text, 128 KiB of extract
+// text, and 64 KiB of event text; reads the block's environment
+// overrides; and validates: a timeout, a lease, a most model calls, a most
+// sub-agents, and the three text caps positive, the lease at least the timeout, the event text cap at most
 // 512 KiB, so a turn's event stays well under 1 MB, and, when BaseURL is
 // set, an absolute http or https URL. An empty prefix composes empty
 // names, which disable the overrides.
@@ -108,6 +112,7 @@ func (c *AgentConfig) Finalize(envPrefix string) error {
 		Timeout:        libconfig.EnvName(envPrefix, "agent_timeout"),
 		SystemPrompt:   libconfig.EnvName(envPrefix, "agent_system_prompt"),
 		MaxCalls:       libconfig.EnvName(envPrefix, "agent_max_calls"),
+		MaxSubagents:   libconfig.EnvName(envPrefix, "agent_max_subagents"),
 		Lease:          libconfig.EnvName(envPrefix, "agent_lease"),
 		ReadTextCap:    libconfig.EnvName(envPrefix, "agent_read_text_cap"),
 		ExtractTextCap: libconfig.EnvName(envPrefix, "agent_extract_text_cap"),
@@ -131,6 +136,9 @@ func (c *AgentConfig) applyDefaults() {
 	}
 	if c.MaxCalls == nil {
 		c.MaxCalls = new(defaultAgentMaxCalls)
+	}
+	if c.MaxSubagents == nil {
+		c.MaxSubagents = new(defaultAgentMaxSubagents)
 	}
 	if c.Lease == nil {
 		c.Lease = new(libconfig.Duration(defaultAgentLease))
@@ -171,6 +179,7 @@ func (c *AgentConfig) applyEnv() error {
 		name string
 	}{
 		{&c.MaxCalls, c.Env.MaxCalls},
+		{&c.MaxSubagents, c.Env.MaxSubagents},
 		{&c.ReadTextCap, c.Env.ReadTextCap},
 		{&c.ExtractTextCap, c.Env.ExtractTextCap},
 		{&c.EventTextCap, c.Env.EventTextCap},
@@ -199,6 +208,7 @@ func (c *AgentConfig) validate() error {
 		value int
 	}{
 		{"max_calls", *c.MaxCalls},
+		{"max_subagents", *c.MaxSubagents},
 		{"read_text_cap", *c.ReadTextCap},
 		{"extract_text_cap", *c.ExtractTextCap},
 		{"event_text_cap", *c.EventTextCap},

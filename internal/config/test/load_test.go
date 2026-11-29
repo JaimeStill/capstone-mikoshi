@@ -271,7 +271,7 @@ func TestLoad_RepositoryConfigSetsAgentAndSessions(t *testing.T) {
 		t.Fatalf("read the repository's config.json: %v", err)
 	}
 	inDir(t, map[string]string{"config.json": string(body)})
-	for _, name := range []string{"BASE_URL", "MODEL", "TOKEN", "TIMEOUT", "SYSTEM_PROMPT", "MAX_CALLS", "LEASE", "READ_TEXT_CAP", "EXTRACT_TEXT_CAP", "EVENT_TEXT_CAP"} {
+	for _, name := range []string{"BASE_URL", "MODEL", "TOKEN", "TIMEOUT", "SYSTEM_PROMPT", "MAX_CALLS", "MAX_SUBAGENTS", "LEASE", "READ_TEXT_CAP", "EXTRACT_TEXT_CAP", "EVENT_TEXT_CAP"} {
 		t.Setenv("MIKOSHI_AGENT_"+name, "")
 	}
 	for _, name := range []string{"INTERVAL", "BUDGET", "AGE"} {
@@ -290,6 +290,9 @@ func TestLoad_RepositoryConfigSetsAgentAndSessions(t *testing.T) {
 		*a.ReadTextCap != 32768 || *a.ExtractTextCap != 131072 || *a.EventTextCap != 65536 {
 		t.Errorf("agent timeout, lease, max_calls, caps = %s, %s, %d, %d, %d, %d, want 2m, 5m, 8, 32768, 131072, 65536",
 			a.Timeout, a.Lease, *a.MaxCalls, *a.ReadTextCap, *a.ExtractTextCap, *a.EventTextCap)
+	}
+	if *a.MaxSubagents != 4 {
+		t.Errorf("agent max_subagents = %d, want 4", *a.MaxSubagents)
 	}
 	if p := cfg.Sweep.Sessions; p.Interval.Duration() != 15*time.Minute || *p.Budget != 100 || p.Age.Duration() != 720*time.Hour {
 		t.Errorf("sweep sessions = {%s %d %s}, want {15m 100 720h}", p.Interval, *p.Budget, p.Age)

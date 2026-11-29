@@ -236,7 +236,7 @@ func TestChat_ExtractionRefusalsSaveNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Agent, opts.Model, opts.MaxCalls, opts.Lease = client, "agent", 2, time.Minute
+	opts.Agent, opts.Model, opts.MaxCalls, opts.MaxSubagents, opts.Lease = client, "agent", 2, 4, time.Minute
 	s := chat.New(f.sql, f.contexts, f.items, f.search, integration.Recorder(t), opts)
 	in := func(ids ...string) chat.Extract {
 		return chat.Extract{ContextID: c.shelf, SessionID: toolSession, Name: "p.json", Instruction: "List the places.", Schema: []byte(placesSchema), ItemIDs: ids}

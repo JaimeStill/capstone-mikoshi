@@ -66,6 +66,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		Model:          cfg.Agent.Model,
 		Instructions:   cfg.Agent.SystemPrompt,
 		MaxCalls:       *cfg.Agent.MaxCalls,
+		MaxSubagents:   *cfg.Agent.MaxSubagents,
 		Lease:          cfg.Agent.Lease.Duration(),
 	}), nil
 }

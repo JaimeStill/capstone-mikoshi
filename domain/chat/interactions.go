@@ -23,7 +23,6 @@ type resumption struct {
 	at          time.Time
 	request     string
 	calls       []decidedCall
-	recorded    []DecidedCall
 	interrupted bool
 	note        string
 }
@@ -249,8 +248,8 @@ func (s *Service) recordAll(ctx context.Context, tx *sqlate.Tx, q *event.Queue, 
 			own = append(own, calls...)
 		}
 	}
-	byID := make(map[string]DecidedCall, len(own)+len(r.recorded))
-	for _, d := range append(own, r.recorded...) {
+	byID := make(map[string]DecidedCall, len(own))
+	for _, d := range own {
 		byID[d.InteractionID] = d
 	}
 	var calls []DecidedCall

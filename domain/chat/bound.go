@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"uuid"
 
 	"github.com/standards-lab/go-ai/protocol"
@@ -19,7 +21,9 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
-const subagentDescription = `Run an analysis over another context of the tree, the target, once a person approves it, unless a rule already allows it: a sub-agent reads the target's items with search, list, and read, follows the instruction, and answers in markdown, citing what it read by handle. The answer is saved at once as an analysis item, text/markdown, under the name given, placed in the target when the target is explicit, and the output is the new item's id and its content. Name the target by its id or by its path of names from the root, such as /projects/harbor; the call shows the person the target's id.`
+const subagentDescription = `Start a sub-agent over another context of the tree, the target, once a person approves it, unless a rule already allows it: the sub-agent reads the target's items with search, list, and read, follows the instruction, and answers in markdown, citing what it read by handle, and its answer is saved as an analysis item, text/markdown, under the name given, placed in the target. The call answers at once with the sub-agent's id and status running, and the sub-agent works while you go on; its result reaches you later as a message from the service holding its id, status, the analysis's id, and its content, or its error. Name the target by its id or by its path of names from the root, such as /projects/harbor; the call shows the person the target's id.`
+
+const subagentPrompt = "You can start a sub-agent over any context of the tree with start_subagent: it reads that context with search, list, and read, follows your instruction, and saves its answer as an analysis there. The tool answers at once with the sub-agent's id, and the sub-agent works while you go on; at most {n} run at once. Each sub-agent's result reaches you later as a message from the service, not the person, holding its id, status, analysis id, and content. When nothing is left for you but to wait for sub-agents, end your turn; their results will wake you. Use relay_to_subagent to send a sub-agent a further message: a running one reads it at its next step, and a finished, stopped, or failed one resumes with its earlier work and saves a new analysis. Use stop_subagent when a sub-agent's work no longer serves the task. A person's message may name a sub-agent; one naming a sub-agent that isn't running reaches you with a note naming it and its state, for you to resume it, start a new one, or answer yourself."
 
 const subagentParameters = `{
   "type": "object",
@@ -38,9 +42,21 @@ type subagentArgs struct {
 	Name        string `json:"name"`
 }
 
-type boundOutput struct {
-	ItemID  string `json:"item_id"`
-	Content string `json:"content"`
+type startOutput struct {
+	SubagentID string      `json:"subagent_id"`
+	Target     string      `json:"target"`
+	Name       string      `json:"name"`
+	Status     ChildStatus `json:"status"`
+}
+
+type subagentResult struct {
+	SubagentID string      `json:"subagent_id"`
+	Target     string      `json:"target"`
+	Name       string      `json:"name"`
+	Status     ChildStatus `json:"status"`
+	ItemID     string      `json:"item_id,omitempty"`
+	Content    string      `json:"content,omitempty"`
+	Error      string      `json:"error,omitempty"`
 }
 
 func decodeSubagent(args jsontext.Value) (subagentArgs, error) {
@@ -92,10 +108,70 @@ func (b *binding) analyze(ctx context.Context, args jsontext.Value) (string, err
 	if b.answer == nil {
 		return "", errors.New("start_subagent: runs only within a session's answer")
 	}
-	return b.answer.analyze(ctx, agent.CallID(ctx), a)
+	return b.answer.start(ctx, agent.CallID(ctx), a)
 }
 
-func (a *Answer) analyze(ctx context.Context, callID string, in subagentArgs) (string, error) {
+func (s *Service) instructions() string {
+	prompt := strings.ReplaceAll(subagentPrompt, "{n}", strconv.Itoa(s.policy.MaxSubagents))
+	if s.policy.Instructions == "" {
+		return prompt
+	}
+	return s.policy.Instructions + "\n\n" + prompt
+}
+
+type children struct {
+	mu   sync.Mutex
+	max  int
+	list []*child
+}
+
+type child struct {
+	id     string
+	callID string
+	target string
+	name   string
+	status ChildStatus
+	ended  bool
+	held   bool
+}
+
+func (cs *children) running() []string {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	var ids []string
+	for _, c := range cs.list {
+		if c.held {
+			ids = append(ids, c.id)
+		}
+	}
+	return ids
+}
+
+func (cs *children) add(c *child) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	c.status, c.held = ChildRunning, true
+	cs.list = append(cs.list, c)
+}
+
+func (cs *children) end(c *child, status ChildStatus) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	c.status, c.ended = status, true
+}
+
+func (cs *children) release(callID string, _ []protocol.Item) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for _, c := range cs.list {
+		if c.callID == callID && c.ended && c.held {
+			c.held = false
+			return
+		}
+	}
+}
+
+func (a *Answer) start(ctx context.Context, callID string, in subagentArgs) (string, error) {
 	s := a.service
 	approval, approved := a.decided.approved(a.session, callID)
 	if approval != nil {
@@ -103,89 +179,84 @@ func (a *Answer) analyze(ctx context.Context, callID string, in subagentArgs) (s
 			return "", fmt.Errorf("start_subagent: the target %q names another context than the one approved; call again to ask anew", in.Target)
 		}
 	}
-	child, err := s.store.child(ctx, a.session, callID, in.Target)
+	if ids := a.children.running(); len(ids) >= a.children.max {
+		return "", fmt.Errorf("start_subagent: at most %d sub-agents run at once, and %d run: %s; end your turn to wait for their results", a.children.max, len(ids), strings.Join(ids, ", "))
+	}
+	session, err := s.store.startChild(ctx, a.session, callID, in.Target, in.Name)
 	if err != nil {
 		return "", fmt.Errorf("start_subagent: start the sub-agent: %w", err)
 	}
-	if child.ContextID != in.Target {
-		return "", fmt.Errorf("start_subagent: the target %q names another context than the sub-agent runs over; call again to ask anew", in.Target)
-	}
-	prior, err := s.store.items(ctx, child.ID)
+	c := &child{id: session.ID, callID: callID, target: in.Target, name: in.Name}
+	a.children.add(c)
+	a.emit(Event{Name: EventSubagentStarted, Data: SubagentStarted{Agent: c.id, CallID: callID, Target: c.target, Name: c.name}})
+	err = agent.Start(ctx, func(ctx context.Context) []protocol.Item {
+		item, text, err := a.run(ctx, c, in, approval)
+		return a.finish(ctx, c, item, text, err)
+	})
 	if err != nil {
-		return "", fmt.Errorf("start_subagent: read the sub-agent's session: %w", err)
+		a.finish(ctx, c, "", "", err)
+		a.children.release(callID, nil)
+		return "", fmt.Errorf("start_subagent: %w", err)
 	}
-	session := slices.Clone(prior)
-	fresh := len(prior) == 0
-	var stopped []Interaction
+	return encode(startOutput{SubagentID: c.id, Target: c.target, Name: c.name, Status: ChildRunning})
+}
+
+func (a *Answer) run(ctx context.Context, c *child, in subagentArgs, approval *items.Approval) (string, string, error) {
+	s := a.service
+	var session []protocol.Item
 	loop := agent.Loop{
 		Client:       s.policy.Agent,
 		Model:        s.policy.Model,
 		Instructions: s.policy.Instructions,
-		Tools:        s.bind(in.Target, child.ID, prior, nil).reading(),
+		Tools:        s.bind(in.Target, c.id, nil, nil).reading(),
 		Policy:       s.Policy(in.Target),
 		MaxCalls:     s.policy.MaxCalls,
-		Before: func(context.Context, int) ([]protocol.Item, error) {
-			if !fresh {
+		Before: func(_ context.Context, call int) ([]protocol.Item, error) {
+			if call != 1 {
 				return nil, nil
 			}
-			fresh = false
 			return []protocol.Item{protocol.Message{
 				Role:    protocol.RoleUser,
 				Content: []protocol.ContentPart{protocol.InputText{Text: in.Instruction}},
 			}}, nil
 		},
+		OnEvent: func(e protocol.Event) {
+			if d, ok := e.(protocol.OutputTextDelta); ok {
+				a.emit(Event{Name: EventTextDelta, Data: TextDelta{Delta: d.Delta, Agent: c.id}})
+			}
+		},
+		OnToolCall: func(fc protocol.FunctionCall) {
+			a.emit(Event{Name: EventToolCall, Data: ToolCall{CallID: fc.CallID, Name: fc.Name, Arguments: fc.Arguments, Agent: c.id}})
+		},
+		OnToolResult: func(fc protocol.FunctionCall, out protocol.FunctionCallOutput) {
+			a.emit(Event{Name: EventToolResult, Data: ToolResult{CallID: fc.CallID, Name: fc.Name, Output: out.Output, Agent: c.id}})
+		},
 		OnTurn: func(ctx context.Context, turn agent.Turn) error {
 			next := append(session, turn.Items()...)
-			pending := interactions(turn)
-			var recorded []DecidedCall
 			hold := func(ctx context.Context, tx *sqlate.Tx, _ *event.Queue) error {
-				if err := s.store.holdIn(ctx, tx, a.session, a.holder, s.policy.Lease); err != nil {
-					return err
-				}
-				if turn.Call != 0 || a.decided == nil {
-					return nil
-				}
-				var err error
-				recorded, err = s.record(ctx, tx, child.ID, a.decided)
-				return err
+				return s.store.holdIn(ctx, tx, a.session, a.holder, s.policy.Lease)
 			}
-			if _, err := s.commit(ctx, child.ID, turn, pending, hold, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
+			citations, err := s.commit(ctx, c.id, turn, interactions(turn), hold, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
 				return next, nil
-			}, false); err != nil {
+			}, false)
+			if err != nil {
 				return err
-			}
-			if a.decided != nil {
-				a.decided.recorded = append(a.decided.recorded, recorded...)
 			}
 			session = next
-			stopped = pending
+			a.emit(Event{Name: EventTurnCommitted, Data: TurnCommitted{Call: turn.Call, Citations: citations, Agent: c.id}})
 			return nil
 		},
 	}
-	var result agent.Result
-	if len(agent.Unanswered(prior)) > 0 {
-		result, err = loop.Resume(ctx, prior, a.decided.decisions(child.ID, nil))
-	} else {
-		result, err = loop.Run(ctx, prior)
-	}
+	result, err := loop.Run(ctx, nil)
 	if err != nil {
-		return "", fmt.Errorf("start_subagent: the sub-agent failed: %w", err)
+		return "", "", fmt.Errorf("the sub-agent failed: %w", err)
 	}
 	if len(result.Pending) > 0 {
-		for _, p := range stopped {
-			p.CallID = childCall(callID, p.CallID)
-			a.waiting = append(a.waiting, p)
-		}
-		return "", agent.ErrSuspend
+		return "", "", fmt.Errorf("the sub-agent stopped at its call of %s, which waits on a person's decision", result.Pending[0].Call.Name)
 	}
 	text := answerText(result.Response.Output)
 	if strings.TrimSpace(text) == "" {
-		return "", errors.New("start_subagent: the sub-agent answered with no text")
-	}
-	if approval == nil {
-		if approval, err = s.store.approval(ctx, a.session, callID); err != nil {
-			return "", fmt.Errorf("start_subagent: read the approval: %w", err)
-		}
+		return "", "", errors.New("the sub-agent answered with no text")
 	}
 	item, err := s.createAnalysis(ctx, items.CreateAnalysis{
 		Name:      in.Name,
@@ -202,7 +273,31 @@ func (a *Answer) analyze(ctx context.Context, callID string, in subagentArgs) (s
 		},
 	}, []byte(text))
 	if err != nil {
-		return "", fmt.Errorf("start_subagent: save the analysis: %w", err)
+		return "", "", fmt.Errorf("save the analysis: %w", err)
 	}
-	return encode(boundOutput{ItemID: item.ID, Content: text})
+	return item.ID, text, nil
+}
+
+func (a *Answer) finish(ctx context.Context, c *child, itemID, text string, err error) []protocol.Item {
+	status := ChildFinished
+	if err != nil {
+		status = ChildFailed
+	}
+	if ended := a.service.store.endChild(ctx, c.id, status, itemID); ended != nil {
+		status, err = ChildFailed, errors.Join(err, fmt.Errorf("record the sub-agent's end: %w", ended))
+	}
+	a.children.end(c, status)
+	finished := SubagentFinished{Agent: c.id, Status: status}
+	result := subagentResult{SubagentID: c.id, Target: c.target, Name: c.name, Status: status, ItemID: itemID, Content: text}
+	if status == ChildFinished {
+		finished.ItemID = itemID
+	} else {
+		result.Error = err.Error()
+	}
+	a.emit(Event{Name: EventSubagentFinished, Data: finished})
+	raw, _ := json.Marshal(result, jsontext.AllowInvalidUTF8(true))
+	return []protocol.Item{protocol.Message{
+		Role:    protocol.RoleUser,
+		Content: []protocol.ContentPart{protocol.InputText{Text: string(raw)}},
+	}}
 }

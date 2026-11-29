@@ -15,7 +15,6 @@ import (
 	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/capstone-mikoshi/data"
-	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
@@ -54,9 +53,9 @@ type store struct {
 	pendingRows query.Rows[pendingCall]
 	decideCall  query.Statement
 	createChild query.Returning[Session]
-	childRows   query.Rows[Session]
+	endRun      query.Statement
+	childRows   query.Rows[Child]
 	callTurn    query.Rows[callTurn]
-	approvals   query.Rows[approvalRow]
 }
 
 type pendingCall struct {
@@ -69,12 +68,6 @@ type pendingCall struct {
 
 type callTurn struct {
 	Seq int `json:"seq"`
-}
-
-type approvalRow struct {
-	DecisionID string    `json:"decision_id"`
-	DecidedAt  time.Time `json:"decided_at"`
-	RequestID  *string   `json:"request_id"`
 }
 
 type storedRule struct {
@@ -172,9 +165,9 @@ func newStore(db *data.Database) *store {
 		pendingRows: stmts.Statement("pending_interactions").Scan(query.Scanner[pendingCall]()),
 		decideCall:  stmts.Statement("decide_interaction"),
 		createChild: stmts.Statement("create_child").Returning(scan),
-		childRows:   stmts.Statement("child_session").Scan(scan),
+		endRun:      stmts.Statement("end_child"),
+		childRows:   stmts.Statement("children").Scan(query.Scanner[Child]()),
 		callTurn:    stmts.Statement("call_turn").Scan(query.Scanner[callTurn]()),
-		approvals:   stmts.Statement("approval").Scan(query.Scanner[approvalRow]()),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -245,7 +238,14 @@ func (s *store) transcript(ctx context.Context, contextID, id string) (Transcrip
 		if err != nil {
 			return Transcript{}, err
 		}
-		return Transcript{Session: session, Turns: turns, Queued: queued, Pending: calls(pending)}, nil
+		children, err := s.childRows.All(ctx, tx, query.Args{"parent_session_id": id})
+		if err != nil {
+			return Transcript{}, err
+		}
+		if children == nil {
+			children = []Child{}
+		}
+		return Transcript{Session: session, Turns: turns, Queued: queued, Pending: calls(pending), Children: children}, nil
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
@@ -577,35 +577,30 @@ func (s *store) decideIn(ctx context.Context, tx *sqlate.Tx, id string, r *resum
 	return nil
 }
 
-func (s *store) child(ctx context.Context, parent, callID, contextID string) (Session, error) {
+func (s *store) startChild(ctx context.Context, parent, callID, contextID, name string) (Session, error) {
 	turn, err := s.callTurn.One(ctx, s.db, query.Args{"session_id": parent, "call_id": callID})
 	if err != nil {
 		return Session{}, err
 	}
-	key := query.Args{"parent_session_id": parent, "parent_turn_seq": turn.Seq, "parent_call_id": callID}
-	found, err := s.childRows.One(ctx, s.db, key)
-	if !errors.Is(err, sql.ErrNoRows) {
-		return found, err
+	args := query.Args{
+		"id": uuid.NewV7().String(), "context_id": contextID, "parent_session_id": parent, "parent_turn_seq": turn.Seq,
+		"parent_call_id": callID, "name": name,
 	}
-	args := query.Args{"id": uuid.NewV7().String(), "context_id": contextID, "parent_session_id": parent, "parent_turn_seq": turn.Seq, "parent_call_id": callID}
 	created, _, err := s.createChild.One(ctx, s.db, args)
-	if errors.Is(err, sqlate.ErrForeignKeyViolation) {
+	switch {
+	case errors.Is(err, sqlate.ErrForeignKeyViolation):
 		return Session{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+	case errors.Is(err, sqlate.ErrUniqueViolation):
+		return Session{}, fmt.Errorf("call %s already started its sub-agent", callID)
 	}
 	return created, err
 }
 
-func (s *store) approval(ctx context.Context, session, callID string) (*items.Approval, error) {
-	found, err := s.approvals.One(ctx, s.db, query.Args{"session_id": session, "call_id": callID})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+func (s *store) endChild(ctx context.Context, id string, status ChildStatus, itemID string) error {
+	args := query.Args{"id": id, "status": string(status), "item_id": nil}
+	if itemID != "" {
+		args["item_id"] = itemID
 	}
-	if err != nil {
-		return nil, err
-	}
-	a := &items.Approval{DecisionID: found.DecisionID, DecidedAt: found.DecidedAt}
-	if found.RequestID != nil {
-		a.RequestID = *found.RequestID
-	}
-	return a, nil
+	_, err := s.endRun.Exec(ctx, s.db, args)
+	return err
 }

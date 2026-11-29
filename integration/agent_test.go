@@ -254,24 +254,17 @@ func TestAgent_LiveEndpointStopsOnStartSubagentAndItsApprovalSavesItInTheTarget(
 	if last := resumed[len(resumed)-1]; last.Type != chat.EventDone {
 		t.Fatalf("resumed events = %v, last data = %s, want the answer to end with done", names, last.Data)
 	}
-	var output string
-	for _, e := range resumed {
-		if e.Type == chat.EventToolResult {
-			if r := decodeData[chat.ToolResult](t, e); r.CallID == pending[0].CallID {
-				output = r.Output
-			}
-		}
+	finished := finishedOf(t, resumed)
+	if len(finished) != 1 || finished[0].Status != chat.ChildFinished || finished[0].ItemID == "" {
+		t.Fatalf("resumed events = %v, subagent_finished = %+v, want the sub-agent finished with its analysis", names, finished)
 	}
-	var out boundResult
-	if err := json.Unmarshal([]byte(output), &out); err != nil || out.ItemID == "" || out.Content == "" {
-		t.Fatalf("resumed events = %v, start_subagent output = %q (%v), want the saved analysis's id and content", names, output, err)
-	}
+	itemID := finished[0].ItemID
 
 	row := interactionRow(t, f.db, pending[0].ID)
-	read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+out.ItemID), http.StatusOK)
+	read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+itemID), http.StatusOK)
 	if read.Type != items.TypeAnalysis || read.Name != "lighthouse.md" || read.MediaType != "text/markdown; charset=utf-8" ||
-		read.Size != int64(len(out.Content)) {
-		t.Errorf("read = %+v, want the lighthouse.md analysis, markdown, the tool output's size", read)
+		read.Size == 0 {
+		t.Errorf("read = %+v, want the lighthouse.md analysis, markdown, with content", read)
 	}
 	o := read.Origin
 	if o == nil || o.ContextID != desk || o.TargetContextID != target || o.SessionID != session.ID || o.TurnSeq != nil ||
@@ -281,10 +274,10 @@ func TestAgent_LiveEndpointStopsOnStartSubagentAndItsApprovalSavesItInTheTarget(
 	if a := o.Approval; a == nil || a.DecisionID != row.decisionID || a.RequestID != row.requestID || a.DecidedAt.IsZero() {
 		t.Errorf("approval = %+v, want the decision %s under request %s", o.Approval, row.decisionID, row.requestID)
 	}
-	if got := objectOf(t, integration.Bucket(t, bucket), read.SHA256); string(got) != out.Content {
-		t.Errorf("content = %q, want the tool output's content %q", got, out.Content)
+	if got := objectOf(t, integration.Bucket(t, bucket), read.SHA256); int64(len(got)) != read.Size {
+		t.Errorf("content = %q, want the item's %d bytes", got, read.Size)
 	}
-	if got := countRows(t, f.db, `SELECT count(*) FROM context_item WHERE context_id = $1 AND item_id = $2`, target, out.ItemID); got != 1 {
+	if got := countRows(t, f.db, `SELECT count(*) FROM context_item WHERE context_id = $1 AND item_id = $2`, target, itemID); got != 1 {
 		t.Errorf("references in the target = %d, want the analysis placed there", got)
 	}
 }

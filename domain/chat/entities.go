@@ -35,15 +35,50 @@ type Turn struct {
 
 // Transcript is a session with its turns, oldest first, the messages
 // queued to it that the answer holding its lease has not taken, in the
-// order they arrived, and the calls pending a person's decision that its
+// order they arrived, the calls pending a person's decision that its
 // answer waits on, its own in the order the model made them, then those of
-// each child session a bound analysis waits on, as the read of one
-// session presents it.
+// each child session a bound analysis waits on, and its child sessions,
+// the sub-agents its start_subagent calls started, in the order they
+// started, as the read of one session presents it.
 type Transcript struct {
 	Session
-	Turns   []Turn          `json:"turns"`
-	Queued  []QueuedMessage `json:"queued"`
-	Pending []Interaction   `json:"pending"`
+	Turns    []Turn          `json:"turns"`
+	Queued   []QueuedMessage `json:"queued"`
+	Pending  []Interaction   `json:"pending"`
+	Children []Child         `json:"children"`
+}
+
+// ChildStatus is the state of a child session's run.
+type ChildStatus string
+
+// The states of a child session's run: its sub-agent runs; waits on a
+// person's decision; finished, its answer saved as an analysis; was
+// stopped; or failed.
+const (
+	ChildRunning  ChildStatus = "running"
+	ChildPaused   ChildStatus = "paused"
+	ChildFinished ChildStatus = "finished"
+	ChildStopped  ChildStatus = "stopped"
+	ChildFailed   ChildStatus = "failed"
+)
+
+// Child is one child session as the session read lists it: its id, which
+// start_subagent's output and the stream's agent member carry; the id of
+// the call that started it and the seq of the parent's turn holding the
+// call; its target context; the name of the analysis it saves; its status;
+// the analysis item it saved, null until it finishes; and when it started
+// and ended, ended_at null while it runs or waits. The json tags are the
+// scan contract.
+type Child struct {
+	ID        string      `json:"id"`
+	CallID    string      `json:"call_id"`
+	Turn      int         `json:"turn"`
+	Target    string      `json:"target"`
+	Name      *string     `json:"name"`
+	Status    ChildStatus `json:"status"`
+	ItemID    *string     `json:"item_id"`
+	StartedAt time.Time   `json:"started_at"`
+	EndedAt   *time.Time  `json:"ended_at"`
 }
 
 // Interaction is a tool call the policy asked a person to decide, as the

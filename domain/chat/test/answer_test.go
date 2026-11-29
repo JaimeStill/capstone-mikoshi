@@ -115,7 +115,7 @@ func endpointPolicy(t *testing.T, maxCalls int, endpoint *aitest.Endpoint) chat.
 		t.Fatal(err)
 	}
 	opts := policy
-	opts.Agent, opts.Model, opts.Instructions, opts.MaxCalls, opts.Lease = client, "agent", "Answer from the context.", maxCalls, 5*time.Minute
+	opts.Agent, opts.Model, opts.Instructions, opts.MaxCalls, opts.MaxSubagents, opts.Lease = client, "agent", "Answer from the context.", maxCalls, 2, 5*time.Minute
 	return opts
 }
 
