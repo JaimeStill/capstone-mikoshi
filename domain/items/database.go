@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 	"uuid"
 
 	"github.com/standards-lab/go-core/event"
@@ -123,21 +124,34 @@ func (s *store) find(ctx context.Context, id string) (Item, error) {
 }
 
 type originRow struct {
-	ContextID    string  `json:"context_id"`
-	SessionID    string  `json:"session_id"`
-	TurnSeq      *int    `json:"turn_seq"`
-	Model        string  `json:"model"`
-	SystemPrompt *string `json:"system_prompt"`
-	Messages     []byte  `json:"messages"`
-	Instruction  *string `json:"instruction"`
-	OutputSchema []byte  `json:"output_schema"`
-	Citations    []byte  `json:"citations"`
+	ContextID       string     `json:"context_id"`
+	SessionID       string     `json:"session_id"`
+	TargetContextID *string    `json:"target_context_id"`
+	TurnSeq         *int       `json:"turn_seq"`
+	Model           string     `json:"model"`
+	SystemPrompt    *string    `json:"system_prompt"`
+	Messages        []byte     `json:"messages"`
+	Instruction     *string    `json:"instruction"`
+	OutputSchema    []byte     `json:"output_schema"`
+	Citations       []byte     `json:"citations"`
+	DecisionID      *string    `json:"decision_id"`
+	DecidedAt       *time.Time `json:"decided_at"`
+	RequestID       *string    `json:"request_id"`
 }
 
 func (r originRow) origin() (Origin, error) {
 	o := Origin{
 		ContextID: r.ContextID, SessionID: r.SessionID, TurnSeq: r.TurnSeq, Model: r.Model,
 		SystemPrompt: r.SystemPrompt, Instruction: r.Instruction,
+	}
+	if r.TargetContextID != nil {
+		o.TargetContextID = *r.TargetContextID
+	}
+	if r.DecisionID != nil && r.DecidedAt != nil {
+		o.Approval = &Approval{DecisionID: *r.DecisionID, DecidedAt: *r.DecidedAt}
+		if r.RequestID != nil {
+			o.Approval.RequestID = *r.RequestID
+		}
 	}
 	if r.Messages != nil {
 		if err := json.Unmarshal(r.Messages, &o.Messages); err != nil {
@@ -159,16 +173,29 @@ func originArgs(itemID string, o Origin) (query.Args, error) {
 		return nil, err
 	}
 	args := query.Args{
-		"item_id":       itemID,
-		"context_id":    o.ContextID,
-		"session_id":    o.SessionID,
-		"turn_seq":      nil,
-		"model":         o.Model,
-		"system_prompt": nil,
-		"messages":      nil,
-		"instruction":   nil,
-		"output_schema": nil,
-		"citations":     string(citations),
+		"item_id":           itemID,
+		"context_id":        o.ContextID,
+		"session_id":        o.SessionID,
+		"turn_seq":          nil,
+		"model":             o.Model,
+		"system_prompt":     nil,
+		"messages":          nil,
+		"instruction":       nil,
+		"output_schema":     nil,
+		"citations":         string(citations),
+		"target_context_id": nil,
+		"decision_id":       nil,
+		"decided_at":        nil,
+		"request_id":        nil,
+	}
+	if o.TargetContextID != "" {
+		args["target_context_id"] = o.TargetContextID
+	}
+	if a := o.Approval; a != nil {
+		args["decision_id"], args["decided_at"] = a.DecisionID, a.DecidedAt
+		if a.RequestID != "" {
+			args["request_id"] = a.RequestID
+		}
 	}
 	if o.TurnSeq != nil {
 		args["turn_seq"] = *o.TurnSeq
@@ -305,10 +332,11 @@ func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n new
 	if !n.place {
 		return created, nil
 	}
-	if _, err := s.placeRef.Exec(ctx, tx, query.Args{"context_id": n.origin.ContextID, "item_id": created.ID}); err != nil {
+	home := n.origin.home()
+	if _, err := s.placeRef.Exec(ctx, tx, query.Args{"context_id": home, "item_id": created.ID}); err != nil {
 		return Item{}, err
 	}
-	raiseReference(ctx, q, ContextItemAdded, n.origin.ContextID, created.ID)
+	raiseReference(ctx, q, ContextItemAdded, home, created.ID)
 	return created, nil
 }
 

@@ -53,9 +53,14 @@ func messageRoles(messages []sentMessage) []string {
 
 func queueMessageTo(t *testing.T, c *webtest.Client, path, text string) chat.QueuedMessage {
 	t.Helper()
-	q := webtest.Decode[chat.QueuedMessage](t, c.Post(t, path, chat.SendMessage{Text: text}), http.StatusAccepted)
-	if q.ID == "" || q.Text != text || q.QueuedAt.IsZero() {
-		t.Fatalf("202 body = %+v, want the queued message with its id", q)
+	return queueTo(t, c, path, chat.SendMessage{Text: text})
+}
+
+func queueTo(t *testing.T, c *webtest.Client, path string, message chat.SendMessage) chat.QueuedMessage {
+	t.Helper()
+	q := webtest.Decode[chat.QueuedMessage](t, c.Post(t, path, message), http.StatusAccepted)
+	if q.ID == "" || q.Text != message.Text || q.Interrupt != message.Interrupt || q.QueuedAt.IsZero() {
+		t.Fatalf("202 body = %+v, want the queued message %+v with its id", q, message)
 	}
 	return q
 }
@@ -71,12 +76,12 @@ func startedIDs(t *testing.T, events []sse.Event) []string {
 	return out
 }
 
-func TestChat_AMessageSentDuringAToolCallIsTakenAfterItsOutput(t *testing.T) {
+func TestChat_APlainMessageSentMidAnswerIsTakenOnceTheAnswerSettles(t *testing.T) {
 	gate := new(aitest.Gate)
 	held := toolReply(t, modelCall{"call-1", "nope", `{}`})
 	held.Hold, held.HoldAfter = gate, 1
 	db := integration.Database(t)
-	endpoint := agentEndpoint(t, held, textReply(t, "both answered"))
+	endpoint := agentEndpoint(t, held, textReply(t, "first answered"), textReply(t, "second answered"))
 	s := integration.Start(t, agentOptions(db, endpoint))
 	c := s.Client()
 	ctx := createContext(t, c, explicit(contexts.Root, "mid-answer"))
@@ -100,26 +105,76 @@ func TestChat_AMessageSentDuringAToolCallIsTakenAfterItsOutput(t *testing.T) {
 	}
 	want := []string{
 		chat.EventToolCall, chat.EventToolResult, chat.EventTurnCommitted,
+		chat.EventTextDelta, chat.EventTurnCommitted,
 		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
 	}
 	if got := eventNames(events); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
-	if got := decodeData[chat.MessageStarted](t, events[3]); got.ID != q.ID || got.Text != "second" {
+	if got := decodeData[chat.MessageStarted](t, events[5]); got.ID != q.ID || got.Text != "second" {
 		t.Errorf("message_started = %+v, want the queued message %s", got, q.ID)
 	}
-	second := modelMessages(t, endpoint, 2)
-	if got, want := messageRoles(second), []string{"system", "user", "assistant", "tool", "user"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("second model call's roles = %v, want %v: the queued message after the tool output", got, want)
-	} else if !strings.Contains(string(second[4].Content), "second") {
-		t.Errorf("second model call's last message = %s, want the queued message", second[4].Content)
+	if got, want := messageRoles(modelMessages(t, endpoint, 2)), []string{"system", "user", "assistant", "tool"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("second model call's roles = %v, want %v: the plain message not taken ahead of it", got, want)
+	}
+	third := modelMessages(t, endpoint, 3)
+	if got, want := messageRoles(third), []string{"system", "user", "assistant", "tool", "assistant", "user"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("third model call's roles = %v, want %v: the settled answer, then the queued message", got, want)
+	} else if !strings.Contains(string(third[5].Content), "second") {
+		t.Errorf("third model call's last message = %s, want the queued message", third[5].Content)
 	}
 	read = webtest.Decode[chat.Transcript](t, c.Get(t, sessionsOf(ctx.ID)+"/"+session.ID), http.StatusOK)
-	if len(read.Turns) != 2 || len(read.Turns[1].Items) != 2 || len(read.Queued) != 0 {
-		t.Fatalf("transcript = %+v, want the second turn holding the queued message and its answer, and an empty queue", read)
+	if len(read.Turns) != 3 || len(read.Turns[2].Items) != 2 || len(read.Queued) != 0 {
+		t.Fatalf("transcript = %+v, want the third turn holding the queued message and its answer, and an empty queue", read)
 	}
 	if n := queuedCount(t, db, session.ID); n != 0 || leased(t, db, session.ID) {
 		t.Errorf("after the answer: %d queued, leased %v, want none and released", n, leased(t, db, session.ID))
+	}
+}
+
+func TestChat_AnInterruptingMessageIsTakenAtTheNextModelCallAndPlainOnesAtSettle(t *testing.T) {
+	gate := new(aitest.Gate)
+	held := toolReply(t, modelCall{"call-1", "nope", `{}`})
+	held.Hold, held.HoldAfter = gate, 1
+	db := integration.Database(t)
+	endpoint := agentEndpoint(t, held, textReply(t, "changed course"), textReply(t, "plain answered"))
+	s := integration.Start(t, agentOptions(db, endpoint))
+	c := s.Client()
+	ctx := createContext(t, c, explicit(contexts.Root, "interrupt"))
+	session := createSession(t, c, ctx.ID)
+	path := messagesOf(ctx.ID, session.ID)
+
+	st := openStream(t, t.Context(), s, path, "first")
+	if e := st.next(t); e.Type != chat.EventMessageStarted {
+		t.Fatalf("first event = %s, want message_started", e.Type)
+	}
+	gate.Await(t, 1)
+	plain := queueMessageTo(t, c, path, "plain")
+	urgent := queueTo(t, c, path, chat.SendMessage{Text: "urgent", Interrupt: true})
+	gate.Open()
+	events, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	want := []string{
+		chat.EventToolCall, chat.EventToolResult, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
+	}
+	if got := eventNames(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if got := startedIDs(t, events); !reflect.DeepEqual(got, []string{urgent.ID, plain.ID}) {
+		t.Errorf("message_started ids = %v, want the interrupting message %s at the next call, then the plain one %s at settle", got, urgent.ID, plain.ID)
+	}
+	second := modelMessages(t, endpoint, 2)
+	if got, want := messageRoles(second), []string{"system", "user", "assistant", "tool", "user"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("second model call's roles = %v, want %v: the interrupting message after the tool output", got, want)
+	} else if !strings.Contains(string(second[4].Content), "urgent") {
+		t.Errorf("second model call's last message = %s, want the interrupting message", second[4].Content)
+	}
+	if n := queuedCount(t, db, session.ID); n != 0 || leased(t, db, session.ID) || turnCount(t, db, session.ID) != 3 {
+		t.Errorf("after the answer: %d queued, leased %v, %d turns, want none, released, 3", n, leased(t, db, session.ID), turnCount(t, db, session.ID))
 	}
 }
 

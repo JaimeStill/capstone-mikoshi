@@ -28,7 +28,7 @@ var (
 	ItemDeleted = event.Define[ItemDeletedData]("mikoshi.item.deleted")
 	// ContextItemAdded is the event a placing emits, about the context's
 	// id, when it writes a reference, and an analysis create emits after
-	// ItemCreated when it places the analysis in an explicit context. A
+	// ItemCreated when it places the analysis in an explicit home. A
 	// reference already in place emits nothing.
 	ContextItemAdded = event.Define[ReferenceData]("mikoshi.context.item.added")
 	// ContextItemRemoved is the event a withdrawing emits, about the
@@ -60,15 +60,19 @@ type ItemData struct {
 }
 
 // OriginData is an analysis's origin in ItemCreated's data: its context,
-// its chat session, its turn's number, absent for an extraction, the
-// model that served it, and its citations. The prompt text, messages,
-// instruction, and schema stay with the analysis, in the read by id.
+// a bound analysis's target context, its chat session, its turn's number,
+// absent for an extraction and a bound analysis, the model that served it,
+// its citations, and a bound analysis's approval, absent when a stored
+// rule allowed it. The prompt text, messages, instruction, and schema stay
+// with the analysis, in the read by id.
 type OriginData struct {
-	ContextID string     `json:"context_id"`
-	SessionID string     `json:"session_id"`
-	TurnSeq   *int       `json:"turn_seq,omitempty"`
-	Model     string     `json:"model"`
-	Citations []Citation `json:"citations"`
+	ContextID       string     `json:"context_id"`
+	TargetContextID string     `json:"target_context_id,omitempty"`
+	SessionID       string     `json:"session_id"`
+	TurnSeq         *int       `json:"turn_seq,omitempty"`
+	Model           string     `json:"model"`
+	Citations       []Citation `json:"citations"`
+	Approval        *Approval  `json:"approval,omitempty"`
 }
 
 // ItemDeletedData is the data of ItemDeleted: the deleted item's id.
@@ -90,7 +94,8 @@ func raiseCreated(ctx context.Context, q *event.Queue, i Item) {
 	}
 	if o := i.Origin; o != nil {
 		data.Origin = &OriginData{
-			ContextID: o.ContextID, SessionID: o.SessionID, TurnSeq: o.TurnSeq, Model: o.Model, Citations: o.Citations,
+			ContextID: o.ContextID, TargetContextID: o.TargetContextID, SessionID: o.SessionID,
+			TurnSeq: o.TurnSeq, Model: o.Model, Citations: o.Citations, Approval: o.Approval,
 		}
 	}
 	ItemCreated.Raise(q, i.ID, data, correlation.RaiseOptions(ctx))

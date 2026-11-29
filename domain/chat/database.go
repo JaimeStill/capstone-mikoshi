@@ -15,6 +15,7 @@ import (
 	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/capstone-mikoshi/data"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
@@ -44,6 +45,80 @@ type store struct {
 	waitingRows query.Rows[QueuedMessage]
 	markTaken   query.Statement
 	dequeue     query.Statement
+	addRule     query.Returning[storedRule]
+	ruleRows    query.Rows[storedRule]
+	removeRule  query.Statement
+	pathRows    query.Rows[pathRule]
+	takeDecide  query.Statement
+	addPending  query.Statement
+	pendingRows query.Rows[pendingCall]
+	decideCall  query.Statement
+	createChild query.Returning[Session]
+	childRows   query.Rows[Session]
+	callTurn    query.Rows[callTurn]
+	approvals   query.Rows[approvalRow]
+}
+
+type pendingCall struct {
+	Interaction
+	SessionID    string  `json:"session_id"`
+	ContextID    string  `json:"context_id"`
+	ParentCallID *string `json:"parent_call_id"`
+	call         string
+}
+
+type callTurn struct {
+	Seq int `json:"seq"`
+}
+
+type approvalRow struct {
+	DecisionID string    `json:"decision_id"`
+	DecidedAt  time.Time `json:"decided_at"`
+	RequestID  *string   `json:"request_id"`
+}
+
+type storedRule struct {
+	ID        string     `json:"id"`
+	ContextID string     `json:"context_id"`
+	Tool      string     `json:"tool"`
+	Argument  *string    `json:"argument"`
+	Values    ruleValues `json:"argument_values"`
+	Effect    string     `json:"effect"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+func (r storedRule) rule() Rule {
+	out := Rule{ID: r.ID, ContextID: r.ContextID, Tool: r.Tool, Values: r.Values, Effect: agent.Effect(r.Effect), CreatedAt: r.CreatedAt}
+	if r.Argument != nil {
+		out.Argument = *r.Argument
+	}
+	return out
+}
+
+type pathRule struct {
+	ContextID string     `json:"context_id"`
+	Depth     int        `json:"depth"`
+	ID        *string    `json:"id"`
+	Tool      *string    `json:"tool"`
+	Argument  *string    `json:"argument"`
+	Values    ruleValues `json:"argument_values"`
+	Effect    *string    `json:"effect"`
+	CreatedAt *time.Time `json:"created_at"`
+}
+
+type ruleValues []string
+
+func (v *ruleValues) Scan(src any) error {
+	switch b := src.(type) {
+	case nil:
+		*v = nil
+		return nil
+	case []byte:
+		return json.Unmarshal(b, (*[]string)(v))
+	case string:
+		return json.Unmarshal([]byte(b), (*[]string)(v))
+	}
+	return fmt.Errorf("chat: cannot scan %T into a rule's values", src)
 }
 
 type storedTurn struct {
@@ -88,6 +163,18 @@ func newStore(db *data.Database) *store {
 		waitingRows: stmts.Statement("waiting_messages").Scan(query.Scanner[QueuedMessage]()),
 		markTaken:   stmts.Statement("mark_taken"),
 		dequeue:     stmts.Statement("dequeue"),
+		addRule:     stmts.Statement("add_rule").Returning(query.Scanner[storedRule]()),
+		ruleRows:    stmts.Statement("rule").Scan(query.Scanner[storedRule]()),
+		removeRule:  stmts.Statement("remove_rule"),
+		pathRows:    stmts.Statement("path_rules").Scan(query.Scanner[pathRule]()),
+		takeDecide:  stmts.Statement("take_lease_to_decide"),
+		addPending:  stmts.Statement("add_interaction"),
+		pendingRows: stmts.Statement("pending_interactions").Scan(query.Scanner[pendingCall]()),
+		decideCall:  stmts.Statement("decide_interaction"),
+		createChild: stmts.Statement("create_child").Returning(scan),
+		childRows:   stmts.Statement("child_session").Scan(scan),
+		callTurn:    stmts.Statement("call_turn").Scan(query.Scanner[callTurn]()),
+		approvals:   stmts.Statement("approval").Scan(query.Scanner[approvalRow]()),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -154,7 +241,11 @@ func (s *store) transcript(ctx context.Context, contextID, id string) (Transcrip
 		if queued == nil {
 			queued = []QueuedMessage{}
 		}
-		return Transcript{Session: session, Turns: turns, Queued: queued}, nil
+		pending, err := s.pendingIn(ctx, tx, id)
+		if err != nil {
+			return Transcript{}, err
+		}
+		return Transcript{Session: session, Turns: turns, Queued: queued, Pending: calls(pending)}, nil
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
@@ -210,7 +301,7 @@ func (s *store) answerTurns(ctx context.Context, contextID, id string, seq int) 
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
-func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn, model string) (Session, error) {
+func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn, model *string) (Session, error) {
 	raw, err := json.Marshal(Items(turn.Items()))
 	if err != nil {
 		return Session{}, err
@@ -222,7 +313,11 @@ func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn age
 	if err != nil {
 		return Session{}, err
 	}
-	if _, err := s.appendTurn.Exec(ctx, tx, query.Args{"session_id": id, "items": string(raw), "model": model}); err != nil {
+	args := query.Args{"session_id": id, "items": string(raw), "model": nil}
+	if model != nil {
+		args["model"] = *model
+	}
+	if _, err := s.appendTurn.Exec(ctx, tx, args); err != nil {
 		return Session{}, err
 	}
 	return touched, nil
@@ -236,12 +331,14 @@ func (s *store) chunksOf(ctx context.Context, sha256 string) ([]chunkRow, error)
 	return s.chunks.All(ctx, s.db, query.Args{"sha256": sha256})
 }
 
-func (s *store) send(ctx context.Context, contextID, id, holder, text string, lease time.Duration) (bool, QueuedMessage, error) {
-	type sent struct {
-		took    bool
-		message QueuedMessage
-	}
-	r, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (sent, error) {
+type sent struct {
+	took    bool
+	pending []pendingCall
+	message QueuedMessage
+}
+
+func (s *store) send(ctx context.Context, contextID, id, holder string, in SendMessage, lease time.Duration) (sent, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (sent, error) {
 		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID})
 		if err != nil {
 			return sent{}, err
@@ -249,30 +346,57 @@ func (s *store) send(ctx context.Context, contextID, id, holder, text string, le
 		if n == 0 {
 			return sent{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
 		}
-		took, err := s.takeLease.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease})
+		args := query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease}
+		took, err := s.takeLease.Exec(ctx, tx, args)
 		if err != nil {
 			return sent{}, err
 		}
-		message, _, err := s.queue.One(ctx, tx, query.Args{"id": uuid.NewV7().String(), "session_id": id, "text": text})
+		var pending []pendingCall
+		if took == 0 && in.Interrupt {
+			if pending, err = s.pendingIn(ctx, tx, id); err != nil {
+				return sent{}, err
+			}
+			if len(pending) > 0 {
+				if took, err = s.takeDecide.Exec(ctx, tx, args); err != nil {
+					return sent{}, err
+				}
+			}
+			if took == 0 {
+				pending = nil
+			}
+		}
+		message, _, err := s.queue.One(ctx, tx, query.Args{"id": uuid.NewV7().String(), "session_id": id, "text": in.Text, "interrupt": in.Interrupt})
 		if err != nil {
 			return sent{}, err
 		}
-		return sent{took: took == 1, message: message}, nil
+		return sent{took: took == 1, pending: pending, message: message}, nil
 	}, nil)
-	return r.took, r.message, err
 }
 
-func (s *store) take(ctx context.Context, id, holder string, lease time.Duration) ([]QueuedMessage, error) {
+func (s *store) take(ctx context.Context, id, holder string, lease time.Duration, plain bool) ([]QueuedMessage, error) {
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) ([]QueuedMessage, error) {
 		if err := s.holdIn(ctx, tx, id, holder, lease); err != nil {
 			return nil, err
 		}
 		queued, err := s.queuedRows.All(ctx, tx, query.Args{"session_id": id})
-		if err != nil || len(queued) == 0 {
-			return queued, err
+		if err != nil {
+			return nil, err
 		}
-		_, err = s.markTaken.Exec(ctx, tx, query.Args{"holder": holder, "session_id": id})
-		return queued, err
+		var (
+			taken []QueuedMessage
+			ids   []string
+		)
+		for _, m := range queued {
+			if plain || m.Interrupt {
+				taken = append(taken, m)
+				ids = append(ids, m.ID)
+			}
+		}
+		if len(taken) == 0 {
+			return taken, nil
+		}
+		_, err = s.markTaken.Exec(ctx, tx, query.Args{"holder": holder, "session_id": id, "ids": ids})
+		return taken, err
 	}, nil)
 }
 
@@ -319,4 +443,169 @@ func (s *store) takeIn(ctx context.Context, tx *sqlate.Tx, id, holder string, le
 func (s *store) release(ctx context.Context, id, holder string) error {
 	_, err := s.freeLease.Exec(ctx, s.db, query.Args{"id": id, "holder": holder})
 	return err
+}
+
+func (s *store) insertRuleIn(ctx context.Context, tx *sqlate.Tx, contextID string, in CreateRule) (Rule, error) {
+	args := query.Args{"id": uuid.NewV7().String(), "context_id": contextID, "tool": in.Tool, "argument": nil, "argument_values": nil, "effect": string(in.Effect)}
+	if in.Argument != "" {
+		raw, err := json.Marshal(in.Values)
+		if err != nil {
+			return Rule{}, err
+		}
+		args["argument"], args["argument_values"] = in.Argument, string(raw)
+	}
+	added, _, err := s.addRule.One(ctx, tx, args)
+	if errors.Is(err, sqlate.ErrForeignKeyViolation) {
+		return Rule{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+	}
+	if err != nil {
+		return Rule{}, err
+	}
+	return added.rule(), nil
+}
+
+func (s *store) deleteRuleIn(ctx context.Context, tx *sqlate.Tx, contextID, id string) (Rule, error) {
+	found, err := s.ruleRows.One(ctx, tx, query.Args{"id": id, "context_id": contextID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Rule{}, fmt.Errorf("%w: %s", ErrRuleNotFound, id)
+	}
+	if err != nil {
+		return Rule{}, err
+	}
+	n, err := s.removeRule.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID})
+	if err != nil {
+		return Rule{}, err
+	}
+	if n == 0 {
+		return Rule{}, fmt.Errorf("%w: %s", ErrRuleNotFound, id)
+	}
+	return found.rule(), nil
+}
+
+func (s *store) path(ctx context.Context, contextID string) ([]pathRule, error) {
+	return s.pathRows.All(ctx, s.db, query.Args{"context_id": contextID})
+}
+
+func (s *store) pendingIn(ctx context.Context, tx *sqlate.Tx, id string) ([]pendingCall, error) {
+	pending, err := s.pendingRows.All(ctx, tx, query.Args{"session_id": id})
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range pending {
+		pending[i].call = p.CallID
+		if p.SessionID != id && p.ParentCallID != nil {
+			pending[i].CallID = childCall(*p.ParentCallID, p.CallID)
+		}
+	}
+	return pending, nil
+}
+
+func childCall(parentCallID, callID string) string {
+	return parentCallID + "/" + callID
+}
+
+func calls(pending []pendingCall) []Interaction {
+	out := make([]Interaction, len(pending))
+	for i, p := range pending {
+		out[i] = p.Interaction
+	}
+	return out
+}
+
+func (s *store) addPendingIn(ctx context.Context, tx *sqlate.Tx, id string, pending []Interaction) error {
+	for i, p := range pending {
+		args := query.Args{"id": p.ID, "session_id": id, "position": i, "call_id": p.CallID, "tool": p.Name, "arguments": p.Arguments}
+		if _, err := s.addPending.Exec(ctx, tx, args); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func([]pendingCall) error) error {
+	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
+		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID})
+		if err != nil {
+			return struct{}{}, err
+		}
+		if n == 0 {
+			return struct{}{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		}
+		pending, err := s.pendingIn(ctx, tx, id)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if len(pending) == 0 {
+			return struct{}{}, fmt.Errorf("%w: %s", ErrNothingPending, id)
+		}
+		if err := check(pending); err != nil {
+			return struct{}{}, err
+		}
+		took, err := s.takeDecide.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease})
+		if err != nil {
+			return struct{}{}, err
+		}
+		if took == 0 {
+			return struct{}{}, fmt.Errorf("%w: %s", ErrSessionBusy, id)
+		}
+		return struct{}{}, nil
+	}, nil)
+	return err
+}
+
+func (s *store) decideIn(ctx context.Context, tx *sqlate.Tx, id string, r *resumption, call DecidedCall, note string) error {
+	args := query.Args{
+		"decision": call.Decision, "note": nil, "decision_id": r.id, "decided_at": r.at, "request_id": nil, "rule_id": nil,
+		"id": call.InteractionID, "session_id": id,
+	}
+	if note != "" {
+		args["note"] = note
+	}
+	if r.request != "" {
+		args["request_id"] = r.request
+	}
+	if call.RuleID != "" {
+		args["rule_id"] = call.RuleID
+	}
+	n, err := s.decideCall.Exec(ctx, tx, args)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("chat: interaction %s is no longer pending", call.InteractionID)
+	}
+	return nil
+}
+
+func (s *store) child(ctx context.Context, parent, callID, contextID string) (Session, error) {
+	turn, err := s.callTurn.One(ctx, s.db, query.Args{"session_id": parent, "call_id": callID})
+	if err != nil {
+		return Session{}, err
+	}
+	key := query.Args{"parent_session_id": parent, "parent_turn_seq": turn.Seq, "parent_call_id": callID}
+	found, err := s.childRows.One(ctx, s.db, key)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return found, err
+	}
+	args := query.Args{"id": uuid.NewV7().String(), "context_id": contextID, "parent_session_id": parent, "parent_turn_seq": turn.Seq, "parent_call_id": callID}
+	created, _, err := s.createChild.One(ctx, s.db, args)
+	if errors.Is(err, sqlate.ErrForeignKeyViolation) {
+		return Session{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+	}
+	return created, err
+}
+
+func (s *store) approval(ctx context.Context, session, callID string) (*items.Approval, error) {
+	found, err := s.approvals.One(ctx, s.db, query.Args{"session_id": session, "call_id": callID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a := &items.Approval{DecisionID: found.DecisionID, DecidedAt: found.DecidedAt}
+	if found.RequestID != nil {
+		a.RequestID = *found.RequestID
+	}
+	return a, nil
 }

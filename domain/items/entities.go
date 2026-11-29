@@ -19,7 +19,8 @@ const (
 	// TypeRecord is an item a posted JSON record created.
 	TypeRecord Type = "record"
 	// TypeAnalysis is an item a caller created from content it derived,
-	// a saved chat answer or an extraction, with the origin it came from.
+	// a saved chat answer, an extraction, or a bound analysis, with the
+	// origin it came from.
 	TypeAnalysis Type = "analysis"
 )
 
@@ -49,18 +50,34 @@ type Item struct {
 // carries. A saved answer is the answer of one turn of the session, and
 // keeps the turn's number, the person's messages it answered, and the
 // system prompt; an extraction keeps no turn, and keeps its instruction
-// and the JSON Schema its output follows. The context, session, and cited
-// items are plain values: deleting any of them leaves the origin whole.
+// and the JSON Schema its output follows; a bound analysis, a sub-agent's
+// answer over another context, keeps no turn or schema, and keeps the
+// target context it ran over, its instruction, the system prompt, and the
+// approval that let it run, absent when a stored rule allowed it. The
+// contexts, session, and cited items are plain values: deleting any of
+// them leaves the origin whole.
 type Origin struct {
-	ContextID    string          `json:"context_id"`
-	SessionID    string          `json:"session_id"`
-	TurnSeq      *int            `json:"turn_seq,omitempty"`
-	Model        string          `json:"model"`
-	SystemPrompt *string         `json:"system_prompt,omitempty"`
-	Messages     []string        `json:"messages,omitempty"`
-	Instruction  *string         `json:"instruction,omitempty"`
-	Schema       json.RawMessage `json:"schema,omitempty"`
-	Citations    []Citation      `json:"citations"`
+	ContextID       string          `json:"context_id"`
+	SessionID       string          `json:"session_id"`
+	TargetContextID string          `json:"target_context_id,omitempty"`
+	TurnSeq         *int            `json:"turn_seq,omitempty"`
+	Model           string          `json:"model"`
+	SystemPrompt    *string         `json:"system_prompt,omitempty"`
+	Messages        []string        `json:"messages,omitempty"`
+	Instruction     *string         `json:"instruction,omitempty"`
+	Schema          json.RawMessage `json:"schema,omitempty"`
+	Citations       []Citation      `json:"citations"`
+	Approval        *Approval       `json:"approval,omitempty"`
+}
+
+// Approval is the facts of the person's approval that let a bound analysis
+// run: the id of the response that decided it, when it was decided, and
+// the id of the request that carried it, absent when the request had
+// none. An approval names no approver until requests carry an identity.
+type Approval struct {
+	DecisionID string    `json:"decision_id"`
+	DecidedAt  time.Time `json:"decided_at"`
+	RequestID  string    `json:"request_id,omitempty"`
 }
 
 // Citation is one handle an analysis's content cites, in the chat
@@ -126,7 +143,11 @@ func (c CreateRecord) Validate() error {
 // Origin, where the content came from. A saved answer's origin names its
 // turn, at least one message, and the system prompt, and no instruction
 // or schema; an extraction's names no turn, message, or system prompt,
-// and names its instruction and schema.
+// and names its instruction and schema; a bound analysis's names its
+// target, its instruction, and the system prompt, no turn, message, or
+// schema, and its approval when one let it run. Only a bound analysis
+// names a target or an approval. A bound analysis is placed in its
+// target, the others in their context.
 type CreateAnalysis struct {
 	Name      string
 	MediaType string
@@ -134,11 +155,15 @@ type CreateAnalysis struct {
 }
 
 // Validate rejects an empty name or media type, a context or session id
-// that is not a UUID, an empty model, and an origin that is neither a
-// saved answer's nor an extraction's: a turn number below 1, a saved
-// answer without messages or a system prompt, or with an instruction or
-// schema, and an extraction with messages or a system prompt, without an
-// instruction, or whose schema is not a JSON object.
+// that is not a UUID, an empty model, and an origin that is not a saved
+// answer's, an extraction's, or a bound analysis's: a turn number below 1,
+// a saved answer without messages or a system prompt, or with an
+// instruction or schema; an extraction with messages or a system prompt,
+// without an instruction, or whose schema is not a JSON object; a bound
+// analysis whose target is not a UUID, with a turn, messages, or a schema,
+// without an instruction or a system prompt, or whose approval's decision
+// id is not a UUID or whose decision time is zero; and an approval on any
+// other origin.
 func (c CreateAnalysis) Validate() error {
 	var errs []error
 	if c.Name == "" {
@@ -156,6 +181,12 @@ func (c CreateAnalysis) Validate() error {
 	}
 	if o.Model == "" {
 		errs = append(errs, fmt.Errorf("%w: model must not be empty", ErrValidation))
+	}
+	if o.TargetContextID != "" {
+		return errors.Join(append(errs, o.validateBound()...)...)
+	}
+	if o.Approval != nil {
+		errs = append(errs, fmt.Errorf("%w: only a bound analysis's origin names an approval", ErrValidation))
 	}
 	if o.TurnSeq != nil {
 		if *o.TurnSeq < 1 {
@@ -180,6 +211,35 @@ func (c CreateAnalysis) Validate() error {
 		errs = append(errs, fmt.Errorf("%w: an extraction's schema must be a JSON object", ErrValidation))
 	}
 	return errors.Join(errs...)
+}
+
+func (o Origin) validateBound() []error {
+	var errs []error
+	if _, err := uuid.Parse(o.TargetContextID); err != nil {
+		errs = append(errs, fmt.Errorf("%w: target context id must be a UUID", ErrValidation))
+	}
+	if o.TurnSeq != nil || o.Messages != nil || o.Schema != nil {
+		errs = append(errs, fmt.Errorf("%w: a bound analysis's origin names no turn, messages, or schema", ErrValidation))
+	}
+	if o.Instruction == nil || *o.Instruction == "" || o.SystemPrompt == nil {
+		errs = append(errs, fmt.Errorf("%w: a bound analysis's origin names its instruction and system prompt", ErrValidation))
+	}
+	if a := o.Approval; a != nil {
+		if _, err := uuid.Parse(a.DecisionID); err != nil {
+			errs = append(errs, fmt.Errorf("%w: an approval's decision id must be a UUID", ErrValidation))
+		}
+		if a.DecidedAt.IsZero() {
+			errs = append(errs, fmt.Errorf("%w: an approval names its decision time", ErrValidation))
+		}
+	}
+	return errs
+}
+
+func (o Origin) home() string {
+	if o.TargetContextID != "" {
+		return o.TargetContextID
+	}
+	return o.ContextID
 }
 
 const recordMediaType = "application/json"

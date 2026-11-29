@@ -110,7 +110,12 @@ type stream struct {
 
 func openStream(t *testing.T, ctx context.Context, s *integration.Service, path, text string) stream {
 	t.Helper()
-	body, err := json.Marshal(chat.SendMessage{Text: text})
+	return openMessage(t, ctx, s, path, chat.SendMessage{Text: text})
+}
+
+func openMessage(t *testing.T, ctx context.Context, s *integration.Service, path string, message chat.SendMessage) stream {
+	t.Helper()
+	body, err := json.Marshal(message)
 	if err != nil {
 		t.Fatal(err)
 	}

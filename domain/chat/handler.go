@@ -13,11 +13,15 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
+
+	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
 const (
 	maxMessageBody = 1 << 16
 	maxSaveBody    = 1 << 12
+	maxRuleBody    = 1 << 14
+	maxDecideBody  = 1 << 16
 	finalWrite     = 5 * time.Second
 )
 
@@ -29,10 +33,14 @@ type handler struct {
 	logger  *slog.Logger
 }
 
-// SendMessage is the message route's input: the text of the person's
-// message.
+// SendMessage is the message route's input: Text, the person's message;
+// and Interrupt, which has the running answer take the message ahead of
+// its next model call rather than once it settles, or, while the session
+// holds calls pending a decision, denies them with the message's text as
+// the note and answers the message.
 type SendMessage struct {
-	Text string `json:"text"`
+	Text      string `json:"text"`
+	Interrupt bool   `json:"interrupt"`
 }
 
 // SaveAnswer is the save route's input: Seq, the number of the session's
@@ -41,6 +49,41 @@ type SendMessage struct {
 type SaveAnswer struct {
 	Seq  int    `json:"seq"`
 	Name string `json:"name"`
+}
+
+// CreateRule is the rules route's input: Tool, the tool the rule applies
+// to; Argument, an argument the tool declares, which the rule matches by
+// its Values, or empty for a rule on every call of the tool; and Effect,
+// allow, deny, or ask.
+type CreateRule struct {
+	Tool     string       `json:"tool"`
+	Argument string       `json:"argument"`
+	Values   []string     `json:"values"`
+	Effect   agent.Effect `json:"effect"`
+}
+
+// The decisions a person makes on a pending call.
+const (
+	DecisionApprove = "approve"
+	DecisionDeny    = "deny"
+)
+
+// Decisions is the decisions route's input: one [Decision] for each call
+// the session holds pending.
+type Decisions struct {
+	Decisions []Decision `json:"decisions"`
+}
+
+// Decision is a person's decision on one pending call: CallID, the call's
+// id; Decision, approve or deny; Note, sent to the model with a denial;
+// and Always, on an approval, which also allows the tool's later calls
+// with the same value of its permission key, or every call of a tool that
+// declares none, in the session's context's subtree.
+type Decision struct {
+	CallID   string `json:"call_id"`
+	Decision string `json:"decision"`
+	Note     string `json:"note"`
+	Always   bool   `json:"always"`
 }
 
 // Routes builds the layer's route group, /contexts, which the composition
@@ -52,24 +95,41 @@ type SaveAnswer struct {
 // session with its turns and its queued messages, a GET of
 // /{id}/sessions/{session}; and the save and unsave of a session, a PUT
 // and a DELETE of /{id}/sessions/{session}/saved, each answering 204
-// whether or not the session was saved before; and a person's message to a
-// session, a POST of /{id}/sessions/{session}/messages with a
-// [SendMessage] body, answering 200 with the answer's event stream through
-// stream, each [Event] an event of its name with its data as JSON, or,
-// while another answer holds the session, 202 with the [QueuedMessage]
-// that answer takes, whose id the message_started announcing it carries;
-// and the saving of a turn's answer as an analysis item, a POST of
-// /{id}/sessions/{session}/analyses with a [SaveAnswer] body, answering
-// 201 with the item and a Location of items, the items route group's path,
-// then the item's id. When the stream ends because the service is shutting
-// down, the handler writes a last error event, reason shutdown, and
-// returns. logger records the cause of every 5xx the group's error writer
-// sends, and of an answer that ends with an error. Every refusal is a
-// problem response: a malformed id or body, an empty message, a sort or
-// filter, or a cursor the read did not issue, a turn number below 1, or a
-// turn with no answer text a 400, an unknown context, session, or turn, or
-// a session of another context, a 404, and no configured agent or an
-// unreachable database a 503.
+// whether or not the session was saved before; and a person's message to
+// a session, a POST of /{id}/sessions/{session}/messages with a
+// [SendMessage] body, answering 200 with the answer's event stream
+// through stream, each [Event] an event of its name with its data as
+// JSON, or, while another answer holds the session, or the session holds
+// calls pending a decision and the message does not interrupt, 202 with
+// the [QueuedMessage] an answer takes, whose id the message_started
+// announcing it carries; an interrupting message to a session holding
+// calls pending a decision denies them with its text as the note and
+// answers 200 with the stream of the answer to it; a person's response to
+// the session's pending calls, a POST of
+// /{id}/sessions/{session}/decisions with a [Decisions] body, answering
+// 200 with the resumed answer's event stream as the message route does,
+// or 409 when the session holds no pending call or another answer holds
+// its lease; and the saving of a turn's answer as an analysis item, a
+// POST of /{id}/sessions/{session}/analyses with a [SaveAnswer] body,
+// answering 201 with the item and a Location of items, the items route
+// group's path, then the item's id; the read of a context's rules, its
+// own and those it inherits, a GET of /{id}/rules answering 200 with
+// [ContextRules]; the add of a rule, a POST of /{id}/rules with a
+// [CreateRule] body, answering 201 with the [Rule] and a Location of the
+// request's path, then the rule's id; and the removal of a rule, a DELETE
+// of /{id}/rules/{rule}, answering 204. When the stream ends because the
+// service is shutting down, the handler writes a last error event, reason
+// shutdown, and returns. logger records the cause of every 5xx the
+// group's error writer sends, and of an answer that ends with an error.
+// Every refusal is a problem response: a malformed id or body, an empty
+// message, a sort or filter, or a cursor the read did not issue, a turn
+// number below 1, a turn with no answer text, a rule naming an unknown
+// tool, an argument its tool does not declare, an effect other than
+// allow, deny, or ask, or an argument with no values, or decisions that
+// do not decide each pending call exactly once, or name a decision other
+// than approve or deny, or always on a denial, a 400, an unknown context,
+// session, turn, or rule, or a session or rule of another context, a 404,
+// and no configured agent or an unreachable database a 503.
 func Routes(service *Service, limits web.Limits, stream web.EventStream, items string, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, items: items, limits: limits, stream: stream, logger: logger}
 	g := web.NewGroup("/contexts")
@@ -80,7 +140,11 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 	g.HandleErr("PUT", "/{id}/sessions/{session}/saved", h.save)
 	g.HandleErr("DELETE", "/{id}/sessions/{session}/saved", h.unsave)
 	g.HandleErr("POST", "/{id}/sessions/{session}/messages", h.message)
+	g.HandleErr("POST", "/{id}/sessions/{session}/decisions", h.decide)
 	g.HandleErr("POST", "/{id}/sessions/{session}/analyses", h.saveAnswer)
+	g.HandleErr("GET", "/{id}/rules", h.rules)
+	g.HandleErr("POST", "/{id}/rules", h.addRule)
+	g.HandleErr("DELETE", "/{id}/rules/{rule}", h.removeRule)
 	return g
 }
 
@@ -110,20 +174,42 @@ func (h *handler) message(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	answer, queued, err := h.service.Begin(r.Context(), contextID, id, body.Text)
+	answer, queued, err := h.service.Begin(r.Context(), contextID, id, body)
 	if err != nil {
 		return err
 	}
 	if queued != nil {
 		return web.WriteJSON(w, http.StatusAccepted, queued)
 	}
+	h.serve(w, r, id, answer)
+	return nil
+}
+
+func (h *handler) decide(w http.ResponseWriter, r *http.Request) error {
+	contextID, id, err := sessionPath(r)
+	if err != nil {
+		return err
+	}
+	body, err := web.DecodeJSON[Decisions](w, r, maxDecideBody)
+	if err != nil {
+		return err
+	}
+	answer, err := h.service.Resume(r.Context(), contextID, id, body)
+	if err != nil {
+		return err
+	}
+	h.serve(w, r, id, answer)
+	return nil
+}
+
+func (h *handler) serve(w http.ResponseWriter, r *http.Request, id string, answer *Answer) {
 	defer func() {
 		if err := answer.Release(r.Context()); err != nil {
 			h.logger.WarnContext(r.Context(), "chat: release the lease", "session", id, "error", err)
 		}
 	}()
 	shutdown := false
-	err = h.stream.Serve(w, r, func(ctx context.Context, s *web.EventSender) error {
+	err := h.stream.Serve(w, r, func(ctx context.Context, s *web.EventSender) error {
 		err := answer.Run(ctx, func(e Event) {
 			if data, err := json.Marshal(e.Data); err == nil {
 				_ = s.Send(sse.Event{Type: e.Name, Data: data})
@@ -138,7 +224,6 @@ func (h *handler) message(w http.ResponseWriter, r *http.Request) error {
 	if err != nil && r.Context().Err() == nil {
 		h.logger.WarnContext(r.Context(), "chat: the answer ended with an error", "session", id, "error", err)
 	}
-	return nil
 }
 
 func final(w http.ResponseWriter, e Event) error {
@@ -221,6 +306,51 @@ func (h *handler) unsave(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (h *handler) rules(w http.ResponseWriter, r *http.Request) error {
+	contextID, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	rules, err := h.service.Rules(r.Context(), contextID)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, rules)
+}
+
+func (h *handler) addRule(w http.ResponseWriter, r *http.Request) error {
+	contextID, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	body, err := web.DecodeJSON[CreateRule](w, r, maxRuleBody)
+	if err != nil {
+		return err
+	}
+	rule, err := h.service.AddRule(r.Context(), contextID, body)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Location", r.URL.Path+"/"+rule.ID)
+	return web.WriteJSON(w, http.StatusCreated, rule)
+}
+
+func (h *handler) removeRule(w http.ResponseWriter, r *http.Request) error {
+	contextID, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	id, err := web.PathUUID(r, "rule")
+	if err != nil {
+		return err
+	}
+	if err := h.service.RemoveRule(r.Context(), contextID, id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func sessionPath(r *http.Request) (string, string, error) {
 	contextID, err := web.PathUUID(r, "id")
 	if err != nil {
@@ -241,6 +371,12 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrContextNotFound.Error()}, true
 	case errors.Is(err, ErrSessionNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrSessionNotFound.Error()}, true
+	case errors.Is(err, ErrRuleNotFound):
+		return web.Problem{Status: http.StatusNotFound, Detail: ErrRuleNotFound.Error()}, true
+	case errors.Is(err, ErrNothingPending):
+		return web.Problem{Status: http.StatusConflict, Detail: ErrNothingPending.Error()}, true
+	case errors.Is(err, ErrSessionBusy):
+		return web.Problem{Status: http.StatusConflict, Detail: ErrSessionBusy.Error()}, true
 	case errors.Is(err, ErrTurnNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrTurnNotFound.Error()}, true
 	case errors.Is(err, ErrNoAgent):

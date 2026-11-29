@@ -199,12 +199,18 @@ func TestService_FindReadsTheSessionItsTurnsAndItsQueueInOneTransaction(t *testi
 	s, rec := service(t, sessionRows(sessionID), turnRows(
 		`[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]`,
 		`[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}]`,
-	), queuedRows(queued(queuedID, "and then?")))
+	), queuedRows(queued(queuedID, "and then?")), pendingRows(asked))
 	got, err := s.Find(t.Context(), contextID, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sameOps(t, rec, begin, q, q, q, commit)
+	sameOps(t, rec, begin, q, q, q, q, commit)
+	if !reflect.DeepEqual(got.Pending, []chat.Interaction{asked}) {
+		t.Errorf("pending = %+v, want the session's pending call", got.Pending)
+	}
+	if read := rec.Calls()[4]; !strings.Contains(read.SQL, "decision IS NULL") || read.Args[0] != sessionID {
+		t.Errorf("pending read = %+v, want the session's undecided calls", read)
+	}
 	if !reflect.DeepEqual(got.Queued, []chat.QueuedMessage{queued(queuedID, "and then?")}) {
 		t.Errorf("queued = %+v, want the session's queued message", got.Queued)
 	}
@@ -233,7 +239,7 @@ func TestService_FindOfAnUnknownSessionIsErrSessionNotFound(t *testing.T) {
 }
 
 func TestService_FindOfASessionWithNoTurnsHasEmptyLists(t *testing.T) {
-	s, _ := service(t, sessionRows(sessionID), turnRows(), queuedRows())
+	s, _ := service(t, sessionRows(sessionID), turnRows(), queuedRows(), pendingRows())
 	got, err := s.Find(t.Context(), contextID, sessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -242,8 +248,8 @@ func TestService_FindOfASessionWithNoTurnsHasEmptyLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `"turns":[]`) || !strings.Contains(string(raw), `"queued":[]`) {
-		t.Errorf("transcript = %s, want empty turns and queued lists", raw)
+	if !strings.Contains(string(raw), `"turns":[]`) || !strings.Contains(string(raw), `"queued":[]`) || !strings.Contains(string(raw), `"pending":[]`) {
+		t.Errorf("transcript = %s, want empty turns, queued, and pending lists", raw)
 	}
 }
 
@@ -430,7 +436,7 @@ func TestService_SaveAnswerSavesTheTurnsTextWithItsOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []any{contextID, sessionID, 2, "model-a", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited)}
+	want := []any{contextID, sessionID, 2, "model-a", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited), nil, nil, nil, nil}
 	if !slices.Equal(origin[0].Args[1:], want) {
 		t.Errorf("origin insert args = %v, want %v", origin[0].Args[1:], want)
 	}
@@ -457,6 +463,11 @@ func TestService_SaveAnswerTakesTheMessagesSinceThePreviousAnswerEnded(t *testin
 			storedTurn(2, "model-a", priorSearch(t)),
 			storedTurn(3, "model-a", userTurn("north?", "North [h1].")),
 		}, `["harbor?","north?"]`},
+		{"a resumed answer's", [][]driver.Value{
+			storedTurn(1, "model-a", `[{"type":"message","role":"user","content":[{"type":"input_text","text":"fetch?"}]},{"type":"function_call","call_id":"c1","name":"fetch","arguments":"{}"}]`),
+			storedTurn(2, nil, `[{"type":"function_call_output","call_id":"c1","output":"{}"}]`),
+			storedTurn(3, "model-a", userTurn("and north?", "North.")),
+		}, `["fetch?","and north?"]`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

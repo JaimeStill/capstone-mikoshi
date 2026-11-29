@@ -26,6 +26,7 @@ type store struct {
 	events    *Recorder
 	stmts     *query.Statements
 	findRows  query.Rows[Context]
+	named     query.Rows[Context]
 	children  query.Projection[Context]
 	create    query.Returning[Context]
 	rename    query.Returning[Context]
@@ -44,6 +45,7 @@ func newStore(db *data.Database, events *Recorder) *store {
 		events:    events,
 		stmts:     stmts,
 		findRows:  stmts.Statement("find").Scan(scan),
+		named:     stmts.Statement("child_named").Scan(scan),
 		children:  stmts.Statement("children").Project(scan),
 		create:    stmts.Statement("create").Returning(scan),
 		rename:    stmts.Statement("rename").Returning(scan),
@@ -66,6 +68,19 @@ func (s *store) Verify(ctx context.Context, sess sqlate.Session) error {
 
 func (s *store) find(ctx context.Context, sess sqlate.Session, id string) (Context, error) {
 	return s.findRows.One(ctx, sess, query.Args{"id": id})
+}
+
+func (s *store) resolve(ctx context.Context, names []string) (Context, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (Context, error) {
+		at, err := s.find(ctx, tx, Root)
+		for _, name := range names {
+			if err != nil {
+				return Context{}, err
+			}
+			at, err = s.named.One(ctx, tx, query.Args{"parent_id": at.ID, "name": name})
+		}
+		return at, err
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
 func (s *store) listChildren(ctx context.Context, parentID string, q web.Query) ([]Context, web.Paging, error) {

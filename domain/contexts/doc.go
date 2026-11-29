@@ -4,7 +4,8 @@
 // id, a paged read of a context's children by name, a rename, a move, and
 // a delete of a context's subtree.
 // The service also resolves a context to its subtree, each context with
-// its kind and filter, for the domains that build on the tree.
+// its kind and filter, and a path of names from the root to the context it
+// names, for the domains that build on the tree.
 //
 // A context is explicit or query, fixed at its creation. A query context
 // carries a filter, a non-empty list of conditions in the shape of
@@ -27,8 +28,8 @@
 // The package's API:
 //
 //   - [Service], built by [New] over a field contract and a [Recorder]:
-//     the layer's operations, one per endpoint, and the subtree
-//     resolution.
+//     the layer's operations, one per endpoint, the subtree resolution,
+//     and the path resolution.
 //   - [Recorder]: the recorder the layer emits its events through.
 //   - [ContextCreated], [ContextRenamed], [ContextMoved], and
 //     [ContextDeleted], with [ContextData] and [ContextDeletedData]: the

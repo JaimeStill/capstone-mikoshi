@@ -5,6 +5,7 @@
 -- same row first, so a message's take of the lease or its queuing and a
 -- holder's last look at the queue before it releases the lease run one
 -- after the other, and no message is queued behind a released lease. It
--- changes no row when the session does not exist there.
+-- changes no row when the session does not exist there, or is a child
+-- session, which takes no message.
 UPDATE chat_session SET active_at = CURRENT_TIMESTAMP
-WHERE id = {{id:uuid}} AND context_id = {{context_id:uuid}}
+WHERE id = {{id:uuid}} AND context_id = {{context_id:uuid}} AND parent_session_id IS NULL

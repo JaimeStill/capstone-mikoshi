@@ -63,6 +63,7 @@ type Service struct {
 	events *Recorder
 	policy Options
 	model  servedModel
+	extra  []agent.Tool
 }
 
 type servedModel struct {
@@ -177,20 +178,21 @@ const answerMediaType = "text/markdown; charset=utf-8"
 // citation marks as written, with media type text/markdown;
 // charset=utf-8, named in.Name, or answer-<seq>.md when it is empty. Its
 // origin is the context, the session, the turn's number, the person's
-// messages the answer answered, the policy's Instructions, the model
-// that served the turn, and the turn's citations, each handle with its
+// messages the answer answered, the policy's Instructions, the model that
+// served the turn, and the turn's citations, each handle with its
 // occurrences, resolved over the session's items through the turn as its
 // turn_committed's were. The messages are those in the session's turns
-// after the last turn before this one that called no tools, through this
-// turn, in order. The served model is the one the turn's append recorded,
-// and, for a turn appended before turns recorded it, the one the agent
-// endpoint serves the policy's Model as now. Saving reads the session
-// without touching it: neither its saved flag nor its last activity
-// changes. A malformed id, a turn number below 1, a turn with no answer
-// text, and an origin the items service refuses are ErrValidation; a
-// session that does not exist, or belongs to another context,
-// ErrSessionNotFound; a turn the session does not hold ErrTurnNotFound;
-// and a context deleted before the item is created ErrContextNotFound.
+// after the last turn before this one that called no tools and holds no
+// decided call's output, through this turn, in order. The served model is
+// the one the turn's append recorded, and, for a turn appended before
+// turns recorded it, the one the agent endpoint serves the policy's Model
+// as now. Saving reads the session without touching it: neither its saved
+// flag nor its last activity changes. A malformed id, a turn number below
+// 1, a turn with no answer text, and an origin the items service refuses
+// are ErrValidation; a session that does not exist, or belongs to another
+// context, ErrSessionNotFound; a turn the session does not hold
+// ErrTurnNotFound; and a context deleted before the item is created
+// ErrContextNotFound.
 func (s *Service) SaveAnswer(ctx context.Context, contextID, id string, in SaveAnswer) (items.Item, error) {
 	if err := ids(contextID, id); err != nil {
 		return items.Item{}, err
@@ -250,7 +252,7 @@ func (s *Service) createAnalysis(ctx context.Context, c items.CreateAnalysis, co
 func asked(turns []storedTurn) []string {
 	from := 0
 	for i, t := range turns[:len(turns)-1] {
-		if !slices.ContainsFunc(t.Items, isCall) {
+		if !slices.ContainsFunc(t.Items, isCall) && !slices.ContainsFunc(t.Items, isOutput) {
 			from = i + 1
 		}
 	}
@@ -275,6 +277,11 @@ func asked(turns []storedTurn) []string {
 
 func isCall(item protocol.Item) bool {
 	_, ok := item.(protocol.FunctionCall)
+	return ok
+}
+
+func isOutput(item protocol.Item) bool {
+	_, ok := item.(protocol.FunctionCallOutput)
 	return ok
 }
 
@@ -328,17 +335,20 @@ func (s *Service) Append(ctx context.Context, session string, turn agent.Turn) e
 	if _, err := uuid.Parse(session); err != nil {
 		return fmt.Errorf("%w: session id must be a UUID", ErrValidation)
 	}
-	_, err := s.commit(ctx, session, turn, nil, func(ctx context.Context, tx *sqlate.Tx) ([]protocol.Item, error) {
+	_, err := s.commit(ctx, session, turn, interactions(turn), nil, func(ctx context.Context, tx *sqlate.Tx) ([]protocol.Item, error) {
 		return s.store.itemsIn(ctx, tx, session)
-	})
+	}, true)
 	return err
 }
 
-func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, hold func(context.Context, *sqlate.Tx) error, after func(context.Context, *sqlate.Tx) ([]protocol.Item, error)) ([]Citation, error) {
-	model := s.served(ctx, turn.Model)
+func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, pending []Interaction, hold func(context.Context, *sqlate.Tx, *event.Queue) error, after func(context.Context, *sqlate.Tx) ([]protocol.Item, error), announce bool) ([]Citation, error) {
+	var model *string
+	if len(turn.Output) > 0 || turn.Model != "" {
+		model = new(s.served(ctx, turn.Model))
+	}
 	return s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) ([]Citation, error) {
 		if hold != nil {
-			if err := hold(ctx, tx); err != nil {
+			if err := hold(ctx, tx, q); err != nil {
 				return nil, err
 			}
 		}
@@ -346,14 +356,27 @@ func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, h
 		if err != nil {
 			return nil, err
 		}
+		if err := s.store.addPendingIn(ctx, tx, session, pending); err != nil {
+			return nil, err
+		}
 		items, err := after(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
 		citations := cite(answerText(turn.Output), items)
-		raiseCommitted(ctx, q, touched.ContextID, session, turn, model, citations, s.policy.EventTextCap)
+		if announce {
+			raiseCommitted(ctx, q, touched.ContextID, session, turn, model, citations, s.policy.EventTextCap)
+		}
 		return citations, nil
 	}), nil)
+}
+
+func interactions(turn agent.Turn) []Interaction {
+	out := make([]Interaction, len(turn.Pending))
+	for i, p := range turn.Pending {
+		out[i] = Interaction{ID: uuid.NewV7().String(), CallID: p.Call.CallID, Name: p.Call.Name, Arguments: string(p.Arguments)}
+	}
+	return out
 }
 
 func (s *Service) served(ctx context.Context, reported string) string {

@@ -316,6 +316,28 @@ func TestCommands_AnAnalysisCreateEmitsItsOriginThenItsPlacing(t *testing.T) {
 	outboxtest.Want(t, events[1], items.ContextItemAdded.Type(), contextID, requestID, map[string]any{"context_id": contextID, "item_id": itemID})
 }
 
+func TestCommands_ABoundAnalysisCreateEmitsItsTargetAndApprovalThenItsPlacingInTheTarget(t *testing.T) {
+	ctx := web.WithRequestID(context.Background(), requestID)
+	f := service(t, targetRow(contexts.KindExplicit), blob(answer, "available"), analysisRow(answer), affected(1), eventWritten(), affected(1), eventWritten())
+	if _, err := f.service.CreateAnalysis(ctx, bound(), answer); err != nil {
+		t.Fatal(err)
+	}
+	events := outboxtest.Committed(t, f.rec)
+	if len(events) != 2 {
+		t.Fatalf("events committed = %d; want two", len(events))
+	}
+	outboxtest.Want(t, events[0], items.ItemCreated.Type(), itemID, requestID, analysisData(map[string]any{
+		"context_id": contextID, "target_context_id": targetID, "session_id": sessionID, "model": "model-a",
+		"citations": []any{map[string]any{"handle": "h1", "occurrences": []any{map[string]any{
+			"item_id": itemID, "source": "text",
+			"chunk": map[string]any{"source_text_sha256": digest(pdf), "chunker": 1, "index": 0},
+			"span":  map[string]any{"start": 0, "end": 12},
+		}}}},
+		"approval": map[string]any{"decision_id": decisionID, "decided_at": "2026-11-28T09:30:00Z", "request_id": "req-1"},
+	}))
+	outboxtest.Want(t, events[1], items.ContextItemAdded.Type(), targetID, requestID, map[string]any{"context_id": targetID, "item_id": itemID})
+}
+
 func TestCommands_AnExtractionUnderAQueryContextEmitsItsOriginAlone(t *testing.T) {
 	ctx := web.WithRequestID(context.Background(), requestID)
 	f := service(t, contextRow(contexts.KindQuery), blob(answer, "available"), analysisRow(answer), affected(1), eventWritten())

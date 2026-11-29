@@ -53,9 +53,9 @@ expects a search to rank semantically. To run it against Torii's embedding alias
 MIKOSHI_INTEGRATION_EMBEDDING=http://gb10-2:3000/embedding/v1 mise run integration
 ```
 
-## The live agent test
+## The live agent tests
 
-The integration tier's two live agent tests run only when `MIKOSHI_INTEGRATION_AGENT` names a
+The integration tier's four live agent tests run only when `MIKOSHI_INTEGRATION_AGENT` names a
 live OpenAI-compatible endpoint's base URL serving the agent model, and skip otherwise; `mise run
 integration` leaves it unset. Each sends the model name `MIKOSHI_AGENT_MODEL` holds, or `agent`,
 the name of Torii's alias, when that is unset, with `MIKOSHI_AGENT_TOKEN` as the bearer token
@@ -63,8 +63,13 @@ the name of Torii's alias, when that is unset, with `MIKOSHI_AGENT_TOKEN` as the
 against the endpoint and expects a message's answer to call the `list` tool, read its output, and
 end with `done`. `TestAgent_LiveEndpointAcceptsAUserMessageAfterToolOutputs` calls the endpoint
 directly with a person's message placed after a tool's output, as a queued message is delivered
-([Chat](chat.md#messages-and-the-queue)), and expects the model to answer it. To run them against
-Torii's agent alias:
+([Chat](chat.md#messages-and-the-queue)), and expects the model to answer it.
+`TestAgent_LiveEndpointExtractsSchemaConformingJSONIntoAnAnalysis` expects an `extract` call that
+saves an analysis whose JSON its schema holds ([Chat](chat.md#extraction)).
+`TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget` expects a message
+to stop with `interaction_required` on a `bound_analysis` call naming its target by path, and an
+approval through the decisions route to resume it to `done` with a markdown analysis placed in
+the target ([Chat](chat.md#bound-analyses)). To run them against Torii's agent alias:
 
 ```sh
 MIKOSHI_INTEGRATION_AGENT=http://gb10-2:3000/agent/v1 mise run integration

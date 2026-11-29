@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
 // Session is one chat session as the read presents it: its id, the
@@ -31,23 +33,104 @@ type Turn struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Transcript is a session with its turns, oldest first, and the messages
+// Transcript is a session with its turns, oldest first, the messages
 // queued to it that the answer holding its lease has not taken, in the
-// order they arrived, as the read of one session presents it.
+// order they arrived, and the calls pending a person's decision that its
+// answer waits on, its own in the order the model made them, then those of
+// each child session a bound analysis waits on, as the read of one
+// session presents it.
 type Transcript struct {
 	Session
-	Turns  []Turn          `json:"turns"`
-	Queued []QueuedMessage `json:"queued"`
+	Turns   []Turn          `json:"turns"`
+	Queued  []QueuedMessage `json:"queued"`
+	Pending []Interaction   `json:"pending"`
+}
+
+// Interaction is a tool call the policy asked a person to decide, as the
+// interaction_required event and the session read present it: its id,
+// minted when the answer stopped for it; the call's id, which a decision
+// names, the id the model issued for the session's own call and, for a
+// child session's call, the parent's bound analysis call's id, a slash,
+// and the id the child's model issued, such as call-1/call-2, so each
+// call a session waits on has its own; the tool's name; and the call's
+// arguments, the JSON text of its arguments after the tool's normalizing
+// step. The json tags are the scan contract.
+type Interaction struct {
+	ID        string `json:"id"`
+	CallID    string `json:"call_id"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// InteractionDecidedData is the data of ChatInteractionDecided: the
+// session whose pending calls were decided, the id of the response that
+// decided them, and each call's decision, in the order the session's
+// pending calls list them. It never carries a call's arguments or a
+// person's note.
+type InteractionDecidedData struct {
+	SessionID  string        `json:"session_id"`
+	DecisionID string        `json:"decision_id"`
+	Calls      []DecidedCall `json:"calls"`
+}
+
+// DecidedCall is one call's decision in [InteractionDecidedData]: its
+// interaction's id, its tool, approve or deny, and the id of the allow
+// rule an always approval wrote, absent otherwise.
+type DecidedCall struct {
+	InteractionID string `json:"interaction_id"`
+	Tool          string `json:"tool"`
+	Decision      string `json:"decision"`
+	RuleID        string `json:"rule_id,omitempty"`
 }
 
 // QueuedMessage is a person's message to a session waiting for an answer
 // to take it: its id, minted when it is queued, which the message route's
 // 202 and the message_started event that announces its taking carry; its
-// text; and when it was queued. The json tags are the scan contract.
+// text; whether it interrupts the running answer, taken ahead of the
+// answer's next model call rather than once the answer settles; and when
+// it was queued. The json tags are the scan contract.
 type QueuedMessage struct {
-	ID       string    `json:"id"`
-	Text     string    `json:"text"`
-	QueuedAt time.Time `json:"queued_at"`
+	ID        string    `json:"id"`
+	Text      string    `json:"text"`
+	Interrupt bool      `json:"interrupt"`
+	QueuedAt  time.Time `json:"queued_at"`
+}
+
+// Rule is one tool rule as the rules read presents it: its id, minted
+// when it is added; the context it is attached to, whose subtree's
+// sessions it applies to; the tool it applies to; the argument it matches
+// and the argument's values, both absent for a rule on every call of the
+// tool; its effect, allow, deny, or ask; and when it was added.
+type Rule struct {
+	ID        string       `json:"id"`
+	ContextID string       `json:"context_id"`
+	Tool      string       `json:"tool"`
+	Argument  string       `json:"argument,omitempty"`
+	Values    []string     `json:"values,omitempty"`
+	Effect    agent.Effect `json:"effect"`
+	CreatedAt time.Time    `json:"created_at"`
+}
+
+// ContextRules is the read of a context's rules: Rules, the rules attached
+// to the context, in the order they were added; and Inherited, read-only,
+// the rules attached to its ancestors, each naming its context, nearest
+// ancestor first and, within one, in the order they were added. Each list
+// is empty, never null, when it has no rule.
+type ContextRules struct {
+	Rules     []Rule `json:"rules"`
+	Inherited []Rule `json:"inherited"`
+}
+
+// RuleData is the data of ChatRuleAdded and ChatRuleRemoved: the rule as
+// the add stored it or as it stood when it was removed, under the read's
+// field names, without its creation time.
+type RuleData struct {
+	ID        string       `json:"id"`
+	ContextID string       `json:"context_id"`
+	Tool      string       `json:"tool"`
+	Argument  string       `json:"argument,omitempty"`
+	Values    []string     `json:"values,omitempty"`
+	Effect    agent.Effect `json:"effect"`
 }
 
 // TurnCommittedData is the data of ChatTurnCommitted: the session the

@@ -137,7 +137,7 @@ func TestRunAnswersWithoutToolCalls(t *testing.T) {
 	var turns []agent.Turn
 	var deltas strings.Builder
 	var none []string
-	resp, err := agent.Loop{
+	res, err := agent.Loop{
 		Client:       client,
 		Model:        "agent",
 		Instructions: "Answer briefly.",
@@ -156,7 +156,7 @@ func TestRunAnswersWithoutToolCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := resp.OutputText(); got != "Hello there" {
+	if got := res.Response.OutputText(); got != "Hello there" {
 		t.Errorf("answer = %q, want %q", got, "Hello there")
 	}
 	if deltas.String() != "Hello there" {
@@ -198,7 +198,7 @@ func TestRunToolRoundTrip(t *testing.T) {
 	var turns []agent.Turn
 	var called []string
 	var results []protocol.FunctionCallOutput
-	resp, err := agent.Loop{
+	res, err := agent.Loop{
 		Client:     client,
 		Model:      "agent",
 		Tools:      []agent.Tool{lookup(&args)},
@@ -215,8 +215,8 @@ func TestRunToolRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.OutputText() != "It is a shrine." {
-		t.Errorf("answer = %q", resp.OutputText())
+	if res.Response.OutputText() != "It is a shrine." {
+		t.Errorf("answer = %q", res.Response.OutputText())
 	}
 	if len(args) != 1 || args[0] != `{"q":"mikoshi"}` {
 		t.Errorf("lookup args = %q, want one call with {\"q\":\"mikoshi\"}", args)
@@ -266,7 +266,7 @@ func TestRunRefusesBadCallsAsErrorOutputs(t *testing.T) {
 			return "", errors.New("index unavailable")
 		},
 	}
-	resp, err := agent.Loop{
+	res, err := agent.Loop{
 		Client:   client,
 		Model:    "agent",
 		Tools:    []agent.Tool{lookup(&args), failing},
@@ -279,8 +279,8 @@ func TestRunRefusesBadCallsAsErrorOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.OutputText() != "Sorry." {
-		t.Errorf("answer = %q, want the loop to go on to Sorry.", resp.OutputText())
+	if res.Response.OutputText() != "Sorry." {
+		t.Errorf("answer = %q, want the loop to go on to Sorry.", res.Response.OutputText())
 	}
 	if len(args) != 0 {
 		t.Errorf("lookup ran with %q, want malformed arguments refused before it runs", args)
@@ -462,11 +462,13 @@ func TestRunRequiresFields(t *testing.T) {
 		loop agent.Loop
 		want string
 	}{
-		"client":   {agent.Loop{Model: "agent", MaxCalls: 1}, "agent: Loop.Run requires a Client"},
-		"model":    {agent.Loop{Client: client, MaxCalls: 1}, "agent: Loop.Run requires a Model"},
-		"maxcalls": {agent.Loop{Client: client, Model: "agent"}, "agent: Loop.Run requires a positive MaxCalls"},
+		"client":   {agent.Loop{Model: "agent", MaxCalls: 1}, "agent: Loop requires a Client"},
+		"model":    {agent.Loop{Client: client, MaxCalls: 1}, "agent: Loop requires a Model"},
+		"maxcalls": {agent.Loop{Client: client, Model: "agent"}, "agent: Loop requires a positive MaxCalls"},
 		"tool run": {agent.Loop{Client: client, Model: "agent", MaxCalls: 1, Tools: []agent.Tool{{Name: "x"}}},
-			`agent: Loop.Run requires tool "x"'s Run`},
+			`agent: Loop requires tool "x"'s Run`},
+		"tool default": {agent.Loop{Client: client, Model: "agent", MaxCalls: 1, Tools: []agent.Tool{{Name: "x", Run: func(context.Context, jsontext.Value) (string, error) { return "", nil }, Default: "maybe"}}},
+			`agent: Loop requires tool "x"'s Default to be allow, deny, or ask`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -469,6 +469,68 @@ func TestService_SubtreeRefusals(t *testing.T) {
 	}
 }
 
+func TestService_ResolveWalksThePathByNameFromTheRoot(t *testing.T) {
+	const leafID = "0190a5d1-7a2b-7c3d-8e4f-000000000009"
+	s, rec := service(t,
+		root(),
+		row(childID, contexts.Root, "projects", contexts.KindExplicit, nil),
+		row(leafID, childID, "harbor", contexts.KindExplicit, nil),
+	)
+	got, err := s.Resolve(context.Background(), "/projects/harbor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != leafID || got.Name != "harbor" {
+		t.Errorf("Resolve = %+v, want the harbor context", got)
+	}
+	sameOps(t, rec, begin, q, q, q, commit)
+	calls := rec.Calls()
+	if calls[1].Args[0] != contexts.Root {
+		t.Errorf("first read = %+v, want the root", calls[1])
+	}
+	if step := calls[2]; !strings.Contains(step.SQL, "WHERE parent_id = CAST($1 AS uuid) AND name = CAST($2 AS text)") ||
+		step.Args[0] != contexts.Root || step.Args[1] != "projects" {
+		t.Errorf("first step = %+v, want the root's child named projects", step)
+	}
+	if step := calls[3]; step.Args[0] != childID || step.Args[1] != "harbor" {
+		t.Errorf("second step = %+v, want projects' child named harbor", step)
+	}
+}
+
+func TestService_ResolveTheRootAndWithoutTheLeadingSlash(t *testing.T) {
+	for _, path := range []string{"", "/"} {
+		s, rec := service(t, root())
+		got, err := s.Resolve(context.Background(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.ID != contexts.Root {
+			t.Errorf("Resolve(%q) = %+v, want the root", path, got)
+		}
+		sameOps(t, rec, begin, q, commit)
+	}
+	s, rec := service(t, root(), row(childID, contexts.Root, "projects", contexts.KindExplicit, nil))
+	if got, err := s.Resolve(context.Background(), "projects"); err != nil || got.ID != childID {
+		t.Errorf("Resolve = %+v, %v, want the projects context", got, err)
+	}
+	sameOps(t, rec, begin, q, q, commit)
+}
+
+func TestService_ResolveRefusals(t *testing.T) {
+	for _, path := range []string{"a//b", "a/", "//"} {
+		s, rec := service(t)
+		if _, err := s.Resolve(context.Background(), path); !errors.Is(err, contexts.ErrValidation) {
+			t.Errorf("Resolve(%q) = %v, want ErrValidation", path, err)
+		}
+		sameOps(t, rec)
+	}
+	s, rec := service(t, root(), sqltest.Response{Columns: []string{"id"}})
+	if _, err := s.Resolve(context.Background(), "/missing/harbor"); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("Resolve = %v, want sql.ErrNoRows", err)
+	}
+	sameOps(t, rec, begin, q, q, rollback)
+}
+
 func TestService_DeleteLocksCountsThenDeletesTheSubtree(t *testing.T) {
 	s, rec := service(t, treeLocked(), count(4), sqltest.Response{Affected: 4}, eventWritten())
 	if err := s.Delete(context.Background(), childID, 3); err != nil {

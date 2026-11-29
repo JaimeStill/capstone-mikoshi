@@ -140,7 +140,7 @@ func TestExtract_SavesTheObjectWithItsOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := origin[0].Args[1:]
-	if len(args) != 9 || args[0] != contextID || args[1] != sessionID || args[2] != nil || args[3] != "agent" ||
+	if len(args) != 13 || args[0] != contextID || args[1] != sessionID || args[2] != nil || args[3] != "agent" ||
 		args[4] != nil || args[5] != nil || args[6] != "List the places named." || args[8] != string(cited) {
 		t.Errorf("origin insert args = %v, want the context, the session, no turn, the served model, the instruction, and a citation per chunk %s", args, cited)
 	}
@@ -323,7 +323,7 @@ func TestAnswer_TheModelsExtractCallSavesAnAnalysisWhileTheToolRuns(t *testing.T
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(),
 		claimed(queued(ownID, question)),
-		[]sqltest.Response{subtree(), itemRows(itemA), chunkRows("the harbor")},
+		[]sqltest.Response{pathRows(), subtree(), itemRows(itemA), chunkRows("the harbor")},
 		saved("places.json", len(extracted)),
 		committed(queued(ownID, question)),
 		claimed(), committed(),
