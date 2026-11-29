@@ -322,11 +322,16 @@ sequence, its type, its CloudEvents subject, its time, and its data as the event
     with its context or reclaimed, is left out;
   - it is a `mikoshi.context.deleted` or `mikoshi.item.deleted` whose id entered the scope in the
     stream after the latest reset: a context created or moved under a context in the scope, or an
-    item added to one. The tool learns these from one whole read of `mikoshi.context.created`,
-    `mikoshi.context.moved`, and `mikoshi.context.item.added` from the reset: every parent a
-    context had in it and every item added to a context. From the subtree's contexts, a context
-    any of whose parents is in the scope joins it, and so does an item added to any context in
-    it, whatever the order of the events.
+    item added to one. The tool learns these by replaying one whole read of
+    `mikoshi.context.created`, `mikoshi.context.moved`, `mikoshi.context.item.added`, and
+    `mikoshi.context.item.removed` from the reset, in stream order, keeping each context's parent
+    and the items placed in it as they stood at each event. A context is in the scope at an event
+    when its chain of parents then reaches the session's context; a context the read never places
+    stands where the subtree has it at the call. When a context is created or moved into the
+    scope, it enters with every context then beneath it and every item then placed in them, and an
+    item added to a context in the scope enters. A context moved away, or an item withdrawn,
+    before its parent entered does not enter with it. Once an id enters, its later deletion is
+    returned.
 
   Two deletions are missed, and the tool's description says so: one whose entry into the scope
   predates the retained stream, and one of an item only a query context's filter selected.

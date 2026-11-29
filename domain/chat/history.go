@@ -254,48 +254,108 @@ func (b *binding) historyScope(ctx context.Context, r historyRange, reset uint64
 }
 
 func (b *binding) enteredScope(ctx context.Context, reset uint64, contextIDs []string, entered map[string]bool) error {
-	children := map[string][]string{}
-	placed := map[string][]string{}
-	types := []string{contexts.ContextCreated.Type(), contexts.ContextMoved.Type(), items.ContextItemAdded.Type()}
+	r := scopeReplay{
+		root:     b.contextID,
+		anchored: map[string]bool{},
+		parent:   map[string]*string{},
+		children: map[string]map[string]bool{},
+		placed:   map[string]map[string]bool{},
+		entered:  entered,
+	}
+	for _, id := range contextIDs {
+		r.anchored[id] = true
+	}
+	types := []string{contexts.ContextCreated.Type(), contexts.ContextMoved.Type(), items.ContextItemAdded.Type(), items.ContextItemRemoved.Type()}
 	for e, err := range b.service.history.Scan(ctx, messaging.ScanOptions{Types: types, After: reset}) {
 		if err != nil {
 			return fmt.Errorf("read the stream: %w", err)
 		}
 		switch e.Event.Type {
-		case items.ContextItemAdded.Type():
+		case items.ContextItemAdded.Type(), items.ContextItemRemoved.Type():
 			var ref items.ReferenceData
 			if err := json.Unmarshal(e.Event.Data, &ref); err != nil {
 				return fmt.Errorf("event %d: %w", e.Sequence, err)
 			}
-			placed[ref.ContextID] = append(placed[ref.ContextID], ref.ItemID)
+			if e.Event.Type == items.ContextItemAdded.Type() {
+				r.add(ref.ContextID, ref.ItemID)
+			} else {
+				delete(r.placed[ref.ContextID], ref.ItemID)
+			}
 		default:
 			var c contexts.ContextData
 			if err := json.Unmarshal(e.Event.Data, &c); err != nil {
 				return fmt.Errorf("event %d: %w", e.Sequence, err)
 			}
-			if c.ParentID != nil {
-				children[*c.ParentID] = append(children[*c.ParentID], e.Event.Subject)
-			}
+			r.place(e.Event.Subject, c.ParentID)
 		}
 	}
-	queue := slices.Clone(contextIDs)
-	for _, id := range queue {
-		entered[id] = true
-	}
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		for _, item := range placed[id] {
-			entered[item] = true
+	return nil
+}
+
+type scopeReplay struct {
+	root     string
+	anchored map[string]bool
+	parent   map[string]*string
+	children map[string]map[string]bool
+	placed   map[string]map[string]bool
+	entered  map[string]bool
+}
+
+func (r *scopeReplay) holds(id string) bool {
+	for range len(r.parent) + 1 {
+		if id == r.root {
+			return true
 		}
-		for _, child := range children[id] {
-			if !entered[child] {
-				entered[child] = true
+		p, ok := r.parent[id]
+		if !ok {
+			return r.anchored[id]
+		}
+		if p == nil {
+			return false
+		}
+		id = *p
+	}
+	return false
+}
+
+func (r *scopeReplay) place(id string, parent *string) {
+	if old := r.parent[id]; old != nil {
+		delete(r.children[*old], id)
+	}
+	r.parent[id] = parent
+	if parent != nil {
+		if r.children[*parent] == nil {
+			r.children[*parent] = map[string]bool{}
+		}
+		r.children[*parent][id] = true
+	}
+	if !r.holds(id) {
+		return
+	}
+	seen := map[string]bool{id: true}
+	for queue := []string{id}; len(queue) > 0; queue = queue[1:] {
+		c := queue[0]
+		r.entered[c] = true
+		for item := range r.placed[c] {
+			r.entered[item] = true
+		}
+		for child := range r.children[c] {
+			if !seen[child] {
+				seen[child] = true
 				queue = append(queue, child)
 			}
 		}
 	}
-	return nil
+}
+
+func (r *scopeReplay) add(contextID, itemID string) {
+	if r.placed[contextID] == nil {
+		r.placed[contextID] = map[string]bool{}
+	}
+	r.placed[contextID][itemID] = true
+	if r.holds(contextID) {
+		r.entered[itemID] = true
+	}
 }
 
 func eventData(typ string, data []byte) (jsontext.Value, error) {
