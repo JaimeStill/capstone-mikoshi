@@ -66,7 +66,7 @@ func TestAgent_LiveEndpointCompletesAToolCall(t *testing.T) {
 	}
 	names := eventNames(events)
 	if names[len(names)-1] != chat.EventDone {
-		t.Fatalf("events = %v, want the answer to end with done", names)
+		t.Fatalf("events = %v, last data = %s, want the answer to end with done", names, events[len(events)-1].Data)
 	}
 	var called, resulted, answered bool
 	for _, e := range events {
@@ -251,8 +251,8 @@ func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget
 
 	resumed := decide(t, s, decisionsOf(desk, session.ID), chat.Decision{CallID: pending[0].CallID, Decision: chat.DecisionApprove})
 	names := eventNames(resumed)
-	if names[len(names)-1] != chat.EventDone {
-		t.Fatalf("resumed events = %v, want the answer to end with done", names)
+	if last := resumed[len(resumed)-1]; last.Type != chat.EventDone {
+		t.Fatalf("resumed events = %v, last data = %s, want the answer to end with done", names, last.Data)
 	}
 	var output string
 	for _, e := range resumed {
