@@ -167,12 +167,13 @@ that detach, `to`, and new events. The origin members enter the root's events no
 
 ## Progress
 
-slices 4/8 committed · standards — · spec — · editor —
+slices 5/8 committed · standards — · spec — · editor —
 - plan: currency current in both repositories; the brief's two upgrade slices had already landed on main (922a3de, 11a658f), so they were dropped and the rest renumbered.
 - slice 1 (302e026), decided: `OnTaskEnd` hook for deterministic batching; a stop at an ask waits for running tasks and returns their items in `Result.Ended` for the caller to deliver after decisions (slice 6 confirms); a wake always makes a model call; `MaxTasks` 0 means no limit.
 - slice 2 (feaeb68): migration 0026 renames the tool in rules, interactions, and turns' function calls; integration passes. Decided: docs/secrets.md's pointer to the renamed live test updated now.
 - slice 3 (56a1464): detached starts, per-answer `children` registry in bound.go, migration 0027 (status, name, item_id, started_at, ended_at on `chat_session`), `agent.max_subagents`. Decided: the tool checks the limit before `agent.Start` so the refusal names ids; approval is read at call time (old `approval.sql` lookup removed; slice 5 needs its own); one child per call; the paragraph stays out of saved origins' system prompt; until slice 6 a child's ask fails the child.
 - slice 4 (6865220): `to` routing, migration 0028 (`chat_queued_message.child_session_id`), the take decided at take time by the child's status; same-replica wake via a live-answer registry, other replicas by a 1 s queue read while waiting. Decided: a child reads its queue from its second call; `message_started` gains `agent`; the 202 and queued list don't carry the target; the down keeps targeted rows as main-agent messages.
+- slice 5 (9a5e4eb): `relay_to_subagent`, `stop_subagent`, resume from stored turns, migration 0029 (`analysis.subagent_session_id`, `continues`). Decided: the original approval is read by joining the parent's interaction; an ask rule on a resume stands on that approval, only a deny refuses; `started_at` moves to the resume and `children` orders by UUIDv7 id; `end_child` keeps the last `item_id` when a run saves nothing; a stop is refused once a child is saving; a child ending at an unanswered call can't resume (slice 6).
 
 ## Decisions
 
