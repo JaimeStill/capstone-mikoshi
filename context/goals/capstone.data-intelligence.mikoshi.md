@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** subagent-orchestration
+- **Branch:** subagent-orchestration
 
 ## Tasks
 
@@ -141,18 +141,15 @@ go-ai.
   check.
 
 **Slices**
-1. **Upgrade capstone-mikoshi**: marathon 0.24.1 → 0.25.0, docproc v0.10.0 → v0.11.0. Done when
-   currency exits 0 or reports only held items, with the check passing.
-2. **Upgrade capstone-data-intelligence**: marathon 0.24.1 → 0.25.0. Done the same way.
-3. **The background-task primitive** in `sdk/agent` (1).
-4. **The rename** and its migration (2).
-5. **Detached sub-agents**: start, limit, statuses, `children`, results, the stream, and the
+1. **The background-task primitive** in `sdk/agent` (1).
+2. **The rename** and its migration (2).
+3. **Detached sub-agents**: start, limit, statuses, `children`, results, the stream, and the
    prompt (3–6, 12).
-6. **Routing** (7).
-7. **Relay, stop, and resume**, with the origin members (8, 9).
-8. **Asks, interrupts, and cut-off** (10, 11).
-9. **The live tier** (13).
-10. **Documentation**, and the events note on capstone-data-intelligence's branch (14).
+4. **Routing** (7).
+5. **Relay, stop, and resume**, with the origin members (8, 9).
+6. **Asks, interrupts, and cut-off** (10, 11).
+7. **The live tier** (13).
+8. **Documentation**, and the events note on capstone-data-intelligence's branch (14).
 
 **Out of scope**
 - Any client view (`chat-client`).
@@ -167,6 +164,11 @@ go-ai.
 Two-way. The branches revert, and each migration has its down. Clients see the rename, calls
 that detach, `to`, and new events. The origin members enter the root's events note, which
 `lineage`, `event-relay`, and `signal-flow` read.
+
+## Progress
+
+slices 0/8 committed · standards — · spec — · editor —
+- plan: currency current in both repositories; the brief's two upgrade slices had already landed on main (922a3de, 11a658f), so they were dropped and the rest renumbered.
 
 ## Decisions
 
