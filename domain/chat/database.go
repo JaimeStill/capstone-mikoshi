@@ -63,6 +63,8 @@ type store struct {
 	resumeRun   query.Statement
 	pauseRun    query.Statement
 	continueRun query.Statement
+	deferRun    query.Statement
+	decidedRows query.Rows[decidedRow]
 	heldRows    query.Rows[heldRow]
 	cutRun      query.Statement
 	addResult   query.Statement
@@ -101,12 +103,19 @@ type childRun struct {
 }
 
 type heldRow struct {
-	ID       string      `json:"id"`
-	Target   string      `json:"target"`
-	Name     *string     `json:"name"`
-	Status   ChildStatus `json:"status"`
-	ResultID *string     `json:"result_id"`
-	Result   *string     `json:"result"`
+	ID         string      `json:"id"`
+	Target     string      `json:"target"`
+	Name       *string     `json:"name"`
+	Status     ChildStatus `json:"status"`
+	DecisionID *string     `json:"decision_id"`
+	ResultID   *string     `json:"result_id"`
+	Result     *string     `json:"result"`
+}
+
+type decidedRow struct {
+	CallID   string  `json:"call_id"`
+	Decision string  `json:"decision"`
+	Note     *string `json:"note"`
 }
 
 func (r childRun) approval() *items.Approval {
@@ -235,6 +244,8 @@ func newStore(db *data.Database) *store {
 		resumeRun:   stmts.Statement("resume_child"),
 		pauseRun:    stmts.Statement("pause_child"),
 		continueRun: stmts.Statement("continue_child"),
+		deferRun:    stmts.Statement("defer_child"),
+		decidedRows: stmts.Statement("decided_calls").Scan(query.Scanner[decidedRow]()),
 		heldRows:    stmts.Statement("held_results").Scan(query.Scanner[heldRow]()),
 		cutRun:      stmts.Statement("cut_child"),
 		addResult:   stmts.Statement("add_result"),
@@ -445,6 +456,7 @@ func (s *store) send(ctx context.Context, contextID, id, holder string, in SendM
 			if pending, err = s.pendingIn(ctx, tx, id); err != nil {
 				return sent{}, err
 			}
+			pending = undecided(pending)
 			if len(pending) > 0 {
 				if took, err = s.takeDecide.Exec(ctx, tx, args); err != nil {
 					return sent{}, err
@@ -597,6 +609,10 @@ func (s *store) pendingIn(ctx context.Context, tx *sqlate.Tx, id string) ([]pend
 	return pending, nil
 }
 
+func undecided(pending []pendingCall) []pendingCall {
+	return slices.DeleteFunc(pending, func(p pendingCall) bool { return p.Decision != "" })
+}
+
 func childCall(parentCallID, callID string) string {
 	return parentCallID + "/" + callID
 }
@@ -632,6 +648,7 @@ func (s *store) open(ctx context.Context, contextID, id, holder string, lease ti
 		if err != nil {
 			return struct{}{}, err
 		}
+		pending = undecided(pending)
 		if len(pending) == 0 {
 			return struct{}{}, fmt.Errorf("%w: %s", ErrNothingPending, id)
 		}
@@ -732,6 +749,15 @@ func (s *store) continueChild(ctx context.Context, parent, id string) error {
 		err = fmt.Errorf("chat: child session %s is no longer paused", id)
 	}
 	return err
+}
+
+func (s *store) deferIn(ctx context.Context, tx *sqlate.Tx, parent, id, decision string) error {
+	_, err := s.deferRun.Exec(ctx, tx, query.Args{"id": id, "parent_session_id": parent, "decision_id": decision})
+	return err
+}
+
+func (s *store) decided(ctx context.Context, id, decision string) ([]decidedRow, error) {
+	return s.decidedRows.All(ctx, s.db, query.Args{"session_id": id, "decision_id": decision})
 }
 
 func (s *store) held(ctx context.Context, parent string) ([]heldRow, error) {

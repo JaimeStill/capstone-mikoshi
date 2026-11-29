@@ -28,7 +28,7 @@ import (
 // turn_committed; and last one of done, interaction_required, or error.
 // A start_subagent call that starts a sub-agent, or a relay_to_subagent
 // call that resumes one, sends subagent_started before its tool_result,
-// and a resumed answer sends it for each paused sub-agent it resumes; the
+// and an answer sends it for each paused sub-agent it resumes; the
 // sub-agent's own text_delta, tool_call, tool_result, and turn_committed
 // events, which carry its id as agent, interleave with the main agent's
 // while it runs, and subagent_paused or subagent_finished follows them
@@ -239,8 +239,8 @@ type Answer struct {
 // lease, unless another answer's live lease holds the session, and
 // returns the [Answer] whose [Answer.Run] denies each pending call, the
 // session's own and its paused child sessions', with the message's text
-// as the note, resumes each paused sub-agent on its denials, so it goes
-// on, and answers the message. One transaction records every decision,
+// as the note, resumes each paused sub-agent on its denials, as slots
+// allow, so it goes on, and answers the message. One transaction records every decision,
 // the children's among them, and emits one ChatInteractionDecided naming
 // each denied call.
 //
@@ -344,14 +344,22 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // main agent and the other sub-agents go on. Once no sub-agent runs, when
 // the main agent stopped at an ask or a sub-agent paused, Run releases the
 // lease, leaving held the results of the sub-agents that ended after the
-// main agent's last model call, and sends interaction_required with the pending calls, the main agent's, then each
-// paused sub-agent's, so the session waits, on no replica, for
-// [Service.Resume] or an interrupting message. An answer from
-// [Service.Resume], or from [Service.Begin] for an interrupting message
-// that denies the pending calls, records every decision in one
-// transaction and resumes each paused sub-agent with its own, as a
+// main agent's last model call, and sends interaction_required with the
+// pending calls, the main agent's, then each paused sub-agent's, so the
+// session waits, on no replica, for [Service.Resume] or an interrupting
+// message. An answer from [Service.Resume], or from [Service.Begin] for an
+// interrupting message that denies the pending calls, records every
+// decision in one transaction, marking each decided child session with
+// the response's id, and resumes each paused sub-agent with its own, as a
 // running sub-agent of the answer, ahead of the main agent's first model
-// call. When the main agent had calls pending, it first sends a
+// call, while fewer than the policy's MaxSubagents run; a paused
+// sub-agent holds no slot. A decided sub-agent with no free slot stays
+// paused, waiting for one, and is never asked again: ahead of each model
+// call, Run resumes the sub-agents that wait, those decided earliest
+// first, into the slots then free, those an earlier answer left waiting
+// before those it decided, and once no sub-agent runs it starts those
+// still waiting rather than settling, unless the main agent stopped at an
+// ask, which leaves them to the next answer. When the main agent had calls pending, it first sends a
 // tool_result for each decided call and appends their outputs as one
 // turn, numbered 0 on the stream, whose transaction records the
 // decisions, then answers on as a message's answer does, taking only
@@ -385,8 +393,9 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // relay_to_subagent call queues its message for a running sub-agent, which
 // takes it as it takes a person's, or resumes a sub-agent that finished,
 // stopped, or failed as a background task as start_subagent starts one;
-// its stop_subagent call cancels a running sub-agent, which then ends
-// stopped. Run calls emit from one goroutine at a time.
+// its stop_subagent call cancels a running sub-agent and answers once it
+// has ended stopped, so its result is added ahead of the main agent's next
+// model call. Run calls emit from one goroutine at a time.
 //
 // It returns the answer's error after error, joined with the lease's
 // release's error, if any; after done or interaction_required, nil, or
@@ -413,7 +422,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 	if err != nil {
 		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
 	}
-	held, err := a.sweep(ctx)
+	held, deferred, err := a.sweep(ctx)
 	if err != nil {
 		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
 	}
@@ -423,19 +432,18 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		stopped []Interaction
 		plain   bool
 		waited  bool
-		waiting []paused
+		idle    bool
 	)
 	resumed := a.resume
 	a.resume = nil
-	if resumed != nil {
-		if waiting, err = a.waiting(ctx, resumed); err != nil {
-			return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
-		}
+	waiting, err := a.waiting(ctx, deferred, resumed)
+	if err != nil {
+		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
 	}
 	proceed := func(ctx context.Context) error {
-		w := waiting
-		waiting = nil
-		if err := a.proceed(ctx, w); err != nil {
+		rest, err := a.proceed(ctx, waiting)
+		waiting = rest
+		if err != nil {
 			return fmt.Errorf("%w: %w", errStore, err)
 		}
 		return nil
@@ -447,7 +455,6 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		Tools:        s.bind(a.contextID, a.session, prior, a).tools(),
 		Policy:       s.Policy(a.contextID),
 		MaxCalls:     s.policy.MaxCalls,
-		MaxTasks:     s.policy.MaxSubagents,
 		Wake:         a.wake,
 		OnTaskEnd:    a.children.release,
 		OnWait: func(ctx context.Context, _ int) {
@@ -580,11 +587,18 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 				}
 				return proceed(ctx)
 			})
+		case idle:
+			idle = false
+			result, err = loop.Await(ctx, session, proceed)
 		default:
 			result, err = loop.Run(ctx, session)
 		}
 		if err != nil {
 			return a.end(ctx, emit, err)
+		}
+		if len(waiting) > 0 && len(result.Pending) == 0 && len(result.Suspended) == 0 {
+			idle = true
+			continue
 		}
 		asks := a.children.paused()
 		if len(result.Pending) > 0 || len(result.Suspended) > 0 || len(asks) > 0 {

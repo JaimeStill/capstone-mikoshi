@@ -51,7 +51,8 @@ the model answers without calling a tool while tasks run, the loop waits for a t
 wake from its caller, then calls the model again, each such call counting toward the answer's
 most model calls. The answer ends only once no task runs. A start beyond the loop's most tasks is
 refused with an error output, and cancelling the answer cancels every task. The chat's
-[sub-agents](#sub-agents) are such tasks.
+[sub-agents](#sub-agents) are such tasks; the chat sets the loop no most tasks, and counts its
+running sub-agents against `agent.max_subagents` itself, so a paused one holds no slot.
 
 The package declares the session store interface, `Store`, that the chat domain implements over
 PostgreSQL, and the tool contract, `Tool`, that the chat's tools fill. It imports go-ai and the
@@ -343,7 +344,8 @@ it, the session, the turn, the call's id, the tool, and the arguments after the 
 step. A sub-agent's ask pauses that sub-agent alone ([Asks](#asks)). Once no sub-agent runs, the
 lease is released and the stream ends with `interaction_required`, `{"interactions": [{"id",
 "call_id", "name", "arguments"}]}`, the main agent's calls first, then each paused sub-agent's. The
-session read lists the same calls as `pending`. The results of sub-agents that ended after the main
+session read lists the same calls as `pending`, followed by the decided calls of any sub-agent
+waiting for a slot, each with its `decision` ([Asks](#asks)). The results of sub-agents that ended after the main
 agent's last model call stay held for the resumed answer ([Cut-off](#cut-off)), each apart, so a
 sub-agent that ended twice before the stop has both delivered. A pending call
 outlives a restart, any replica serves it, and it lasts as long as its session, deleted with it by
@@ -363,8 +365,9 @@ approved call runs unless the policy now denies it; each denied call's output is
 `{"error": "the person denied the call", "note"}`. Their `tool_result`s come first, then a
 `turn_committed` of call 0 for the turn holding their outputs, and the answer goes on, taking only
 interrupting messages until it settles and stopping again at the next ask. Each paused sub-agent
-resumes within the answer ([Asks](#asks)); when the main agent had no call of its own pending, it
-waits for its sub-agents' results before its first model call.
+resumes within the answer as slots allow, and the rest wait for a slot ([Asks](#asks)); when the
+main agent had no call of its own pending, it waits for its sub-agents' results before its first
+model call.
 
 The call-0 turn's transaction records each call's decision, its note, the response's decision id,
 the time it was decided, and the request's id, with no approver. It emits one
@@ -372,8 +375,9 @@ the time it was decided, and the request's id, with no approver. It emits one
 `mikoshi.chat.turn.committed`, which carries model `""`, no tool calls, and no text. A response
 that fails before that turn commits leaves the calls pending. The paused sub-agents' calls the
 response decided are recorded in the same transaction, or, when the main agent had none pending,
-in a transaction of their own that renews the lease before the sub-agents resume, and the one
-decided event names them too.
+in a transaction of their own that renews the lease before the sub-agents resume, which also marks
+each decided sub-agent with the response's id until it runs again, and the one decided event names
+them too.
 
 `always` on an approval also writes an allow rule at the session's context: on the tool's
 permission key and the call's value of it, or on the whole tool when it declares none. A keyed
@@ -419,10 +423,10 @@ An allowed or approved call creates a child session and answers at once, `{"suba
 "target", "name", "status": "running"}`, `subagent_id` the child session's id, after
 `subagent_started`. The sub-agent runs as a background task of the answer
 ([The agent loop](#the-agent-loop)), within the answer's request, which stays open while any
-sub-agent runs. At most `agent.max_subagents` run at once ([Configuration](#configuration)), a
-paused one keeping its place for the rest of the answer: a start beyond them is refused with an
-error output naming the limit and the running sub-agents' ids, and telling the model to end its
-turn to wait for their results.
+sub-agent runs. At most `agent.max_subagents` run at once ([Configuration](#configuration)), and a
+paused one holds no slot: a start beyond them is refused with an error output naming the limit and
+the running sub-agents' ids, a paused one not among them, and telling the model to end its turn to
+wait for their results.
 
 The sub-agent runs under the same `agent` settings and system prompt, the instruction its one
 message, with only `search`, `list`, and `read` over the target, so it starts no sub-agent of its
@@ -503,8 +507,9 @@ The 202 and the session read's `queued` don't name the sub-agent.
 ### Relay, stop, and resume
 
 `relay_to_subagent`, `{"subagent_id", "text"}`, and `stop_subagent`, `{"subagent_id"}`, are the
-main agent's alone. Both default to `allow`, declare no permission key, and answer at once; an id
-naming no child of the session is an error output naming it.
+main agent's alone. Both default to `allow` and declare no permission key. A relay answers at
+once, a stop once the stopped sub-agent has ended; an id naming no child of the session is an
+error output naming it.
 
 A relay to a running sub-agent queues the text for it, as a message sent to it is queued, and
 answers `{"subagent_id", "status": "running", "queued": true}`; one to a paused sub-agent queues
@@ -522,16 +527,17 @@ instruction the relayed text, its approval the original start's, and its `contin
 the child last saved, absent when it saved none ([Items](items.md#analyses)). A run that saves
 nothing leaves the child holding the analysis an earlier run saved.
 
-`stop_subagent` cancels a running sub-agent, which saves nothing and ends `stopped`, and answers
-`{"subagent_id", "status": "stopped"}`; the main agent receives its result as a stopped
-sub-agent's. Stopping a sub-agent that isn't running, or that has begun saving its answer, is an
+`stop_subagent` cancels a running sub-agent, which saves nothing and ends `stopped`, sending
+`subagent_finished`, and then answers `{"subagent_id", "status": "stopped"}`; the main agent
+receives its result as a stopped sub-agent's ahead of its next model call. Stopping a sub-agent that isn't running, or that has begun saving its answer, is an
 error output.
 
 ### Asks
 
 A sub-agent's call that the target's rules ask a person to decide pauses that sub-agent alone. The
 call is stored as pending under its child session, the child is `paused`, the stream sends
-`subagent_paused` with its pending calls, and the main agent and the other sub-agents go on. Once
+`subagent_paused` with its pending calls, and the main agent and the other sub-agents go on, the
+paused sub-agent's slot free for another. Once
 nothing runs, the answer ends with `interaction_required` ([The stop](#the-stop)), listing the
 main agent's own pending calls, then each paused sub-agent's, in the order the children were
 created. A sub-agent's call is listed as its start call's id, a `/`, and the id the sub-agent's
@@ -539,12 +545,24 @@ model issued, such as `call-1/call-2`, so a decision naming it decides that call
 read's `pending` lists the same calls, and a plain message to the main agent answers 202 and stays
 queued.
 
-The decisions route decides them all ([The decisions](#the-decisions)). Its answer resumes each
-paused sub-agent as a running child of the answer, after `subagent_started`: the sub-agent's
-decided turn, numbered 0, then the messages held for it, then its model calls, its answer saved
-under the run's instruction and the original start's approval. `always` on a sub-agent's call
-writes its rule at the target. The main agent resumes with its own decisions or, with none, waits
-for its sub-agents' results before its first model call.
+The decisions route decides them all ([The decisions](#the-decisions)). Its answer resumes the
+paused sub-agents, oldest first, up to the free slots, each as a running child of the answer,
+after `subagent_started`: the sub-agent's decided turn, numbered 0, then the messages held for it,
+then its model calls, its answer saved under the run's instruction and the original start's
+approval. `always` on a sub-agent's call writes its rule at the target. The main agent resumes
+with its own decisions or, with none, waits for its sub-agents' results before its first model
+call.
+
+A decided sub-agent with no free slot stays `paused` with its decisions recorded, waiting for a
+slot rather than a person, and no sub-agent fails for want of one. The session read lists its
+decided calls in `pending` after the calls that wait on a person, each with `"decision":
+"approve"` or `"deny"`; `interaction_required` never lists them, and neither the decisions route
+nor an interrupting message decides them again. Ahead of each model call, the first among them,
+an answer resumes the sub-agents waiting for a slot, those decided earliest first, into the slots
+then free, so a sub-agent's end frees its slot for one at the main agent's next model call. Once
+nothing runs, an answer with sub-agents still waiting starts them rather than settling, unless the
+main agent stopped at an ask; those it leaves waiting resume at the session's next answer, to any
+message or to the next decisions.
 
 An interrupting message, to the main agent or to a paused sub-agent, denies every pending call, the
 sub-agents' among them, with its text as the note, and the sub-agents take their denials and go on.
@@ -617,7 +635,7 @@ under. It is fixed at startup. Each field has a `MIKOSHI_AGENT_<FIELD>` override
 | `timeout` | 2m | The most one model call may take |
 | `system_prompt` | [`agent.go`](../internal/config/agent.go) | The default system prompt |
 | `max_calls` | 8 | The most model calls one answer makes |
-| `max_subagents` | 4 | The most sub-agents one answer runs at once ([Sub-agents](#starting)), `MIKOSHI_AGENT_MAX_SUBAGENTS` |
+| `max_subagents` | 4 | The most sub-agents one answer runs at once, a paused one not counted ([Sub-agents](#starting)), `MIKOSHI_AGENT_MAX_SUBAGENTS` |
 | `lease` | 5m | How long a session's lease lasts from its take or its latest renewal |
 | `read_text_cap` | 32768 | The most bytes of chunk text one read returns |
 | `extract_text_cap` | 131072 | The most bytes of chunk text one extraction sends the model, `MIKOSHI_AGENT_EXTRACT_TEXT_CAP` |

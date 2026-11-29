@@ -98,8 +98,11 @@ func (r *resumption) approved(session, callID string) (*items.Approval, string) 
 // holding the call, on the tool's permission key and the call's value
 // of it, or on the whole tool when the tool declares no key, and emits
 // the turn's ChatTurnCommitted. A paused child session's decided calls
-// are recorded in the same transaction, and the answer resumes the
-// child with them as a running sub-agent of it. The session's decided
+// are recorded in the same transaction, which marks the child decided, and
+// the answer resumes the child with them as a running sub-agent of it once
+// a slot is free, at once while fewer than the policy's MaxSubagents run.
+// A decided call that waits for a slot is no longer pending: no response
+// decides it again. The session's decided
 // turn's transaction, or, when no output of the session's own is
 // decided, the one that renews its lease, emits one
 // ChatInteractionDecided about the session for the whole response,
@@ -247,6 +250,9 @@ func (s *Service) recordAll(ctx context.Context, tx *sqlate.Tx, q *event.Queue, 
 	for _, child := range r.children(session) {
 		calls, err := s.record(ctx, tx, child, r)
 		if err != nil {
+			return err
+		}
+		if err := s.store.deferIn(ctx, tx, session, child, r.id); err != nil {
 			return err
 		}
 		own = append(own, calls...)

@@ -39,7 +39,7 @@ import (
 // instructions add the sub-agents' paragraph, while a sub-agent's are
 // Instructions alone; MaxCalls, the most model calls one answer, or one
 // sub-agent, makes; MaxSubagents, the most sub-agents one answer runs at
-// once; and Lease, how long a session's lease lasts from its take or its
+// once, a paused one not counted; and Lease, how long a session's lease lasts from its take or its
 // latest renewal.
 type Options struct {
 	ReadTextCap    int

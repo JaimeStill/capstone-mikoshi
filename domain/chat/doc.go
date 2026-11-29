@@ -248,9 +248,10 @@
 // paused, finished, stopped, or failed, the analysis item it saved, and
 // when it started and ended, and the parent's session read lists every
 // child in start order as children, each a [Child]. The answer's
-// sub-agents run at once, at most the policy's MaxSubagents: a start
-// beyond them is refused with an error output naming the limit and the
-// running children's ids. The sub-agent runs under the same agent
+// sub-agents run at once, at most the policy's MaxSubagents running: a
+// start beyond them is refused with an error output naming the limit and
+// the running children's ids. A paused sub-agent holds no slot, and the
+// refusal leaves it out. The sub-agent runs under the same agent
 // settings and system prompt, the instruction its one message, with only
 // search, list, and read over the target, so it starts no sub-agent of its
 // own, its handles numbered within its own session, and each of its calls
@@ -282,8 +283,8 @@
 // A sub-agent whose call a policy asks a person to
 // decide pauses alone, its pending calls stored under its child session:
 // the child is paused, the stream sends subagent_paused, and the main
-// agent and the other sub-agents go on, a paused sub-agent holding its
-// place among the MaxSubagents. Once nothing runs, the answer ends with
+// agent and the other sub-agents go on, the paused sub-agent's slot free
+// for another. Once nothing runs, the answer ends with
 // interaction_required, listing the main agent's own pending calls, then
 // each paused sub-agent's, in the order the children were created, each
 // call id the start_subagent call's that started it, a slash, and the
@@ -291,11 +292,25 @@
 // and a message to the main agent answers 202 and stays queued. The
 // decisions route decides them all: its answer records every decision in
 // one transaction, the main agent's decided turn's when the main agent had
-// calls pending, and resumes each paused sub-agent within the answer as
-// a running child of it, after subagent_started, the child's own decided
-// turn numbered 0, then the messages held for it, then its model calls,
-// its answer saved as the first run's would have been, under the run's
-// instruction and the original call's approval. The main agent resumes
+// calls pending, marking each decided sub-agent with the response's id,
+// and resumes the paused sub-agents within the answer as running children
+// of it, oldest first, up to the free slots, each after subagent_started,
+// the child's own decided turn numbered 0, then the messages held for it,
+// then its model calls, its answer saved as the first run's would have
+// been, under the run's instruction and the original call's approval. A
+// decided sub-agent with no free slot stays paused with its decisions
+// recorded, waiting for a slot rather than a person: the session read
+// lists its decided calls as pending, each with its decision, after the
+// calls that wait on a person, and neither interaction_required, the
+// decisions route, nor an interrupting message takes them up again. No
+// sub-agent fails for want of a slot. Ahead of each of its model calls,
+// the first among them, an answer resumes the sub-agents that wait for a
+// slot, those decided earliest first, into the slots then free, so a
+// running sub-agent's end frees its slot for one at the main agent's next
+// model call; and once nothing runs, an answer that still has sub-agents
+// waiting, and whose main agent waits on no person, starts them rather
+// than settling. Any message's answer, or the next decisions', resumes
+// those an answer left waiting. The main agent resumes
 // with its own decisions, or, with none, waits for its sub-agents' results
 // before its first model call. Results of sub-agents that ended after the
 // main agent's last model call, when the answer stopped for a decision,
@@ -323,8 +338,8 @@
 //
 // The main agent alone holds relay_to_subagent and stop_subagent, which
 // take a sub-agent's id, {"subagent_id": "..."}, the relay with a text;
-// both answer at once, and an id that names no child of the session is an
-// error output naming it. A relay to a running sub-agent queues the text
+// a relay answers at once, a stop once the stopped sub-agent has ended, and
+// an id that names no child of the session is an error output naming it. A relay to a running sub-agent queues the text
 // on the session for it, as a message sent to it is queued, and answers
 // {"subagent_id": "...", "status": "running", "queued": true}; one to a
 // paused sub-agent queues it as held, its status paused. A relay to a
@@ -346,8 +361,10 @@
 // continues the analysis the child last saved, absent when it saved none;
 // the child's row then holds the new analysis. A run that saves nothing
 // keeps the analysis an earlier run saved. A stop cancels a running
-// sub-agent, which saves nothing and ends stopped, and answers
-// {"subagent_id": "...", "status": "stopped"}; stopping a sub-agent that
+// sub-agent, which saves nothing and ends stopped, sending
+// subagent_finished, and answers {"subagent_id": "...", "status":
+// "stopped"} once it has ended, so its stopped result reaches the main
+// agent ahead of the main agent's next model call; stopping a sub-agent that
 // is not running, or that is already saving its answer, is an error
 // output.
 //

@@ -1600,21 +1600,155 @@ func TestChat_TheChildHoldMigrationGoesDownAndUp(t *testing.T) {
 		t.Helper()
 		c.Post(t, "/admin/database/schema/steps", fmt.Sprintf(`{"set":"app","steps":%d}`, n)).Expect(t, http.StatusOK)
 	}
-	held := `SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'chat_session' AND column_name = 'instruction') +
+	held := `SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'chat_session' AND column_name IN ('instruction', 'decision_id')) +
 		(SELECT count(*) FROM information_schema.tables WHERE table_name = 'chat_child_result')`
-	if n := countRows(t, db, held); n != 2 {
-		t.Fatalf("instruction column and result table = %d, want 2", n)
+	if n := countRows(t, db, held); n != 3 {
+		t.Fatalf("instruction and decision columns and result table = %d, want 3", n)
 	}
 	session := createSession(t, c, createContext(t, c, explicit(contexts.Root, "desk")).ID)
 	if _, err := db.Pool.ExecContext(t.Context(), `UPDATE chat_session SET instruction = 'x' WHERE id = $1`, session.ID); err == nil {
 		t.Error("a session a person created was given an instruction")
 	}
+	if _, err := db.Pool.ExecContext(t.Context(), `UPDATE chat_session SET decision_id = $1 WHERE id = $2`, uuid.NewV7().String(), session.ID); err == nil {
+		t.Error("a session that is no paused child was given a decision")
+	}
 	step(-steps)
 	if n := countRows(t, db, held); n != 0 {
-		t.Errorf("instruction column and result table after the down = %d, want none", n)
+		t.Errorf("instruction and decision columns and result table after the down = %d, want none", n)
 	}
 	step(steps)
-	if n := countRows(t, db, held); n != 2 {
-		t.Errorf("instruction column and result table after the up = %d, want 2", n)
+	if n := countRows(t, db, held); n != 3 {
+		t.Errorf("instruction and decision columns and result table after the up = %d, want 3", n)
+	}
+}
+
+func TestChat_DecisionsBeyondTheFreeSlotsLeaveASubAgentWaitingDecidedUntilTheNextAnswer(t *testing.T) {
+	db := integration.Database(t)
+	const meadowTask = "Summarize the meadow."
+	meadowArguments := `{"target":"/harbor","instruction":"` + meadowTask + `","name":"meadow.md"}`
+	pausedChildren := func(ctx context.Context) {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) && ctx.Err() == nil {
+			if countRows(t, db, `SELECT count(*) FROM chat_session WHERE status = 'paused'`) == 1 {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	var (
+		mu     sync.Mutex
+		served = map[string]int{}
+	)
+	children := map[string][]aitest.Reply{
+		harborTask: {toolReply(t, modelCall{"sub-1", "list", `{}`}), textReply(t, boundFindings)},
+		meadowTask: {toolReply(t, modelCall{"sub-2", "list", `{}`}), textReply(t, boundFindings)},
+	}
+	endpoint := aitest.Serve(t, aitest.Routes{
+		ChatCompletions: func(ctx context.Context, req aitest.ChatRequest) aitest.Reply {
+			if !isMainRequest(req) {
+				key := req.Messages[1].Text
+				mu.Lock()
+				n := served[key]
+				served[key]++
+				mu.Unlock()
+				return children[key][min(n, len(children[key])-1)]
+			}
+			last := req.Messages[len(req.Messages)-1].Text
+			switch {
+			case strings.Contains(last, `"status":"finished"`):
+				return textReply(t, "Done.")
+			case strings.Contains(last, `"name":"harbor.md"`):
+				pausedChildren(ctx)
+				return toolReply(t, modelCall{"call-2", "start_subagent", meadowArguments})
+			case strings.Contains(last, `"name":"meadow.md"`):
+				return toolReply(t, modelCall{"m1", "list", `{}`})
+			case strings.Contains(last, "not now"):
+				return toolReply(t, modelCall{"m2", "list", `{}`})
+			case strings.Contains(last, "go"):
+				return toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")})
+			}
+			return textReply(t, "Done.")
+		},
+	})
+	opts := boundOptions(db, endpoint)
+	opts.Env = append(opts.Env, "MIKOSHI_AGENT_MAX_SUBAGENTS=1")
+	s := integration.Start(t, opts)
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	addRule(t, c, source.ID, `{"tool":"list","effect":"ask"}`)
+	addRule(t, c, target.ID, `{"tool":"list","effect":"ask"}`)
+	session := createSession(t, c, source.ID)
+
+	events, err := openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "go").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	pending := required(t, events)
+	var callIDs []string
+	for _, p := range pending {
+		callIDs = append(callIDs, p.CallID)
+	}
+	if !reflect.DeepEqual(callIDs, []string{"m1", "call-1/sub-1", "call-2/sub-2"}) {
+		t.Fatalf("interactions = %v, want the main agent's list, then both paused sub-agents' with one slot between them", callIDs)
+	}
+	var harbor, meadow string
+	err = db.Pool.QueryRowContext(t.Context(),
+		`SELECT min(id::text) FILTER (WHERE name = 'harbor.md'), min(id::text) FILTER (WHERE name = 'meadow.md') FROM chat_session WHERE parent_session_id = $1`, session.ID,
+	).Scan(&harbor, &meadow)
+	if err != nil {
+		t.Fatalf("read the children: %v", err)
+	}
+
+	resumed := decide(t, s, decisionsOf(source.ID, session.ID),
+		chat.Decision{CallID: "m1", Decision: chat.DecisionDeny, Note: "not now"},
+		chat.Decision{CallID: "call-1/sub-1", Decision: chat.DecisionApprove},
+		chat.Decision{CallID: "call-2/sub-2", Decision: chat.DecisionApprove},
+	)
+	if got := required(t, resumed); len(got) != 1 || got[0].CallID != "m2" {
+		t.Fatalf("interactions = %+v, want the main agent's new list alone, the waiting sub-agent not asked again", got)
+	}
+	if got := startedOf(t, resumed); len(got) != 1 || got[0].Agent != harbor {
+		t.Errorf("subagent_started = %+v, want the harbor alone, the oldest, in the one slot", got)
+	}
+	if got := finishedOf(t, resumed); len(got) != 1 || got[0].Agent != harbor || got[0].Status != chat.ChildFinished {
+		t.Errorf("subagent_finished = %+v, want the harbor finished and no sub-agent failed", got)
+	}
+	read := readSession(t, c, source.ID, session.ID)
+	if len(read.Pending) != 2 || read.Pending[0].CallID != "m2" || read.Pending[0].Decision != "" ||
+		read.Pending[1].CallID != "call-2/sub-2" || read.Pending[1].Decision != chat.DecisionApprove {
+		t.Errorf("pending = %+v, want the new list, then the meadow's decided list waiting for a slot", read.Pending)
+	}
+	statuses := map[string]chat.ChildStatus{}
+	for _, child := range read.Children {
+		statuses[child.ID] = child.Status
+	}
+	if statuses[harbor] != chat.ChildFinished || statuses[meadow] != chat.ChildPaused {
+		t.Errorf("children = %+v, want the harbor finished and the meadow paused", read.Children)
+	}
+	if n := countRows(t, db, `SELECT count(*) FROM chat_session WHERE id = $1 AND decision_id IS NOT NULL`, meadow); n != 1 {
+		t.Errorf("the meadow's recorded decision = %d rows, want it waiting decided", n)
+	}
+
+	last := decide(t, s, decisionsOf(source.ID, session.ID), chat.Decision{CallID: "m2", Decision: chat.DecisionDeny, Note: "stop asking"})
+	if end := last[len(last)-1]; end.Type != chat.EventDone {
+		t.Fatalf("events = %v, want the answer done", eventNames(last))
+	}
+	if got := startedOf(t, last); len(got) != 1 || got[0] != (chat.SubagentStarted{Agent: meadow, CallID: "call-2", Target: target.ID, Name: "meadow.md"}) {
+		t.Errorf("subagent_started = %+v, want the waiting meadow resumed under its start call", got)
+	}
+	if got := finishedOf(t, last); len(got) != 1 || got[0].Agent != meadow || got[0].Status != chat.ChildFinished || got[0].ItemID == "" {
+		t.Errorf("subagent_finished = %+v, want the meadow finished with its analysis", got)
+	}
+	read = readSession(t, c, source.ID, session.ID)
+	if len(read.Pending) != 0 {
+		t.Errorf("pending = %+v, want none", read.Pending)
+	}
+	if n := countRows(t, db, `SELECT count(*) FROM chat_session WHERE parent_session_id = $1 AND status = 'finished' AND decision_id IS NULL`, session.ID); n != 2 {
+		t.Errorf("finished children with no decision left = %d, want both", n)
+	}
+	if child := sentRequests(t, endpoint, false); len(child) != 4 {
+		t.Errorf("sub-agents' model calls = %d, want each sub-agent's ask, then each resumed answer", len(child))
 	}
 }
