@@ -254,9 +254,8 @@ func (b *binding) historyScope(ctx context.Context, r historyRange, reset uint64
 }
 
 func (b *binding) enteredScope(ctx context.Context, reset uint64, contextIDs []string, entered map[string]bool) error {
-	for _, id := range contextIDs {
-		entered[id] = true
-	}
+	children := map[string][]string{}
+	placed := map[string][]string{}
 	types := []string{contexts.ContextCreated.Type(), contexts.ContextMoved.Type(), items.ContextItemAdded.Type()}
 	for e, err := range b.service.history.Scan(ctx, messaging.ScanOptions{Types: types, After: reset}) {
 		if err != nil {
@@ -268,16 +267,31 @@ func (b *binding) enteredScope(ctx context.Context, reset uint64, contextIDs []s
 			if err := json.Unmarshal(e.Event.Data, &ref); err != nil {
 				return fmt.Errorf("event %d: %w", e.Sequence, err)
 			}
-			if entered[ref.ContextID] {
-				entered[ref.ItemID] = true
-			}
+			placed[ref.ContextID] = append(placed[ref.ContextID], ref.ItemID)
 		default:
 			var c contexts.ContextData
 			if err := json.Unmarshal(e.Event.Data, &c); err != nil {
 				return fmt.Errorf("event %d: %w", e.Sequence, err)
 			}
-			if c.ParentID != nil && entered[*c.ParentID] {
-				entered[e.Event.Subject] = true
+			if c.ParentID != nil {
+				children[*c.ParentID] = append(children[*c.ParentID], e.Event.Subject)
+			}
+		}
+	}
+	queue := slices.Clone(contextIDs)
+	for _, id := range queue {
+		entered[id] = true
+	}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		for _, item := range placed[id] {
+			entered[item] = true
+		}
+		for _, child := range children[id] {
+			if !entered[child] {
+				entered[child] = true
+				queue = append(queue, child)
 			}
 		}
 	}

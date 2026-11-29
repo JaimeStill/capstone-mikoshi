@@ -230,6 +230,27 @@ func TestHistory_ReturnsTheDeletionsOfWhatEnteredScope(t *testing.T) {
 	}
 }
 
+func TestHistory_ReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *testing.T) {
+	const (
+		outer = "0190a5d1-7a2b-7c3d-8e4f-0000000000c6"
+		inner = "0190a5d1-7a2b-7c3d-8e4f-0000000000c7"
+	)
+	s := newStream(t)
+	s.publish("mikoshi.database.reset", "empty", stamp, `"empty"`)
+	s.publish("mikoshi.context.created", outer, stamp, `{"id":"`+outer+`","parent_id":null}`)
+	s.publish("mikoshi.context.created", inner, stamp, `{"id":"`+inner+`","parent_id":"`+outer+`"}`)
+	s.publish("mikoshi.context.item.added", outer, stamp, `{"context_id":"`+outer+`","item_id":"`+itemB+`"}`)
+	s.publish("mikoshi.context.moved", outer, stamp, `{"id":"`+outer+`","parent_id":"`+contextID+`"}`)
+	item := s.publish("mikoshi.item.deleted", itemB, stamp, `{"id":"`+itemB+`"}`)
+	innerDeleted := s.publish("mikoshi.context.deleted", inner, stamp, `{"id":"`+inner+`"}`)
+	outerDeleted := s.publish("mikoshi.context.deleted", outer, stamp, `{"id":"`+outer+`"}`)
+
+	p := historyPage(t, historyTool(t, s.broker, inScope()[:3]...), `{"types":["mikoshi.context.deleted","mikoshi.item.deleted"],"size":3}`)
+	if got, want := sequences(p), []uint64{outerDeleted, innerDeleted, item}; !slices.Equal(got, want) {
+		t.Errorf("sequences = %v, want %v, the deletions of what entered scope when its parent moved in", got, want)
+	}
+}
+
 func TestHistory_PagesBackwardByCursor(t *testing.T) {
 	s := newStream(t)
 	var seqs []uint64

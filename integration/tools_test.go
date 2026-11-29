@@ -401,6 +401,38 @@ func TestTools_HistoryReturnsTheScopesDecisionsAndDeletions(t *testing.T) {
 	}
 }
 
+func TestTools_HistoryReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	stream := integration.Subscribe(t, contexts.ContextDeleted.Type())
+
+	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
+	outer := createContext(t, c, explicit(contexts.Root, "outer"))
+	inner := createContext(t, c, explicit(outer.ID, "inner"))
+	record := postRecord(t, c, "record")
+	c.Put(t, referencePath(outer.ID, record.ID), nil).Expect(t, http.StatusNoContent)
+	move(t, c, outer.ID, moveTo(shelf.ID))
+	for _, path := range []string{"/api/items/" + record.ID, "/api/contexts/" + inner.ID, "/api/contexts/" + outer.ID} {
+		c.Delete(t, path).Expect(t, http.StatusNoContent)
+	}
+	stream.AwaitType(t, contexts.ContextDeleted.Type(), outer.ID)
+
+	want := []historyEvent{
+		{Type: contexts.ContextDeleted.Type(), Subject: outer.ID},
+		{Type: contexts.ContextDeleted.Type(), Subject: inner.ID},
+		{Type: items.ItemDeleted.Type(), Subject: record.ID},
+	}
+	got := readHistory(t, historyOf(t, db, shelf.ID), `{"types":["`+contexts.ContextDeleted.Type()+`","`+items.ItemDeleted.Type()+`"]}`)
+	if len(got.Events) != len(want) {
+		t.Fatalf("history = %+v, want %v", got.Events, want)
+	}
+	for i, e := range got.Events {
+		if e.Type != want[i].Type || e.Subject != want[i].Subject {
+			t.Errorf("event %d = %s %s, want %s %s", i, e.Type, e.Subject, want[i].Type, want[i].Subject)
+		}
+	}
+}
+
 func placedInRoot(t *testing.T, p historyPage, itemID string) bool {
 	t.Helper()
 	for _, e := range p.Events {
