@@ -13,17 +13,25 @@
 // it waits on a decision of its own, and the answer stops as at an ask; a resume approving the call
 // runs the tool again. A session's stored items are all a resume needs.
 //
+// A tool may start background work as a task: its call answers at once, and the items the work
+// returns are added ahead of the next model call, the items of every task that ended by then
+// together. When the model answers without calling a tool while tasks run, the loop waits for a
+// task's end or a wake from its caller, then calls the model again, each such call counting
+// toward the answer's most model calls; a wake lets the caller add items, such as a queued
+// message, while the loop waits. The answer ends once no task runs. A start beyond the answer's
+// most tasks is refused, and cancelling the answer cancels every task.
+//
 // The package imports go-ai and the standard library alone, and is shaped to graduate into go-ai
 // as its agent loop.
 //
 // Its exported identifiers:
 //
-//   - [Loop] answers a session with a client, a model, a system prompt, tools, a policy, and its
-//     most model calls, and the caller's hooks.
+//   - [Loop] answers a session with a client, a model, a system prompt, tools, a policy, its most
+//     model calls and tasks, a wake channel, and the caller's hooks.
 //   - [Loop.Run] runs the loop over a session's items and returns its [Result].
 //   - [Loop.Resume] continues a stopped session with a [Decision] per pending call.
-//   - [Result] is how an answer ended: its last response, the calls awaiting a decision, and the
-//     suspended calls.
+//   - [Result] is how an answer ended: its last response, the calls awaiting a decision, the
+//     suspended calls, and the items of the tasks that ended after its last model call.
 //   - [Pending] is a call awaiting a decision; [Decision] approves or denies one.
 //   - [Tool] is a function the model may call: name, description, parameters, its run, and its
 //     permission key, normalizing step, and default effect.
@@ -43,4 +51,6 @@
 //     session, a resume of one that isn't, and decisions that don't decide each pending call once.
 //   - [ErrSuspend] is the error a tool's run returns to suspend its call; [CallID] returns the id
 //     of the call a tool's run serves.
+//   - [Start] starts a background task from a tool's run; [ErrTaskLimit] is the error it returns
+//     beyond the answer's most tasks.
 package agent
