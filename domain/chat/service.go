@@ -30,18 +30,18 @@ import (
 // Options is the policy the service is built with: ReadTextCap, the most
 // bytes of chunk text one call of the read tool returns; ExtractTextCap,
 // the most bytes of chunk text one extraction sends the model;
-// EventTextCap, the most bytes of answer text one turn's
-// ChatTurnCommitted carries; Reads, the default and most items one call
-// of the list tool, and events one call of the history tool, returns; and the agent a message is answered through:
-// Agent, go-ai's client of the agent endpoint, nil when none is
-// configured, so [Service.Begin] refuses every message, and
-// [Service.Extract] every extraction, with ErrNoAgent; Model, the model
-// it calls; Instructions, the system prompt, to which the main agent's
-// instructions add the sub-agents' paragraph, while a sub-agent's are
-// Instructions alone; MaxCalls, the most model calls one answer, or one
-// sub-agent, makes; MaxSubagents, the most sub-agents one answer runs at
-// once, a paused one not counted; and Lease, how long a session's lease lasts from its take or its
-// latest renewal.
+// EventTextCap, the most bytes of answer text one turn's ChatTurnCommitted
+// carries; Reads, the default and most items one call of the list tool,
+// and events one call of the history tool, returns; and the agent a
+// message is answered through: Agent, go-ai's client of the agent
+// endpoint, nil when none is configured, so [Service.Begin] refuses every
+// message, and [Service.Extract] every extraction, with ErrNoAgent; Model,
+// the model it calls; Instructions, the system prompt, to which the main
+// agent's instructions add the sub-agents' paragraph, while a sub-agent's
+// are Instructions alone; MaxCalls, the most model calls one answer, or
+// one sub-agent, makes; MaxSubagents, the most sub-agents one answer runs
+// at once, a paused one not counted; and Lease, how long a session's lease
+// lasts from its take or its latest renewal.
 type Options struct {
 	ReadTextCap    int
 	ExtractTextCap int
@@ -90,12 +90,12 @@ type servedModel struct {
 // Construction compiles and binds the statements and performs no I/O.
 func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, history messaging.History, policy Options) *Service {
 	switch {
-	case history == nil:
-		panic("chat: New requires a history")
 	case scope == nil:
 		panic("chat: New requires an items service")
 	case finder == nil:
 		panic("chat: New requires a search service")
+	case history == nil:
+		panic("chat: New requires a history")
 	case policy.ReadTextCap < 1:
 		panic("chat: New requires a positive ReadTextCap")
 	case policy.ExtractTextCap < 1:
