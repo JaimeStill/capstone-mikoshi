@@ -137,19 +137,25 @@ func (a *Answer) analyze(ctx context.Context, callID string, in boundArgs) (stri
 		OnTurn: func(ctx context.Context, turn agent.Turn) error {
 			next := append(session, turn.Items()...)
 			pending := interactions(turn)
-			hold := func(ctx context.Context, tx *sqlate.Tx, q *event.Queue) error {
+			var recorded []DecidedCall
+			hold := func(ctx context.Context, tx *sqlate.Tx, _ *event.Queue) error {
 				if err := s.store.holdIn(ctx, tx, a.session, a.holder, s.policy.Lease); err != nil {
 					return err
 				}
-				if turn.Call == 0 && a.decided != nil {
-					return s.record(ctx, tx, q, child.ID, a.session, a.decided)
+				if turn.Call != 0 || a.decided == nil {
+					return nil
 				}
-				return nil
+				var err error
+				recorded, err = s.record(ctx, tx, child.ID, a.decided)
+				return err
 			}
 			if _, err := s.commit(ctx, child.ID, turn, pending, hold, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
 				return next, nil
 			}, false); err != nil {
 				return err
+			}
+			if a.decided != nil {
+				a.decided.recorded = append(a.decided.recorded, recorded...)
 			}
 			session = next
 			stopped = pending
@@ -157,7 +163,7 @@ func (a *Answer) analyze(ctx context.Context, callID string, in boundArgs) (stri
 		},
 	}
 	var result agent.Result
-	if len(unanswered(prior)) > 0 {
+	if len(agent.Unanswered(prior)) > 0 {
 		result, err = loop.Resume(ctx, prior, a.decided.decisions(child.ID, nil))
 	} else {
 		result, err = loop.Run(ctx, prior)
@@ -166,7 +172,10 @@ func (a *Answer) analyze(ctx context.Context, callID string, in boundArgs) (stri
 		return "", fmt.Errorf("bound_analysis: the sub-agent failed: %w", err)
 	}
 	if len(result.Pending) > 0 {
-		a.waiting = append(a.waiting, stopped...)
+		for _, p := range stopped {
+			p.CallID = childCall(callID, p.CallID)
+			a.waiting = append(a.waiting, p)
+		}
 		return "", agent.ErrSuspend
 	}
 	text := answerText(result.Response.Output)

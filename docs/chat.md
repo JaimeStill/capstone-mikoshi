@@ -323,7 +323,9 @@ The call-0 turn's transaction records each call's decision, its note, the respon
 the time it was decided, and the request's id, with no approver, and emits one
 `mikoshi.chat.interaction.decided` beside the turn's `mikoshi.chat.turn.committed`, which carries
 model `""`, no tool calls, and no text. A response that fails before that turn commits leaves the
-calls pending.
+calls pending. The one decided event covers the whole response: it also names each child
+session's call the response decided ([Bound analyses](#bound-analyses)), recorded earlier in the
+child's own decided turn.
 
 `always` on an approval also writes an allow rule at the session's context: on the tool's
 permission key and the call's value of it, or on the whole tool when it declares none. The
@@ -377,13 +379,16 @@ An ask in the child stops the whole answer. The child's turn stores its pending 
 parent's call is left without an output in the parent's turn, and the stream ends with
 `interaction_required` listing the child's calls. The parent's `pending`, its
 `interaction_required`, its decisions route, and an interrupting message take in the calls of
-each child whose parent call is still without an output, after the parent's own. The resumed
-answer runs the waiting call again, which resumes the child with the person's decisions,
-recorded in the child's decided turn with a `mikoshi.chat.interaction.decided` about the parent
-session; `always` on a child's call writes its rule at the target. Once the child answers, the
-parent goes on with the call's output. A target that resolves on resume to another context than
-the one approved, or than its child runs over, is refused with an error output, so a rename or a
-move after the stop can't redirect an approval.
+each child whose parent call is still without an output, after the parent's own. A child's call
+is listed with its `call_id` under the parent's call: the parent's `bound_analysis` call id, a
+`/`, and the id the child's model issued, such as `call-1/call-2`, while the parent's own calls
+keep the ids the model issued, so every listed call has its own `call_id` and a decision naming
+it decides that call alone. The resumed answer runs the waiting call again, which resumes the
+child with the person's decisions, recorded in the child's decided turn; `always` on a child's
+call writes its rule at the target. Once the child answers, the parent goes on with the call's
+output. A target that resolves on resume to another context than the one approved, or than its
+child runs over, is refused with an error output, so a rename or a move after the stop can't
+redirect an approval.
 
 ## The turn event
 
@@ -420,7 +425,8 @@ none.
 A rule's `argument` and `values` are absent on a rule for the whole tool. A decided call's
 `rule_id` names the allow rule an `always` approval wrote, absent otherwise. The decided event
 never carries a call's arguments or a person's note. An interrupting message's denials emit it
-as a response does, and a child session's decisions emit their own, about the parent session.
+as a response does. A response emits one, about the session whose route took it, naming every
+call it decided, the session's own and its child sessions', in the order `pending` lists them.
 
 ## Configuration
 

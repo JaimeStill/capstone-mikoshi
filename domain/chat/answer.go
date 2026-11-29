@@ -303,6 +303,9 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			emit(Event{Name: EventToolResult, Data: ToolResult{CallID: fc.CallID, Name: fc.Name, Output: out.Output}})
 		},
 		OnTurn: func(ctx context.Context, turn agent.Turn) error {
+			if turn.Call == 0 {
+				a.decided = nil
+			}
 			next := append(session, turn.Items()...)
 			pending := interactions(turn)
 			waiting := a.waiting
@@ -327,7 +330,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 					return err
 				}
 				if decided != nil {
-					return s.record(ctx, tx, q, a.session, a.session, decided)
+					return s.recordAll(ctx, tx, q, a.session, decided)
 				}
 				return nil
 			}
@@ -391,7 +394,7 @@ func (s *Service) holdDecided(ctx context.Context, a *Answer, decided *resumptio
 		if decided == nil {
 			return struct{}{}, nil
 		}
-		return struct{}{}, s.record(ctx, tx, q, a.session, a.session, decided)
+		return struct{}{}, s.recordAll(ctx, tx, q, a.session, decided)
 	}), nil)
 	return err
 }

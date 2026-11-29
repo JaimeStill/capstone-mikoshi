@@ -40,14 +40,15 @@ var (
 
 // ChatInteractionDecided is the event a person's response to an
 // answer's pending calls emits, one per response, committed in the
-// transaction that records the decisions with the decided calls' outputs,
-// so it is published exactly when the decisions stand; a child session's
-// decided calls emit their own, in the child's transaction. Its subject is
-// the id of the session whose route took the response, and its data the
-// decisions, [InteractionDecidedData]. An
-// always approval's allow rule, written in the same transaction, emits no
-// ChatRuleAdded of its own: this event names it. Its type and its data are
-// public API: a consumer in another service binds both.
+// transaction that records the session's own decisions with their
+// outputs, so it is published once those decisions stand; it names the
+// decisions of the child sessions the response resumed too, each recorded
+// before it in the child's own decided turn. Its subject is the id of the
+// session whose route took the response, and its data the decisions,
+// [InteractionDecidedData]. An always approval's allow rule, written in
+// the same transaction as its decision, emits no ChatRuleAdded of its
+// own: this event names it. Its type and its data are public API: a
+// consumer in another service binds both.
 var ChatInteractionDecided = event.Define[InteractionDecidedData]("mikoshi.chat.interaction.decided")
 
 // Recorder is the recorder the layer emits its events through, in the

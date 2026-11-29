@@ -47,10 +47,10 @@ func childRows() sqltest.Response {
 	return sqltest.Response{Columns: sessionColumns, Rows: [][]driver.Value{{childID, targetID, false, stamp, stamp}}}
 }
 
-func childPending(p chat.Interaction) sqltest.Response {
+func childPending(parentCall, call string, p chat.Interaction) sqltest.Response {
 	return sqltest.Response{
-		Columns: []string{"id", "call_id", "name", "arguments", "session_id", "context_id"},
-		Rows:    [][]driver.Value{{p.ID, p.CallID, p.Name, p.Arguments, childID, targetID}},
+		Columns: []string{"id", "call_id", "name", "arguments", "session_id", "context_id", "parent_call_id"},
+		Rows:    [][]driver.Value{{p.ID, call, p.Name, p.Arguments, childID, targetID, parentCall}},
 	}
 }
 
@@ -354,8 +354,8 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 		t.Fatalf("events = %v, want %v: the child's ask stops the parent", got, want)
 	}
 	required := events[3].Data.(chat.InteractionRequired).Interactions
-	if len(required) != 1 || required[0].CallID != "k1" || required[0].Name != "read" || required[0].Arguments != readArgs {
-		t.Fatalf("interactions = %+v, want the child's read", required)
+	if len(required) != 1 || required[0].CallID != "c1/k1" || required[0].Name != "read" || required[0].Arguments != readArgs {
+		t.Fatalf("interactions = %+v, want the child's read, its call id under the parent's call", required)
 	}
 	stored := callsTo(rec, "INSERT INTO chat_interaction")
 	if len(stored) != 1 || stored[0].Args[1] != childID || stored[0].Args[0] != required[0].ID {
@@ -375,19 +375,19 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 
 	pending := required[0]
 	s, rec = serviceWith(t, agentPolicy(t, 4, textReply(t, findings), textReply(t, "Saved it.")), script(
-		[]sqltest.Response{affected(1), childPending(pending), affected(1)},
+		[]sqltest.Response{affected(1), childPending("c1", "k1", pending), affected(1)},
 		[]sqltest.Response{sessionRows(sessionID), turnRows(parentTurn)},
 		[]sqltest.Response{target(), allowBound()},
 		[]sqltest.Response{childRows(), childRows(), turnRows(childTurn)},
 		[]sqltest.Response{askRead, subtree(), itemRows(itemA), chunkRows("the harbor lies north")},
-		[]sqltest.Response{affected(1), affected(1), childRows(), affected(1), eventWritten()},
+		[]sqltest.Response{affected(1), affected(1), childRows(), affected(1)},
 		childCommitted(false),
 		[]sqltest.Response{none()},
 		analysisSaved(),
-		[]sqltest.Response{affected(1), sessionRows(sessionID), affected(1), eventWritten()},
+		[]sqltest.Response{affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		claimed(), committed(), released(),
 	)...)
-	a := resumeAnswer(t, s, chat.Decision{CallID: "k1", Decision: chat.DecisionApprove})
+	a := resumeAnswer(t, s, chat.Decision{CallID: "c1/k1", Decision: chat.DecisionApprove})
 	events, err = answer(web.WithRequestID(t.Context(), requestID), a)
 	if err != nil {
 		t.Fatal(err)
@@ -413,9 +413,14 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 	if err := json.Unmarshal([]byte(origin[9].(string)), &cited); err != nil || len(cited) != 1 || cited[0]["handle"] != "h1" {
 		t.Errorf("citations = %s, want h1, the child's read chunk", origin[9])
 	}
-	committed := outboxtest.Committed(t, rec)
-	if len(committed) < 1 || committed[0].Type != chat.ChatInteractionDecided.Type() || committed[0].Subject != sessionID {
-		t.Fatalf("events committed = %+v, want the decision first, about the parent session", committed)
+	var decidedEvents []string
+	for _, e := range outboxtest.Committed(t, rec) {
+		if e.Type == chat.ChatInteractionDecided.Type() {
+			decidedEvents = append(decidedEvents, e.Subject+" "+string(e.Data))
+		}
+	}
+	if len(decidedEvents) != 1 || !strings.HasPrefix(decidedEvents[0], sessionID+" ") || !strings.Contains(decidedEvents[0], pending.ID) {
+		t.Fatalf("decided events = %v, want one, about the parent session, naming the child's read", decidedEvents)
 	}
 }
 

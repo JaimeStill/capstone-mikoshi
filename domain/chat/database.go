@@ -60,8 +60,10 @@ type store struct {
 
 type pendingCall struct {
 	Interaction
-	SessionID string `json:"session_id"`
-	ContextID string `json:"context_id"`
+	SessionID    string  `json:"session_id"`
+	ContextID    string  `json:"context_id"`
+	ParentCallID *string `json:"parent_call_id"`
+	call         string
 }
 
 type approvalRow struct {
@@ -479,7 +481,21 @@ func (s *store) path(ctx context.Context, contextID string) ([]pathRule, error) 
 }
 
 func (s *store) pendingIn(ctx context.Context, tx *sqlate.Tx, id string) ([]pendingCall, error) {
-	return s.pendingRows.All(ctx, tx, query.Args{"session_id": id})
+	pending, err := s.pendingRows.All(ctx, tx, query.Args{"session_id": id})
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range pending {
+		pending[i].call = p.CallID
+		if p.SessionID != id && p.ParentCallID != nil {
+			pending[i].CallID = childCall(*p.ParentCallID, p.CallID)
+		}
+	}
+	return pending, nil
+}
+
+func childCall(parentCallID, callID string) string {
+	return parentCallID + "/" + callID
 }
 
 func calls(pending []pendingCall) []Interaction {

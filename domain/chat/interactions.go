@@ -18,10 +18,11 @@ import (
 )
 
 type resumption struct {
-	id      string
-	at      time.Time
-	request string
-	calls   []decidedCall
+	id       string
+	at       time.Time
+	request  string
+	calls    []decidedCall
+	recorded []DecidedCall
 }
 
 type decidedCall struct {
@@ -38,11 +39,11 @@ func (r *resumption) decisions(session string, held []protocol.Item) []agent.Dec
 			if c.SessionID != session {
 				continue
 			}
-			decided[c.CallID] = true
-			out = append(out, agent.Decision{CallID: c.CallID, Approve: c.decision.Decision == DecisionApprove, Note: c.decision.Note})
+			decided[c.call] = true
+			out = append(out, agent.Decision{CallID: c.call, Approve: c.decision.Decision == DecisionApprove, Note: c.decision.Note})
 		}
 	}
-	for _, fc := range unanswered(held) {
+	for _, fc := range agent.Unanswered(held) {
 		if !decided[fc.CallID] {
 			out = append(out, agent.Decision{CallID: fc.CallID, Approve: true})
 		}
@@ -55,27 +56,11 @@ func (r *resumption) approved(session, callID string) (*items.Approval, string) 
 		return nil, ""
 	}
 	for _, c := range r.calls {
-		if c.SessionID == session && c.CallID == callID && c.decision.Decision == DecisionApprove {
+		if c.SessionID == session && c.call == callID && c.decision.Decision == DecisionApprove {
 			return &items.Approval{DecisionID: r.id, DecidedAt: r.at, RequestID: r.request}, c.Arguments
 		}
 	}
 	return nil, ""
-}
-
-func unanswered(session []protocol.Item) []protocol.FunctionCall {
-	answered := map[string]bool{}
-	for _, item := range session {
-		if o, ok := item.(protocol.FunctionCallOutput); ok {
-			answered[o.CallID] = true
-		}
-	}
-	var out []protocol.FunctionCall
-	for _, item := range session {
-		if fc, ok := item.(protocol.FunctionCall); ok && !answered[fc.CallID] {
-			out = append(out, fc)
-		}
-	}
-	return out
 }
 
 // Resume answers a person's response to the calls the session with the
@@ -93,12 +78,15 @@ func unanswered(session []protocol.Item) []protocol.FunctionCall {
 // here, the decision time, and the request's id, writes the allow rule of
 // each always approval at the context of the session holding the call, on
 // the tool's permission key and the call's value of it, or on the whole
-// tool when the tool declares no key, and emits one
-// ChatInteractionDecided and the turn's ChatTurnCommitted. A child
-// session's decided calls are recorded the same way in the child's own
-// decided turn, when its parent's waiting call resumes it, with a
-// ChatInteractionDecided about the parent session. It then answers as a
-// message's answer does, stopping again at the next ask.
+// tool when the tool declares no key, and emits the turn's
+// ChatTurnCommitted. A child session's decided calls are recorded the same
+// way in the child's own decided turn, when its parent's waiting call
+// resumes it. The session's decided turn's transaction, or, when no output
+// of the session's own is decided, the one that renews its lease, emits
+// one ChatInteractionDecided about the session for the whole response,
+// naming each call the response's transactions recorded, the session's
+// own and its children's. It then answers as a message's answer does,
+// stopping again at the next ask.
 //
 // A malformed id, a decision other than approve or deny, always on a
 // denial, always on a call that names no value of its tool's permission
@@ -207,7 +195,7 @@ func always(p Interaction, key string) (CreateRule, error) {
 	return CreateRule{Tool: p.Name, Argument: key, Values: []string{value}, Effect: agent.Allow}, nil
 }
 
-func (s *Service) record(ctx context.Context, tx *sqlate.Tx, q *event.Queue, session, subject string, r *resumption) error {
+func (s *Service) record(ctx context.Context, tx *sqlate.Tx, session string, r *resumption) ([]DecidedCall, error) {
 	var calls []DecidedCall
 	for _, c := range r.calls {
 		if c.SessionID != session {
@@ -217,17 +205,35 @@ func (s *Service) record(ctx context.Context, tx *sqlate.Tx, q *event.Queue, ses
 		if c.rule != nil {
 			added, err := s.store.insertRuleIn(ctx, tx, c.ContextID, *c.rule)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			d.RuleID = added.ID
 		}
 		if err := s.store.decideIn(ctx, tx, session, r, d, c.decision.Note); err != nil {
-			return err
+			return nil, err
 		}
 		calls = append(calls, d)
 	}
+	return calls, nil
+}
+
+func (s *Service) recordAll(ctx context.Context, tx *sqlate.Tx, q *event.Queue, session string, r *resumption) error {
+	own, err := s.record(ctx, tx, session, r)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]DecidedCall, len(own)+len(r.recorded))
+	for _, d := range append(own, r.recorded...) {
+		byID[d.InteractionID] = d
+	}
+	var calls []DecidedCall
+	for _, c := range r.calls {
+		if d, ok := byID[c.ID]; ok {
+			calls = append(calls, d)
+		}
+	}
 	if len(calls) > 0 {
-		raiseDecided(ctx, q, subject, r.id, calls)
+		raiseDecided(ctx, q, session, r.id, calls)
 	}
 	return nil
 }

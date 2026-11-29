@@ -366,6 +366,32 @@ func TestService_ResumeRefusals(t *testing.T) {
 	sameOps(t, rec)
 }
 
+func TestService_ResumeMatchesAChildsCallUnderItsParentsCallApartFromTheParentsOwn(t *testing.T) {
+	childCall := func(parentCall string, p chat.Interaction) []driver.Value {
+		return []driver.Value{p.ID, "c1", p.Name, p.Arguments, childID, targetID, parentCall}
+	}
+	pending := func() sqltest.Response {
+		return sqltest.Response{
+			Columns: []string{"id", "call_id", "name", "arguments", "session_id", "context_id", "parent_call_id"},
+			Rows: [][]driver.Value{
+				{asked.ID, "c1", asked.Name, asked.Arguments, sessionID, contextID, nil},
+				childCall("b1", chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b2", Name: "read", Arguments: asked.Arguments}),
+				childCall("b2", chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b3", Name: "read", Arguments: asked.Arguments}),
+			},
+		}
+	}
+	approve := func(call string) chat.Decision { return chat.Decision{CallID: call, Decision: chat.DecisionApprove} }
+	s, _ := serviceWith(t, agentPolicy(t, 1, textReply(t, "never")), affected(1), pending(), affected(1))
+	if _, err := s.Resume(t.Context(), contextID, sessionID, chat.Decisions{Decisions: []chat.Decision{approve("c1"), approve("b1/c1"), approve("b2/c1")}}); err != nil {
+		t.Fatalf("Resume deciding c1, b1/c1, and b2/c1 apart = %v, want nil", err)
+	}
+	s, _ = serviceWith(t, agentPolicy(t, 1, textReply(t, "never")), affected(1), pending())
+	if _, err := s.Resume(t.Context(), contextID, sessionID, chat.Decisions{Decisions: []chat.Decision{approve("c1")}}); !errors.Is(err, chat.ErrValidation) ||
+		!strings.Contains(err.Error(), "b1/c1, b2/c1") {
+		t.Errorf("Resume deciding c1 alone = %v, want the children's calls undecided", err)
+	}
+}
+
 const decisionsPath = sessionsPath + "/" + sessionID + "/decisions"
 
 func TestRoutes_DecisionsStreamTheResumedAnswer(t *testing.T) {

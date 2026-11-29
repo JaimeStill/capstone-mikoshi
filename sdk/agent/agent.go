@@ -211,7 +211,7 @@ type Loop struct {
 // reported to no OnTurn.
 func (l Loop) Run(ctx context.Context, items []protocol.Item) (Result, error) {
 	tools, specs := l.prepare()
-	if p := pending(items); len(p) > 0 {
+	if p := Unanswered(items); len(p) > 0 {
 		return Result{}, fmt.Errorf("%w: %d", ErrPending, len(p))
 	}
 	return l.loop(ctx, tools, specs, slices.Clone(items))
@@ -228,7 +228,7 @@ func (l Loop) Run(ctx context.Context, items []protocol.Item) (Result, error) {
 // decisions don't decide each pending call exactly once; both before running anything.
 func (l Loop) Resume(ctx context.Context, items []protocol.Item, decisions []Decision) (Result, error) {
 	tools, specs := l.prepare()
-	calls := pending(items)
+	calls := Unanswered(items)
 	if len(calls) == 0 {
 		return Result{}, ErrNothingPending
 	}
@@ -445,20 +445,32 @@ func (c checked) output(ctx context.Context, tools map[string]Tool, fc protocol.
 	return out, false
 }
 
-func pending(items []protocol.Item) []protocol.FunctionCall {
-	answered := map[string]bool{}
-	for _, item := range items {
-		if o, ok := item.(protocol.FunctionCallOutput); ok {
-			answered[o.CallID] = true
-		}
-	}
+// Unanswered returns the function calls in items that no output answers, in the order items hold
+// them. An output answers the latest call before it with its call id that no output answered yet,
+// so a call whose id the model reuses after an answered call of the same id is unanswered.
+func Unanswered(items []protocol.Item) []protocol.FunctionCall {
 	var calls []protocol.FunctionCall
+	answered := map[int]bool{}
+	open := map[string][]int{}
 	for _, item := range items {
-		if fc, ok := item.(protocol.FunctionCall); ok && !answered[fc.CallID] {
-			calls = append(calls, fc)
+		switch v := item.(type) {
+		case protocol.FunctionCall:
+			open[v.CallID] = append(open[v.CallID], len(calls))
+			calls = append(calls, v)
+		case protocol.FunctionCallOutput:
+			if waiting := open[v.CallID]; len(waiting) > 0 {
+				answered[waiting[len(waiting)-1]] = true
+				open[v.CallID] = waiting[:len(waiting)-1]
+			}
 		}
 	}
-	return calls
+	out := make([]protocol.FunctionCall, 0, len(calls)-len(answered))
+	for i, fc := range calls {
+		if !answered[i] {
+			out = append(out, fc)
+		}
+	}
+	return out
 }
 
 func match(calls []protocol.FunctionCall, decisions []Decision) (map[string]Decision, error) {

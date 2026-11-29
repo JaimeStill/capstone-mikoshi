@@ -49,9 +49,12 @@ type Transcript struct {
 // Interaction is a tool call the policy asked a person to decide, as the
 // interaction_required event and the session read present it: its id,
 // minted when the answer stopped for it; the call's id, which a decision
-// names; the tool's name; and the call's arguments, the JSON text of its
-// arguments after the tool's normalizing step. The json tags are the scan
-// contract.
+// names, the id the model issued for the session's own call and, for a
+// child session's call, the parent's bound analysis call's id, a slash,
+// and the id the child's model issued, such as call-1/call-2, so each
+// call a session waits on has its own; the tool's name; and the call's
+// arguments, the JSON text of its arguments after the tool's normalizing
+// step. The json tags are the scan contract.
 type Interaction struct {
 	ID        string `json:"id"`
 	CallID    string `json:"call_id"`
@@ -61,8 +64,9 @@ type Interaction struct {
 
 // InteractionDecidedData is the data of ChatInteractionDecided: the
 // session whose pending calls were decided, the id of the response that
-// decided them, and each call's decision, in the order the model made
-// them. It never carries a call's arguments or a person's note.
+// decided them, and each call's decision, in the order the session's
+// pending calls list them. It never carries a call's arguments or a
+// person's note.
 type InteractionDecidedData struct {
 	SessionID  string        `json:"session_id"`
 	DecisionID string        `json:"decision_id"`

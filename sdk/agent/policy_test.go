@@ -527,3 +527,17 @@ func TestCallIDOutsideARun(t *testing.T) {
 		t.Errorf("CallID = %q, want empty outside a tool's run", got)
 	}
 }
+
+func TestUnansweredTakesACallIDReusedAfterItsAnswerAsPending(t *testing.T) {
+	first := protocol.FunctionCall{CallID: "c1", Name: "fetch", Arguments: `{"target":"a"}`}
+	again := protocol.FunctionCall{CallID: "c1", Name: "fetch", Arguments: `{"target":"b"}`}
+	other := protocol.FunctionCall{CallID: "c2", Name: "fetch", Arguments: `{}`}
+	items := []protocol.Item{
+		user("hi"), first, protocol.FunctionCallOutput{CallID: "c1", Output: `{}`},
+		again, other, protocol.FunctionCallOutput{CallID: "c2", Output: `{}`},
+	}
+	got := agent.Unanswered(items)
+	if len(got) != 1 || got[0].Arguments != again.Arguments {
+		t.Fatalf("unanswered = %+v, want the reused c1 of the later turn alone", got)
+	}
+}
