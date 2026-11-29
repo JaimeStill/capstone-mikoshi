@@ -410,12 +410,17 @@ func TestTools_HistoryReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *te
 	outer := createContext(t, c, explicit(contexts.Root, "outer"))
 	inner := createContext(t, c, explicit(outer.ID, "inner"))
 	departed := createContext(t, c, explicit(outer.ID, "departed"))
+	gone := createContext(t, c, explicit(outer.ID, "gone"))
 	record := postRecord(t, c, "record")
 	withdrawn := postRecord(t, c, "withdrawn")
-	c.Put(t, referencePath(outer.ID, record.ID), nil).Expect(t, http.StatusNoContent)
-	c.Put(t, referencePath(outer.ID, withdrawn.ID), nil).Expect(t, http.StatusNoContent)
+	goneRecord := postRecord(t, c, "gonerec")
+	for _, it := range []string{record.ID, withdrawn.ID, goneRecord.ID} {
+		c.Put(t, referencePath(outer.ID, it), nil).Expect(t, http.StatusNoContent)
+	}
 	move(t, c, departed.ID, moveTo(contexts.Root))
 	c.Delete(t, referencePath(outer.ID, withdrawn.ID)).Expect(t, http.StatusNoContent)
+	c.Delete(t, "/api/contexts/"+gone.ID).Expect(t, http.StatusNoContent)
+	c.Delete(t, "/api/items/"+goneRecord.ID).Expect(t, http.StatusNoContent)
 	move(t, c, outer.ID, moveTo(shelf.ID))
 	for _, path := range []string{"/api/items/" + record.ID, "/api/contexts/" + departed.ID, "/api/items/" + withdrawn.ID, "/api/contexts/" + inner.ID, "/api/contexts/" + outer.ID} {
 		c.Delete(t, path).Expect(t, http.StatusNoContent)

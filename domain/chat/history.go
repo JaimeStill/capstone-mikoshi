@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -246,26 +247,25 @@ func (b *binding) historyScope(ctx context.Context, r historyRange, reset uint64
 		}
 	}
 	if r.wants(contexts.ContextDeleted.Type()) || r.wants(items.ItemDeleted.Type()) {
-		if err := b.enteredScope(ctx, reset, contextIDs, scope.entered); err != nil {
+		if err := b.enteredScope(ctx, reset, scope.entered); err != nil {
 			return historyScope{}, err
 		}
 	}
 	return scope, nil
 }
 
-func (b *binding) enteredScope(ctx context.Context, reset uint64, contextIDs []string, entered map[string]bool) error {
+func (b *binding) enteredScope(ctx context.Context, reset uint64, entered map[string]bool) error {
 	r := scopeReplay{
 		root:     b.contextID,
-		anchored: map[string]bool{},
 		parent:   map[string]*string{},
 		children: map[string]map[string]bool{},
 		placed:   map[string]map[string]bool{},
 		entered:  entered,
 	}
-	for _, id := range contextIDs {
-		r.anchored[id] = true
+	types := []string{
+		contexts.ContextCreated.Type(), contexts.ContextMoved.Type(), contexts.ContextDeleted.Type(),
+		items.ContextItemAdded.Type(), items.ContextItemRemoved.Type(), items.ItemDeleted.Type(),
 	}
-	types := []string{contexts.ContextCreated.Type(), contexts.ContextMoved.Type(), items.ContextItemAdded.Type(), items.ContextItemRemoved.Type()}
 	for e, err := range b.service.history.Scan(ctx, messaging.ScanOptions{Types: types, After: reset}) {
 		if err != nil {
 			return fmt.Errorf("read the stream: %w", err)
@@ -281,6 +281,12 @@ func (b *binding) enteredScope(ctx context.Context, reset uint64, contextIDs []s
 			} else {
 				delete(r.placed[ref.ContextID], ref.ItemID)
 			}
+		case contexts.ContextDeleted.Type():
+			r.deleteContext(e.Event.Subject)
+		case items.ItemDeleted.Type():
+			for _, placed := range r.placed {
+				delete(placed, e.Event.Subject)
+			}
 		default:
 			var c contexts.ContextData
 			if err := json.Unmarshal(e.Event.Data, &c); err != nil {
@@ -294,7 +300,6 @@ func (b *binding) enteredScope(ctx context.Context, reset uint64, contextIDs []s
 
 type scopeReplay struct {
 	root     string
-	anchored map[string]bool
 	parent   map[string]*string
 	children map[string]map[string]bool
 	placed   map[string]map[string]bool
@@ -307,10 +312,7 @@ func (r *scopeReplay) holds(id string) bool {
 			return true
 		}
 		p, ok := r.parent[id]
-		if !ok {
-			return r.anchored[id]
-		}
-		if p == nil {
+		if !ok || p == nil {
 			return false
 		}
 		id = *p
@@ -345,6 +347,19 @@ func (r *scopeReplay) place(id string, parent *string) {
 				queue = append(queue, child)
 			}
 		}
+	}
+}
+
+func (r *scopeReplay) deleteContext(id string) {
+	if p := r.parent[id]; p != nil {
+		delete(r.children[*p], id)
+	}
+	for queue := []string{id}; len(queue) > 0; queue = queue[1:] {
+		c := queue[0]
+		queue = append(queue, slices.Collect(maps.Keys(r.children[c]))...)
+		delete(r.parent, c)
+		delete(r.children, c)
+		delete(r.placed, c)
 	}
 }
 

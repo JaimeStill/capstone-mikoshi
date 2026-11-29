@@ -259,6 +259,45 @@ func TestHistory_ReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *testing
 	}
 }
 
+func TestHistory_LeavesOutTheDeletionsOfWhatWasDeletedBeforeItsParentEntered(t *testing.T) {
+	const (
+		outer   = "0190a5d1-7a2b-7c3d-8e4f-0000000000d6"
+		gone    = "0190a5d1-7a2b-7c3d-8e4f-0000000000d7"
+		goneRec = "0190a5d1-7a2b-7c3d-8e4f-0000000000f3"
+	)
+	s := newStream(t)
+	s.publish("mikoshi.database.reset", "empty", stamp, `"empty"`)
+	s.publish("mikoshi.context.created", outer, stamp, `{"id":"`+outer+`","parent_id":null}`)
+	s.publish("mikoshi.context.created", gone, stamp, `{"id":"`+gone+`","parent_id":"`+outer+`"}`)
+	s.publish("mikoshi.context.item.added", outer, stamp, `{"context_id":"`+outer+`","item_id":"`+goneRec+`"}`)
+	s.publish("mikoshi.context.deleted", gone, stamp, `{"id":"`+gone+`"}`)
+	s.publish("mikoshi.item.deleted", goneRec, stamp, `{"id":"`+goneRec+`"}`)
+	s.publish("mikoshi.context.moved", outer, stamp, `{"id":"`+outer+`","parent_id":"`+contextID+`"}`)
+	outerDeleted := s.publish("mikoshi.context.deleted", outer, stamp, `{"id":"`+outer+`"}`)
+
+	p := historyPage(t, historyTool(t, s.broker, inScope()[:3]...), `{"types":["mikoshi.context.deleted","mikoshi.item.deleted"],"size":3}`)
+	if got, want := sequences(p), []uint64{outerDeleted}; !slices.Equal(got, want) {
+		t.Errorf("sequences = %v, want %v, the deletion of the context that entered and not of what was deleted beneath it before", got, want)
+	}
+}
+
+func TestHistory_LeavesOutTheDeletionsUnderAContextTheStreamNeverPlaced(t *testing.T) {
+	const withdrawn = "0190a5d1-7a2b-7c3d-8e4f-0000000000f4"
+	s := newStream(t)
+	s.publish("mikoshi.database.reset", "empty", stamp, `"empty"`)
+	s.publish("mikoshi.context.item.added", childContext, stamp, `{"context_id":"`+childContext+`","item_id":"`+withdrawn+`"}`)
+	s.publish("mikoshi.context.item.removed", childContext, stamp, `{"context_id":"`+childContext+`","item_id":"`+withdrawn+`"}`)
+	s.publish("mikoshi.context.moved", childContext, stamp, `{"id":"`+childContext+`","parent_id":"`+contextID+`"}`)
+	s.publish("mikoshi.item.deleted", withdrawn, stamp, `{"id":"`+withdrawn+`"}`)
+	sub := subtree()
+	sub.Rows = append(sub.Rows, []driver.Value{childContext, "explicit", nil})
+
+	p := historyPage(t, historyTool(t, s.broker, sub, sub, itemRows(itemA)), `{"types":["mikoshi.item.deleted"],"size":3}`)
+	if got := sequences(p); len(got) != 0 {
+		t.Errorf("sequences = %v, want none, an item withdrawn from a context whose creation the stream does not hold", got)
+	}
+}
+
 func TestHistory_PagesBackwardByCursor(t *testing.T) {
 	s := newStream(t)
 	var seqs []uint64
