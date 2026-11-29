@@ -217,3 +217,74 @@ func servedModel(t *testing.T, client *ai.Client, model string) string {
 	t.Fatalf("the live endpoint does not list %s", model)
 	return ""
 }
+
+func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget(t *testing.T) {
+	baseURL, model := liveAgent(t)
+	served := servedModel(t, liveClient(t, baseURL), model)
+	f := newSearchFixture(t, nil)
+	book := f.item(t, "record", "text", "lighthouse")
+	f.source(t, "lighthouse", "output", "lighthouse text")
+	insertChunk(t, f.db.Pool, registerChunker(t, f.db.Pool), 0, "lighthouse text",
+		"The Lighthouse at Calder Point is a novel by Ines Varga. It was first published in 1962 and tells of a keeper's last winter on the coast.")
+	target := f.context(t, "lighthouse-shelf", book)
+	desk := f.context(t, "desk")
+	bucket := bucketName()
+	s := integration.Start(t, integration.Options{Database: f.db, Env: []string{
+		"MIKOSHI_AGENT_BASE_URL=" + baseURL,
+		"MIKOSHI_STORAGE_CONTAINER=" + bucket,
+	}})
+	client := s.Client()
+	session := createSession(t, client, desk)
+
+	st := openStream(t, t.Context(), s, messagesOf(desk, session.ID),
+		`Call the bound_analysis tool exactly once, with target "/lighthouse-shelf", `+
+			`instruction "Summarize the book in this context: its title, its author, and the year it was first published.", `+
+			`and name "lighthouse.md". Then tell me in one sentence that the analysis is saved.`)
+	events, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	pending := required(t, events)
+	if len(pending) != 1 || pending[0].Name != "bound_analysis" || !strings.Contains(pending[0].Arguments, target) {
+		t.Fatalf("events = %v, interactions = %+v, want the bound analysis asking, its target named by id", eventNames(events), pending)
+	}
+
+	resumed := decide(t, s, decisionsOf(desk, session.ID), chat.Decision{CallID: pending[0].CallID, Decision: chat.DecisionApprove})
+	names := eventNames(resumed)
+	if names[len(names)-1] != chat.EventDone {
+		t.Fatalf("resumed events = %v, want the answer to end with done", names)
+	}
+	var output string
+	for _, e := range resumed {
+		if e.Type == chat.EventToolResult {
+			if r := decodeData[chat.ToolResult](t, e); r.CallID == pending[0].CallID {
+				output = r.Output
+			}
+		}
+	}
+	var out boundResult
+	if err := json.Unmarshal([]byte(output), &out); err != nil || out.ItemID == "" || out.Content == "" {
+		t.Fatalf("resumed events = %v, bound_analysis output = %q (%v), want the saved analysis's id and content", names, output, err)
+	}
+
+	row := interactionRow(t, f.db, pending[0].ID)
+	read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+out.ItemID), http.StatusOK)
+	if read.Type != items.TypeAnalysis || read.Name != "lighthouse.md" || read.MediaType != "text/markdown; charset=utf-8" ||
+		read.Size != int64(len(out.Content)) {
+		t.Errorf("read = %+v, want the lighthouse.md analysis, markdown, the tool output's size", read)
+	}
+	o := read.Origin
+	if o == nil || o.ContextID != desk || o.TargetContextID != target || o.SessionID != session.ID || o.TurnSeq != nil ||
+		o.Model != served || o.Instruction == nil || *o.Instruction == "" || o.Schema != nil {
+		t.Fatalf("origin = %+v, want the desk, the target, the session, the instruction, and the served model %q", o, served)
+	}
+	if a := o.Approval; a == nil || a.DecisionID != row.decisionID || a.RequestID != row.requestID || a.DecidedAt.IsZero() {
+		t.Errorf("approval = %+v, want the decision %s under request %s", o.Approval, row.decisionID, row.requestID)
+	}
+	if got := objectOf(t, integration.Bucket(t, bucket), read.SHA256); string(got) != out.Content {
+		t.Errorf("content = %q, want the tool output's content %q", got, out.Content)
+	}
+	if got := countRows(t, f.db, `SELECT count(*) FROM context_item WHERE context_id = $1 AND item_id = $2`, target, out.ItemID); got != 1 {
+		t.Errorf("references in the target = %d, want the analysis placed there", got)
+	}
+}
