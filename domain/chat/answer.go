@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/sqlate"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
@@ -18,18 +19,21 @@ import (
 )
 
 // The names of the events an answer's stream carries, in the order
-// [Answer.Run] sends them: for each model call, a message_started for
-// each person's message added ahead of it, its text_delta events and each
-// tool call's tool_call and tool_result, then its turn_committed; and
-// last one done or error.
+// [Answer.Run] sends them: for a resumed answer, first a tool_result for
+// each decided call and the decided calls' turn_committed; for each model
+// call, a message_started for each person's message added ahead of it,
+// its text_delta events and each tool call's tool_call and, unless the
+// call asks for a person's decision, its tool_result, then its
+// turn_committed; and last one of done, interaction_required, or error.
 const (
-	EventMessageStarted = "message_started"
-	EventTextDelta      = "text_delta"
-	EventToolCall       = "tool_call"
-	EventToolResult     = "tool_result"
-	EventTurnCommitted  = "turn_committed"
-	EventDone           = "done"
-	EventError          = "error"
+	EventMessageStarted      = "message_started"
+	EventTextDelta           = "text_delta"
+	EventToolCall            = "tool_call"
+	EventToolResult          = "tool_result"
+	EventTurnCommitted       = "turn_committed"
+	EventDone                = "done"
+	EventInteractionRequired = "interaction_required"
+	EventError               = "error"
 )
 
 // Reason is the machine-readable reason an answer's error event carries.
@@ -90,7 +94,8 @@ type ToolResult struct {
 
 // TurnCommitted is a turn_committed event's data, sent once a model
 // call's turn is appended to the session: the call's place in the answer,
-// from 1, and the turn's citations, empty when its text cites nothing.
+// from 1, or 0 for a resumed answer's decided calls, and the turn's
+// citations, empty when its text cites nothing.
 type TurnCommitted struct {
 	Call      int        `json:"call"`
 	Citations []Citation `json:"citations"`
@@ -107,6 +112,13 @@ type Citation struct {
 // Done is a done event's data, an empty object: the answer ended with a
 // model call that called no tools.
 type Done struct{}
+
+// InteractionRequired is an interaction_required event's data: the
+// calls the answer stopped for, each pending a person's decision, in the
+// order the model made them.
+type InteractionRequired struct {
+	Interactions []Interaction `json:"interactions"`
+}
 
 // Failure is an error event's data: the reason the answer ended and a
 // message for a person.
@@ -132,6 +144,7 @@ type Answer struct {
 	session   string
 	holder    string
 	released  bool
+	resume    *resumption
 }
 
 // Begin sends the person's message text to the session with the given id,
@@ -141,7 +154,9 @@ type Answer struct {
 // mints, until the policy's Lease from now, and returns the [Answer] that
 // takes the message, behind any message an earlier answer left queued.
 // While another answer's live lease holds the session, it returns the
-// message as queued, for that answer to take. A malformed id or an empty
+// message as queued, for that answer to take, and while the session holds
+// calls pending a person's decision, as queued for the resumed answer to
+// take. A malformed id or an empty
 // text is ErrValidation; no configured agent is ErrNoAgent; and a session
 // that does not exist, or belongs to another context, ErrSessionNotFound.
 func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answer, *QueuedMessage, error) {
@@ -196,8 +211,19 @@ func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answe
 // messages its unfinished call took still in it, to the session's next
 // answer, and sends error last.
 //
+// When a model call's tool calls include one the policy asks a person to
+// decide, its other calls run, and its turn is appended with each pending
+// call stored, as an [Interaction] with an id minted for it, in the
+// turn's transaction; Run then releases the lease and sends
+// interaction_required with the pending calls, so the session waits, on
+// no replica, for [Service.Resume]. An answer from [Service.Resume] first
+// sends a tool_result for each decided call and appends their outputs as
+// one turn, numbered 0 on the stream, whose transaction records the
+// decisions, then answers on as a message's answer does.
+//
 // It returns the answer's error after error, joined with the lease's
-// release's error, if any; after done, nil. When ctx ends, it stops the
+// release's error, if any; after done or interaction_required, nil, or the
+// release's error. When ctx ends, it stops the
 // model call or the tool running, appends no turn for it, releases the
 // lease, sends nothing more, and returns ctx's error, wrapped.
 func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
@@ -207,7 +233,12 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
 	}
 	session := slices.Clone(prior)
-	var taken []QueuedMessage
+	var (
+		taken   []QueuedMessage
+		stopped []Interaction
+	)
+	resumed := a.resume
+	a.resume = nil
 	loop := agent.Loop{
 		Client:       s.policy.Agent,
 		Model:        s.policy.Model,
@@ -247,10 +278,21 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		},
 		OnTurn: func(ctx context.Context, turn agent.Turn) error {
 			next := append(session, turn.Items()...)
-			hold := func(ctx context.Context, tx *sqlate.Tx) error {
-				return s.store.takeIn(ctx, tx, a.session, a.holder, s.policy.Lease, taken)
+			pending := interactions(turn)
+			decided := resumed
+			if turn.Call != 0 {
+				decided = nil
 			}
-			citations, err := s.commit(ctx, a.session, turn, hold, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
+			hold := func(ctx context.Context, tx *sqlate.Tx, q *event.Queue) error {
+				if err := s.store.takeIn(ctx, tx, a.session, a.holder, s.policy.Lease, taken); err != nil {
+					return err
+				}
+				if decided != nil {
+					return s.record(ctx, tx, q, a.contextID, a.session, decided)
+				}
+				return nil
+			}
+			citations, err := s.commit(ctx, a.session, turn, pending, hold, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
 				return next, nil
 			})
 			if errors.Is(err, errLeaseLost) {
@@ -260,13 +302,29 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 				return fmt.Errorf("%w: %w", errStore, err)
 			}
 			session = next
+			stopped = pending
+			if decided != nil {
+				resumed = nil
+			}
 			emit(Event{Name: EventTurnCommitted, Data: TurnCommitted{Call: turn.Call, Citations: citations}})
 			return nil
 		},
 	}
 	for {
-		if _, err := loop.Run(ctx, session); err != nil {
+		var (
+			result agent.Result
+			err    error
+		)
+		if resumed != nil {
+			result, err = loop.Resume(ctx, session, resumed.decisions())
+		} else {
+			result, err = loop.Run(ctx, session)
+		}
+		if err != nil {
 			return a.end(ctx, emit, err)
+		}
+		if len(result.Pending) > 0 {
+			return a.stop(ctx, emit, stopped)
 		}
 		released, err := s.store.settle(ctx, a.session, a.holder, s.policy.Lease)
 		if err != nil {
@@ -281,6 +339,18 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			return nil
 		}
 	}
+}
+
+func (a *Answer) stop(ctx context.Context, emit func(Event), pending []Interaction) error {
+	err := a.Release(ctx)
+	if ctx.Err() != nil {
+		return errors.Join(fmt.Errorf("chat: the answer stopped for a decision: %w", ctx.Err()), err)
+	}
+	emit(Event{Name: EventInteractionRequired, Data: InteractionRequired{Interactions: pending}})
+	if err != nil {
+		return fmt.Errorf("chat: release the lease: %w", err)
+	}
+	return nil
 }
 
 func (a *Answer) end(ctx context.Context, emit func(Event), err error) error {
@@ -301,7 +371,7 @@ func failure(err error, maxCalls int) Failure {
 		return Failure{Reason: ReasonMaxCalls, Message: fmt.Sprintf("the answer made its most model calls, %d, and still called tools", maxCalls)}
 	case errors.Is(err, errLeaseLost):
 		return Failure{Reason: ReasonLeaseLost, Message: "another answer took the session's lease"}
-	case errors.Is(err, errStore):
+	case errors.Is(err, errStore), errors.Is(err, agent.ErrPending), errors.Is(err, agent.ErrNothingPending), errors.Is(err, agent.ErrDecisions):
 		return Failure{Reason: ReasonInternal, Message: "the session could not be read or written"}
 	}
 	return Failure{Reason: ReasonModelError, Message: "the model call failed"}

@@ -1,8 +1,9 @@
 // Package chat is the chat domain layer: the sessions a person chats with
 // the agent in, each belonging to one context, served under
 // /api/contexts/{id}/sessions as a create, a paged read of a context's
-// sessions, a read of one session with its turns, a save and unsave, and
-// the saving of a turn's answer as an analysis item, and the tool rules
+// sessions, a read of one session with its turns, a save and unsave, a
+// person's message and a person's decisions on an answer's pending calls,
+// and the saving of a turn's answer as an analysis item, and the tool rules
 // attached to contexts, served under /api/contexts/{id}/rules.
 // The service is also the session store the agent loop reads a session's
 // items from and appends each committed model call to, sdk/agent's Store
@@ -103,12 +104,15 @@
 //     source kind, the chunk's key, and the span, as search's hits carry
 //     them.
 //   - done, {}: the answer ended with a model call that called no tools.
+//   - interaction_required, {"interactions": [...]}: the answer stopped
+//     for the person's decision on the calls listed.
 //   - error, {"reason": "...", "message": "..."}: the answer ended
 //     otherwise, the reason one of max_calls, model_error, lease_lost,
 //     shutdown, or internal, and the message for a person.
 //
 // Text deltas, tool calls, and tool results repeat for each model call,
-// each call ending with its turn_committed, and done or error comes last.
+// each call ending with its turn_committed, and done,
+// interaction_required, or error comes last.
 // A further run of the loop, for messages queued after a call answered
 // with no tool calls, starts with their message_started events and numbers
 // its calls from 1 again, with its own most model calls.
@@ -151,6 +155,37 @@
 // item with no chunks, a malformed argument or schema, and output that is
 // not a JSON object save nothing, each an error output the model reads.
 //
+// A call the policy asks a person to decide stops the answer: the model
+// call's other calls run, and the turn is appended with each pending call
+// stored in its transaction, its id minted, under the session, the turn,
+// its call id, tool, and arguments; the lease is released, and the
+// stream ends with interaction_required, {"interactions": [{"id": "...",
+// "call_id": "...", "name": "...", "arguments": "..."}]}. The session read
+// lists the pending calls as pending. A pending call outlives a restart,
+// on any replica, and is deleted with its session. While calls are
+// pending, a message answers 202 and stays queued. A person responds with
+// a POST of /api/contexts/{id}/sessions/{session}/decisions with a
+// [Decisions] body, {"decisions": [{"call_id": "...", "decision":
+// "approve", "note": "...", "always": false}]}, one decision per pending
+// call, approve or deny. [Service.Resume] takes the session's lease and
+// the route answers 200 with the resumed answer's stream, its events and
+// endings the message route's: each decided call's tool_result, an
+// approved call run unless the policy now denies it and a denied one's
+// output {"error": "the person denied the call", "note": "..."}, then
+// turn_committed with call 0 for the turn holding their outputs, and the
+// answer goes on, stopping again at the next ask. That turn's transaction
+// records each call's decision, the response's id, the time, and the
+// request's id, writes an always approval's allow rule at the session's
+// context, on the tool's permission key and the call's value of it, or on
+// the whole tool when it declares none, and emits one
+// [ChatInteractionDecided], mikoshi.chat.interaction.decided, its subject
+// the session's id and its data, [InteractionDecidedData], each call's
+// interaction, tool, decision, and rule, never its arguments, beside the
+// turn's ChatTurnCommitted, with no served model. Decisions that do not
+// decide each pending call exactly once, a decision other than approve or
+// deny, and always on a denial are a 400; a session with nothing pending,
+// or whose lease another answer holds, a 409.
+//
 // A context's tool rules decide the agent's tool calls in the sessions of
 // its subtree. A rule names a tool, an effect, allow, deny, or ask, and,
 // to match only some calls, an argument the tool declares with its
@@ -174,19 +209,23 @@
 //     services and a [Recorder] under [Options]: the layer's operations,
 //     one per endpoint, the agent.Store's Items and Append,
 //     [Service.Tools], [Service.Policy], [Service.Begin],
-//     [Service.SaveAnswer], and [Service.Extract].
-//   - [Answer], from [Service.Begin]: one answer to a message, its
-//     [Answer.Run] and [Answer.Release].
+//     [Service.Resume], [Service.SaveAnswer], and [Service.Extract].
+//   - [Answer], from [Service.Begin] or [Service.Resume]: one answer to a
+//     message or to a response, its [Answer.Run] and [Answer.Release].
 //   - [SendMessage]: the message route's input.
+//   - [Decisions] and [Decision], whose decision is DecisionApprove or
+//     DecisionDeny: the decisions route's input; [Interaction]: a call
+//     pending a decision.
 //   - [SaveAnswer]: the save route's input.
 //   - [CreateRule]: the rules route's input; [Rule] and [ContextRules]:
 //     a rule and a context's rules as the read presents them.
 //   - [Extract] and [Extraction]: an extraction's input and result.
 //   - [Event], the stream's events, named by EventMessageStarted,
 //     EventTextDelta, EventToolCall, EventToolResult, EventTurnCommitted,
-//     EventDone, and EventError, with their data, [MessageStarted],
-//     [TextDelta], [ToolCall], [ToolResult], [TurnCommitted] with its
-//     [Citation] list, [Done], and [Failure], whose [Reason] is one of
+//     EventDone, EventInteractionRequired, and EventError, with their
+//     data, [MessageStarted], [TextDelta], [ToolCall], [ToolResult],
+//     [TurnCommitted] with its [Citation] list, [Done],
+//     [InteractionRequired], and [Failure], whose [Reason] is one of
 //     ReasonMaxCalls, ReasonModelError, ReasonLeaseLost, ReasonShutdown,
 //     and ReasonInternal.
 //   - [Handles]: the handles in a session's items, each with its
@@ -195,11 +234,13 @@
 //     [TurnCommittedData], and its [Usage].
 //   - [ChatRuleAdded] and [ChatRuleRemoved]: the events the rules'
 //     edits emit, with their data, [RuleData].
+//   - [ChatInteractionDecided]: the event a response emits, with its
+//     data, [InteractionDecidedData], and its [DecidedCall] list.
 //   - [Recorder]: the recorder the layer emits its events through.
 //   - [Routes]: the route group the composition root mounts.
 //   - [Session], [Turn], [QueuedMessage], and [Transcript]: the read
 //     shapes, a session, one of its turns, a message queued to it, and a
-//     session with its turns and queued messages.
+//     session with its turns, queued messages, and pending calls.
 //   - [Items]: a list of go-ai protocol items with its JSON encoding, a
 //     turn's stored and presented form.
 //   - [Reclaimer], from [Service.Reclaimer]: the idle sessions'
@@ -209,6 +250,9 @@
 //     [ErrTurnNotFound]: an unknown context, an unknown session or one of
 //     another context, an unknown rule or one of another context, and a
 //     turn the session does not hold, each a 404.
+//   - [ErrNothingPending] and [ErrSessionBusy]: a response to a session
+//     with no pending call, and one whose lease another answer holds,
+//     each a 409.
 //   - [ErrExtractionOutput]: an extraction's output that is not a JSON
 //     object.
 //   - [ErrNoAgent]: a message, or an extraction, while no agent is

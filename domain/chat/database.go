@@ -48,6 +48,10 @@ type store struct {
 	ruleRows    query.Rows[storedRule]
 	removeRule  query.Statement
 	pathRows    query.Rows[pathRule]
+	takeDecide  query.Statement
+	addPending  query.Statement
+	pendingRows query.Rows[Interaction]
+	decideCall  query.Statement
 }
 
 type storedRule struct {
@@ -140,6 +144,10 @@ func newStore(db *data.Database) *store {
 		ruleRows:    stmts.Statement("rule").Scan(query.Scanner[storedRule]()),
 		removeRule:  stmts.Statement("remove_rule"),
 		pathRows:    stmts.Statement("path_rules").Scan(query.Scanner[pathRule]()),
+		takeDecide:  stmts.Statement("take_lease_to_decide"),
+		addPending:  stmts.Statement("add_interaction"),
+		pendingRows: stmts.Statement("pending_interactions").Scan(query.Scanner[Interaction]()),
+		decideCall:  stmts.Statement("decide_interaction"),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -206,7 +214,11 @@ func (s *store) transcript(ctx context.Context, contextID, id string) (Transcrip
 		if queued == nil {
 			queued = []QueuedMessage{}
 		}
-		return Transcript{Session: session, Turns: turns, Queued: queued}, nil
+		pending, err := s.pendingIn(ctx, tx, id)
+		if err != nil {
+			return Transcript{}, err
+		}
+		return Transcript{Session: session, Turns: turns, Queued: queued, Pending: pending}, nil
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
@@ -262,7 +274,7 @@ func (s *store) answerTurns(ctx context.Context, contextID, id string, seq int) 
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
-func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn, model string) (Session, error) {
+func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn, model *string) (Session, error) {
 	raw, err := json.Marshal(Items(turn.Items()))
 	if err != nil {
 		return Session{}, err
@@ -274,7 +286,11 @@ func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn age
 	if err != nil {
 		return Session{}, err
 	}
-	if _, err := s.appendTurn.Exec(ctx, tx, query.Args{"session_id": id, "items": string(raw), "model": model}); err != nil {
+	args := query.Args{"session_id": id, "items": string(raw), "model": nil}
+	if model != nil {
+		args["model"] = *model
+	}
+	if _, err := s.appendTurn.Exec(ctx, tx, args); err != nil {
 		return Session{}, err
 	}
 	return touched, nil
@@ -412,4 +428,74 @@ func (s *store) deleteRuleIn(ctx context.Context, tx *sqlate.Tx, contextID, id s
 
 func (s *store) path(ctx context.Context, contextID string) ([]pathRule, error) {
 	return s.pathRows.All(ctx, s.db, query.Args{"context_id": contextID})
+}
+
+func (s *store) pendingIn(ctx context.Context, tx *sqlate.Tx, id string) ([]Interaction, error) {
+	pending, err := s.pendingRows.All(ctx, tx, query.Args{"session_id": id})
+	if pending == nil {
+		pending = []Interaction{}
+	}
+	return pending, err
+}
+
+func (s *store) addPendingIn(ctx context.Context, tx *sqlate.Tx, id string, pending []Interaction) error {
+	for i, p := range pending {
+		args := query.Args{"id": p.ID, "session_id": id, "position": i, "call_id": p.CallID, "tool": p.Name, "arguments": p.Arguments}
+		if _, err := s.addPending.Exec(ctx, tx, args); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func([]Interaction) error) error {
+	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
+		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID})
+		if err != nil {
+			return struct{}{}, err
+		}
+		if n == 0 {
+			return struct{}{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		}
+		pending, err := s.pendingIn(ctx, tx, id)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if len(pending) == 0 {
+			return struct{}{}, fmt.Errorf("%w: %s", ErrNothingPending, id)
+		}
+		if err := check(pending); err != nil {
+			return struct{}{}, err
+		}
+		took, err := s.takeDecide.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease})
+		if err != nil {
+			return struct{}{}, err
+		}
+		if took == 0 {
+			return struct{}{}, fmt.Errorf("%w: %s", ErrSessionBusy, id)
+		}
+		return struct{}{}, nil
+	}, nil)
+	return err
+}
+
+func (s *store) decideIn(ctx context.Context, tx *sqlate.Tx, id, decisionID, requestID string, call DecidedCall, note string) error {
+	args := query.Args{"decision": call.Decision, "note": nil, "decision_id": decisionID, "request_id": nil, "rule_id": nil, "id": call.InteractionID, "session_id": id}
+	if note != "" {
+		args["note"] = note
+	}
+	if requestID != "" {
+		args["request_id"] = requestID
+	}
+	if call.RuleID != "" {
+		args["rule_id"] = call.RuleID
+	}
+	n, err := s.decideCall.Exec(ctx, tx, args)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("chat: interaction %s is no longer pending", call.InteractionID)
+	}
+	return nil
 }

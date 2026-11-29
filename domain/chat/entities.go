@@ -33,13 +33,48 @@ type Turn struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Transcript is a session with its turns, oldest first, and the messages
+// Transcript is a session with its turns, oldest first, the messages
 // queued to it that the answer holding its lease has not taken, in the
-// order they arrived, as the read of one session presents it.
+// order they arrived, and its calls pending a person's decision, in the
+// order the model made them, as the read of one session presents it.
 type Transcript struct {
 	Session
-	Turns  []Turn          `json:"turns"`
-	Queued []QueuedMessage `json:"queued"`
+	Turns   []Turn          `json:"turns"`
+	Queued  []QueuedMessage `json:"queued"`
+	Pending []Interaction   `json:"pending"`
+}
+
+// Interaction is a tool call the policy asked a person to decide, as the
+// interaction_required event and the session read present it: its id,
+// minted when the answer stopped for it; the call's id, which a decision
+// names; the tool's name; and the call's arguments, the JSON text of its
+// arguments after the tool's normalizing step. The json tags are the scan
+// contract.
+type Interaction struct {
+	ID        string `json:"id"`
+	CallID    string `json:"call_id"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// InteractionDecidedData is the data of ChatInteractionDecided: the
+// session whose pending calls were decided, the id of the response that
+// decided them, and each call's decision, in the order the model made
+// them. It never carries a call's arguments or a person's note.
+type InteractionDecidedData struct {
+	SessionID  string        `json:"session_id"`
+	DecisionID string        `json:"decision_id"`
+	Calls      []DecidedCall `json:"calls"`
+}
+
+// DecidedCall is one call's decision in [InteractionDecidedData]: its
+// interaction's id, its tool, approve or deny, and the id of the allow
+// rule an always approval wrote, absent otherwise.
+type DecidedCall struct {
+	InteractionID string `json:"interaction_id"`
+	Tool          string `json:"tool"`
+	Decision      string `json:"decision"`
+	RuleID        string `json:"rule_id,omitempty"`
 }
 
 // QueuedMessage is a person's message to a session waiting for an answer

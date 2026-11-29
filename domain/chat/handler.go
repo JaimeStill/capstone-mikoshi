@@ -21,6 +21,7 @@ const (
 	maxMessageBody = 1 << 16
 	maxSaveBody    = 1 << 12
 	maxRuleBody    = 1 << 14
+	maxDecideBody  = 1 << 16
 	finalWrite     = 5 * time.Second
 )
 
@@ -57,6 +58,30 @@ type CreateRule struct {
 	Effect   agent.Effect `json:"effect"`
 }
 
+// The decisions a person makes on a pending call.
+const (
+	DecisionApprove = "approve"
+	DecisionDeny    = "deny"
+)
+
+// Decisions is the decisions route's input: one [Decision] for each call
+// the session holds pending.
+type Decisions struct {
+	Decisions []Decision `json:"decisions"`
+}
+
+// Decision is a person's decision on one pending call: CallID, the call's
+// id; Decision, approve or deny; Note, sent to the model with a denial;
+// and Always, on an approval, which also allows the tool's later calls
+// with the same value of its permission key, or every call of a tool that
+// declares none, in the session's context's subtree.
+type Decision struct {
+	CallID   string `json:"call_id"`
+	Decision string `json:"decision"`
+	Note     string `json:"note"`
+	Always   bool   `json:"always"`
+}
+
 // Routes builds the layer's route group, /contexts, which the composition
 // root mounts beside the contexts layer's group of the same prefix: the
 // create of a session under a context, a POST of /{id}/sessions with no
@@ -70,9 +95,14 @@ type CreateRule struct {
 // session, a POST of /{id}/sessions/{session}/messages with a
 // [SendMessage] body, answering 200 with the answer's event stream through
 // stream, each [Event] an event of its name with its data as JSON, or,
-// while another answer holds the session, 202 with the [QueuedMessage]
-// that answer takes, whose id the message_started announcing it carries;
-// and the saving of a turn's answer as an analysis item, a POST of
+// while another answer holds the session or the session holds calls
+// pending a decision, 202 with the [QueuedMessage] the next answer takes,
+// whose id the message_started announcing it carries; a person's
+// response to the session's pending calls, a POST of
+// /{id}/sessions/{session}/decisions with a [Decisions] body, answering
+// 200 with the resumed answer's event stream as the message route does,
+// or 409 when the session holds no pending call or another answer holds
+// its lease; and the saving of a turn's answer as an analysis item, a POST of
 // /{id}/sessions/{session}/analyses with a [SaveAnswer] body, answering
 // 201 with the item and a Location of items, the items route group's path,
 // then the item's id; the read of a context's rules, its own and those it
@@ -86,9 +116,11 @@ type CreateRule struct {
 // sends, and of an answer that ends with an error. Every refusal is a
 // problem response: a malformed id or body, an empty message, a sort or
 // filter, or a cursor the read did not issue, a turn number below 1, a
-// turn with no answer text, or a rule naming an unknown tool, an argument
+// turn with no answer text, a rule naming an unknown tool, an argument
 // its tool does not declare, an effect other than allow, deny, or ask, or
-// an argument with no values a 400, an unknown context, session, turn, or
+// an argument with no values, or decisions that do not decide each pending
+// call exactly once, or name a decision other than approve or deny, or
+// always on a denial, a 400, an unknown context, session, turn, or
 // rule, or a session or rule of another context, a 404, and no configured agent or an
 // unreachable database a 503.
 func Routes(service *Service, limits web.Limits, stream web.EventStream, items string, logger *slog.Logger) *web.Group {
@@ -101,6 +133,7 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 	g.HandleErr("PUT", "/{id}/sessions/{session}/saved", h.save)
 	g.HandleErr("DELETE", "/{id}/sessions/{session}/saved", h.unsave)
 	g.HandleErr("POST", "/{id}/sessions/{session}/messages", h.message)
+	g.HandleErr("POST", "/{id}/sessions/{session}/decisions", h.decide)
 	g.HandleErr("POST", "/{id}/sessions/{session}/analyses", h.saveAnswer)
 	g.HandleErr("GET", "/{id}/rules", h.rules)
 	g.HandleErr("POST", "/{id}/rules", h.addRule)
@@ -141,13 +174,35 @@ func (h *handler) message(w http.ResponseWriter, r *http.Request) error {
 	if queued != nil {
 		return web.WriteJSON(w, http.StatusAccepted, queued)
 	}
+	h.serve(w, r, id, answer)
+	return nil
+}
+
+func (h *handler) decide(w http.ResponseWriter, r *http.Request) error {
+	contextID, id, err := sessionPath(r)
+	if err != nil {
+		return err
+	}
+	body, err := web.DecodeJSON[Decisions](w, r, maxDecideBody)
+	if err != nil {
+		return err
+	}
+	answer, err := h.service.Resume(r.Context(), contextID, id, body)
+	if err != nil {
+		return err
+	}
+	h.serve(w, r, id, answer)
+	return nil
+}
+
+func (h *handler) serve(w http.ResponseWriter, r *http.Request, id string, answer *Answer) {
 	defer func() {
 		if err := answer.Release(r.Context()); err != nil {
 			h.logger.WarnContext(r.Context(), "chat: release the lease", "session", id, "error", err)
 		}
 	}()
 	shutdown := false
-	err = h.stream.Serve(w, r, func(ctx context.Context, s *web.EventSender) error {
+	err := h.stream.Serve(w, r, func(ctx context.Context, s *web.EventSender) error {
 		err := answer.Run(ctx, func(e Event) {
 			if data, err := json.Marshal(e.Data); err == nil {
 				_ = s.Send(sse.Event{Type: e.Name, Data: data})
@@ -162,7 +217,6 @@ func (h *handler) message(w http.ResponseWriter, r *http.Request) error {
 	if err != nil && r.Context().Err() == nil {
 		h.logger.WarnContext(r.Context(), "chat: the answer ended with an error", "session", id, "error", err)
 	}
-	return nil
 }
 
 func final(w http.ResponseWriter, e Event) error {
@@ -312,6 +366,10 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrSessionNotFound.Error()}, true
 	case errors.Is(err, ErrRuleNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrRuleNotFound.Error()}, true
+	case errors.Is(err, ErrNothingPending):
+		return web.Problem{Status: http.StatusConflict, Detail: ErrNothingPending.Error()}, true
+	case errors.Is(err, ErrSessionBusy):
+		return web.Problem{Status: http.StatusConflict, Detail: ErrSessionBusy.Error()}, true
 	case errors.Is(err, ErrTurnNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrTurnNotFound.Error()}, true
 	case errors.Is(err, ErrNoAgent):

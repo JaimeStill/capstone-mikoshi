@@ -119,12 +119,12 @@ func (s *Service) Tools(contextID, sessionID string, prior []protocol.Item) []ag
 			b.last.Store(n)
 		}
 	}
-	return []agent.Tool{
+	return append([]agent.Tool{
 		{Name: searchTool, Description: searchDescription, Parameters: jsontext.Value(searchParameters), Run: b.search, Default: agent.Allow},
 		{Name: listTool, Description: listDescription, Parameters: jsontext.Value(listParameters), Run: b.list, Default: agent.Allow},
 		{Name: readTool, Description: readDescription, Parameters: jsontext.Value(readParameters), Run: b.read, Default: agent.Allow},
 		{Name: extractTool, Description: extractDescription, Parameters: jsontext.Value(extractParameters), Run: b.extract, Default: agent.Allow},
-	}
+	}, s.extra...)
 }
 
 // Handles returns the handles the search and read tools' outputs among a

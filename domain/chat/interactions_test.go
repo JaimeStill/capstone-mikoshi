@@ -1,0 +1,422 @@
+package chat_test
+
+import (
+	"context"
+	"database/sql/driver"
+	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"uuid"
+
+	"github.com/standards-lab/go-core/sse"
+	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/sqlate/sqltest"
+
+	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
+	"github.com/JaimeStill/capstone-mikoshi/internal/outboxtest"
+	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
+)
+
+const interactionID = "0190a5d1-7a2b-7c3d-8e4f-0000000000b1"
+
+var asked = chat.Interaction{ID: interactionID, CallID: "c1", Name: "read", Arguments: `{"item_id":"` + itemID + `"}`}
+
+func pendingRows(pending ...chat.Interaction) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"id", "call_id", "name", "arguments"}}
+	for _, p := range pending {
+		r.Rows = append(r.Rows, []driver.Value{p.ID, p.CallID, p.Name, p.Arguments})
+	}
+	return r
+}
+
+type runs struct {
+	mu   sync.Mutex
+	args []string
+}
+
+func (r *runs) seen() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.args...)
+}
+
+func askingTool(name, key string, ran *runs) agent.Tool {
+	return agent.Tool{
+		Name:        name,
+		Description: "Fetch a target.",
+		Parameters:  jsontext.Value(`{"type":"object","properties":{"target":{"type":"string"}},"additionalProperties":false}`),
+		Key:         key,
+		Default:     agent.Ask,
+		Run: func(_ context.Context, args jsontext.Value) (string, error) {
+			ran.mu.Lock()
+			defer ran.mu.Unlock()
+			ran.args = append(ran.args, string(args))
+			return `{"fetched":true}`, nil
+		},
+	}
+}
+
+func stopped(took ...chat.QueuedMessage) []sqltest.Response {
+	out := []sqltest.Response{affected(1)}
+	if len(took) > 0 {
+		out = append(out, affected(int64(len(took))))
+	}
+	return append(out, sessionRows(sessionID), affected(1), affected(1), eventWritten())
+}
+
+func opened(pending ...chat.Interaction) []sqltest.Response {
+	return []sqltest.Response{affected(1), pendingRows(pending...), affected(1)}
+}
+
+func turnJSON(t *testing.T, items ...any) string {
+	t.Helper()
+	b, err := json.Marshal(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func userItem(text string) map[string]any {
+	return map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "input_text", "text": text}}}
+}
+
+func callItem(id, name, args string) map[string]any {
+	return map[string]any{"type": "function_call", "call_id": id, "name": name, "arguments": args}
+}
+
+func resumeAnswer(t *testing.T, s *chat.Service, decisions ...chat.Decision) *chat.Answer {
+	t.Helper()
+	a, err := s.Resume(web.WithRequestID(t.Context(), requestID), contextID, sessionID, chat.Decisions{Decisions: decisions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func TestAnswer_AnAskByAStoredRuleStopsTheAnswerWithItsPendingCall(t *testing.T) {
+	opts := agentPolicy(t, 4, toolReply(t, modelCall{"c1", "read", `{"item_id":"` + itemID + `"}`}), textReply(t, "never"))
+	s, rec := serviceWith(t, opts, script(
+		begun(), read(),
+		claimed(queued(ownID, question)),
+		[]sqltest.Response{pathRows(stepRule{context: contextID, id: ruleA, tool: "read", effect: agent.Ask})},
+		stopped(queued(ownID, question)),
+		[]sqltest.Response{affected(1)},
+	)...)
+	events, err := answer(web.WithRequestID(t.Context(), requestID), beginAnswer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{chat.EventMessageStarted, chat.EventToolCall, chat.EventTurnCommitted, chat.EventInteractionRequired}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	required := events[3].Data.(chat.InteractionRequired)
+	if len(required.Interactions) != 1 {
+		t.Fatalf("interaction_required = %+v, want the one pending call", required)
+	}
+	got := required.Interactions[0]
+	if _, err := uuid.Parse(got.ID); err != nil || got.CallID != "c1" || got.Name != "read" || got.Arguments != asked.Arguments {
+		t.Errorf("interaction = %+v, want the read call with a minted id", got)
+	}
+	inserts := callsTo(rec, "INSERT INTO chat_interaction")
+	if len(inserts) != 1 {
+		t.Fatalf("interaction inserts = %d, want one, in the turn's transaction", len(inserts))
+	}
+	if a := inserts[0].Args; a[0] != got.ID || a[1] != sessionID || fmt.Sprint(a[2]) != "0" || a[3] != "c1" || a[4] != "read" || a[5] != asked.Arguments {
+		t.Errorf("insert args = %v, want the event's interaction stored under the session", a)
+	}
+	if got := len(callsTo(rec, "SELECT id, text, queued_at")); got != 1 {
+		t.Errorf("queue reads = %d, want only the call's take: the stop reads no queue", got)
+	}
+	if got := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL"); len(got) != 1 {
+		t.Errorf("releases = %d, want 1", len(got))
+	}
+	if got := callsTo(rec, "WITH RECURSIVE down"); len(got) != 0 {
+		t.Errorf("subtree walks = %d, want none: the asked read never runs", len(got))
+	}
+	committed := outboxtest.Committed(t, rec)
+	if len(committed) != 1 || committed[0].Type != chat.ChatTurnCommitted.Type() {
+		t.Fatalf("events committed = %+v, want the stopped turn's", committed)
+	}
+}
+
+func stopFetch(t *testing.T, key string) (string, chat.Interaction) {
+	t.Helper()
+	ran := new(runs)
+	s, rec := serviceWith(t, agentPolicy(t, 4, toolReply(t, modelCall{"c1", "fetch", `{"target":"north"}`})), script(
+		begun(), read(), claimed(queued(ownID, question)), []sqltest.Response{pathRows()},
+		stopped(queued(ownID, question)), []sqltest.Response{affected(1)},
+	)...)
+	chat.AddTool(s, askingTool("fetch", key, ran))
+	events, err := answer(t.Context(), beginAnswer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := events[len(events)-1]; got.Name != chat.EventInteractionRequired {
+		t.Fatalf("last event = %+v, want interaction_required", got)
+	}
+	if got := ran.seen(); len(got) != 0 {
+		t.Fatalf("runs = %v, want none before the decision", got)
+	}
+	turn := callsTo(rec, "INSERT INTO chat_turn")[0].Args[1].(string)
+	a := callsTo(rec, "INSERT INTO chat_interaction")[0].Args
+	return turn, chat.Interaction{ID: a[0].(string), CallID: a[3].(string), Name: a[4].(string), Arguments: a[5].(string)}
+}
+
+func TestAnswer_AFreshServiceResumesAnApprovalFromTheStoredRowsAndAlwaysAllowsTheKeysValue(t *testing.T) {
+	turn, pending := stopFetch(t, "target")
+	ran := new(runs)
+	seen := new(requests)
+	s, rec := serviceWith(t, recordingPolicy(t, 4, seen, textReply(t, "Fetched.")), script(
+		opened(pending),
+		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		[]sqltest.Response{pathRows()},
+		[]sqltest.Response{affected(1), ruleRows(ruleC, "fetch", "target", `["north"]`, agent.Allow), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		claimed(), committed(), released(),
+	)...)
+	chat.AddTool(s, askingTool("fetch", "target", ran))
+	a := resumeAnswer(t, s, chat.Decision{CallID: "c1", Decision: chat.DecisionApprove, Always: true})
+	events, err := answer(web.WithRequestID(t.Context(), requestID), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{chat.EventToolResult, chat.EventTurnCommitted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if got := events[0].Data.(chat.ToolResult); got.CallID != "c1" || got.Output != `{"fetched":true}` {
+		t.Errorf("tool_result = %+v, want the approved call's output", got)
+	}
+	if got := events[1].Data.(chat.TurnCommitted); got.Call != 0 || got.Citations == nil {
+		t.Errorf("first turn_committed = %+v, want call 0, the decided calls' turn", got)
+	}
+	if got := ran.seen(); !reflect.DeepEqual(got, []string{`{"target":"north"}`}) {
+		t.Errorf("runs = %v, want the approved call once", got)
+	}
+	if got := roles(seen.messages()[0]); !reflect.DeepEqual(got, []string{"system", "user", "assistant", "tool"}) {
+		t.Errorf("resumed model call's roles = %v, want the stored turn and the approved call's output", got)
+	}
+
+	rule := callsTo(rec, "INSERT INTO chat_rule")
+	if len(rule) != 1 || rule[0].Args[1] != contextID || rule[0].Args[2] != "fetch" || rule[0].Args[3] != "target" || rule[0].Args[4] != `["north"]` || rule[0].Args[5] != "allow" {
+		t.Fatalf("rule inserts = %+v, want an allow on fetch's target north at the session's context", rule)
+	}
+	decided := callsTo(rec, "UPDATE chat_interaction")
+	if len(decided) != 1 {
+		t.Fatalf("decision updates = %d, want 1", len(decided))
+	}
+	d := decided[0].Args
+	decisionID, _ := d[2].(string)
+	if _, err := uuid.Parse(decisionID); err != nil || d[0] != "approve" || d[1] != nil || d[3] != requestID || d[4] != ruleC || d[5] != pending.ID || d[6] != sessionID {
+		t.Errorf("decision args = %v, want approve, no note, a minted decision id, the request id, the rule, and the interaction", d)
+	}
+	appends := callsTo(rec, "INSERT INTO chat_turn")
+	if len(appends) != 2 || appends[0].Args[len(appends[0].Args)-1] != nil {
+		t.Fatalf("appends = %+v, want the decided calls' turn, with no served model, then the model call's", appends)
+	}
+	var stored chat.Items
+	if err := json.Unmarshal([]byte(appends[0].Args[1].(string)), &stored); err != nil || len(stored) != 1 {
+		t.Errorf("decided turn = %s (%v), want the approved call's output alone", appends[0].Args[1], err)
+	}
+
+	committed := outboxtest.Committed(t, rec)
+	types := make([]string, len(committed))
+	for i, e := range committed {
+		types[i] = e.Type
+	}
+	wantTypes := []string{chat.ChatInteractionDecided.Type(), chat.ChatTurnCommitted.Type(), chat.ChatTurnCommitted.Type()}
+	if !reflect.DeepEqual(types, wantTypes) {
+		t.Fatalf("events committed = %v, want %v: no rule.added", types, wantTypes)
+	}
+	outboxtest.Want(t, committed[0], chat.ChatInteractionDecided.Type(), sessionID, requestID, map[string]any{
+		"session_id":  sessionID,
+		"decision_id": decisionID,
+		"calls": []any{map[string]any{
+			"interaction_id": pending.ID, "tool": "fetch", "decision": "approve", "rule_id": ruleC,
+		}},
+	})
+	var call0 chat.TurnCommittedData
+	if err := json.Unmarshal(committed[1].Data, &call0); err != nil {
+		t.Fatal(err)
+	}
+	if call0.SessionID != sessionID || call0.Model != "" || len(call0.ToolCalls) != 0 || call0.Text != "" {
+		t.Errorf("decided turn's event = %+v, want the session's turn with no model, calls, or text", call0)
+	}
+}
+
+func TestAnswer_AlwaysOnAToolWithNoKeyAllowsTheWholeTool(t *testing.T) {
+	turn, pending := stopFetch(t, "")
+	s, rec := serviceWith(t, agentPolicy(t, 4, textReply(t, "Fetched.")), script(
+		opened(pending),
+		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		[]sqltest.Response{pathRows()},
+		[]sqltest.Response{affected(1), ruleRows(ruleC, "fetch", "", "", agent.Allow), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		claimed(), committed(), released(),
+	)...)
+	chat.AddTool(s, askingTool("fetch", "", new(runs)))
+	if _, err := answer(t.Context(), resumeAnswer(t, s, chat.Decision{CallID: "c1", Decision: chat.DecisionApprove, Always: true})); err != nil {
+		t.Fatal(err)
+	}
+	rule := callsTo(rec, "INSERT INTO chat_rule")
+	if len(rule) != 1 || rule[0].Args[2] != "fetch" || rule[0].Args[3] != nil || rule[0].Args[4] != nil || rule[0].Args[5] != "allow" {
+		t.Fatalf("rule inserts = %+v, want an allow on every call of fetch", rule)
+	}
+}
+
+func TestAnswer_ADenialSendsTheNoteAndAResumedAnswerStopsAgainAtTheNextAsk(t *testing.T) {
+	turn, pending := stopFetch(t, "target")
+	ran := new(runs)
+	s, rec := serviceWith(t, agentPolicy(t, 4, toolReply(t, modelCall{"c2", "fetch", `{"target":"south"}`})), script(
+		opened(pending),
+		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		claimed(),
+		[]sqltest.Response{pathRows()},
+		stopped(),
+		[]sqltest.Response{affected(1)},
+	)...)
+	chat.AddTool(s, askingTool("fetch", "target", ran))
+	a := resumeAnswer(t, s, chat.Decision{CallID: "c1", Decision: chat.DecisionDeny, Note: "not north"})
+	events, err := answer(web.WithRequestID(t.Context(), requestID), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{chat.EventToolResult, chat.EventTurnCommitted, chat.EventToolCall, chat.EventTurnCommitted, chat.EventInteractionRequired}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if got := events[0].Data.(chat.ToolResult).Output; got != `{"error":"the person denied the call","note":"not north"}` {
+		t.Errorf("denied output = %s, want the denial with the note", got)
+	}
+	if got := events[4].Data.(chat.InteractionRequired).Interactions; len(got) != 1 || got[0].CallID != "c2" || got[0].Arguments != `{"target":"south"}` {
+		t.Errorf("interaction_required = %+v, want the second ask", got)
+	}
+	if got := ran.seen(); len(got) != 0 {
+		t.Errorf("runs = %v, want none: the denied call and the second ask never run", got)
+	}
+	if got := callsTo(rec, "INSERT INTO chat_rule"); len(got) != 0 {
+		t.Errorf("rule inserts = %d, want none for a denial", len(got))
+	}
+	d := callsTo(rec, "UPDATE chat_interaction")[0].Args
+	if d[0] != "deny" || d[1] != "not north" || d[4] != nil {
+		t.Errorf("decision args = %v, want the denial with its note and no rule", d)
+	}
+	committed := outboxtest.Committed(t, rec)
+	outboxtest.Want(t, committed[0], chat.ChatInteractionDecided.Type(), sessionID, requestID, map[string]any{
+		"session_id":  sessionID,
+		"decision_id": d[2],
+		"calls":       []any{map[string]any{"interaction_id": pending.ID, "tool": "fetch", "decision": "deny"}},
+	})
+	if got := callsTo(rec, "INSERT INTO chat_interaction"); len(got) != 1 || got[0].Args[3] != "c2" {
+		t.Errorf("interaction inserts = %+v, want the second ask stored", got)
+	}
+}
+
+func TestService_ResumeRefusals(t *testing.T) {
+	other := chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b2", CallID: "c2", Name: "fetch", Arguments: `{}`}
+	approve := func(call string) chat.Decision { return chat.Decision{CallID: call, Decision: chat.DecisionApprove} }
+	cases := []struct {
+		name      string
+		decisions []chat.Decision
+		responses []sqltest.Response
+		ops       []sqltest.Op
+		want      error
+	}{
+		{"an unknown decision", []chat.Decision{{CallID: "c1", Decision: "maybe"}}, nil, nil, chat.ErrValidation},
+		{"no call id", []chat.Decision{{Decision: chat.DecisionDeny}}, nil, nil, chat.ErrValidation},
+		{"always on a denial", []chat.Decision{{CallID: "c1", Decision: chat.DecisionDeny, Always: true}}, nil, nil, chat.ErrValidation},
+		{"a pending call undecided", []chat.Decision{approve("c1")}, []sqltest.Response{affected(1), pendingRows(asked, other)}, []sqltest.Op{begin, x, q, rollback}, chat.ErrValidation},
+		{"a call decided twice", []chat.Decision{approve("c1"), approve("c1")}, []sqltest.Response{affected(1), pendingRows(asked)}, []sqltest.Op{begin, x, q, rollback}, chat.ErrValidation},
+		{"a call not pending", []chat.Decision{approve("c1"), approve("c9")}, []sqltest.Response{affected(1), pendingRows(asked)}, []sqltest.Op{begin, x, q, rollback}, chat.ErrValidation},
+		{"no decisions", nil, []sqltest.Response{affected(1), pendingRows(asked)}, []sqltest.Op{begin, x, q, rollback}, chat.ErrValidation},
+		{"always on a call naming no key value", []chat.Decision{{CallID: "c2", Decision: chat.DecisionApprove, Always: true}}, []sqltest.Response{affected(1), pendingRows(other)}, []sqltest.Op{begin, x, q, rollback}, chat.ErrValidation},
+		{"nothing pending", []chat.Decision{approve("c1")}, []sqltest.Response{affected(1), pendingRows()}, []sqltest.Op{begin, x, q, rollback}, chat.ErrNothingPending},
+		{"a held lease", []chat.Decision{approve("c1")}, []sqltest.Response{affected(1), pendingRows(asked), affected(0)}, []sqltest.Op{begin, x, q, x, rollback}, chat.ErrSessionBusy},
+		{"an unknown session", []chat.Decision{approve("c1")}, []sqltest.Response{affected(0)}, []sqltest.Op{begin, x, rollback}, chat.ErrSessionNotFound},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, rec := serviceWith(t, agentPolicy(t, 1, textReply(t, "never")), c.responses...)
+			chat.AddTool(s, askingTool("fetch", "target", new(runs)))
+			a, err := s.Resume(t.Context(), contextID, sessionID, chat.Decisions{Decisions: c.decisions})
+			if !errors.Is(err, c.want) || a != nil {
+				t.Fatalf("Resume = %v, %v, want %v", a, err, c.want)
+			}
+			sameOps(t, rec, c.ops...)
+		})
+	}
+	s, rec := service(t)
+	if _, err := s.Resume(t.Context(), contextID, sessionID, chat.Decisions{}); !errors.Is(err, chat.ErrNoAgent) {
+		t.Errorf("Resume with no agent = %v, want ErrNoAgent", err)
+	}
+	if _, err := s.Resume(t.Context(), contextID, "x", chat.Decisions{}); !errors.Is(err, chat.ErrValidation) {
+		t.Errorf("Resume with a malformed id = %v, want ErrValidation", err)
+	}
+	sameOps(t, rec)
+}
+
+const decisionsPath = sessionsPath + "/" + sessionID + "/decisions"
+
+func TestRoutes_DecisionsStreamTheResumedAnswer(t *testing.T) {
+	turn := turnJSON(t, userItem(question), callItem("c1", "read", asked.Arguments))
+	h, _ := routesWith(t, agentPolicy(t, 2, textReply(t, "Not read.")), script(
+		opened(asked),
+		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		claimed(), committed(), released(),
+	)...)
+	res := serveBody(h, http.MethodPost, decisionsPath, `{"decisions":[{"call_id":"c1","decision":"deny"}]}`)
+	if res.Code != http.StatusOK || res.Header().Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("status = %d, Content-Type %q (body %s), want a 200 event stream", res.Code, res.Header().Get("Content-Type"), res.Body)
+	}
+	dec := sse.NewDecoder(res.Body)
+	var got, data []string
+	for {
+		e, err := dec.Next()
+		if err != nil {
+			break
+		}
+		got, data = append(got, e.Type), append(data, string(e.Data))
+	}
+	want := []string{chat.EventToolResult, chat.EventTurnCommitted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if data[1] != `{"call":0,"citations":[]}` || !strings.Contains(data[0], "the person denied the call") {
+		t.Errorf("decided events = %v, want the denial's output and call 0's turn", data[:2])
+	}
+}
+
+func TestRoutes_DecisionsRefusals(t *testing.T) {
+	opts := agentPolicy(t, 1, textReply(t, "never"))
+	for name, c := range map[string]struct {
+		responses []sqltest.Response
+		body      string
+		want      int
+	}{
+		"malformed body":     {nil, `{"decisions":`, http.StatusBadRequest},
+		"unknown field":      {nil, `{"decision":[]}`, http.StatusBadRequest},
+		"unknown decision":   {nil, `{"decisions":[{"call_id":"c1","decision":"later"}]}`, http.StatusBadRequest},
+		"always on a denial": {nil, `{"decisions":[{"call_id":"c1","decision":"deny","always":true}]}`, http.StatusBadRequest},
+		"undecided call":     {[]sqltest.Response{affected(1), pendingRows(asked)}, `{"decisions":[]}`, http.StatusBadRequest},
+		"nothing pending":    {[]sqltest.Response{affected(1), pendingRows()}, `{"decisions":[{"call_id":"c1","decision":"deny"}]}`, http.StatusConflict},
+		"held lease":         {[]sqltest.Response{affected(1), pendingRows(asked), affected(0)}, `{"decisions":[{"call_id":"c1","decision":"deny"}]}`, http.StatusConflict},
+		"unknown session":    {[]sqltest.Response{affected(0)}, `{"decisions":[{"call_id":"c1","decision":"deny"}]}`, http.StatusNotFound},
+	} {
+		h, _ := routesWith(t, opts, c.responses...)
+		if res := serveBody(h, http.MethodPost, decisionsPath, c.body); res.Code != c.want {
+			t.Errorf("%s: status = %d (body %s), want %d", name, res.Code, res.Body, c.want)
+		}
+	}
+	h, _ := routes(t)
+	if res := serveBody(h, http.MethodPost, decisionsPath, `{"decisions":[]}`); res.Code != http.StatusServiceUnavailable {
+		t.Errorf("no agent: status = %d, want 503", res.Code)
+	}
+}

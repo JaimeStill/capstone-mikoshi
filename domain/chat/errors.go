@@ -8,7 +8,11 @@ var (
 	// turn number below 1 or turn with no answer text, or an extraction's
 	// malformed argument, uncovered item, or item with no chunks, or a rule
 	// naming an unknown tool, an argument its tool does not declare, an
-	// effect other than allow, deny, or ask, or an argument with no values.
+	// effect other than allow, deny, or ask, or an argument with no values,
+	// or a response that does not decide each pending call exactly once,
+	// names a decision other than approve or deny, asks always on a
+	// denial, or asks always for a call that names no value of its tool's
+	// permission key.
 	// Wrapped with the reason, it reaches the wire as a 400's detail.
 	ErrValidation = errors.New("invalid chat request")
 
@@ -23,6 +27,14 @@ var (
 	// ErrRuleNotFound reports a rule that does not exist, or is not
 	// attached to the context named with it, a 404.
 	ErrRuleNotFound = errors.New("the rule does not exist")
+
+	// ErrNothingPending reports a response to a session that holds no
+	// call pending a decision, a 409.
+	ErrNothingPending = errors.New("the session holds no call awaiting a decision")
+
+	// ErrSessionBusy reports a response to a session whose lease another
+	// answer holds, a 409: a decision cannot wait in the queue.
+	ErrSessionBusy = errors.New("another answer holds the session")
 
 	// ErrTurnNotFound reports a saved answer's turn that the session does
 	// not hold, a 404.
