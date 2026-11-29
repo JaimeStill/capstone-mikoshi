@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
+- **State:** brief ready
 - **Task:** subagent-orchestration
 - **Branch:** subagent-orchestration
 
