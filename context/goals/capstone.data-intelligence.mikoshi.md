@@ -167,10 +167,11 @@ that detach, `to`, and new events. The origin members enter the root's events no
 
 ## Progress
 
-slices 2/8 committed · standards — · spec — · editor —
+slices 3/8 committed · standards — · spec — · editor —
 - plan: currency current in both repositories; the brief's two upgrade slices had already landed on main (922a3de, 11a658f), so they were dropped and the rest renumbered.
 - slice 1 (302e026), decided: `OnTaskEnd` hook for deterministic batching; a stop at an ask waits for running tasks and returns their items in `Result.Ended` for the caller to deliver after decisions (slice 6 confirms); a wake always makes a model call; `MaxTasks` 0 means no limit.
 - slice 2 (feaeb68): migration 0026 renames the tool in rules, interactions, and turns' function calls; integration passes. Decided: docs/secrets.md's pointer to the renamed live test updated now.
+- slice 3 (56a1464): detached starts, per-answer `children` registry in bound.go, migration 0027 (status, name, item_id, started_at, ended_at on `chat_session`), `agent.max_subagents`. Decided: the tool checks the limit before `agent.Start` so the refusal names ids; approval is read at call time (old `approval.sql` lookup removed; slice 5 needs its own); one child per call; the paragraph stays out of saved origins' system prompt; until slice 6 a child's ask fails the child.
 
 ## Decisions
 
