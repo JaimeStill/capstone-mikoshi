@@ -21,10 +21,9 @@ mise run serve
 ```
 
 The service needs its development stack: `db:up` starts PostgreSQL, SeaweedFS, and NATS
-([Database](#database)), and startup fails, naming the node, when one can't be reached.
-`serve` builds the web client in [`web/`](web/README.md) first; the service embeds the build and
-serves its shell at `/`. The service logs `server ready` on `localhost:8080` (the `local` overlay
-binds loopback and runs debug logging). From a second shell:
+([Database](#database)), and startup fails, naming the node, when one can't be reached. `serve`
+builds the web client in [`web/`](web/README.md) first; the service embeds the build and serves its
+shell at `/`. The service logs `server ready` on `localhost:8080`. From a second shell:
 
 ```sh
 curl localhost:8080/healthz   # 200 {"status":"ok"}
@@ -36,13 +35,12 @@ Ctrl-C drains in-flight requests and exits with `server stopped`.
 ## Tasks
 
 Each task wraps a plain command, so the repository works without mise. The multi-line tasks are
-file tasks in [`mise-tasks/`](mise-tasks/). An agent, under `MISE_ENV=agent`, also has `test`,
-`vet`, `lint`, and the check's steps one at a time (`check:client`, `check:go`, `check:sqlint`,
-`check:lints`, `check:secrets`):
+file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has `test`,
+`vet`, `lint`, and a `check:<step>` task for each step script in `scripts/check/`:
 
 | Task | Command | What it does |
 |------|---------|--------------|
-| `mise run check` | `mise -C web run build`, `mise -C web run check`, then build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `go tool sqlint`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The check, as CI runs it, through the step scripts under `scripts/check/`, writing only the client's build, `web/dist/` |
+| `mise run check` | `mise -C web run build`, `mise -C web run check`, then build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `go tool sqlint`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The check, as CI runs it, through the step scripts in `scripts/check/`; it writes only the client's build, `web/dist/` |
 | `mise run currency` | `bash scripts/currency.sh report` | Report the tools, Go version, requirements, action pins, the PostgreSQL image tag, and the pgvector pin behind their latest; the client's report is `mise -C web run currency` |
 | `mise run upgrade` | `bash scripts/currency.sh upgrade` | Move every trailing pin `currency` reports, rewriting `mise.toml`, `go.mod`, `go.sum`, the workflows, and the compose files |
 | `mise run build` | `go build -o bin/ ./...` | Build the commands into the git-ignored `bin/` |
@@ -52,25 +50,28 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent, under `MISE_ENV=agent`, al
 | `mise run db:down` | `docker compose down` | Stop the development stack, keeping its volumes |
 | `mise run db:reset` | `docker compose down -v` | Stop the development stack and drop its volumes |
 | `mise run client:build` | `mise -C web run build` | Build the web client into `web/dist/`, which the service embeds |
-| `mise run client:check` | `mise -C web run check` | Run the web client's own check: lint, types, unit, and browser tests |
+| `mise run client:check` | `mise -C web run check` | Run the web client's own check ([`web/`](web/README.md)) |
 | `mise run dev` | `vite build --watch` in `web/` beside `air` | Rebuild the client and restart the service on each change (`.air.toml`) |
 | `mise run fmt` | `gofmt -w .` | Format the source |
 | `mise run tidy` | `go mod tidy` | Reconcile module requirements |
 
 ## Testing
 
-Two tiers. The unit tier is hermetic and runs on every pull request: `go test -race ./...`,
-touching no service, network, or disk. The integration tier is the `integration` package: an
-untagged harness that builds `cmd/server` once, runs it as a subprocess configured by `MIKOSHI_*`
-variables on a port it reserved, and drives it through its HTTP surface, over the toolkit the
-SDKs ship for the purpose (go-core's `process/processtest`, go-web-sdk's `webtest`). Under the
-`integration` build tag, the suite asserts the service's behavior through its API. It runs on
-merge to main and on demand, below the per-PR rate by design; a release is cut only from a main
-whose run has passed.
+Two tiers. The unit tier is hermetic and runs on every pull request: `go test -race ./...`, touching
+no service, network, or disk. The integration tier is the `integration` package: an untagged harness
+that builds `cmd/server` once, runs it as a subprocess configured by `MIKOSHI_*` variables on a port
+it reserved, and drives it through its HTTP surface, over go-core's `process/processtest` and
+go-web-sdk's `webtest`. Under the `integration` build tag, the suite asserts the service's behavior
+through its API. A release is cut only from a main whose [integration](#integration) run has passed.
 
 Tests are black-box: golangci-lint's `testpackage` keeps every test in its package's `_test`
-package, driving the exported API. `export_test.go` is the one white-box file allowed, and only
-to export a clock or probe hook the API cannot reach deterministically.
+package. A package's unit tests live in `<pkg>/test/`, and `internal/app`'s fixtures in the internal
+[`apptest`](internal/app/apptest/doc.go) package. The one white-box file, `export_test.go`, stays
+beside the source and exports only a clock or probe hook; a test that uses the hook stays beside it,
+as `domain/chat`'s `interactions_test.go` does for `AddTool`. The internal
+[`chattest`](domain/chat/internal/chattest/doc.go) package holds the chat helpers it shares with
+`domain/chat/test/`. `cmd/server` has no unit tests; the integration tier runs it
+(`architecture/standards/go-elemental/principles/tests-and-docs.md`).
 
 `internal/app`'s graph tests check the composition itself. Each `Nodes` field names its node
 (go-core's `graphtest.CheckNames`). A Build of the root set, `App.Roots` plus the lifecycle
@@ -79,12 +80,12 @@ a reactor sits below the server by its membership of the reactors group alone, a
 between nodes is dropped but one: the server's order after the reactors group, while the group
 is empty. Each check is shown failing on a fixture that breaks it, with the layer table.
 
-The suite asserts the baseline: boot, both probes, the drain, and startup failing when the
-database can't be reached. The client's cases assert the shell at `/` and at a deep link, a
-built asset's caching, a missing asset's 404 problem, and that the probes and `/api/` are not
-answered by the shell. The admin and schema cases assert the migrated schema, pgvector's status,
-the reset to `empty`, space 1's index serving a nearest-neighbour query, and a wrong-dimension
-vector refused in space 1.
+The suite asserts the baseline: boot, both probes, the drain, startup failing when the database
+can't be reached, and, through `integration.Run`, a bad `MIKOSHI_*` value failing the configuration
+load. The client's cases assert the shell at `/` and at a deep link, a built asset's caching, a
+missing asset's 404 problem, and that the probes and `/api/` are not answered by the shell. The
+admin and schema cases assert the migrated schema, pgvector's status, the reset to `empty`, space
+1's index serving a nearest-neighbour query, and a wrong-dimension vector refused in space 1.
 
 ## Database
 
@@ -102,7 +103,6 @@ The service reads the `database` configuration block: `host`, `port`, `name`, `u
 database and user with `sslmode=disable`, and `config.local.json` adds the loopback host and
 port. The password is never in a committed file: copy `secrets.example.json` to the gitignored
 `secrets.json`, which holds the development stack's password, or set `MIKOSHI_DATABASE_PASSWORD`.
-Each field has a `MIKOSHI_DATABASE_*` override, such as `MIKOSHI_DATABASE_HOST`.
 
 At startup the schema admin service installs pgvector at the version the image offers and
 applies the migrations in [`data/migrations`](data/migrations); `/readyz` reports the schema
@@ -156,9 +156,8 @@ Configuration layers in a fixed precedence, later sources winning:
    - `MIKOSHI_AGENT_<FIELD>` ([Chat](docs/chat.md#configuration))
    - `MIKOSHI_SHUTDOWN_TIMEOUT`
 
-Every file is optional — a deployment can run on the base file and environment variables alone,
-or on environment variables only. Each file present decodes strictly: a key the `Config` types do
-not declare fails the load.
+Every file is optional, so a deployment can run on environment variables alone. Each file present
+decodes strictly: a key the `Config` types do not declare fails the load.
 
 ## Building out the service
 
