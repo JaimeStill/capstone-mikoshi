@@ -83,8 +83,8 @@ type servedModel struct {
 // panics on a nil items or search service, a ReadTextCap, an
 // ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize
 // below 1 or a MaxSize below it, or, with an Agent, an empty Model, a
-// MaxCalls or a MaxSubagents below 1, or a Lease not positive. Construction compiles and
-// binds the statements and performs no I/O.
+// MaxCalls or a MaxSubagents below 1, or a Lease not positive.
+// Construction compiles and binds the statements and performs no I/O.
 func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, policy Options) *Service {
 	switch {
 	case scope == nil:

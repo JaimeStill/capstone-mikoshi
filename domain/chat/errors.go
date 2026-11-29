@@ -3,17 +3,16 @@ package chat
 import "errors"
 
 var (
-	// ErrValidation classifies a refused input: a malformed id, a
-	// message's malformed sub-agent id, a read
-	// that names a sort or a filter, an empty message, a saved answer's
-	// turn number below 1 or turn with no answer text, or an extraction's
-	// malformed argument, uncovered item, or item with no chunks, or a rule
-	// naming an unknown tool, an argument its tool does not declare, an
-	// effect other than allow, deny, or ask, or an argument with no values,
-	// or a response that does not decide each pending call exactly once,
-	// names a decision other than approve or deny, asks always on a
-	// denial, or asks always for a call that names no value of its tool's
-	// permission key.
+	// ErrValidation classifies a refused input: a malformed id, a message's
+	// malformed sub-agent id, a read that names a sort or a filter, an empty
+	// message, a saved answer's turn number below 1 or turn with no answer
+	// text, or an extraction's malformed argument, uncovered item, or item
+	// with no chunks, or a rule naming an unknown tool, an argument its tool
+	// does not declare, an effect other than allow, deny, or ask, or an
+	// argument with no values, or a response that does not decide each
+	// pending call exactly once, names a decision other than approve or deny,
+	// asks always on a denial, or asks always for a call that names no value
+	// of its tool's permission key.
 	// Wrapped with the reason, it reaches the wire as a 400's detail.
 	ErrValidation = errors.New("invalid chat request")
 

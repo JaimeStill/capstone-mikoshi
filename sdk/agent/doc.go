@@ -54,6 +54,6 @@
 //     session, a resume of one that isn't, and decisions that don't decide each pending call once.
 //   - [ErrSuspend] is the error a tool's run returns to suspend its call; [CallID] returns the id
 //     of the call a tool's run serves.
-//   - [Start] starts a background task from a tool's run or a hook; [ErrTaskLimit] is the error it returns
-//     beyond the answer's most tasks.
+//   - [Start] starts a background task from a tool's run or a hook; [ErrTaskLimit] is the error it
+//     returns beyond the answer's most tasks.
 package agent

@@ -32,13 +32,14 @@ const defaultAgentSystemPrompt = "You answer questions about the documents in on
 // AgentConfig is the agent the chat answers through: its OpenAI-compatible
 // base URL, the served model, the bearer token, the timeout of one model
 // call, and the default system prompt; the most model calls one answer
-// makes, the most sub-agents one answer runs at once, the lease a session's answer holds, renewed on each model call,
-// and the most bytes of text the read tool returns, the extract tool sends
-// the model, and a turn's event carries. An empty BaseURL configures no
-// agent: the chat answers no message, and the session routes still serve.
-// Token comes from the secrets layer or the environment, never a committed
-// file, and Finalize's errors never carry it. Pointer fields distinguish
-// unset from zero.
+// makes, the most sub-agents one answer runs at once, the lease a
+// session's answer holds, renewed on each model call, and the most bytes
+// of text the read tool returns, the extract tool sends the model, and a
+// turn's event carries. An empty BaseURL configures no agent: the chat
+// answers no message, and the session routes still serve. Token comes from
+// the secrets layer or the environment, never a committed file, and
+// Finalize's errors never carry it. Pointer fields distinguish unset from
+// zero.
 type AgentConfig struct {
 	BaseURL        string              `json:"base_url"`
 	Model          string              `json:"model"`
@@ -97,12 +98,12 @@ func (c *AgentConfig) Merge(src *AgentConfig) {
 // Finalize applies the defaults, the model agent, Torii's alias, a 2m
 // timeout, the default system prompt, 8 model calls per answer, 4
 // sub-agents at once, a 5m lease, 32 KiB of read text, 128 KiB of extract
-// text, and 64 KiB of event text; reads the block's environment
-// overrides; and validates: a timeout, a lease, a most model calls, a most
-// sub-agents, and the three text caps positive, the lease at least the timeout, the event text cap at most
-// 512 KiB, so a turn's event stays well under 1 MB, and, when BaseURL is
-// set, an absolute http or https URL. An empty prefix composes empty
-// names, which disable the overrides.
+// text, and 64 KiB of event text; reads the block's environment overrides;
+// and validates: a timeout, a lease, a most model calls, a most
+// sub-agents, and the three text caps positive, the lease at least the
+// timeout, the event text cap at most 512 KiB, so a turn's event stays
+// well under 1 MB, and, when BaseURL is set, an absolute http or https
+// URL. An empty prefix composes empty names, which disable the overrides.
 func (c *AgentConfig) Finalize(envPrefix string) error {
 	c.applyDefaults()
 	c.Env = AgentEnv{

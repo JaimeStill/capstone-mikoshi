@@ -251,9 +251,10 @@ func (l Loop) Run(ctx context.Context, items []protocol.Item) (Result, error) {
 // one {"error": "the person denied the call", "note": "..."}, the note absent when empty, and
 // reports their outputs to OnTurn as a turn of Call 0, in the pending calls' order. When an
 // approved call's tool suspends it again, Resume stops once that turn is reported and its tasks
-// have ended, as Run does at a stop; otherwise it answers as Run does, its model calls numbered from 1, stopping again at the next ask. It returns
-// an error matching ErrNothingPending when items hold no pending call, and ErrDecisions when
-// decisions don't decide each pending call exactly once; both before running anything.
+// have ended, as Run does at a stop; otherwise it answers as Run does, its model calls numbered
+// from 1, stopping again at the next ask. It returns an error matching ErrNothingPending when
+// items hold no pending call, and ErrDecisions when decisions don't decide each pending call
+// exactly once; both before running anything.
 func (l Loop) Resume(ctx context.Context, items []protocol.Item, decisions []Decision) (Result, error) {
 	tools, specs := l.prepare()
 	calls := Unanswered(items)
