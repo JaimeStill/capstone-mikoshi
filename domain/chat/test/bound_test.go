@@ -842,10 +842,11 @@ func TestAnswer_AMessageToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T
 	if got := agentEvents(events, childID); !reflect.DeepEqual(got, want) {
 		t.Fatalf("child's events = %v, want %v", got, want)
 	}
-	for _, e := range events {
-		if d, ok := e.Data.(chat.MessageStarted); ok && d.ID == queuedID && d != (chat.MessageStarted{ID: queuedID, Text: relay, Agent: childID}) {
-			t.Errorf("message_started = %+v, want the sub-agent's", d)
-		}
+	if !slices.ContainsFunc(events, func(e chat.Event) bool {
+		d, ok := e.Data.(chat.MessageStarted)
+		return ok && d == chat.MessageStarted{ID: queuedID, Text: relay, Agent: childID}
+	}) {
+		t.Errorf("events = %v, want the message started by the sub-agent", names(events))
 	}
 	child := g.requests(false)
 	if len(child) != 2 || child[1].Messages[len(child[1].Messages)-1].Text != relay {
@@ -1143,10 +1144,12 @@ func TestAnswer_ARelayToAFinishedSubAgentResumesItFromItsTurnsAndSavesANewAnalys
 	if len(ended) != 1 || ended[0].Args[0] != "finished" || ended[0].Args[1] != itemID {
 		t.Errorf("child ends = %+v, want the child finished with its new analysis", ended)
 	}
+	created := 0
 	for _, e := range outboxtest.Committed(t, rec) {
 		if e.Type != "mikoshi.item.created" {
 			continue
 		}
+		created++
 		var data struct {
 			Origin map[string]any `json:"origin"`
 		}
@@ -1156,6 +1159,9 @@ func TestAnswer_ARelayToAFinishedSubAgentResumesItFromItsTurnsAndSavesANewAnalys
 		if data.Origin["subagent_session_id"] != childID || data.Origin["continues"] != previousID {
 			t.Errorf("item.created origin = %v, want the sub-agent and the analysis it continues", data.Origin)
 		}
+	}
+	if created != 1 {
+		t.Errorf("item.created events = %d, want the new analysis's one", created)
 	}
 	main := g.requests(true)
 	if got := results(main[len(main)-1]); len(got) != 1 || got[0].Status != "finished" || got[0].ItemID != itemID {

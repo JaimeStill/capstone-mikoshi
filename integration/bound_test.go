@@ -359,6 +359,9 @@ func TestChat_TwoSubAgentsRunAtOnceAndEachSavesItsAnalysis(t *testing.T) {
 	if names[len(names)-1] != chat.EventDone {
 		t.Fatalf("events = %v, want done last", names)
 	}
+	if started := startedOf(t, events); len(started) != 2 {
+		t.Fatalf("subagent_started = %+v, want two", started)
+	}
 	last := slices.Index(names, chat.EventSubagentStarted)
 	for i, n := range names {
 		if n == chat.EventSubagentStarted {
