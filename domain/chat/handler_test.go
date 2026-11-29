@@ -90,7 +90,7 @@ func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
 	if string(got["turns"]) != want {
 		t.Errorf("turns = %s, want %s", got["turns"], want)
 	}
-	wantQueued := `[{"id":"` + queuedID + `","text":"next","queued_at":"2026-11-28T12:00:00Z"}]`
+	wantQueued := `[{"id":"` + queuedID + `","text":"next","interrupt":false,"queued_at":"2026-11-28T12:00:00Z"}]`
 	if string(got["queued"]) != wantQueued {
 		t.Errorf("queued = %s, want %s", got["queued"], wantQueued)
 	}

@@ -28,8 +28,8 @@ func TestAgent_FinalizeDefaults(t *testing.T) {
 		t.Errorf("max_calls, read_text_cap, extract_text_cap, event_text_cap = %d, %d, %d, %d, want 8, 32768, 131072, 65536",
 			*a.MaxCalls, *a.ReadTextCap, *a.ExtractTextCap, *a.EventTextCap)
 	}
-	if a.SystemPrompt == "" {
-		t.Error("system_prompt is empty, want the default prompt")
+	if !strings.Contains(a.SystemPrompt, "A person's message that arrives while you are answering may change the task: decide whether to fold it into the work in progress or to start over.") {
+		t.Errorf("system_prompt = %q, want the default prompt, telling the model a mid-answer message may change the task", a.SystemPrompt)
 	}
 	if a.Env != (config.AgentEnv{}) {
 		t.Errorf("Agent.Env = %+v, want empty under the empty prefix", a.Env)

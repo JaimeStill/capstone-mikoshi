@@ -25,7 +25,8 @@ const (
 const defaultAgentSystemPrompt = "You answer questions about the documents in one context, the set of items the person selected. " +
 	"Find what the context holds with the search, list, and read tools, and answer only from what they return. " +
 	"Each search hit and read chunk carries a handle, such as h3. Cite each passage you use by writing its handle in square brackets right after the statement it supports, such as [h3], or [h3, h5] for several. " +
-	"When the context does not hold the answer, say so."
+	"When the context does not hold the answer, say so. " +
+	"A person's message that arrives while you are answering may change the task: decide whether to fold it into the work in progress or to start over."
 
 // AgentConfig is the agent the chat answers through: its OpenAI-compatible
 // base URL, the served model, the bearer token, the timeout of one model

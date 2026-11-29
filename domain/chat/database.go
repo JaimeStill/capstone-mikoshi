@@ -304,12 +304,14 @@ func (s *store) chunksOf(ctx context.Context, sha256 string) ([]chunkRow, error)
 	return s.chunks.All(ctx, s.db, query.Args{"sha256": sha256})
 }
 
-func (s *store) send(ctx context.Context, contextID, id, holder, text string, lease time.Duration) (bool, QueuedMessage, error) {
-	type sent struct {
-		took    bool
-		message QueuedMessage
-	}
-	r, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (sent, error) {
+type sent struct {
+	took    bool
+	pending []Interaction
+	message QueuedMessage
+}
+
+func (s *store) send(ctx context.Context, contextID, id, holder string, in SendMessage, lease time.Duration) (sent, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (sent, error) {
 		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID})
 		if err != nil {
 			return sent{}, err
@@ -317,30 +319,57 @@ func (s *store) send(ctx context.Context, contextID, id, holder, text string, le
 		if n == 0 {
 			return sent{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
 		}
-		took, err := s.takeLease.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease})
+		args := query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease}
+		took, err := s.takeLease.Exec(ctx, tx, args)
 		if err != nil {
 			return sent{}, err
 		}
-		message, _, err := s.queue.One(ctx, tx, query.Args{"id": uuid.NewV7().String(), "session_id": id, "text": text})
+		var pending []Interaction
+		if took == 0 && in.Interrupt {
+			if pending, err = s.pendingIn(ctx, tx, id); err != nil {
+				return sent{}, err
+			}
+			if len(pending) > 0 {
+				if took, err = s.takeDecide.Exec(ctx, tx, args); err != nil {
+					return sent{}, err
+				}
+			}
+			if took == 0 {
+				pending = nil
+			}
+		}
+		message, _, err := s.queue.One(ctx, tx, query.Args{"id": uuid.NewV7().String(), "session_id": id, "text": in.Text, "interrupt": in.Interrupt})
 		if err != nil {
 			return sent{}, err
 		}
-		return sent{took: took == 1, message: message}, nil
+		return sent{took: took == 1, pending: pending, message: message}, nil
 	}, nil)
-	return r.took, r.message, err
 }
 
-func (s *store) take(ctx context.Context, id, holder string, lease time.Duration) ([]QueuedMessage, error) {
+func (s *store) take(ctx context.Context, id, holder string, lease time.Duration, plain bool) ([]QueuedMessage, error) {
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) ([]QueuedMessage, error) {
 		if err := s.holdIn(ctx, tx, id, holder, lease); err != nil {
 			return nil, err
 		}
 		queued, err := s.queuedRows.All(ctx, tx, query.Args{"session_id": id})
-		if err != nil || len(queued) == 0 {
-			return queued, err
+		if err != nil {
+			return nil, err
 		}
-		_, err = s.markTaken.Exec(ctx, tx, query.Args{"holder": holder, "session_id": id})
-		return queued, err
+		var (
+			taken []QueuedMessage
+			ids   []string
+		)
+		for _, m := range queued {
+			if plain || m.Interrupt {
+				taken = append(taken, m)
+				ids = append(ids, m.ID)
+			}
+		}
+		if len(taken) == 0 {
+			return taken, nil
+		}
+		_, err = s.markTaken.Exec(ctx, tx, query.Args{"holder": holder, "session_id": id, "ids": ids})
+		return taken, err
 	}, nil)
 }
 

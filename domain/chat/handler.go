@@ -33,10 +33,14 @@ type handler struct {
 	logger  *slog.Logger
 }
 
-// SendMessage is the message route's input: the text of the person's
-// message.
+// SendMessage is the message route's input: Text, the person's message;
+// and Interrupt, which has the running answer take the message ahead of
+// its next model call rather than once it settles, or, while the session
+// holds calls pending a decision, denies them with the message's text as
+// the note and answers the message.
 type SendMessage struct {
-	Text string `json:"text"`
+	Text      string `json:"text"`
+	Interrupt bool   `json:"interrupt"`
 }
 
 // SaveAnswer is the save route's input: Seq, the number of the session's
@@ -95,9 +99,12 @@ type Decision struct {
 // session, a POST of /{id}/sessions/{session}/messages with a
 // [SendMessage] body, answering 200 with the answer's event stream through
 // stream, each [Event] an event of its name with its data as JSON, or,
-// while another answer holds the session or the session holds calls
-// pending a decision, 202 with the [QueuedMessage] the next answer takes,
-// whose id the message_started announcing it carries; a person's
+// while another answer holds the session, or the session holds calls
+// pending a decision and the message does not interrupt, 202 with the
+// [QueuedMessage] an answer takes, whose id the message_started
+// announcing it carries; an interrupting message to a session holding
+// calls pending a decision denies them with its text as the note and
+// answers 200 with the stream of the answer to it; a person's
 // response to the session's pending calls, a POST of
 // /{id}/sessions/{session}/decisions with a [Decisions] body, answering
 // 200 with the resumed answer's event stream as the message route does,
@@ -167,7 +174,7 @@ func (h *handler) message(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	answer, queued, err := h.service.Begin(r.Context(), contextID, id, body.Text)
+	answer, queued, err := h.service.Begin(r.Context(), contextID, id, body)
 	if err != nil {
 		return err
 	}

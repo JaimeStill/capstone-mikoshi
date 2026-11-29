@@ -89,7 +89,8 @@ func TestChat_AnAskStopsTheAnswerAndAFreshReplicaResumesItOnApproval(t *testing.
 	db := integration.Database(t)
 	endpoint := agentEndpoint(t,
 		toolReply(t, modelCall{"call-1", "list", `{}`}),
-		textReply(t, "Listed, and the meadow too."),
+		textReply(t, "Listed."),
+		textReply(t, "And the meadow."),
 	)
 	first := integration.Start(t, agentOptions(db, endpoint))
 	c := first.Client()
@@ -135,7 +136,7 @@ func TestChat_AnAskStopsTheAnswerAndAFreshReplicaResumesItOnApproval(t *testing.
 	fresh := integration.Start(t, agentOptions(db, endpoint))
 	resumed := decide(t, fresh, decisionsOf(ctx.ID, session.ID), chat.Decision{CallID: "call-1", Decision: chat.DecisionApprove, Always: true})
 	want = []string{
-		chat.EventToolResult, chat.EventTurnCommitted,
+		chat.EventToolResult, chat.EventTurnCommitted, chat.EventTextDelta, chat.EventTurnCommitted,
 		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
 	}
 	if got := eventNames(resumed); !reflect.DeepEqual(got, want) {
@@ -147,16 +148,19 @@ func TestChat_AnAskStopsTheAnswerAndAFreshReplicaResumesItOnApproval(t *testing.
 	if got := decodeData[chat.TurnCommitted](t, resumed[1]); got.Call != 0 {
 		t.Errorf("first turn_committed = %+v, want call 0", got)
 	}
-	if got := decodeData[chat.MessageStarted](t, resumed[2]); got.ID != q.ID {
-		t.Errorf("message_started = %+v, want the message queued while the call was pending", got)
+	if got := decodeData[chat.MessageStarted](t, resumed[4]); got.ID != q.ID {
+		t.Errorf("message_started = %+v, want the message queued while the call was pending, once the resumed answer settles", got)
 	}
-	if got := messageRoles(modelMessages(t, endpoint, 2)); !reflect.DeepEqual(got, []string{"system", "user", "assistant", "tool", "user"}) {
-		t.Errorf("resumed model call's roles = %v, want the approved output, then the queued message", got)
+	if got := messageRoles(modelMessages(t, endpoint, 2)); !reflect.DeepEqual(got, []string{"system", "user", "assistant", "tool"}) {
+		t.Errorf("resumed model call's roles = %v, want the approved output without the queued message", got)
+	}
+	if got := messageRoles(modelMessages(t, endpoint, 3)); !reflect.DeepEqual(got, []string{"system", "user", "assistant", "tool", "assistant", "user"}) {
+		t.Errorf("settled answer's next model call's roles = %v, want the resumed answer, then the queued message", got)
 	}
 
 	read := readSession(t, fresh.Client(), ctx.ID, session.ID)
-	if len(read.Pending) != 0 || len(read.Queued) != 0 || len(read.Turns) != 3 || leased(t, db, session.ID) {
-		t.Errorf("after the resume: %d pending, %d queued, %d turns, leased %v, want none, none, 3, released", len(read.Pending), len(read.Queued), len(read.Turns), leased(t, db, session.ID))
+	if len(read.Pending) != 0 || len(read.Queued) != 0 || len(read.Turns) != 4 || leased(t, db, session.ID) {
+		t.Errorf("after the resume: %d pending, %d queued, %d turns, leased %v, want none, none, 4, released", len(read.Pending), len(read.Queued), len(read.Turns), leased(t, db, session.ID))
 	}
 	row := interactionRow(t, db, pending[0].ID)
 	if row.decision != "approve" || row.decisionID == "" || row.requestID == "" || !row.decided || row.ruleID == nil || row.approver != nil || row.note != nil {
@@ -189,7 +193,7 @@ func TestChat_AnAskStopsTheAnswerAndAFreshReplicaResumesItOnApproval(t *testing.
 	if !reflect.DeepEqual(data, wantData) {
 		t.Errorf("interaction.decided data = %s, want %v, never the arguments", decided.Data, wantData)
 	}
-	awaitTurns(t, published, ctx.ID, 3)
+	awaitTurns(t, published, ctx.ID, 4)
 	for _, e := range published.Received() {
 		if e.Type == chat.ChatRuleAdded.Type() && e.Subject == ctx.ID && strings.Contains(string(e.Data), allow.ID) {
 			t.Errorf("rule.added for the always rule = %s, want none: the decided event names it", e.Data)
@@ -210,7 +214,7 @@ func awaitTurns(t *testing.T, published *integration.Stream, subject string, tur
 	}
 	processtest.WaitFor(t, "every committed turn's event", func() bool { return committed() >= turns })
 	if got := committed(); got != turns {
-		t.Errorf("turn.committed events = %d, want %d: the stopped turn, the decided calls' turn, and the answer", got, turns)
+		t.Errorf("turn.committed events = %d, want %d: the stopped turn, the decided calls' turn, and the answers", got, turns)
 	}
 }
 
@@ -300,4 +304,71 @@ func TestChat_DecisionsRefusals(t *testing.T) {
 	if got := len(readSession(t, c, ctx.ID, session.ID).Pending); got != 1 {
 		t.Errorf("pending after the refusals = %d, want the call still pending", got)
 	}
+}
+
+func TestChat_AnInterruptingMessageDeniesThePendingCallsAndIsAnswered(t *testing.T) {
+	db := integration.Database(t)
+	endpoint := agentEndpoint(t,
+		toolReply(t, modelCall{"call-1", "list", `{}`}),
+		textReply(t, "Looking at the meadow instead."),
+	)
+	s := integration.Start(t, agentOptions(db, endpoint))
+	c := s.Client()
+	ctx := createContext(t, c, explicit(contexts.Root, "interrupt-pending"))
+	addRule(t, c, ctx.ID, `{"tool":"list","effect":"ask"}`)
+	session := createSession(t, c, ctx.ID)
+	published := integration.Subscribe(t, chat.ChatInteractionDecided.Type())
+	path := messagesOf(ctx.ID, session.ID)
+
+	st := openStream(t, t.Context(), s, path, "list it")
+	events, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	pending := required(t, events)
+
+	interrupted := openMessage(t, t.Context(), s, path, chat.SendMessage{Text: "never mind, the meadow", Interrupt: true})
+	events, err = interrupted.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	want := []string{
+		chat.EventToolResult, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
+	}
+	if got := eventNames(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if got := decodeData[chat.ToolResult](t, events[0]); got.CallID != "call-1" || got.Output != `{"error":"the person denied the call","note":"never mind, the meadow"}` {
+		t.Errorf("tool_result = %+v, want the denial with the message's text as its note", got)
+	}
+	if got := decodeData[chat.MessageStarted](t, events[2]); got.Text != "never mind, the meadow" {
+		t.Errorf("message_started = %+v, want the interrupting message", got)
+	}
+	if got := messageRoles(modelMessages(t, endpoint, 2)); !reflect.DeepEqual(got, []string{"system", "user", "assistant", "tool", "user"}) {
+		t.Errorf("model call's roles = %v, want the denial's output, then the message", got)
+	}
+	row := interactionRow(t, db, pending[0].ID)
+	if row.decision != "deny" || row.note == nil || *row.note != "never mind, the meadow" || row.decisionID == "" || row.requestID == "" || !row.decided || row.ruleID != nil {
+		t.Errorf("interaction row = %+v, want the denial with the message's text, its decision id, request id, and time", row)
+	}
+	decided := published.AwaitType(t, chat.ChatInteractionDecided.Type(), session.ID)
+	var data map[string]any
+	if err := json.Unmarshal(decided.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	wantData := map[string]any{
+		"session_id":  session.ID,
+		"decision_id": row.decisionID,
+		"calls":       []any{map[string]any{"interaction_id": pending[0].ID, "tool": "list", "decision": "deny"}},
+	}
+	if !reflect.DeepEqual(data, wantData) {
+		t.Errorf("interaction.decided data = %s, want %v", decided.Data, wantData)
+	}
+	read := readSession(t, c, ctx.ID, session.ID)
+	if len(read.Pending) != 0 || len(read.Queued) != 0 || len(read.Turns) != 3 || leased(t, db, session.ID) {
+		t.Errorf("after the interrupt: %d pending, %d queued, %d turns, leased %v, want none, none, 3, released", len(read.Pending), len(read.Queued), len(read.Turns), leased(t, db, session.ID))
+	}
+	c.Post(t, decisionsOf(ctx.ID, session.ID), chat.Decisions{Decisions: []chat.Decision{{CallID: "call-1", Decision: chat.DecisionApprove}}}).
+		Expect(t, http.StatusConflict)
 }

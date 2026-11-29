@@ -80,10 +80,7 @@ func (s *Service) Resume(ctx context.Context, contextID, id string, in Decisions
 	for _, t := range s.Tools(contextID, id, nil) {
 		keys[t.Name] = t.Key
 	}
-	r := &resumption{id: uuid.NewV7().String()}
-	if rid, ok := web.RequestIDFrom(ctx); ok {
-		r.request = rid
-	}
+	r := newResumption(ctx)
 	holder := uuid.NewV7().String()
 	err := s.store.open(ctx, contextID, id, holder, s.policy.Lease, func(pending []Interaction) error {
 		calls, err := matchDecisions(pending, in.Decisions, keys)
@@ -94,6 +91,22 @@ func (s *Service) Resume(ctx context.Context, contextID, id string, in Decisions
 		return nil, err
 	}
 	return &Answer{service: s, contextID: contextID, session: id, holder: holder, resume: r}, nil
+}
+
+func newResumption(ctx context.Context) *resumption {
+	r := &resumption{id: uuid.NewV7().String()}
+	if rid, ok := web.RequestIDFrom(ctx); ok {
+		r.request = rid
+	}
+	return r
+}
+
+func denial(ctx context.Context, pending []Interaction, note string) *resumption {
+	r := newResumption(ctx)
+	for _, p := range pending {
+		r.calls = append(r.calls, decidedCall{interaction: p, decision: Decision{CallID: p.CallID, Decision: DecisionDeny, Note: note}})
+	}
+	return r
 }
 
 func matchDecisions(pending []Interaction, decisions []Decision, keys map[string]string) ([]decidedCall, error) {

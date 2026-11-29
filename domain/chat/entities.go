@@ -80,11 +80,14 @@ type DecidedCall struct {
 // QueuedMessage is a person's message to a session waiting for an answer
 // to take it: its id, minted when it is queued, which the message route's
 // 202 and the message_started event that announces its taking carry; its
-// text; and when it was queued. The json tags are the scan contract.
+// text; whether it interrupts the running answer, taken ahead of the
+// answer's next model call rather than once the answer settles; and when
+// it was queued. The json tags are the scan contract.
 type QueuedMessage struct {
-	ID       string    `json:"id"`
-	Text     string    `json:"text"`
-	QueuedAt time.Time `json:"queued_at"`
+	ID        string    `json:"id"`
+	Text      string    `json:"text"`
+	Interrupt bool      `json:"interrupt"`
+	QueuedAt  time.Time `json:"queued_at"`
 }
 
 // Rule is one tool rule as the rules read presents it: its id, minted

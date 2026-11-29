@@ -132,7 +132,7 @@ func TestAnswer_AnAskByAStoredRuleStopsTheAnswerWithItsPendingCall(t *testing.T)
 	if a := inserts[0].Args; a[0] != got.ID || a[1] != sessionID || fmt.Sprint(a[2]) != "0" || a[3] != "c1" || a[4] != "read" || a[5] != asked.Arguments {
 		t.Errorf("insert args = %v, want the event's interaction stored under the session", a)
 	}
-	if got := len(callsTo(rec, "SELECT id, text, queued_at")); got != 1 {
+	if got := len(callsTo(rec, "SELECT id, text, interrupt, queued_at")); got != 1 {
 		t.Errorf("queue reads = %d, want only the call's take: the stop reads no queue", got)
 	}
 	if got := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL"); len(got) != 1 {
@@ -419,4 +419,120 @@ func TestRoutes_DecisionsRefusals(t *testing.T) {
 	if res := serveBody(h, http.MethodPost, decisionsPath, `{"decisions":[]}`); res.Code != http.StatusServiceUnavailable {
 		t.Errorf("no agent: status = %d, want 503", res.Code)
 	}
+}
+
+func TestAnswer_AnInterruptingMessageDeniesThePendingCallsWithItsTextThenAnswersIt(t *testing.T) {
+	turn, pending := stopFetch(t, "target")
+	ran := new(runs)
+	const text = "skip that, look south"
+	seen := new(requests)
+	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "Looking south.")), script(
+		[]sqltest.Response{affected(1), affected(0), pendingRows(pending), affected(1), queuedRows(interrupting(ownID, text))},
+		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		claimed(interrupting(ownID, text)), committed(interrupting(ownID, text)), released(),
+	)...)
+	chat.AddTool(s, askingTool("fetch", "target", ran))
+	ctx := web.WithRequestID(t.Context(), requestID)
+	a, msg, err := s.Begin(ctx, contextID, sessionID, chat.SendMessage{Text: text, Interrupt: true})
+	if err != nil || a == nil || msg != nil {
+		t.Fatalf("Begin = %v, %+v, %v, want an answer", a, msg, err)
+	}
+	if got := callsTo(rec, "UPDATE chat_session\nSET lease_holder = "); len(got) != 2 {
+		t.Fatalf("lease takes = %d, want the message's take refused, then the take to decide", len(got))
+	}
+	if got := callsTo(rec, "INSERT INTO chat_queued_message"); len(got) != 1 || got[0].Args[3] != true {
+		t.Errorf("queue inserts = %+v, want the message queued as interrupting", got)
+	}
+	events, err := answer(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		chat.EventToolResult, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
+	}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if got := events[0].Data.(chat.ToolResult).Output; got != `{"error":"the person denied the call","note":"skip that, look south"}` {
+		t.Errorf("denied output = %s, want the denial with the message's text as its note", got)
+	}
+	if got := events[2].Data.(chat.MessageStarted); got != (chat.MessageStarted{ID: ownID, Text: text}) {
+		t.Errorf("message_started = %+v, want the interrupting message", got)
+	}
+	if got := ran.seen(); len(got) != 0 {
+		t.Errorf("runs = %v, want none: the pending call is denied", got)
+	}
+	if calls := seen.messages(); len(calls) != 1 || !reflect.DeepEqual(roles(calls[0]), []string{"system", "user", "assistant", "tool", "user"}) || calls[0][4].Text != text {
+		t.Errorf("model calls = %v, want one: the denial's output, then the message", calls)
+	}
+	d := callsTo(rec, "UPDATE chat_interaction")[0].Args
+	if d[0] != "deny" || d[1] != text || d[3] != requestID || d[4] != nil || d[5] != pending.ID {
+		t.Errorf("decision args = %v, want the denial with the message's text, the request's id, and no rule", d)
+	}
+	committed := outboxtest.Committed(t, rec)
+	outboxtest.Want(t, committed[0], chat.ChatInteractionDecided.Type(), sessionID, requestID, map[string]any{
+		"session_id":  sessionID,
+		"decision_id": d[2],
+		"calls":       []any{map[string]any{"interaction_id": pending.ID, "tool": "fetch", "decision": "deny"}},
+	})
+	wantTakenWithTheirTurns(t, rec, []string{ownID})
+}
+
+func TestAnswer_AnInterruptingMessageWhileAnotherAnswerHoldsTheLeaseIsQueued(t *testing.T) {
+	for name, c := range map[string][]sqltest.Response{
+		"no pending call":           {affected(1), affected(0), pendingRows(), queuedRows(interrupting(queuedID, "stop"))},
+		"pending calls, held lease": {affected(1), affected(0), pendingRows(asked), affected(0), queuedRows(interrupting(queuedID, "stop"))},
+	} {
+		s, rec := serviceWith(t, agentPolicy(t, 1, textReply(t, "never")), c...)
+		a, msg, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: "stop", Interrupt: true})
+		if err != nil || a != nil || msg == nil || !msg.Interrupt || msg.ID != queuedID {
+			t.Errorf("%s: Begin = %v, %+v, %v, want the message queued, flagged interrupt", name, a, msg, err)
+		}
+		if got := callsTo(rec, "UPDATE chat_interaction"); len(got) != 0 {
+			t.Errorf("%s: decisions = %d, want none", name, len(got))
+		}
+	}
+}
+
+func TestAnswer_APlainMessageWhileCallsArePendingIsAnsweredOnceTheResumedAnswerSettles(t *testing.T) {
+	turn, pending := stopFetch(t, "target")
+	plain := queued(queuedID, "and the meadow?")
+	seen := new(requests)
+	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "Not fetched."), textReply(t, "The meadow.")), script(
+		[]sqltest.Response{affected(1), affected(0), queuedRows(plain)},
+		opened(pending),
+		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		waiting(plain), committed(),
+		waiting(plain),
+		claimed(plain), committed(plain), released(),
+	)...)
+	chat.AddTool(s, askingTool("fetch", "target", new(runs)))
+	a, msg, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: "and the meadow?"})
+	if err != nil || a != nil || msg == nil || msg.ID != queuedID || msg.Interrupt {
+		t.Fatalf("Begin = %v, %+v, %v, want the plain message queued", a, msg, err)
+	}
+	if got := callsTo(rec, "SELECT id, call_id"); len(got) != 0 {
+		t.Errorf("pending reads = %d, want none for a plain message", len(got))
+	}
+	events, err := answer(t.Context(), resumeAnswer(t, s, chat.Decision{CallID: "c1", Decision: chat.DecisionDeny}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		chat.EventToolResult, chat.EventTurnCommitted, chat.EventTextDelta, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
+	}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if got := started(t, events); !reflect.DeepEqual(got, []chat.MessageStarted{{ID: queuedID, Text: "and the meadow?"}}) {
+		t.Errorf("message_started = %+v, want the plain message once the resumed answer settles", got)
+	}
+	if calls := seen.messages(); len(calls) != 2 || !reflect.DeepEqual(roles(calls[0]), []string{"system", "user", "assistant", "tool"}) {
+		t.Errorf("model calls = %v, want the resumed call without the plain message", calls)
+	}
+	wantTakenWithTheirTurns(t, rec, []string{queuedID})
 }

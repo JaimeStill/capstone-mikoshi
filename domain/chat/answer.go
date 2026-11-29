@@ -147,50 +147,66 @@ type Answer struct {
 	resume    *resumption
 }
 
-// Begin sends the person's message text to the session with the given id,
-// within the context with the given id, queuing it on the session in one
-// transaction that locks the session's row. When no lease holds the
-// session, or its lease has expired, it takes the lease for a holder it
-// mints, until the policy's Lease from now, and returns the [Answer] that
-// takes the message, behind any message an earlier answer left queued.
-// While another answer's live lease holds the session, it returns the
-// message as queued, for that answer to take, and while the session holds
-// calls pending a person's decision, as queued for the resumed answer to
-// take. A malformed id or an empty
-// text is ErrValidation; no configured agent is ErrNoAgent; and a session
-// that does not exist, or belongs to another context, ErrSessionNotFound.
-func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answer, *QueuedMessage, error) {
+// Begin sends the person's message to the session with the given id,
+// within the context with the given id, queuing its text, and whether it
+// interrupts, on the session in one transaction that locks the session's
+// row. When no lease holds the session, or its lease has expired, and the
+// session holds no call pending a person's decision, it takes the lease
+// for a holder it mints, until the policy's Lease from now, and returns
+// the [Answer] that takes the message, behind any message an earlier
+// answer left queued. While another answer's live lease holds the
+// session, it returns the message as queued, for that answer to take: a
+// plain message once the answer settles, an interrupting one ahead of the
+// answer's next model call. While the session holds calls pending a
+// person's decision, it returns a plain message as queued, for the
+// resumed answer to take once it settles; an interrupting one takes the
+// lease, unless another answer's live lease holds the session, and
+// returns the [Answer] whose [Answer.Run] denies each pending call with
+// the message's text as the note, recording the decisions and emitting
+// ChatInteractionDecided as [Service.Resume] does a denial, then answers
+// the message. A malformed id or an empty text is ErrValidation; no
+// configured agent is ErrNoAgent; and a session that does not exist, or
+// belongs to another context, ErrSessionNotFound.
+func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessage) (*Answer, *QueuedMessage, error) {
 	if err := ids(contextID, id); err != nil {
 		return nil, nil, err
 	}
-	if strings.TrimSpace(text) == "" {
+	if strings.TrimSpace(in.Text) == "" {
 		return nil, nil, fmt.Errorf("%w: the message is empty", ErrValidation)
 	}
 	if s.policy.Agent == nil {
 		return nil, nil, ErrNoAgent
 	}
 	holder := uuid.NewV7().String()
-	took, queued, err := s.store.send(ctx, contextID, id, holder, text, s.policy.Lease)
+	r, err := s.store.send(ctx, contextID, id, holder, in, s.policy.Lease)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !took {
-		return nil, &queued, nil
+	if !r.took {
+		return nil, &r.message, nil
 	}
-	return &Answer{service: s, contextID: contextID, session: id, holder: holder}, nil, nil
+	a := &Answer{service: s, contextID: contextID, session: id, holder: holder}
+	if len(r.pending) > 0 {
+		a.resume = denial(ctx, r.pending, in.Text)
+	}
+	return a, nil, nil
 }
 
 // Run answers the session's queued messages through the agent loop over
 // the session's items and the tools bound to its context, each tool call
 // decided by [Service.Policy] for the session's context, calling emit
 // with each event of the answer's stream in order. Ahead of each model
-// call it renews the lease and takes the messages queued to the session,
-// in the order they arrived, the first call's among them the message
-// [Service.Begin] queued, marking them with its holder so the session
-// read leaves them out while it holds the lease, and adds them to the
-// call's input after the previous call's tool outputs, announcing each
-// with message_started. It appends each completed model call to the
-// session as one turn, the messages it took in the turn's input, in a
+// call it renews the lease and takes messages queued to the session, in
+// the order they arrived: ahead of the first call of an answer to
+// messages, every queued message, the message [Service.Begin] queued
+// among them; ahead of any other call, and each call of a resumed
+// answer, only the interrupting ones, so a plain message waits for the
+// answer to settle, while the model call or tool in flight finishes
+// before an interrupting one is taken. It marks the messages it takes
+// with its holder so the session read leaves them out while it holds the
+// lease, and adds them to the call's input after the previous call's
+// tool outputs, announcing each with message_started. It appends each
+// completed model call to the session as one turn, the messages it took in the turn's input, in a
 // transaction that renews the lease, deletes those messages from the
 // queue, and emits the turn's ChatTurnCommitted, so a message is
 // delivered once, whichever replica holds the lease, and a call that does
@@ -201,10 +217,10 @@ func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answe
 // order the text first cites it, the same citations the turn's event
 // carries.
 //
-// When a model call answers with no tool calls, Run renews the lease and
-// reads the queue in one transaction: it takes the messages queued since
-// the last call, if any, and answers them with a further run of the loop,
-// its calls numbered from 1 again, on the same stream; otherwise it
+// When a model call answers with no tool calls, the answer settles: Run
+// renews the lease and reads the queue in one transaction, and when
+// messages are still queued, answers them with a further run of the
+// loop, its calls numbered from 1 again, on the same stream; otherwise it
 // releases the lease in that transaction and sends done, so a message
 // sent after it is not queued behind a released lease but takes the lease
 // itself. On an error it releases the lease, leaving the queue, the
@@ -216,10 +232,13 @@ func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answe
 // call stored, as an [Interaction] with an id minted for it, in the
 // turn's transaction; Run then releases the lease and sends
 // interaction_required with the pending calls, so the session waits, on
-// no replica, for [Service.Resume]. An answer from [Service.Resume] first
-// sends a tool_result for each decided call and appends their outputs as
-// one turn, numbered 0 on the stream, whose transaction records the
-// decisions, then answers on as a message's answer does.
+// no replica, for [Service.Resume] or an interrupting message. An answer
+// from [Service.Resume], or from [Service.Begin] for an interrupting
+// message that denies the pending calls, first sends a tool_result for
+// each decided call and appends their outputs as one turn, numbered 0 on
+// the stream, whose transaction records the decisions, then answers on as
+// a message's answer does, taking only interrupting messages until it
+// settles.
 //
 // It returns the answer's error after error, joined with the lease's
 // release's error, if any; after done or interaction_required, nil, or the
@@ -236,6 +255,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 	var (
 		taken   []QueuedMessage
 		stopped []Interaction
+		plain   bool
 	)
 	resumed := a.resume
 	a.resume = nil
@@ -247,7 +267,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		Policy:       s.Policy(a.contextID),
 		MaxCalls:     s.policy.MaxCalls,
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
-			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease)
+			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease, plain && call == 1)
 			if err != nil {
 				if errors.Is(err, errLeaseLost) {
 					return nil, err
@@ -315,6 +335,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			result agent.Result
 			err    error
 		)
+		plain = resumed == nil
 		if resumed != nil {
 			result, err = loop.Resume(ctx, session, resumed.decisions())
 		} else {
