@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
-- **Task:** subagent-orchestration
-- **Branch:** subagent-orchestration
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -21,7 +21,7 @@
 13. [x] context-chat
 14. [x] analyses
 15. [x] bound-analyses
-16. [ ] subagent-orchestration
+16. [x] subagent-orchestration
 17. [ ] context-history
 18. [ ] agent-prompt
 19. [ ] pgvector-types
@@ -38,150 +38,6 @@
 30. [ ] signal-flow
 31. [ ] image
 32. [ ] foundation-notes
-
-## Task brief · subagent-orchestration
-
-**Problem**
-
-A bound analysis blocks the main agent until its sub-agent answers, so the main agent can't react
-to a message, start another sub-agent, or redirect one in the meantime. Messages should go to the
-main agent unless they target a sub-agent. The main agent should react or relay, and run several
-sub-agents at once. The concurrency primitive is proven in `sdk/`, shaped to graduate into
-go-ai.
-
-**Behaviors**
-
-1. **Background tasks.** `sdk/agent`, on the standard library alone, lets a tool start
-   background work.
-   - The tool's call gets an output at once. The work's result is delivered as items ahead of
-     the next model call, and results that arrive together are delivered together.
-   - When the model answers without tool calls while tasks run, the loop waits for a task's end
-     or a wake from its caller, then calls the model again. It settles only once no task runs.
-   - A start over the task limit is refused with an error output.
-   - Cancelling the run cancels every task.
-   - Wake-ups count toward `MaxCalls`.
-2. **The rename.** `bound_analysis` becomes `start_subagent`. A migration renames it in stored
-   rules, in pending interactions, and in stored turns' function calls, and its down reverses
-   it. The saved item stays a bound analysis.
-3. **Starting.** An allowed or approved call answers at once with
-   `{"subagent_id", "target", "name", "status": "running"}`, the id being the child session's.
-   - At `agent.max_subagents` running children (default 4, `MIKOSHI_AGENT_MAX_SUBAGENTS`), the
-     call is refused with an error output naming the limit and the running children's ids.
-   - Children run inside the answer's request, which stays open while any child runs.
-   - Children start no children of their own.
-4. **Children.** A child session has a status: `running`, `paused`, `finished`, `stopped`, or
-   `failed`. The session read gains `children`: every child, in start order, each `{"id",
-   "call_id", "turn", "target", "name", "status", "item_id", "started_at", "ended_at"}`.
-5. **Results.** When a child ends, the main agent receives a `user` message item from the
-   service, ahead of its next model call. It holds one JSON object: the child's id, target,
-   name, status, `item_id`, and content, or the error for a failed child. A finished child's
-   answer is saved as a bound analysis, as before.
-6. **The stream.**
-   - A child's `text_delta`, `tool_call`, `tool_result`, and `turn_committed` events carry
-     `agent`, the child's id.
-   - `subagent_started` carries `{"agent", "call_id", "target", "name"}`.
-   - `subagent_finished` carries `{"agent", "status", "item_id"}`, with `item_id` only when the
-     child finished.
-   - `subagent_paused` carries `{"agent", "interactions"}`.
-   - `message_redirected` carries `{"agent", "status"}`.
-   - No go-messaging event is added.
-7. **Messages.**
-   - The body gains `to`, a child's id. Without it, the message goes to the main agent. An id
-     that names no child of the session is a 404.
-   - While the main agent waits only on children, a plain message is taken at once. Otherwise
-     plain and interrupting messages behave as before.
-   - A message to a running child is taken at the child's next model-call boundary.
-   - A message to a paused child is held for it. A plain one answers 202 and is taken after the
-     decisions. An interrupting one denies every pending ask with its text as the note.
-   - A message to a finished, stopped, or failed child reaches the main agent with a note
-     naming the child and its state, and the stream sends `message_redirected`.
-   - One lease covers the session and its children, and targeted messages queue on the
-     session.
-8. **Relay and stop.**
-   - `relay_to_subagent` (child id, text) queues a message for a running child. For a finished,
-     stopped, or failed child, it resumes the child from its stored turns with a fresh
-     `max_calls`. A resume counts toward `max_subagents`. It is checked again against the rules
-     on `start_subagent`'s `target`, and a deny refuses it with an error output.
-   - `stop_subagent` (child id) cancels a child, which saves nothing and becomes `stopped`.
-   - Both tools default to allow and declare no permission key.
-   - Only the main agent resumes children.
-9. **A resumed answer** is saved as a new bound analysis, placed as the first one was, with the
-   relayed message as its instruction and the original call's approval.
-   - Every sub-agent analysis's origin gains `subagent_session_id`.
-   - A resumed answer's origin also gains `continues`, the child's previous analysis.
-   - `mikoshi.item.created`'s `origin` carries both.
-10. **Asks.**
-    - A child's ask pauses only that child.
-    - The answer ends with `interaction_required` once nothing runs, listing every paused ask
-      after the main agent's own, each child call as `<start call>/<child call>`.
-    - The decisions route resumes each paused child, and the main agent with its own decisions.
-    - An interrupting message denies the children's pending asks with its text as the note, and
-      the children go on.
-11. **Cut off.** A disconnect or shutdown cancels the running children. The session's next
-    answer marks them `stopped` and delivers their result items ahead of its first model call.
-12. **The prompt.** The service appends the approved sub-agent paragraph, with
-    `agent.max_subagents` filled in, to the main agent's instructions only. Children and
-    `agent.system_prompt` are unchanged.
-13. **Live tier**, gated on the agent endpoint: through Torii's `agent` alias, with allow rules
-    on two targets, a message asking for an analysis of each sends two `subagent_started` events
-    before any `subagent_finished`. It saves an analysis in each target and ends with `done`.
-    The ask test is renamed for `start_subagent`.
-14. **Documentation.**
-    - The chat doc gains a "Sub-agents" section, and its queue, stop, decisions, and
-      configuration sections change.
-    - The items doc gains the origin members, and the capability map marks this task built.
-    - The root's events note gains the members, on this task's branch.
-
-**Test seams**
-- `sdk/agent`'s `Loop` against `aitest`: tasks, waiting, delivery, limit, cancellation.
-- The chat domain service against `aitest`, with scripted tool calls.
-- The rename migration over stored rules, interactions, and turns.
-- The message and decisions routes in the integration tier, events read from the stream.
-- `mise run check` and `mise run integration` in capstone-mikoshi; capstone-data-intelligence's
-  check.
-
-**Slices**
-1. **The background-task primitive** in `sdk/agent` (1).
-2. **The rename** and its migration (2).
-3. **Detached sub-agents**: start, limit, statuses, `children`, results, the stream, and the
-   prompt (3–6, 12).
-4. **Routing** (7).
-5. **Relay, stop, and resume**, with the origin members (8, 9).
-6. **Asks, interrupts, and cut-off** (10, 11).
-7. **The live tier** (13).
-8. **Documentation**, and the events note on capstone-data-intelligence's branch (14).
-
-**Out of scope**
-- Any client view (`chat-client`).
-- Nested sub-agents; a resume by the person; children that outlive their request.
-- Deciding asks mid-answer; queuing a start over the limit.
-- Analysis versions and reruns from origin (`standing-analyses`).
-- New go-messaging event types; any change to go-ai, go-web-sdk, sqlate, or Torii.
-- Graduating the loop into go-ai.
-
-**Door**
-
-Two-way. The branches revert, and each migration has its down. Clients see the rename, calls
-that detach, `to`, and new events. The origin members enter the root's events note, which
-`lineage`, `event-relay`, and `signal-flow` read.
-
-## Progress
-
-slices 8/8 committed · standards done (555307f, 2b236c7, f9f4e37) · spec done (2 rounds) · editor done
-- plan: currency current in both repositories; the brief's two upgrade slices had already landed on main (922a3de, 11a658f), so they were dropped and the rest renumbered.
-- slice 1 (302e026), decided: `OnTaskEnd` hook for deterministic batching; a stop at an ask waits for running tasks and returns their items in `Result.Ended` for the caller to deliver after decisions (slice 6 confirms); a wake always makes a model call; `MaxTasks` 0 means no limit.
-- slice 2 (feaeb68): migration 0026 renames the tool in rules, interactions, and turns' function calls; integration passes. Decided: docs/secrets.md's pointer to the renamed live test updated now.
-- slice 3 (56a1464): detached starts, per-answer `children` registry in bound.go, migration 0027 (status, name, item_id, started_at, ended_at on `chat_session`), `agent.max_subagents`. Decided: the tool checks the limit before `agent.Start` so the refusal names ids; approval is read at call time (old `approval.sql` lookup removed; slice 5 needs its own); one child per call; the paragraph stays out of saved origins' system prompt; until slice 6 a child's ask fails the child.
-- slice 4 (6865220): `to` routing, migration 0028 (`chat_queued_message.child_session_id`), the take decided at take time by the child's status; same-replica wake via a live-answer registry, other replicas by a 1 s queue read while waiting. Decided: a child reads its queue from its second call; `message_started` gains `agent`; the 202 and queued list don't carry the target; the down keeps targeted rows as main-agent messages.
-- slice 5 (9a5e4eb): `relay_to_subagent`, `stop_subagent`, resume from stored turns, migration 0029 (`analysis.subagent_session_id`, `continues`). Decided: the original approval is read by joining the parent's interaction; an ask rule on a resume stands on that approval, only a deny refuses; `started_at` moves to the resume and `children` orders by UUIDv7 id; `end_child` keeps the last `item_id` when a run saves nothing; a stop is refused once a child is saving; a child ending at an unanswered call can't resume (slice 6).
-- slice 6 (a50b165): paused children, `subagent_paused`, decisions resuming children, interrupts denying children's asks, cut-off sweep at the next answer; migration 0030 (`chat_session.instruction`, `result`); `sdk/agent` `Loop.Await`. Decided: partial decisions refused whole (400); a paused child holds its slot for the answer; the sweep sends no `subagent_finished`; a child paused at a cut-off stays paused. Open: a finished child's undelivered result is lost on a cut-off.
-- slice 7 (74cb19b): live test of two allowed sub-agents; 8/8 live runs passed. The model starts them one call at a time, never in parallel, so the started-before-finished margin rests on each child's three calls; it says "saved" before results arrive.
-- slice 8 (3e955e2; capstone-data-intelligence 1a705fc): docs, capability map, events note (tightened to its word budget). Open: a `to` message to a child cut off but not yet swept waits, 202, until the next answer.
-- spec round 1: 4 gaps. Undelivered ended results lost on a cut-off (5/11), a child's queue unread at its first call (7), and two held results of one child overwriting (5) went to an implementer. A paused child counting toward `max_subagents` (3) escalated.
-- escalation, spec gap 3: does a paused sub-agent keep its `max_subagents` slot? no: free it; the limit counts and names only running sub-agents; decisions resume paused ones up to the free slots, the rest stay paused with decisions recorded and resume at a later answer with a free slot.
-- spec gaps 1, 2, 4 closed (0e79bb3): results in `chat_child_result` (amended 0030), one row per result, deleted in the turn that delivers it; a child takes its queue at its first call, at launch.
-- spec gap 3 closed (5f96d67): a paused sub-agent frees its slot; a decided child waiting for a slot stays paused with `decision_id` (amended 0030), listed in `pending` with its decision, resumed oldest first when a slot frees or at the next answer. Decided: the chat no longer sets `Loop.MaxTasks`; `stop_subagent` answers once the child has ended (fixes the flaky stop test).
-- spec round 2: no gaps; check, integration, and the live tier pass. A waiting decided sub-agent also resumes within the same answer once a slot frees.
 
 ## Decisions
 
