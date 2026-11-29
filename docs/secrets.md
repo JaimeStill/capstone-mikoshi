@@ -53,7 +53,7 @@ expects a search to rank semantically. To run it against Torii's embedding alias
 MIKOSHI_INTEGRATION_EMBEDDING=http://gb10-2:3000/embedding/v1 mise run integration
 ```
 
-## The live agent test
+## The live agent tests
 
 The integration tier's four live agent tests run only when `MIKOSHI_INTEGRATION_AGENT` names a
 live OpenAI-compatible endpoint's base URL serving the agent model, and skip otherwise; `mise run

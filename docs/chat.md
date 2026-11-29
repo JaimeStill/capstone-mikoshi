@@ -23,22 +23,27 @@ answer whose last allowed model call still calls tools ends with an error. The l
 watches the stream, each tool call and result, and each completed model call, and can add items,
 such as queued messages, ahead of each call.
 
-Every tool call is checked against the loop's `Policy` before it runs. A tool may declare a
-permission key, the argument rules match on, a normalizing step that rewrites the call's arguments
-before the check (the tool runs with what it returns, and its error is the call's error output),
-and a default effect. `allow` runs the call; `deny` sends the model an error as its output; `ask`
-stops the answer once the model call's other calls have run, reporting the turn and returning the
-calls pending a decision. `Rules` is the rule-set policy: of the rules matching a call, a deny
-wins, then an ask, then an allow, then the tool's default, allow when it declares none. A rule
-names a tool and, to match only some calls, an argument and its values, compared as the
-argument's text. `Loop.Resume` takes the stored items and one decision per pending call, approve
-or deny with an optional note. It checks the policy again for each approval, so a deny added
-since the stop wins, runs the approved calls, sends a denial as
-`{"error": "the person denied the call", "note"}`, reports the decided outputs as a turn of call 0,
-and goes on, stopping again at the next ask. A tool may also suspend its call, leaving it without
-an output while it waits on a decision of its own, and the answer stops as at an ask; a resume
-approving the call runs the tool again. A run over a session holding a call without an output is
-refused, so a stopped session goes on only through a resume.
+Every tool call is checked against the loop's `Policy` before it runs. `allow` runs the call;
+`deny` sends the model an error as its output; `ask` stops the answer once the model call's other
+calls have run, reporting the turn and returning the calls pending a decision. A tool may declare
+three things the check uses: a permission key, the argument whose value names what a call
+reaches, such as a target; a normalizing step that rewrites the call's arguments before the
+check, whose result the tool runs with and whose error is the call's error output; and a default
+effect, `allow` when it declares none.
+
+`Rules` is the rule-set policy. A rule names a tool and, to match only some calls, an argument
+and its values, compared as the argument's text. Of the rules matching a call, a deny wins;
+otherwise the more specific rules decide, a rule on an argument over a rule on the whole tool,
+and among them an ask wins over an allow. A call no rule matches takes its tool's default.
+
+`Loop.Resume` takes the stored items and one decision per pending call, approve or deny with an
+optional note. It checks the policy again for each approval, so a deny added since the stop wins;
+runs the approved calls; sends each denial as `{"error": "the person denied the call", "note"}`;
+reports the decided outputs as a turn of call 0; and goes on, stopping again at the next ask. A
+tool may also suspend its call, leaving it without an output while it waits on a decision of its
+own, and the answer stops as at an ask; a resume approving the call runs the tool again. A run
+over a session holding a call without an output is refused, so a stopped session goes on only
+through a resume.
 
 The package declares the session store interface, `Store`, that the chat domain implements over
 PostgreSQL, and the tool contract, `Tool`, that the chat's tools fill. It imports go-ai and the
@@ -86,8 +91,9 @@ It runs as the items domain's reclaimers do, under its own advisory lock and the
 
 An answer holds its session's lease, which the session's row records as a holder minted per
 answer and an expiry. A message takes the lease when no lease holds the session or the lease has
-expired, and no call is pending a decision ([The stop](#the-stop)). The holder renews it, to `lease` from now, ahead of each model call, and releases it
-when the answer ends, even when its request has ended. A replica that dies holding a lease
+expired, and no call is pending a decision ([The stop](#the-stop)). The holder renews it, to
+`lease` from now, ahead of each model call, and releases it when the answer ends, even when its
+request has ended. A replica that dies holding a lease
 leaves it to expire, and the session's next message takes it then. An answer whose renewal finds
 another holder ends with `lease_lost`.
 
@@ -158,19 +164,19 @@ locks the session's row first, so a message sent as an answer ends is either tak
 answer or finds the lease released and takes it itself.
 
 While the session holds calls pending a decision, a plain message answers 202 and stays queued
-for the resumed answer to take once it settles. An interrupting message answers the pending
-calls instead: when no live lease holds the session, it takes the lease, denies each pending call
-with its text as the note, recording the decisions and emitting
-`mikoshi.chat.interaction.decided` as [the decisions route](#the-decisions) does, and answers 200
-with the stream of the answer to it, which takes the message at its first model call. The
-message goes to the main agent: when a pending call is a child session's, the parent's waiting
-`bound_analysis` call is denied with the same note, its output
-`{"error": "the person denied the call", "note"}`, and the child is not resumed, so it saves no
-analysis and keeps its turns as they are; the main agent reads the denials and answers the
-message ([Bound analyses](#bound-analyses)). While a
-live lease holds the session it is queued, 202, as any interrupting message is. The default
-system prompt tells the model that a person's message arriving mid-answer may change the task,
-for it to fold into the work in progress or to start over.
+until the resumed answer settles. An interrupting message denies the pending calls instead. When
+no live lease holds the session, it takes the lease, denies each pending call with its text as
+the note, records the decisions and emits `mikoshi.chat.interaction.decided` as
+[the decisions route](#the-decisions) does, and answers 200 with the stream of the answer to it,
+which takes the message at its first model call. While a live lease holds the session, it is
+queued with 202, as any interrupting message is.
+
+The interrupting message goes to the main agent. When a pending call is a child session's, the
+parent's waiting `bound_analysis` call is denied with the same note, and the child is not
+resumed, so it saves no analysis; the main agent reads the denials and answers the message
+([Bound analyses](#bound-analyses)). The default system prompt tells the model that a person's
+message arriving mid-answer may change the task, for it to fold into the work in progress or to
+start over.
 
 An answer that ends with `error`, or whose stream drops, releases the lease and leaves the queue
 in place. The messages a cancelled or failed call took, the request's own among them, are in no
@@ -327,12 +333,12 @@ Each approved call runs unless the policy now denies it; each denied call's outp
 interrupting messages until it settles and stopping again at the next ask.
 
 The call-0 turn's transaction records each call's decision, its note, the response's decision id,
-the time it was decided, and the request's id, with no approver, and emits one
-`mikoshi.chat.interaction.decided` beside the turn's `mikoshi.chat.turn.committed`, which carries
-model `""`, no tool calls, and no text. A response that fails before that turn commits leaves the
-calls pending. The one decided event covers the whole response: it also names each child
-session's call the response decided ([Bound analyses](#bound-analyses)), recorded earlier in the
-child's own decided turn.
+the time it was decided, and the request's id, with no approver. It emits one
+`mikoshi.chat.interaction.decided` for the whole response beside the turn's
+`mikoshi.chat.turn.committed`, which carries model `""`, no tool calls, and no text. A response
+that fails before that turn commits leaves the calls pending. The calls of a child session
+([Bound analyses](#bound-analyses)) that the response decided are recorded earlier, in the child's
+own decided turn, and the one decided event names them too.
 
 `always` on an approval also writes an allow rule at the session's context: on the tool's
 permission key and the call's value of it, or on the whole tool when it declares none. A keyed
@@ -367,11 +373,10 @@ output. The tool defaults to `ask` and its permission key is `target`, so an `al
 target pre-authorizes it, a `deny` refuses it, and an `always` approval allows that target from
 then on.
 
-An allowed or approved call runs a sub-agent in a child session: a session under the target
-naming its parent session, the parent's turn that holds the call, and the call, one per call of
-a turn, created on the call's first run. A call id the model reuses after an earlier call of that
-id finished runs in a child of its own, and the earlier child is left as it was. The
-sub-agent runs under the same `agent` settings, the person's instruction its one message, with
+An allowed or approved call runs a sub-agent in a child session, created on the call's first
+run: a session under the target, keyed by its parent session, the parent's turn that holds the
+call, and the call's id. A call id the model reuses after an earlier call of that id finished
+gets a child of its own, and the earlier child is left as it was. The sub-agent runs under the same `agent` settings, the person's instruction its one message, with
 only `search`, `list`, and `read` over the target, its handles numbered within its own session,
 and each of its calls decided by the target's rules. Its turns are appended to the child session
 in transactions that renew the parent's lease, and emit no `mikoshi.chat.turn.committed`: the
@@ -387,20 +392,21 @@ decision id, the decision time, and the request id of the response that approved
 a rule allowed the call. The call's output is `{"item_id", "content"}`.
 
 An ask in the child stops the whole answer. The child's turn stores its pending calls, the
-parent's call is left without an output in the parent's turn, and the stream ends with
-`interaction_required` listing the child's calls. The parent's `pending`, its
-`interaction_required`, its decisions route, and an interrupting message take in the calls of
-each child whose parent call, in the turn the child is keyed by, is still without an output, after
-the parent's own. A child's call
-is listed with its `call_id` under the parent's call: the parent's `bound_analysis` call id, a
-`/`, and the id the child's model issued, such as `call-1/call-2`, while the parent's own calls
-keep the ids the model issued, so every listed call has its own `call_id` and a decision naming
-it decides that call alone. The resumed answer runs the waiting call again, which resumes the
-child with the person's decisions, recorded in the child's decided turn; `always` on a child's
-call writes its rule at the target. Once the child answers, the parent goes on with the call's
-output. A target that resolves on resume to another context than the one approved, or than its
-child runs over, is refused with an error output, so a rename or a move after the stop can't
-redirect an approval.
+parent's call stays without an output in the parent's turn, and the stream ends with
+`interaction_required` listing the child's calls. A child's pending calls count as the parent's
+while the parent's call, in the turn the child is keyed by, has no output: the parent's
+`pending`, its `interaction_required`, its decisions route, and an interrupting message include
+them, after the parent's own calls.
+
+Every listed call has its own `call_id`, so a decision naming it decides that call alone. The
+parent's own calls keep the ids its model issued; a child's call is listed as the parent's
+`bound_analysis` call id, a `/`, and the id the child's model issued, such as `call-1/call-2`.
+The resumed answer runs the waiting call again, which resumes the child with the person's
+decisions, recorded in the child's decided turn; `always` on a child's call writes its rule at
+the target. Once the child answers, the parent goes on with the call's output. A target that
+resolves on resume to a context other than the one approved, or than the one its child runs
+over, is refused with an error output, so a rename or a move after the stop can't redirect an
+approval.
 
 An interrupting message instead denies the child's pending calls and the parent's waiting call
 with its text as the note, and the child is not resumed: it saves no analysis and keeps its turns
@@ -412,9 +418,9 @@ afterwards is a 409.
 
 ## The turn event
 
-Each committed model call of a session a person created emits one `mikoshi.chat.turn.committed`
-through the outbox, in the transaction that appends its turn ([`domain/chat/messaging.go`](../domain/chat/messaging.go)), so
-a cancelled or failed call emits none, and an answer that fails after some of its calls has
+Each committed model call of a session a person created, not a child session, emits one
+`mikoshi.chat.turn.committed` through the outbox, in the transaction that appends its turn
+([`domain/chat/messaging.go`](../domain/chat/messaging.go)), so a cancelled or failed call emits none, and an answer that fails after some of its calls has
 emitted theirs. Its subject is the session's context's id, and it carries the attributes and
 extensions [Stack](stack.md#messaging) lists.
 
@@ -444,9 +450,10 @@ none.
 
 A rule's `argument` and `values` are absent on a rule for the whole tool. A decided call's
 `rule_id` names the allow rule an `always` approval wrote, absent otherwise. The decided event
-never carries a call's arguments or a person's note. An interrupting message's denials emit it
-as a response does. A response emits one, about the session whose route took it, naming every
-call it decided, the session's own and its child sessions', in the order `pending` lists them.
+never carries a call's arguments or a person's note. A response emits one, its subject the
+session whose route took it, naming every call it decided, the session's own and its child
+sessions', in the order `pending` lists them. An interrupting message's denials emit one the
+same way.
 
 ## Configuration
 
@@ -456,7 +463,7 @@ under. It is fixed at startup. Each field has a `MIKOSHI_AGENT_<FIELD>` override
 
 | Field | Default | Meaning |
 |-------|---------|---------|
-| `base_url` | empty | The endpoint's base URL; empty configures none, and the message route answers 503 while the session routes serve |
+| `base_url` | empty | The endpoint's base URL; empty configures none, and the message and decisions routes answer 503 while the session routes serve |
 | `model` | `agent` | The name the endpoint serves the model under, Torii's `agent` alias |
 | `token` | empty | The bearer token, none sent when empty |
 | `timeout` | 2m | The most one model call may take |

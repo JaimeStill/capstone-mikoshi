@@ -104,11 +104,11 @@ identity. The contexts, session, and cited items are plain values with no foreig
 analysis outlives its session, its contexts, and the items it cites. The down of
 `0025_analysis_bound` fails while a bound analysis exists.
 
-The create resolves the analysis's home first, a bound analysis's target and any other's
-context, refusing an unknown one, then creates the item, inserts the origin, and, when the home
-is explicit, places the analysis in it by reference, all in the item's transaction. Under a query
-context it places nothing, and the analysis is reached through the items read. A home deleted
-before the placing refuses the create.
+The create first resolves the context the analysis belongs in, a bound analysis's target and
+any other analysis's context, refusing an unknown one. It then creates the item, inserts the
+origin, and, when that context is explicit, places the analysis in it by reference, all in the
+item's transaction. Under a query context it places nothing, and the analysis is reached through
+the items read. A context deleted before the placing refuses the create.
 
 ## Reads, references, and covered items
 
@@ -201,16 +201,16 @@ reclaimers emit nothing; a reclaimer removing an orphaned blob is not an item co
 |------|---------|---------|------|
 | `mikoshi.item.created` | The item's id | A file, record, or analysis create | `{"id", "type", "name", "media_type", "sha256", "size", "route", "kind", "duration", "origin"}` |
 | `mikoshi.item.deleted` | The item's id | Delete | `{"id"}` |
-| `mikoshi.context.item.added` | The context's id | Place a reference, or an analysis create that places it in its home | `{"context_id", "item_id"}` |
+| `mikoshi.context.item.added` | The context's id | Place a reference, or an analysis create that places the analysis | `{"context_id", "item_id"}` |
 | `mikoshi.context.item.removed` | The context's id | Withdraw a reference | `{"context_id", "item_id"}` |
 
 A created item's data is the item as the read presents it, without `created_at`, its `type`
 `file`, `record`, or `analysis`. Only an analysis's data has `origin`: `{"context_id",
-"target_context_id", "session_id", "turn_seq", "model", "citations", "approval"}`, `turn_seq`
-absent for an extraction and a bound analysis, `target_context_id` and `approval` present only for
-a bound analysis, `approval` absent when a rule allowed it. It never carries the system prompt,
-the messages, the instruction, or the schema. An analysis create that
-places its analysis emits `mikoshi.context.item.added` after it, in the same transaction. A
+"target_context_id", "session_id", "turn_seq", "model", "citations", "approval"}`. `turn_seq` is
+absent for an extraction and a bound analysis; `target_context_id` and `approval` are present
+only for a bound analysis, and `approval` only when a person approved it. The origin never carries
+the system prompt, the messages, the instruction, or the schema. An analysis create that places
+its analysis emits `mikoshi.context.item.added` after it, in the same transaction. A
 file's event is written by the transaction that creates the item: the first transaction when the
 blob is already `available`, otherwise the second, which marks the blob
 ([The blob protocol](#the-blob-protocol)). A delete emits one event, on the item; the

@@ -2,9 +2,9 @@
 
 A context is a named node in one tree, and the tree is how Mikoshi groups what it holds. The
 contexts domain, [`domain/contexts`](../domain/contexts), builds the tree, serves it under
-`/api/contexts`, and resolves a context to its subtree, and a path of names to its context, for
-the domains that build on it. The
-table is `context`, created by [`0008_context`](../data/migrations/0008_context.up.sql).
+`/api/contexts`, and, for the domains that build on it, resolves a context to its subtree and a
+path of names to its context. The table is `context`, created by
+[`0008_context`](../data/migrations/0008_context.up.sql).
 
 ## The model
 
@@ -75,13 +75,14 @@ context never rewrites a chunk or an embedding.
 
 ## Path resolution
 
-`Service.Resolve` returns the context a path of names from the root names, such as
-`/projects/harbor`, the leading slash optional; an empty path, or `/`, names the root. Each step
-reads the child of that name ([`child_named.sql`](../domain/contexts/statements/child_named.sql)),
-names being unique among siblings, in one read-only transaction. A path with an empty name, as
-in `a//b` or `a/`, is refused as invalid, and one naming a context that does not exist is not
-found. A context whose name holds a slash is reached by id alone. It has no route: the chat's
-`bound_analysis` tool resolves its target through it ([Chat](chat.md#bound-analyses)).
+`Service.Resolve` returns the context that a path of names from the root names, such as
+`/projects/harbor`. The leading slash is optional, and an empty path, or `/`, names the root.
+The steps run in one read-only transaction, each reading the child of that name
+([`child_named.sql`](../domain/contexts/statements/child_named.sql)), since names are unique among
+siblings. A path with an empty name, as in `a//b` or `a/`, is refused as invalid, and one naming
+a context that does not exist is not found. A context whose name holds a slash is reached by id
+alone. `Service.Resolve` has no route: the chat's `bound_analysis` tool resolves its target
+through it ([Chat](chat.md#bound-analyses)).
 
 ## The HTTP API
 
@@ -165,8 +166,8 @@ publish no event. Reads, the subtree resolution, and the path resolution emit no
 Every event's subject is the context's id, and the data is the context as stored after the
 command, `filter` null on an explicit context. A delete emits one event, on the context it names;
 its descendants, their item references, their chat sessions ([Chat](chat.md#sessions)), and
-their tool rules ([Chat](chat.md#tool-rules)) are deleted with it and emit none. Every event carries the attributes and extensions
-[Stack](stack.md#messaging) lists.
+their tool rules ([Chat](chat.md#tool-rules)) are deleted with it and emit none. Every event
+carries the attributes and extensions [Stack](stack.md#messaging) lists.
 
 ## Rejected alternatives
 
