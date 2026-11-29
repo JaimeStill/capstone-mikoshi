@@ -242,7 +242,7 @@ func TestAnswer_AFreshServiceResumesAnApprovalFromTheStoredRowsAndAlwaysAllowsTh
 		[]sqltest.Response{contextOf(contexts.Root, "", "root", "explicit"), target(), pathRows()},
 		childStarted(), childCommitted(false),
 		analysisSaved(),
-		[]sqltest.Response{affected(1), ruleRows(ruleC, "bound_analysis", "target", `["`+targetID+`"]`, agent.Allow), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		[]sqltest.Response{affected(1), ruleRows(ruleC, "start_subagent", "target", `["`+targetID+`"]`, agent.Allow), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		claimed(), committed(), released(),
 	)...)
 	a := resumeAnswer(t, s, chat.Decision{CallID: "c1", Decision: chat.DecisionApprove, Always: true})
@@ -276,8 +276,8 @@ func TestAnswer_AFreshServiceResumesAnApprovalFromTheStoredRowsAndAlwaysAllowsTh
 	}
 
 	rule := callsTo(rec, "INSERT INTO chat_rule")
-	if len(rule) != 1 || rule[0].Args[1] != contextID || rule[0].Args[2] != "bound_analysis" || rule[0].Args[3] != "target" || rule[0].Args[4] != `["`+targetID+`"]` || rule[0].Args[5] != "allow" {
-		t.Fatalf("rule inserts = %+v, want an allow on bound_analysis's target at the session's context", rule)
+	if len(rule) != 1 || rule[0].Args[1] != contextID || rule[0].Args[2] != "start_subagent" || rule[0].Args[3] != "target" || rule[0].Args[4] != `["`+targetID+`"]` || rule[0].Args[5] != "allow" {
+		t.Fatalf("rule inserts = %+v, want an allow on start_subagent's target at the session's context", rule)
 	}
 	decided := callsTo(rec, "UPDATE chat_interaction")
 	if len(decided) != 1 {
@@ -313,7 +313,7 @@ func TestAnswer_AFreshServiceResumesAnApprovalFromTheStoredRowsAndAlwaysAllowsTh
 		"session_id":  sessionID,
 		"decision_id": decisionID,
 		"calls": []any{map[string]any{
-			"interaction_id": pending.ID, "tool": "bound_analysis", "decision": "approve", "rule_id": ruleC,
+			"interaction_id": pending.ID, "tool": "start_subagent", "decision": "approve", "rule_id": ruleC,
 		}},
 	})
 	var call0 chat.TurnCommittedData
@@ -392,7 +392,7 @@ func TestAnswer_ADenialSendsTheNoteAndAResumedAnswerStopsAgainAtTheNextAsk(t *te
 }
 
 func TestService_ResumeRefusals(t *testing.T) {
-	other := chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b2", CallID: "c2", Name: "bound_analysis", Arguments: `{}`}
+	other := chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b2", CallID: "c2", Name: "start_subagent", Arguments: `{}`}
 	approve := func(call string) chat.Decision { return chat.Decision{CallID: call, Decision: chat.DecisionApprove} }
 	cases := []struct {
 		name      string

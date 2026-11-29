@@ -27,8 +27,8 @@ const (
 	listTool     = "list"
 	readTool     = "read"
 	extractTool  = "extract"
-	boundTool    = "bound_analysis"
-	boundKey     = "target"
+	subagentTool = "start_subagent"
+	subagentKey  = "target"
 	handlePrefix = "h"
 )
 
@@ -101,7 +101,7 @@ const extractParameters = `{
 // texts in chunk order, at most the policy's ReadTextCap bytes of text;
 // extract, [Service.Extract] over those items, its origin naming the
 // session, which saves an analysis while it runs and outputs the new
-// item's id and its JSON content; and bound_analysis, which takes a
+// item's id and its JSON content; and start_subagent, which takes a
 // target context by id or by path from the root, normalized to its id
 // before the policy check, its permission key, and defaults to ask, and
 // which runs only within an [Answer], its sub-agent in a child session
@@ -143,8 +143,8 @@ func (b *binding) tools() []agent.Tool {
 	return append(b.reading(),
 		agent.Tool{Name: extractTool, Description: extractDescription, Parameters: jsontext.Value(extractParameters), Run: b.extract, Default: agent.Allow},
 		agent.Tool{
-			Name: boundTool, Description: boundDescription, Parameters: jsontext.Value(boundParameters),
-			Run: b.analyze, Key: boundKey, Normalize: b.target, Default: agent.Ask,
+			Name: subagentTool, Description: subagentDescription, Parameters: jsontext.Value(subagentParameters),
+			Run: b.analyze, Key: subagentKey, Normalize: b.target, Default: agent.Ask,
 		},
 	)
 }

@@ -66,8 +66,8 @@ directly with a person's message placed after a tool's output, as a queued messa
 ([Chat](chat.md#messages-and-the-queue)), and expects the model to answer it.
 `TestAgent_LiveEndpointExtractsSchemaConformingJSONIntoAnAnalysis` expects an `extract` call that
 saves an analysis whose JSON its schema holds ([Chat](chat.md#extraction)).
-`TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget` expects a message
-to stop with `interaction_required` on a `bound_analysis` call naming its target by path, and an
+`TestAgent_LiveEndpointStopsOnStartSubagentAndItsApprovalSavesItInTheTarget` expects a message
+to stop with `interaction_required` on a `start_subagent` call naming its target by path, and an
 approval through the decisions route to resume it to `done` with a markdown analysis placed in
 the target ([Chat](chat.md#bound-analyses)). To run them against Torii's agent alias:
 

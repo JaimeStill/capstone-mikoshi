@@ -57,7 +57,7 @@ func childPending(parentCall, call string, p chat.Interaction) sqltest.Response 
 
 func allowBound() sqltest.Response {
 	return pathRows(
-		stepRule{Context: contextID, ID: ruleA, Tool: "bound_analysis", Argument: "target", Values: `["` + targetID + `"]`, Effect: agent.Allow},
+		stepRule{Context: contextID, ID: ruleA, Tool: "start_subagent", Argument: "target", Values: `["` + targetID + `"]`, Effect: agent.Allow},
 		stepRule{Context: contexts.Root, Depth: 1},
 	)
 }
@@ -91,15 +91,15 @@ type boundOutput struct {
 func toolOutput(t *testing.T, events []chat.Event) boundOutput {
 	t.Helper()
 	for _, e := range events {
-		if r, ok := e.Data.(chat.ToolResult); ok && r.Name == "bound_analysis" {
+		if r, ok := e.Data.(chat.ToolResult); ok && r.Name == "start_subagent" {
 			var out boundOutput
 			if err := json.Unmarshal([]byte(r.Output), &out); err != nil {
-				t.Fatalf("bound_analysis output %s: %v", r.Output, err)
+				t.Fatalf("start_subagent output %s: %v", r.Output, err)
 			}
 			return out
 		}
 	}
-	t.Fatalf("events = %v, want a bound_analysis tool_result", names(events))
+	t.Fatalf("events = %v, want a start_subagent tool_result", names(events))
 	return boundOutput{}
 }
 
@@ -135,9 +135,9 @@ func wantBoundOrigin(t *testing.T, rec *sqltest.Recorder, approved bool) {
 
 func TestTools_BoundAnalysisNormalizesItsTargetToAnID(t *testing.T) {
 	s, rec := service(t, target())
-	tool := tools(t, s)["bound_analysis"]
+	tool := tools(t, s)["start_subagent"]
 	if tool.Key != "target" {
-		t.Errorf("bound_analysis key = %q, want target", tool.Key)
+		t.Errorf("start_subagent key = %q, want target", tool.Key)
 	}
 	got, err := tool.Normalize(t.Context(), []byte(boundCall(targetID)))
 	if err != nil || string(got) != boundCall(targetID) {
@@ -148,7 +148,7 @@ func TestTools_BoundAnalysisNormalizesItsTargetToAnID(t *testing.T) {
 	}
 
 	s, rec = service(t, contextOf(contexts.Root, "", "root", "explicit"), contextOf(parentID, contexts.Root, "projects", "explicit"), target())
-	got, err = tools(t, s)["bound_analysis"].Normalize(t.Context(), []byte(boundCall("/projects/harbor")))
+	got, err = tools(t, s)["start_subagent"].Normalize(t.Context(), []byte(boundCall("/projects/harbor")))
 	if err != nil || string(got) != boundCall(targetID) {
 		t.Errorf("Normalize = %s, %v, want the path rewritten to the target's id", got, err)
 	}
@@ -175,7 +175,7 @@ func TestTools_BoundAnalysisRefusesAnUnknownTargetOrMalformedArguments(t *testin
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			s, _ := service(t, c.responses...)
-			_, err := tools(t, s)["bound_analysis"].Normalize(t.Context(), []byte(c.args))
+			_, err := tools(t, s)["start_subagent"].Normalize(t.Context(), []byte(c.args))
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("Normalize = %v, want an error naming %q", err, c.want)
 			}
@@ -185,14 +185,14 @@ func TestTools_BoundAnalysisRefusesAnUnknownTargetOrMalformedArguments(t *testin
 
 func TestTools_BoundAnalysisRunsOnlyWithinAnAnswer(t *testing.T) {
 	s, _ := service(t)
-	if _, err := run(t, tools(t, s)["bound_analysis"], boundCall(targetID)); err == nil {
+	if _, err := run(t, tools(t, s)["start_subagent"], boundCall(targetID)); err == nil {
 		t.Error("Run = nil, want an error outside an answer")
 	}
 }
 
 func stopBound(t *testing.T) (string, chat.Interaction) {
 	t.Helper()
-	opts := agentPolicy(t, 4, toolReply(t, modelCall{ID: "c1", Name: "bound_analysis", Args: boundCall("/harbor")}))
+	opts := agentPolicy(t, 4, toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall("/harbor")}))
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(), claimed(queued(ownID, question)),
 		[]sqltest.Response{contextOf(contexts.Root, "", "root", "explicit"), target(), pathRows()},
@@ -207,7 +207,7 @@ func stopBound(t *testing.T) (string, chat.Interaction) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
 	required := events[3].Data.(chat.InteractionRequired).Interactions
-	if len(required) != 1 || required[0].Name != "bound_analysis" || required[0].Arguments != boundCall(targetID) {
+	if len(required) != 1 || required[0].Name != "start_subagent" || required[0].Arguments != boundCall(targetID) {
 		t.Fatalf("interactions = %+v, want the bound analysis, its target named by id", required)
 	}
 	if got := callsTo(rec, "INSERT INTO chat_session"); len(got) != 0 {
@@ -269,7 +269,7 @@ func TestAnswer_AnApprovalRunsTheChildAndSavesTheAnalysisInTheTarget(t *testing.
 }
 
 func TestAnswer_AnAllowRuleOnTheTargetRunsTheBoundAnalysisWithoutAsking(t *testing.T) {
-	opts := agentPolicy(t, 4, toolReply(t, modelCall{ID: "c1", Name: "bound_analysis", Args: boundCall(targetID)}), textReply(t, findings), textReply(t, "Saved it."))
+	opts := agentPolicy(t, 4, toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}), textReply(t, findings), textReply(t, "Saved it."))
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(), claimed(queued(ownID, question)),
 		[]sqltest.Response{target(), allowBound()},
@@ -294,12 +294,12 @@ func TestAnswer_AnAllowRuleOnTheTargetRunsTheBoundAnalysisWithoutAsking(t *testi
 }
 
 func TestAnswer_ADenyRuleOnTheTargetRefusesTheBoundAnalysis(t *testing.T) {
-	opts := agentPolicy(t, 4, toolReply(t, modelCall{ID: "c1", Name: "bound_analysis", Args: boundCall(targetID)}), textReply(t, "Refused."))
+	opts := agentPolicy(t, 4, toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}), textReply(t, "Refused."))
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(), claimed(queued(ownID, question)),
 		[]sqltest.Response{target(), pathRows(
 			stepRule{Context: contextID},
-			stepRule{Context: contexts.Root, Depth: 1, ID: ruleA, Tool: "bound_analysis", Argument: "target", Values: `["` + targetID + `"]`, Effect: agent.Deny},
+			stepRule{Context: contexts.Root, Depth: 1, ID: ruleA, Tool: "start_subagent", Argument: "target", Values: `["` + targetID + `"]`, Effect: agent.Deny},
 		)},
 		committed(queued(ownID, question)),
 		claimed(), committed(), released(),
@@ -317,7 +317,7 @@ func TestAnswer_ADenyRuleOnTheTargetRefusesTheBoundAnalysis(t *testing.T) {
 }
 
 func TestAnswer_AnUnknownTargetIsAnErrorOutput(t *testing.T) {
-	opts := agentPolicy(t, 4, toolReply(t, modelCall{ID: "c1", Name: "bound_analysis", Args: boundCall(targetID)}), textReply(t, "No such context."))
+	opts := agentPolicy(t, 4, toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}), textReply(t, "No such context."))
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(), claimed(queued(ownID, question)),
 		[]sqltest.Response{none()},
@@ -344,7 +344,7 @@ func stopInChild(t *testing.T) (string, string, chat.Interaction) {
 	t.Helper()
 	readArgs := `{"item_id":"` + itemA + `"}`
 	opts := agentPolicy(t, 4,
-		toolReply(t, modelCall{ID: "c1", Name: "bound_analysis", Args: boundCall(targetID)}),
+		toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}),
 		toolReply(t, modelCall{ID: "k1", Name: "read", Args: readArgs}),
 	)
 	s, rec := serviceWith(t, opts, script(
@@ -462,7 +462,7 @@ func TestAnswer_AnInterruptingMessageWhileAChildsCallIsPendingDeniesTheBoundCall
 	if got := names(events); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
-	if got := events[0].Data.(chat.ToolResult); got.CallID != "c1" || got.Name != "bound_analysis" ||
+	if got := events[0].Data.(chat.ToolResult); got.CallID != "c1" || got.Name != "start_subagent" ||
 		got.Output != `{"error":"the person denied the call","note":"Never mind; just say hello."}` {
 		t.Errorf("tool_result = %+v, want the bound call denied with the message's text as its note", got)
 	}

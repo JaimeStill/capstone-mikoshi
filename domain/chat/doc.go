@@ -28,10 +28,10 @@
 // of the context's covered items; list, a page of those items; read, one
 // covered item's metadata and its chunk texts in chunk order, capped at
 // the policy's ReadTextCap bytes; extract, [Service.Extract] over covered
-// items; and bound_analysis, an analysis over another context. Each
+// items; and start_subagent, an analysis over another context. Each
 // refuses an argument it does not take, a malformed or missing one, and
 // an item outside the context with an error the loop sends the model; the
-// first four default to allow, and bound_analysis to ask. Each search hit
+// first four default to allow, and start_subagent to ask. Each search hit
 // and read chunk in their outputs carries a handle, h1, h2, and on,
 // numbered past the highest handle the session's items hold, so a handle
 // is unique within the session; [Handles] resolves the handles in a
@@ -189,7 +189,7 @@
 // deny, and always on a denial are a 400; a session with nothing pending,
 // or whose lease another answer holds, a 409.
 //
-// The bound_analysis tool takes a target context, by id or by its path of
+// The start_subagent tool takes a target context, by id or by its path of
 // names from the root, an instruction, and a name. Its normalizing step
 // resolves the target to its id through the contexts service before the
 // policy check, so stored rules, which name context ids, match, and an

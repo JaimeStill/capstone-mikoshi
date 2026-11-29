@@ -5,19 +5,24 @@ package integration_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
+	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 
+	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
@@ -99,7 +104,7 @@ func boundOptions(db *pgtest.Database, endpoint *aitest.Endpoint) integration.Op
 func TestChat_ABoundAnalysisStopsForApprovalAndItsApprovalSavesTheAnalysisInTheTarget(t *testing.T) {
 	db := integration.Database(t)
 	endpoint := agentEndpoint(t,
-		toolReply(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor-files")}),
+		toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")}),
 		textReply(t, boundFindings),
 		textReply(t, "Saved the summary."),
 	)
@@ -116,7 +121,7 @@ func TestChat_ABoundAnalysisStopsForApprovalAndItsApprovalSavesTheAnalysisInTheT
 		t.Fatalf("read the stream: %v", err)
 	}
 	pending := required(t, events)
-	if len(pending) != 1 || pending[0].Name != "bound_analysis" || pending[0].Arguments != boundArguments(target.ID) {
+	if len(pending) != 1 || pending[0].Name != "start_subagent" || pending[0].Arguments != boundArguments(target.ID) {
 		t.Fatalf("interactions = %+v, want the bound analysis asking, its target named by id", pending)
 	}
 	if got := countRows(t, db, `SELECT count(*) FROM chat_session WHERE parent_session_id = $1`, session.ID); got != 0 {
@@ -198,7 +203,7 @@ func TestChat_ABoundAnalysisStopsForApprovalAndItsApprovalSavesTheAnalysisInTheT
 func TestChat_AnAskInTheSubAgentStopsTheWholeAnswerAndTheParentsRouteResumesIt(t *testing.T) {
 	db := integration.Database(t)
 	endpoint := agentEndpoint(t,
-		toolReply(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor-files")}),
+		toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")}),
 		toolReply(t, modelCall{"sub-1", "list", `{}`}),
 		textReply(t, boundFindings),
 		textReply(t, "Saved the summary."),
@@ -207,7 +212,7 @@ func TestChat_AnAskInTheSubAgentStopsTheWholeAnswerAndTheParentsRouteResumesIt(t
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
-	addRule(t, c, source.ID, `{"tool":"bound_analysis","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
 	addRule(t, c, target.ID, `{"tool":"list","effect":"ask"}`)
 	session := createSession(t, c, source.ID)
 	published := integration.Subscribe(t, items.ItemCreated.Type(), chat.ChatInteractionDecided.Type(), chat.ChatTurnCommitted.Type())
@@ -284,7 +289,7 @@ func TestChat_AChildsCallIDThatCollidesWithTheParentsIsListedUnderTheParentsCall
 	db := integration.Database(t)
 	readArgs := `{"item_id":"0190a5d1-7a2b-7c3d-8e4f-0000000000ff"}`
 	endpoint := agentEndpoint(t,
-		twoCalls(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor")}, modelCall{"call-2", "list", `{}`}),
+		twoCalls(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")}, modelCall{"call-2", "list", `{}`}),
 		toolReply(t, modelCall{"call-2", "read", readArgs}),
 		textReply(t, boundFindings),
 		textReply(t, "Done."),
@@ -293,7 +298,7 @@ func TestChat_AChildsCallIDThatCollidesWithTheParentsIsListedUnderTheParentsCall
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor"))
-	addRule(t, c, source.ID, `{"tool":"bound_analysis","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
 	addRule(t, c, source.ID, `{"tool":"list","effect":"ask"}`)
 	addRule(t, c, target.ID, `{"tool":"read","effect":"ask"}`)
 	session := createSession(t, c, source.ID)
@@ -349,7 +354,7 @@ func TestChat_TwoChildrensCollidingCallIDsAreDecidedApart(t *testing.T) {
 	db := integration.Database(t)
 	readArgs := `{"item_id":"0190a5d1-7a2b-7c3d-8e4f-0000000000ff"}`
 	endpoint := agentEndpoint(t,
-		twoCalls(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor")}, modelCall{"call-2", "bound_analysis", boundArguments("/meadow")}),
+		twoCalls(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")}, modelCall{"call-2", "start_subagent", boundArguments("/meadow")}),
 		toolReply(t, modelCall{"k-1", "read", readArgs}),
 		toolReply(t, modelCall{"k-1", "read", readArgs}),
 		textReply(t, boundFindings),
@@ -361,7 +366,7 @@ func TestChat_TwoChildrensCollidingCallIDsAreDecidedApart(t *testing.T) {
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	harbor := createContext(t, c, explicit(contexts.Root, "harbor"))
 	meadow := createContext(t, c, explicit(contexts.Root, "meadow"))
-	addRule(t, c, source.ID, `{"tool":"bound_analysis","argument":"target","values":["`+harbor.ID+`","`+meadow.ID+`"],"effect":"allow"}`)
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+harbor.ID+`","`+meadow.ID+`"],"effect":"allow"}`)
 	addRule(t, c, harbor.ID, `{"tool":"read","effect":"ask"}`)
 	addRule(t, c, meadow.ID, `{"tool":"read","effect":"ask"}`)
 	session := createSession(t, c, source.ID)
@@ -419,7 +424,7 @@ func TestChat_ABoundAnalysisReusingAnApprovedCallsIDCarriesNoApproval(t *testing
 	db := integration.Database(t)
 	endpoint := agentEndpoint(t,
 		toolReply(t, modelCall{"call-1", "list", `{}`}),
-		toolReply(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor")}),
+		toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")}),
 		textReply(t, boundFindings),
 		textReply(t, "Done."),
 	)
@@ -427,7 +432,7 @@ func TestChat_ABoundAnalysisReusingAnApprovedCallsIDCarriesNoApproval(t *testing
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor"))
-	addRule(t, c, source.ID, `{"tool":"bound_analysis","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
 	addRule(t, c, source.ID, `{"tool":"list","effect":"ask"}`)
 	session := createSession(t, c, source.ID)
 
@@ -445,9 +450,9 @@ func TestChat_ABoundAnalysisReusingAnApprovedCallsIDCarriesNoApproval(t *testing
 		if e.Type != chat.EventToolResult {
 			continue
 		}
-		if r := decodeData[chat.ToolResult](t, e); r.Name == "bound_analysis" {
+		if r := decodeData[chat.ToolResult](t, e); r.Name == "start_subagent" {
 			if err := json.Unmarshal([]byte(r.Output), &out); err != nil {
-				t.Fatalf("bound_analysis output %s: %v", r.Output, err)
+				t.Fatalf("start_subagent output %s: %v", r.Output, err)
 			}
 		}
 	}
@@ -466,10 +471,10 @@ func boundResultOf(t *testing.T, events []sse.Event) boundResult {
 		if e.Type != chat.EventToolResult {
 			continue
 		}
-		if r := decodeData[chat.ToolResult](t, e); r.Name == "bound_analysis" {
+		if r := decodeData[chat.ToolResult](t, e); r.Name == "start_subagent" {
 			var out boundResult
 			if err := json.Unmarshal([]byte(r.Output), &out); err != nil {
-				t.Fatalf("bound_analysis output %s: %v", r.Output, err)
+				t.Fatalf("start_subagent output %s: %v", r.Output, err)
 			}
 			return out
 		}
@@ -481,10 +486,10 @@ func boundResultOf(t *testing.T, events []sse.Event) boundResult {
 func TestChat_AlwaysOnABoundAnalysisTakesEffectOverAWholeToolAskOnTheSameContext(t *testing.T) {
 	db := integration.Database(t)
 	endpoint := agentEndpoint(t,
-		toolReply(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor")}),
+		toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")}),
 		textReply(t, boundFindings),
 		textReply(t, "Saved the summary."),
-		toolReply(t, modelCall{"call-2", "bound_analysis", boundArguments("/harbor")}),
+		toolReply(t, modelCall{"call-2", "start_subagent", boundArguments("/harbor")}),
 		textReply(t, boundFindings),
 		textReply(t, "Saved it again."),
 	)
@@ -492,7 +497,7 @@ func TestChat_AlwaysOnABoundAnalysisTakesEffectOverAWholeToolAskOnTheSameContext
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor"))
-	addRule(t, c, source.ID, `{"tool":"bound_analysis","effect":"ask"}`)
+	addRule(t, c, source.ID, `{"tool":"start_subagent","effect":"ask"}`)
 	session := createSession(t, c, source.ID)
 
 	st := openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "summarize the harbor")
@@ -536,10 +541,10 @@ func TestChat_ABoundAnalysisCallIDReusedAfterTheFirstFinishedRunsInANewChild(t *
 	again := `{"target":"/harbor","instruction":"Summarize the harbor again.","name":"harbor-again.md"}`
 	const later = "The harbor still lies north."
 	endpoint := agentEndpoint(t,
-		toolReply(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor")}),
+		toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")}),
 		textReply(t, boundFindings),
 		textReply(t, "Saved the summary."),
-		toolReply(t, modelCall{"call-1", "bound_analysis", again}),
+		toolReply(t, modelCall{"call-1", "start_subagent", again}),
 		toolReply(t, modelCall{"k-1", "read", readArgs}),
 		textReply(t, later),
 		textReply(t, "Saved it again."),
@@ -548,7 +553,7 @@ func TestChat_ABoundAnalysisCallIDReusedAfterTheFirstFinishedRunsInANewChild(t *
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor"))
-	addRule(t, c, source.ID, `{"tool":"bound_analysis","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
 	session := createSession(t, c, source.ID)
 
 	st := openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "summarize the harbor")
@@ -616,7 +621,7 @@ func TestChat_AnInterruptingMessageWhileTheSubAgentWaitsDeniesTheBoundCallAndThe
 	db := integration.Database(t)
 	const text = "Never mind; just say hello."
 	endpoint := agentEndpoint(t,
-		toolReply(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor-quiet")}),
+		toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-quiet")}),
 		toolReply(t, modelCall{"sub-1", "list", `{}`}),
 		textReply(t, "Hello."),
 		textReply(t, "Hello again."),
@@ -625,7 +630,7 @@ func TestChat_AnInterruptingMessageWhileTheSubAgentWaitsDeniesTheBoundCallAndThe
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "quiet-desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-quiet"))
-	addRule(t, c, source.ID, `{"tool":"bound_analysis","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
 	addRule(t, c, target.ID, `{"tool":"list","effect":"ask"}`)
 	session := createSession(t, c, source.ID)
 	published := integration.Subscribe(t, items.ItemCreated.Type(), chat.ChatInteractionDecided.Type(), chat.ChatTurnCommitted.Type())
@@ -652,7 +657,7 @@ func TestChat_AnInterruptingMessageWhileTheSubAgentWaitsDeniesTheBoundCallAndThe
 	if got := eventNames(events); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
-	if got := decodeData[chat.ToolResult](t, events[0]); got.CallID != "call-1" || got.Name != "bound_analysis" ||
+	if got := decodeData[chat.ToolResult](t, events[0]); got.CallID != "call-1" || got.Name != "start_subagent" ||
 		got.Output != `{"error":"the person denied the call","note":"Never mind; just say hello."}` {
 		t.Errorf("tool_result = %+v, want the parent's bound call denied with the message's text as its note", got)
 	}
@@ -692,4 +697,70 @@ func TestChat_AnInterruptingMessageWhileTheSubAgentWaitsDeniesTheBoundCallAndThe
 	if got := eventNames(events); !reflect.DeepEqual(got, []string{chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}) {
 		t.Errorf("a plain message afterwards = %v, want it answered: the child no longer holds the session back", got)
 	}
+}
+
+func TestChat_TheStartSubagentMigrationRenamesTheToolInRulesInteractionsAndTurnsAndItsDownRestoresIt(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db}).Client()
+	ctx := t.Context()
+
+	ms := data.Migrations().Migrations
+	at := slices.IndexFunc(ms, func(m migrate.Migration) bool { return m.Name == "chat_start_subagent" })
+	if at < 0 {
+		t.Fatal("the migrations hold no chat_start_subagent")
+	}
+	steps := len(ms) - at
+	step := func(n int) {
+		t.Helper()
+		c.Post(t, "/admin/database/schema/steps", fmt.Sprintf(`{"set":"app","steps":%d}`, n)).Expect(t, http.StatusOK)
+	}
+	step(-steps)
+
+	contextID, sessionID := uuid.NewV7().String(), uuid.NewV7().String()
+	boundRule, listRule, interaction := uuid.NewV7().String(), uuid.NewV7().String(), uuid.NewV7().String()
+	turn := func(tool string) string {
+		return `[{"type":"message","role":"user","content":[{"type":"input_text","text":"Summarize the harbor."}]},` +
+			`{"type":"function_call","call_id":"call-1","name":"` + tool + `","arguments":"{\"target\":\"/harbor\"}"},` +
+			`{"type":"function_call","call_id":"call-2","name":"list","arguments":"{}"},` +
+			`{"type":"function_call_output","call_id":"call-2","output":"{\"items\":[]}"}]`
+	}
+	seed := []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO context (id, parent_id, name, kind) VALUES ($1, '00000000-0000-0000-0000-000000000000', 'harbor-desk', 'explicit')`, []any{contextID}},
+		{`INSERT INTO chat_session (id, context_id, saved) VALUES ($1, $2, true)`, []any{sessionID, contextID}},
+		{`INSERT INTO chat_turn (session_id, seq, items) VALUES ($1, 1, $2::jsonb), ($1, 2, $3::jsonb)`, []any{sessionID, turn("bound_analysis"), `[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]}]`}},
+		{`INSERT INTO chat_rule (id, context_id, tool, argument, argument_values, effect) VALUES ($1, $3, 'bound_analysis', 'target', '["` + contextID + `"]', 'allow'), ($2, $3, 'list', NULL, NULL, 'deny')`, []any{boundRule, listRule, contextID}},
+		{`INSERT INTO chat_interaction (id, session_id, turn_seq, position, call_id, tool, arguments) VALUES ($1, $2, 1, 0, 'call-1', 'bound_analysis', '{"target":"/harbor"}')`, []any{interaction, sessionID}},
+	}
+	for _, s := range seed {
+		if _, err := db.Pool.ExecContext(ctx, s.query, s.args...); err != nil {
+			t.Fatalf("%s: %v", s.query, err)
+		}
+	}
+
+	stored := func(want string) {
+		t.Helper()
+		if n := countRows(t, db, `SELECT COUNT(*) FROM chat_rule WHERE id = $1 AND tool = $2 AND argument = 'target'`, boundRule, want); n != 1 {
+			t.Errorf("the bound rule's tool is not %s", want)
+		}
+		if n := countRows(t, db, `SELECT COUNT(*) FROM chat_rule WHERE id = $1 AND tool = 'list'`, listRule); n != 1 {
+			t.Error("the list rule's tool changed")
+		}
+		if n := countRows(t, db, `SELECT COUNT(*) FROM chat_interaction WHERE id = $1 AND tool = $2`, interaction, want); n != 1 {
+			t.Errorf("the pending interaction's tool is not %s", want)
+		}
+		if n := countRows(t, db, `SELECT COUNT(*) FROM chat_turn WHERE session_id = $1 AND seq = 1 AND items = $2::jsonb`, sessionID, turn(want)); n != 1 {
+			t.Errorf("the first turn's items do not name %s's call in place, the others unchanged", want)
+		}
+		if n := countRows(t, db, `SELECT COUNT(*) FROM chat_turn WHERE session_id = $1 AND seq = 2 AND jsonb_array_length(items) = 1`, sessionID); n != 1 {
+			t.Error("the second turn's items changed")
+		}
+	}
+
+	step(steps)
+	stored("start_subagent")
+	step(-steps)
+	stored("bound_analysis")
 }

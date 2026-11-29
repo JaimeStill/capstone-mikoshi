@@ -218,7 +218,7 @@ func servedModel(t *testing.T, client *ai.Client, model string) string {
 	return ""
 }
 
-func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget(t *testing.T) {
+func TestAgent_LiveEndpointStopsOnStartSubagentAndItsApprovalSavesItInTheTarget(t *testing.T) {
 	baseURL, model := liveAgent(t)
 	served := servedModel(t, liveClient(t, baseURL), model)
 	f := newSearchFixture(t, nil)
@@ -237,7 +237,7 @@ func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget
 	session := createSession(t, client, desk)
 
 	st := openStream(t, t.Context(), s, messagesOf(desk, session.ID),
-		`Call the bound_analysis tool exactly once, with target "/lighthouse-shelf", `+
+		`Call the start_subagent tool exactly once, with target "/lighthouse-shelf", `+
 			`instruction "Summarize the book in this context: its title, its author, and the year it was first published.", `+
 			`and name "lighthouse.md". Then tell me in one sentence that the analysis is saved.`)
 	events, err := st.rest()
@@ -245,7 +245,7 @@ func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget
 		t.Fatalf("read the stream: %v", err)
 	}
 	pending := required(t, events)
-	if len(pending) != 1 || pending[0].Name != "bound_analysis" || !strings.Contains(pending[0].Arguments, target) {
+	if len(pending) != 1 || pending[0].Name != "start_subagent" || !strings.Contains(pending[0].Arguments, target) {
 		t.Fatalf("events = %v, interactions = %+v, want the bound analysis asking, its target named by id", eventNames(events), pending)
 	}
 
@@ -264,7 +264,7 @@ func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget
 	}
 	var out boundResult
 	if err := json.Unmarshal([]byte(output), &out); err != nil || out.ItemID == "" || out.Content == "" {
-		t.Fatalf("resumed events = %v, bound_analysis output = %q (%v), want the saved analysis's id and content", names, output, err)
+		t.Fatalf("resumed events = %v, start_subagent output = %q (%v), want the saved analysis's id and content", names, output, err)
 	}
 
 	row := interactionRow(t, f.db, pending[0].ID)

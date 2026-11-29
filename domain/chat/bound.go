@@ -19,9 +19,9 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
-const boundDescription = `Run an analysis over another context of the tree, the target, once a person approves it, unless a rule already allows it: a sub-agent reads the target's items with search, list, and read, follows the instruction, and answers in markdown, citing what it read by handle. The answer is saved at once as an analysis item, text/markdown, under the name given, placed in the target when the target is explicit, and the output is the new item's id and its content. Name the target by its id or by its path of names from the root, such as /projects/harbor; the call shows the person the target's id.`
+const subagentDescription = `Run an analysis over another context of the tree, the target, once a person approves it, unless a rule already allows it: a sub-agent reads the target's items with search, list, and read, follows the instruction, and answers in markdown, citing what it read by handle. The answer is saved at once as an analysis item, text/markdown, under the name given, placed in the target when the target is explicit, and the output is the new item's id and its content. Name the target by its id or by its path of names from the root, such as /projects/harbor; the call shows the person the target's id.`
 
-const boundParameters = `{
+const subagentParameters = `{
   "type": "object",
   "properties": {
     "target": {"type": "string", "description": "The context to analyze: its id, or its path of names from the root, such as /projects/harbor."},
@@ -32,7 +32,7 @@ const boundParameters = `{
   "additionalProperties": false
 }`
 
-type boundArgs struct {
+type subagentArgs struct {
 	Target      string `json:"target"`
 	Instruction string `json:"instruction"`
 	Name        string `json:"name"`
@@ -43,24 +43,24 @@ type boundOutput struct {
 	Content string `json:"content"`
 }
 
-func decodeBound(args jsontext.Value) (boundArgs, error) {
-	var a boundArgs
-	if err := decodeArgs(boundTool, args, &a); err != nil {
-		return boundArgs{}, err
+func decodeSubagent(args jsontext.Value) (subagentArgs, error) {
+	var a subagentArgs
+	if err := decodeArgs(subagentTool, args, &a); err != nil {
+		return subagentArgs{}, err
 	}
 	switch {
 	case strings.TrimSpace(a.Target) == "":
-		return boundArgs{}, errors.New("bound_analysis: target is required")
+		return subagentArgs{}, errors.New("start_subagent: target is required")
 	case strings.TrimSpace(a.Instruction) == "":
-		return boundArgs{}, errors.New("bound_analysis: instruction is required and must not be empty")
+		return subagentArgs{}, errors.New("start_subagent: instruction is required and must not be empty")
 	case strings.TrimSpace(a.Name) == "":
-		return boundArgs{}, errors.New("bound_analysis: name is required and must not be empty")
+		return subagentArgs{}, errors.New("start_subagent: name is required and must not be empty")
 	}
 	return a, nil
 }
 
 func (b *binding) target(ctx context.Context, args jsontext.Value) (jsontext.Value, error) {
-	a, err := decodeBound(args)
+	a, err := decodeSubagent(args)
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +73,11 @@ func (b *binding) target(ctx context.Context, args jsontext.Value) (jsontext.Val
 	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return nil, fmt.Errorf("bound_analysis: no context is %q; name the target by its id or its path of names from the root", a.Target)
+		return nil, fmt.Errorf("start_subagent: no context is %q; name the target by its id or its path of names from the root", a.Target)
 	case errors.Is(err, contexts.ErrValidation):
-		return nil, fmt.Errorf("bound_analysis: %w", err)
+		return nil, fmt.Errorf("start_subagent: %w", err)
 	case err != nil:
-		return nil, fmt.Errorf("bound_analysis: resolve the target: %w", err)
+		return nil, fmt.Errorf("start_subagent: resolve the target: %w", err)
 	}
 	a.Target = found.ID
 	raw, err := encode(a)
@@ -85,34 +85,34 @@ func (b *binding) target(ctx context.Context, args jsontext.Value) (jsontext.Val
 }
 
 func (b *binding) analyze(ctx context.Context, args jsontext.Value) (string, error) {
-	a, err := decodeBound(args)
+	a, err := decodeSubagent(args)
 	if err != nil {
 		return "", err
 	}
 	if b.answer == nil {
-		return "", errors.New("bound_analysis: runs only within a session's answer")
+		return "", errors.New("start_subagent: runs only within a session's answer")
 	}
 	return b.answer.analyze(ctx, agent.CallID(ctx), a)
 }
 
-func (a *Answer) analyze(ctx context.Context, callID string, in boundArgs) (string, error) {
+func (a *Answer) analyze(ctx context.Context, callID string, in subagentArgs) (string, error) {
 	s := a.service
 	approval, approved := a.decided.approved(a.session, callID)
 	if approval != nil {
-		if was, err := decodeBound(jsontext.Value(approved)); err != nil || was.Target != in.Target {
-			return "", fmt.Errorf("bound_analysis: the target %q names another context than the one approved; call again to ask anew", in.Target)
+		if was, err := decodeSubagent(jsontext.Value(approved)); err != nil || was.Target != in.Target {
+			return "", fmt.Errorf("start_subagent: the target %q names another context than the one approved; call again to ask anew", in.Target)
 		}
 	}
 	child, err := s.store.child(ctx, a.session, callID, in.Target)
 	if err != nil {
-		return "", fmt.Errorf("bound_analysis: start the sub-agent: %w", err)
+		return "", fmt.Errorf("start_subagent: start the sub-agent: %w", err)
 	}
 	if child.ContextID != in.Target {
-		return "", fmt.Errorf("bound_analysis: the target %q names another context than the sub-agent runs over; call again to ask anew", in.Target)
+		return "", fmt.Errorf("start_subagent: the target %q names another context than the sub-agent runs over; call again to ask anew", in.Target)
 	}
 	prior, err := s.store.items(ctx, child.ID)
 	if err != nil {
-		return "", fmt.Errorf("bound_analysis: read the sub-agent's session: %w", err)
+		return "", fmt.Errorf("start_subagent: read the sub-agent's session: %w", err)
 	}
 	session := slices.Clone(prior)
 	fresh := len(prior) == 0
@@ -169,7 +169,7 @@ func (a *Answer) analyze(ctx context.Context, callID string, in boundArgs) (stri
 		result, err = loop.Run(ctx, prior)
 	}
 	if err != nil {
-		return "", fmt.Errorf("bound_analysis: the sub-agent failed: %w", err)
+		return "", fmt.Errorf("start_subagent: the sub-agent failed: %w", err)
 	}
 	if len(result.Pending) > 0 {
 		for _, p := range stopped {
@@ -180,11 +180,11 @@ func (a *Answer) analyze(ctx context.Context, callID string, in boundArgs) (stri
 	}
 	text := answerText(result.Response.Output)
 	if strings.TrimSpace(text) == "" {
-		return "", errors.New("bound_analysis: the sub-agent answered with no text")
+		return "", errors.New("start_subagent: the sub-agent answered with no text")
 	}
 	if approval == nil {
 		if approval, err = s.store.approval(ctx, a.session, callID); err != nil {
-			return "", fmt.Errorf("bound_analysis: read the approval: %w", err)
+			return "", fmt.Errorf("start_subagent: read the approval: %w", err)
 		}
 	}
 	item, err := s.createAnalysis(ctx, items.CreateAnalysis{
@@ -202,7 +202,7 @@ func (a *Answer) analyze(ctx context.Context, callID string, in boundArgs) (stri
 		},
 	}, []byte(text))
 	if err != nil {
-		return "", fmt.Errorf("bound_analysis: save the analysis: %w", err)
+		return "", fmt.Errorf("start_subagent: save the analysis: %w", err)
 	}
 	return encode(boundOutput{ItemID: item.ID, Content: text})
 }
