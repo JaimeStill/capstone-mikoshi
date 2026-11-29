@@ -203,12 +203,18 @@ func TestService_FindReadsTheSessionItsTurnsAndItsQueueInOneTransaction(t *testi
 	s, rec := service(t, sessionRows(sessionID), turnRows(
 		`[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]`,
 		`[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}]`,
-	), queuedRows(queued(queuedID, "and then?")), pendingRows(asked))
+	), queuedRows(queued(queuedID, "and then?")), pendingRows(asked), childList(finishedChild, runningChild))
 	got, err := s.Find(t.Context(), contextID, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sameOps(t, rec, begin, q, q, q, q, commit)
+	sameOps(t, rec, begin, q, q, q, q, q, commit)
+	if !reflect.DeepEqual(got.Children, []chat.Child{finishedChild, runningChild}) {
+		t.Errorf("children = %+v, want the session's children in start order", got.Children)
+	}
+	if read := rec.Calls()[5]; !strings.Contains(read.SQL, "ORDER BY id") || read.Args[0] != sessionID {
+		t.Errorf("children read = %+v, want the session's children in start order", read)
+	}
 	if !reflect.DeepEqual(got.Pending, []chat.Interaction{asked}) {
 		t.Errorf("pending = %+v, want the session's pending call", got.Pending)
 	}
@@ -243,7 +249,7 @@ func TestService_FindOfAnUnknownSessionIsErrSessionNotFound(t *testing.T) {
 }
 
 func TestService_FindOfASessionWithNoTurnsHasEmptyLists(t *testing.T) {
-	s, _ := service(t, sessionRows(sessionID), turnRows(), queuedRows(), pendingRows())
+	s, _ := service(t, sessionRows(sessionID), turnRows(), queuedRows(), pendingRows(), childList())
 	got, err := s.Find(t.Context(), contextID, sessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -252,8 +258,8 @@ func TestService_FindOfASessionWithNoTurnsHasEmptyLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `"turns":[]`) || !strings.Contains(string(raw), `"queued":[]`) || !strings.Contains(string(raw), `"pending":[]`) {
-		t.Errorf("transcript = %s, want empty turns, queued, and pending lists", raw)
+	if !strings.Contains(string(raw), `"turns":[]`) || !strings.Contains(string(raw), `"queued":[]`) || !strings.Contains(string(raw), `"pending":[]`) || !strings.Contains(string(raw), `"children":[]`) {
+		t.Errorf("transcript = %s, want empty turns, queued, pending, and children lists", raw)
 	}
 }
 
@@ -438,7 +444,7 @@ func TestService_SaveAnswerSavesTheTurnsTextWithItsOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []any{contextID, sessionID, 2, "model-a", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited), nil, nil, nil, nil}
+	want := []any{contextID, sessionID, 2, "model-a", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited), nil, nil, nil, nil, nil, nil}
 	if !slices.Equal(origin[0].Args[1:], want) {
 		t.Errorf("origin insert args = %v, want %v", origin[0].Args[1:], want)
 	}

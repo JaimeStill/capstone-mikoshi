@@ -21,7 +21,7 @@
 13. [x] context-chat
 14. [x] analyses
 15. [x] bound-analyses
-16. [ ] subagent-orchestration
+16. [x] subagent-orchestration
 17. [ ] context-history
 18. [ ] agent-prompt
 19. [ ] pgvector-types
@@ -38,135 +38,6 @@
 30. [ ] signal-flow
 31. [ ] image
 32. [ ] foundation-notes
-
-## Task brief · subagent-orchestration
-
-**Problem**
-
-A bound analysis blocks the main agent until its sub-agent answers, so the main agent can't react
-to a message, start another sub-agent, or redirect one in the meantime. Messages should go to the
-main agent unless they target a sub-agent. The main agent should react or relay, and run several
-sub-agents at once. The concurrency primitive is proven in `sdk/`, shaped to graduate into
-go-ai.
-
-**Behaviors**
-
-1. **Background tasks.** `sdk/agent`, on the standard library alone, lets a tool start
-   background work.
-   - The tool's call gets an output at once. The work's result is delivered as items ahead of
-     the next model call, and results that arrive together are delivered together.
-   - When the model answers without tool calls while tasks run, the loop waits for a task's end
-     or a wake from its caller, then calls the model again. It settles only once no task runs.
-   - A start over the task limit is refused with an error output.
-   - Cancelling the run cancels every task.
-   - Wake-ups count toward `MaxCalls`.
-2. **The rename.** `bound_analysis` becomes `start_subagent`. A migration renames it in stored
-   rules, in pending interactions, and in stored turns' function calls, and its down reverses
-   it. The saved item stays a bound analysis.
-3. **Starting.** An allowed or approved call answers at once with
-   `{"subagent_id", "target", "name", "status": "running"}`, the id being the child session's.
-   - At `agent.max_subagents` running children (default 4, `MIKOSHI_AGENT_MAX_SUBAGENTS`), the
-     call is refused with an error output naming the limit and the running children's ids.
-   - Children run inside the answer's request, which stays open while any child runs.
-   - Children start no children of their own.
-4. **Children.** A child session has a status: `running`, `paused`, `finished`, `stopped`, or
-   `failed`. The session read gains `children`: every child, in start order, each `{"id",
-   "call_id", "turn", "target", "name", "status", "item_id", "started_at", "ended_at"}`.
-5. **Results.** When a child ends, the main agent receives a `user` message item from the
-   service, ahead of its next model call. It holds one JSON object: the child's id, target,
-   name, status, `item_id`, and content, or the error for a failed child. A finished child's
-   answer is saved as a bound analysis, as before.
-6. **The stream.**
-   - A child's `text_delta`, `tool_call`, `tool_result`, and `turn_committed` events carry
-     `agent`, the child's id.
-   - `subagent_started` carries `{"agent", "call_id", "target", "name"}`.
-   - `subagent_finished` carries `{"agent", "status", "item_id"}`, with `item_id` only when the
-     child finished.
-   - `subagent_paused` carries `{"agent", "interactions"}`.
-   - `message_redirected` carries `{"agent", "status"}`.
-   - No go-messaging event is added.
-7. **Messages.**
-   - The body gains `to`, a child's id. Without it, the message goes to the main agent. An id
-     that names no child of the session is a 404.
-   - While the main agent waits only on children, a plain message is taken at once. Otherwise
-     plain and interrupting messages behave as before.
-   - A message to a running child is taken at the child's next model-call boundary.
-   - A message to a paused child is held for it. A plain one answers 202 and is taken after the
-     decisions. An interrupting one denies every pending ask with its text as the note.
-   - A message to a finished, stopped, or failed child reaches the main agent with a note
-     naming the child and its state, and the stream sends `message_redirected`.
-   - One lease covers the session and its children, and targeted messages queue on the
-     session.
-8. **Relay and stop.**
-   - `relay_to_subagent` (child id, text) queues a message for a running child. For a finished,
-     stopped, or failed child, it resumes the child from its stored turns with a fresh
-     `max_calls`. A resume counts toward `max_subagents`. It is checked again against the rules
-     on `start_subagent`'s `target`, and a deny refuses it with an error output.
-   - `stop_subagent` (child id) cancels a child, which saves nothing and becomes `stopped`.
-   - Both tools default to allow and declare no permission key.
-   - Only the main agent resumes children.
-9. **A resumed answer** is saved as a new bound analysis, placed as the first one was, with the
-   relayed message as its instruction and the original call's approval.
-   - Every sub-agent analysis's origin gains `subagent_session_id`.
-   - A resumed answer's origin also gains `continues`, the child's previous analysis.
-   - `mikoshi.item.created`'s `origin` carries both.
-10. **Asks.**
-    - A child's ask pauses only that child.
-    - The answer ends with `interaction_required` once nothing runs, listing every paused ask
-      after the main agent's own, each child call as `<start call>/<child call>`.
-    - The decisions route resumes each paused child, and the main agent with its own decisions.
-    - An interrupting message denies the children's pending asks with its text as the note, and
-      the children go on.
-11. **Cut off.** A disconnect or shutdown cancels the running children. The session's next
-    answer marks them `stopped` and delivers their result items ahead of its first model call.
-12. **The prompt.** The service appends the approved sub-agent paragraph, with
-    `agent.max_subagents` filled in, to the main agent's instructions only. Children and
-    `agent.system_prompt` are unchanged.
-13. **Live tier**, gated on the agent endpoint: through Torii's `agent` alias, with allow rules
-    on two targets, a message asking for an analysis of each sends two `subagent_started` events
-    before any `subagent_finished`. It saves an analysis in each target and ends with `done`.
-    The ask test is renamed for `start_subagent`.
-14. **Documentation.**
-    - The chat doc gains a "Sub-agents" section, and its queue, stop, decisions, and
-      configuration sections change.
-    - The items doc gains the origin members, and the capability map marks this task built.
-    - The root's events note gains the members, on this task's branch.
-
-**Test seams**
-- `sdk/agent`'s `Loop` against `aitest`: tasks, waiting, delivery, limit, cancellation.
-- The chat domain service against `aitest`, with scripted tool calls.
-- The rename migration over stored rules, interactions, and turns.
-- The message and decisions routes in the integration tier, events read from the stream.
-- `mise run check` and `mise run integration` in capstone-mikoshi; capstone-data-intelligence's
-  check.
-
-**Slices**
-1. **Upgrade capstone-mikoshi**: marathon 0.24.1 → 0.25.0, docproc v0.10.0 → v0.11.0. Done when
-   currency exits 0 or reports only held items, with the check passing.
-2. **Upgrade capstone-data-intelligence**: marathon 0.24.1 → 0.25.0. Done the same way.
-3. **The background-task primitive** in `sdk/agent` (1).
-4. **The rename** and its migration (2).
-5. **Detached sub-agents**: start, limit, statuses, `children`, results, the stream, and the
-   prompt (3–6, 12).
-6. **Routing** (7).
-7. **Relay, stop, and resume**, with the origin members (8, 9).
-8. **Asks, interrupts, and cut-off** (10, 11).
-9. **The live tier** (13).
-10. **Documentation**, and the events note on capstone-data-intelligence's branch (14).
-
-**Out of scope**
-- Any client view (`chat-client`).
-- Nested sub-agents; a resume by the person; children that outlive their request.
-- Deciding asks mid-answer; queuing a start over the limit.
-- Analysis versions and reruns from origin (`standing-analyses`).
-- New go-messaging event types; any change to go-ai, go-web-sdk, sqlate, or Torii.
-- Graduating the loop into go-ai.
-
-**Door**
-
-Two-way. The branches revert, and each migration has its down. Clients see the rename, calls
-that detach, `to`, and new events. The origin members enter the root's events note, which
-`lineage`, `event-relay`, and `signal-flow` read.
 
 ## Decisions
 
@@ -264,14 +135,12 @@ that detach, `to`, and new events. The origin members enter the root's events no
 - bound-analyses: an ask ends the answer with `interaction_required`, and a decisions response resumes it from the stored turns. Rejected: holding the answer open in its stream while it waits for the person.
 - bound-analyses: a decision records no approver until v1.auth supplies a subject. Rejected: a name the response supplies, and a configured operator.
 - bound-analyses: a bound analysis runs as a child session over the target, its markdown answer placed only in the target. Rejected: an extraction-only bound analysis, and placement in the source context.
-- subagent-orchestration: `sdk/agent` runs a tool's work as a background task on the standard library alone: the call answers at once, the result arrives as items at the next model-call boundary, and the loop waits while tasks run, each wake-up counting toward `max_calls`. Rejected: errgroup (outside `sdk/`'s imports; cancels siblings on the first error), and a call that blocks until its sub-agent answers.
-- subagent-orchestration: `start_subagent` (renamed from `bound_analysis`, with a migration over rules, interactions, and turns) starts a child session within the answer's request, at most `agent.max_subagents` (4) running; a start over it is an error output. Rejected: queuing a start, children outliving their request, nested sub-agents.
-- subagent-orchestration: a message goes to the main agent unless `to` names a child session, and a plain one is taken at once while the main agent waits only on children; one to a finished, stopped, or failed child reaches the main agent with a note and `message_redirected`. Rejected: a 409, and a route per child.
-- subagent-orchestration: only the main agent resumes a child, through `relay_to_subagent`, from its stored turns, re-checking the target's rules; the answer saves a new bound analysis whose origin adds `subagent_session_id` and `continues`. Rejected: versions of the first analysis (versions are `standing-analyses`' reruns).
-- subagent-orchestration: one lease covers a session and its children. Rejected: a lease per child.
-- subagent-orchestration: a child's ask pauses only that child; the answer ends with `interaction_required` once nothing runs. An interrupting message denies the children's pending asks with its text as the note, and they go on. Rejected: deciding asks mid-answer.
-- subagent-orchestration: a child has a status (running, paused, finished, stopped, failed); its stream events carry `agent`, beside `subagent_started`, `subagent_paused`, `subagent_finished`, and `message_redirected`; it emits no go-messaging event of its own.
-- subagent-orchestration: the service appends this paragraph, `{n}` being `agent.max_subagents`, to the main agent's instructions, outside `agent.system_prompt` and any `agent-prompt` override: "You can start a sub-agent over any context of the tree with start_subagent: it reads that context with search, list, and read, follows your instruction, and saves its answer as an analysis there. The tool answers at once with the sub-agent's id, and the sub-agent works while you go on; at most {n} run at once. Each sub-agent's result reaches you later as a message from the service, not the person, holding its id, status, analysis id, and content. When nothing is left for you but to wait for sub-agents, end your turn; their results will wake you. Use relay_to_subagent to send a sub-agent a further message: a running one reads it at its next step, and a finished, stopped, or failed one resumes with its earlier work and saves a new analysis. Use stop_subagent when a sub-agent's work no longer serves the task. A person's message may name a sub-agent; one naming a sub-agent that isn't running reaches you with a note naming it and its state, for you to resume it, start a new one, or answer yourself."
+- subagent-orchestration: rejected errgroup for `sdk/agent`'s background tasks (outside `sdk/`'s imports; cancels siblings on the first error), and a `start_subagent` call that blocks until its sub-agent answers.
+- subagent-orchestration: rejected queuing a start over `agent.max_subagents`, sub-agents outliving their answer's request, nested sub-agents, a lease per child, a 409 or a route per child for a person's message, deciding a sub-agent's ask mid-answer, and saving a resumed answer as a version of the first analysis (versions are `standing-analyses`' reruns).
+- subagent-orchestration: the sub-agent paragraph (`subagentPrompt`, domain/chat/bound.go) is appended to the main agent's instructions outside `agent.system_prompt` and any `agent-prompt` override, and stays out of an origin's recorded system prompt.
+- subagent-orchestration: the model starts sub-agents one call at a time, never in parallel tool calls, and tells the person an analysis is saved before its result arrives, as the live tier saw.
+- subagent-orchestration: a `to` message to a sub-agent cut off but not yet swept answers 202 and waits for the session's next answer.
+- chat-client: the session read's `pending` also lists the decided calls of sub-agents waiting for a slot, each with a `decision` field; the client filters them out before asking the person to decide.
 
 ## Pending edits
 

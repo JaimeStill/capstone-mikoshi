@@ -316,7 +316,7 @@ func TestCommands_AnAnalysisCreateEmitsItsOriginThenItsPlacing(t *testing.T) {
 	outboxtest.Want(t, events[1], items.ContextItemAdded.Type(), contextID, requestID, map[string]any{"context_id": contextID, "item_id": itemID})
 }
 
-func TestCommands_ABoundAnalysisCreateEmitsItsTargetAndApprovalThenItsPlacingInTheTarget(t *testing.T) {
+func TestCommands_ABoundAnalysisCreateEmitsItsTargetApprovalAndSubAgentThenItsPlacingInTheTarget(t *testing.T) {
 	ctx := web.WithRequestID(context.Background(), requestID)
 	f := service(t, targetRow(contexts.KindExplicit), blob(answer, "available"), analysisRow(answer), affected(1), eventWritten(), affected(1), eventWritten())
 	if _, err := f.service.CreateAnalysis(ctx, bound(), answer); err != nil {
@@ -333,7 +333,9 @@ func TestCommands_ABoundAnalysisCreateEmitsItsTargetAndApprovalThenItsPlacingInT
 			"chunk": map[string]any{"source_text_sha256": digest(pdf), "chunker": 1, "index": 0},
 			"span":  map[string]any{"start": 0, "end": 12},
 		}}}},
-		"approval": map[string]any{"decision_id": decisionID, "decided_at": "2026-11-28T09:30:00Z", "request_id": "req-1"},
+		"approval":            map[string]any{"decision_id": decisionID, "decided_at": "2026-11-28T09:30:00Z", "request_id": "req-1"},
+		"subagent_session_id": subagentID,
+		"continues":           continuedID,
 	}))
 	outboxtest.Want(t, events[1], items.ContextItemAdded.Type(), targetID, requestID, map[string]any{"context_id": targetID, "item_id": itemID})
 }

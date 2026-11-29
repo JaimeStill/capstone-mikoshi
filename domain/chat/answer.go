@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -25,12 +26,23 @@ import (
 // its text_delta events and each tool call's tool_call and, unless the
 // call asks for a person's decision, its tool_result, then its
 // turn_committed; and last one of done, interaction_required, or error.
+// A start_subagent call that starts a sub-agent, or a relay_to_subagent
+// call that resumes one, sends subagent_started before its tool_result,
+// and an answer sends it for each paused sub-agent it resumes; the
+// sub-agent's own text_delta, tool_call, tool_result, and turn_committed
+// events, which carry its id as agent, interleave with the main agent's
+// while it runs, and subagent_paused or subagent_finished follows them
+// once it pauses or ends, before the stream's last event.
 const (
 	EventMessageStarted      = "message_started"
+	EventMessageRedirected   = "message_redirected"
 	EventTextDelta           = "text_delta"
 	EventToolCall            = "tool_call"
 	EventToolResult          = "tool_result"
 	EventTurnCommitted       = "turn_committed"
+	EventSubagentStarted     = "subagent_started"
+	EventSubagentPaused      = "subagent_paused"
+	EventSubagentFinished    = "subagent_finished"
 	EventDone                = "done"
 	EventInteractionRequired = "interaction_required"
 	EventError               = "error"
@@ -54,7 +66,9 @@ const (
 // Event is one event of an answer's stream: its name, one of the Event
 // constants, and its data, which encodes as the event's JSON data:
 // [MessageStarted], [TextDelta], [ToolCall], [ToolResult],
-// [TurnCommitted], [Done], or [Failure].
+// [TurnCommitted], [SubagentStarted], [SubagentPaused],
+// [SubagentFinished], [MessageRedirected], [Done], [InteractionRequired],
+// or [Failure].
 type Event struct {
 	Name string
 	Data any
@@ -62,43 +76,92 @@ type Event struct {
 
 // MessageStarted is a message_started event's data: the id and the text
 // of a person's message the answer takes, the id the one its queuing
-// minted.
+// minted, and, for a message a sub-agent takes, the sub-agent's id,
+// absent for the main agent's.
 type MessageStarted struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID    string `json:"id"`
+	Text  string `json:"text"`
+	Agent string `json:"agent,omitempty"`
+}
+
+// MessageRedirected is a message_redirected event's data, sent before the
+// message_started of a message sent to a sub-agent that the main agent
+// takes because the sub-agent has finished, stopped, or failed: the
+// sub-agent's id and its status.
+type MessageRedirected struct {
+	Agent  string      `json:"agent"`
+	Status ChildStatus `json:"status"`
 }
 
 // TextDelta is a text_delta event's data: the text the model's answer
-// appends.
+// appends, and, for a sub-agent's answer, the sub-agent's id, its child
+// session's, absent for the main agent's.
 type TextDelta struct {
 	Delta string `json:"delta"`
+	Agent string `json:"agent,omitempty"`
 }
 
 // ToolCall is a tool_call event's data: the call's id, the tool's name,
 // and its arguments, the JSON text the model wrote, sent before the tool
-// runs.
+// runs, and, for a sub-agent's call, the sub-agent's id.
 type ToolCall struct {
 	CallID    string `json:"call_id"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
+	Agent     string `json:"agent,omitempty"`
 }
 
 // ToolResult is a tool_result event's data: the call's id, the tool's
 // name, and the output the model reads, a tool's JSON or an error,
-// {"error": "..."}.
+// {"error": "..."}, and, for a sub-agent's call, the sub-agent's id.
 type ToolResult struct {
 	CallID string `json:"call_id"`
 	Name   string `json:"name"`
 	Output string `json:"output"`
+	Agent  string `json:"agent,omitempty"`
 }
 
 // TurnCommitted is a turn_committed event's data, sent once a model
-// call's turn is appended to the session: the call's place in the answer,
-// from 1, or 0 for a resumed answer's decided calls, and the turn's
-// citations, empty when its text cites nothing.
+// call's turn is appended to the session, or to a sub-agent's child
+// session: the call's place in its answer, from 1, or 0 for a resumed
+// answer's decided calls; the turn's citations, empty when its text cites
+// nothing; and, for a sub-agent's turn, the sub-agent's id.
 type TurnCommitted struct {
 	Call      int        `json:"call"`
 	Citations []Citation `json:"citations"`
+	Agent     string     `json:"agent,omitempty"`
+}
+
+// SubagentStarted is a subagent_started event's data, sent when a
+// start_subagent call starts its sub-agent, or a relay_to_subagent call
+// resumes one: the sub-agent's id, its child session's; the id of the call
+// that started or resumed it; the target context's id; and the name of the
+// analysis it saves.
+type SubagentStarted struct {
+	Agent  string `json:"agent"`
+	CallID string `json:"call_id"`
+	Target string `json:"target"`
+	Name   string `json:"name"`
+}
+
+// SubagentPaused is a subagent_paused event's data, sent when a
+// sub-agent stops at calls the policy asks a person to decide, which
+// pauses it alone while the main agent and the other sub-agents go on:
+// its id, and its pending calls as interaction_required lists them, each
+// call id the start_subagent call's that started it, a slash, and the
+// sub-agent's own, such as c1/k1.
+type SubagentPaused struct {
+	Agent        string        `json:"agent"`
+	Interactions []Interaction `json:"interactions"`
+}
+
+// SubagentFinished is a subagent_finished event's data, sent when a
+// sub-agent ends: its id, its status, finished, stopped, or failed, and,
+// when it finished, the id of the analysis item it saved.
+type SubagentFinished struct {
+	Agent  string      `json:"agent"`
+	Status ChildStatus `json:"status"`
+	ItemID string      `json:"item_id,omitempty"`
 }
 
 // Citation is one handle a turn's answer text cites, as [h3], with the
@@ -114,8 +177,11 @@ type Citation struct {
 type Done struct{}
 
 // InteractionRequired is an interaction_required event's data: the
-// calls the answer stopped for, each pending a person's decision, in the
-// order the model made them.
+// calls the answer stopped for, each pending a person's decision: the main
+// agent's own, in the order its model made them, then each paused
+// sub-agent's, in the order the sub-agents were created, each call id the
+// start_subagent call's that started the sub-agent, a slash, and the
+// sub-agent's own.
 type InteractionRequired struct {
 	Interactions []Interaction `json:"interactions"`
 }
@@ -132,7 +198,10 @@ var (
 	citeMarks    = regexp.MustCompile(`\[\s*(h\d+(?:\s*,\s*h\d+)*)\s*\]`)
 	releaseAfter = 5 * time.Second
 	lookupAfter  = 5 * time.Second
+	pollAfter    = time.Second
 )
+
+const redirectNote = "(service) This message was sent to sub-agent %s, which is %s:\n\n%s"
 
 // Answer is the answer to a person's message in a session, and to the
 // messages queued to the session while it runs, holding the session's
@@ -146,7 +215,12 @@ type Answer struct {
 	released  bool
 	resume    *resumption
 	decided   *resumption
-	waiting   []Interaction
+	children  *children
+	kept      *kept
+	late      []protocol.Item
+	emit      func(Event)
+	wake      chan struct{}
+	watching  func()
 }
 
 // Begin sends the person's message to the session with the given id,
@@ -164,22 +238,40 @@ type Answer struct {
 // resumed answer to take once it settles; an interrupting one takes the
 // lease, unless another answer's live lease holds the session, and
 // returns the [Answer] whose [Answer.Run] denies each pending call, the
-// session's own and its child sessions', with the message's text as the
-// note, then answers the message. It denies with the same note each bound
-// analysis call that waits on a child, so the child is not resumed, saves
-// no analysis, and keeps its turns as they are: the bound call's denial
-// is its output in the decided turn, whose transaction records every
-// decision, the children's among them, and emits one
-// ChatInteractionDecided naming each denied call that was pending. A
-// malformed id or an empty text is ErrValidation; no
-// configured agent is ErrNoAgent; and a session that does not exist, or
-// belongs to another context, ErrSessionNotFound.
+// session's own and its paused child sessions', with the message's text
+// as the note, resumes each paused sub-agent on its denials, as slots
+// allow, so it goes on, and answers the message. One transaction records every decision,
+// the children's among them, and emits one ChatInteractionDecided naming
+// each denied call.
+//
+// A message whose To names a child session of the session is sent to
+// its sub-agent and queued naming the child. While the child runs, Begin
+// returns the message as queued, taking no lease, for the sub-agent to
+// take at its next model call. While the child is paused, it returns a
+// plain message as queued, held for the sub-agent, and an interrupting
+// one denies the pending calls as above while the message stays held.
+// For a child that has finished, stopped, or failed, the message is the
+// main agent's, as though it named none. A message queued for the main
+// agent while an answer on this replica holds the lease wakes that
+// answer, so one waiting only on its sub-agents takes it at once.
+//
+// A malformed id or To, or an empty text, is ErrValidation; no
+// configured agent is ErrNoAgent; a session that does not exist, or
+// belongs to another context, ErrSessionNotFound; and a To that names no
+// child of the session ErrSubagentNotFound.
 func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessage) (*Answer, *QueuedMessage, error) {
 	if err := ids(contextID, id); err != nil {
 		return nil, nil, err
 	}
 	if strings.TrimSpace(in.Text) == "" {
 		return nil, nil, fmt.Errorf("%w: the message is empty", ErrValidation)
+	}
+	if in.To != "" {
+		to, err := uuid.Parse(in.To)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%w: to must be a sub-agent's id, a UUID", ErrValidation)
+		}
+		in.To = to.String()
 	}
 	if s.policy.Agent == nil {
 		return nil, nil, ErrNoAgent
@@ -190,11 +282,15 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 		return nil, nil, err
 	}
 	if !r.took {
+		if r.main {
+			s.wake(id)
+		}
 		return nil, &r.message, nil
 	}
 	a := &Answer{service: s, contextID: contextID, session: id, holder: holder}
 	if len(r.pending) > 0 {
 		a.resume = denial(ctx, r.pending, in.Text)
+		a.resume.toMain = in.To == ""
 	}
 	return a, nil, nil
 }
@@ -206,10 +302,15 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // call it renews the lease and takes messages queued to the session, in
 // the order they arrived: ahead of the first call of an answer to
 // messages, every queued message, the message [Service.Begin] queued
-// among them; ahead of any other call, and each call of a resumed answer,
-// only the interrupting ones, so a plain message waits for the answer to
-// settle, while the model call or tool in flight finishes before an
-// interrupting one is taken. It marks the messages it takes with its
+// among them; ahead of a call that follows a wait on sub-agents, every
+// queued message as well; ahead of any other call, and each call of a
+// resumed answer, only the interrupting ones, so a plain message waits for
+// the answer to settle, while the model call or tool in flight finishes
+// before an interrupting one is taken. It leaves the messages sent to a
+// running or paused sub-agent to that sub-agent, and takes those sent to a
+// finished, stopped, or failed one after the service's note naming the
+// sub-agent and its status, sending message_redirected before each one's
+// message_started. It marks the messages it takes with its
 // holder so the session read leaves them out while it holds the lease,
 // and adds them to the call's input after the previous call's tool
 // outputs, announcing each with message_started. It appends each
@@ -235,22 +336,66 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // answer, and sends error last.
 //
 // When a model call's tool calls include one the policy asks a person to
-// decide, or a bound analysis whose sub-agent stopped at an ask of its
-// own, its other calls run, and its turn is appended with each pending
+// decide, its other calls run, and its turn is appended with each pending
 // call stored, as an [Interaction] with an id minted for it, in the
-// turn's transaction, the bound analysis's call without an output; Run
-// then releases the lease and sends interaction_required with the pending
-// calls, the session's own and then its sub-agents', so the session waits,
-// on no replica, for [Service.Resume] or an interrupting message. An
-// answer from [Service.Resume] runs a bound analysis waiting on its
-// sub-agent again, which resumes the sub-agent with the decisions on its
-// calls; one from an interrupting message denies it instead. An answer
-// from [Service.Resume], or from [Service.Begin] for an interrupting
-// message that denies the pending calls, first sends a tool_result for
-// each decided call and appends their outputs as one turn, numbered 0 on
-// the stream, whose transaction records the decisions, then answers on as
-// a message's answer does, taking only interrupting messages until it
-// settles.
+// turn's transaction. A sub-agent's call the policy asks a person to
+// decide is stored the same way under its child session, and pauses the
+// sub-agent alone: the child is paused, Run sends subagent_paused, and the
+// main agent and the other sub-agents go on. Once no sub-agent runs, when
+// the main agent stopped at an ask or a sub-agent paused, Run releases the
+// lease, leaving held the results of the sub-agents that ended after the
+// main agent's last model call, and sends interaction_required with the
+// pending calls, the main agent's, then each paused sub-agent's, so the
+// session waits, on no replica, for [Service.Resume] or an interrupting
+// message. An answer from [Service.Resume], or from [Service.Begin] for an
+// interrupting message that denies the pending calls, records every
+// decision in one transaction, marking each decided child session with
+// the response's id, and resumes each paused sub-agent with its own, as a
+// running sub-agent of the answer, ahead of the main agent's first model
+// call, while fewer than the policy's MaxSubagents run; a paused
+// sub-agent holds no slot. A decided sub-agent with no free slot stays
+// paused, waiting for one, and is never asked again: ahead of each model
+// call, Run resumes the sub-agents that wait, those decided earliest
+// first, into the slots then free, those an earlier answer left waiting
+// before those it decided, and once no sub-agent runs it starts those
+// still waiting rather than settling, unless the main agent stopped at an
+// ask, which leaves them to the next answer. When the main agent had calls pending, it first sends a
+// tool_result for each decided call and appends their outputs as one
+// turn, numbered 0 on the stream, whose transaction records the
+// decisions, then answers on as a message's answer does, taking only
+// interrupting messages until it settles; when it had none, the main
+// agent waits for its sub-agents' results, or a message for it, before
+// its first model call.
+//
+// Before its first model call, Run marks each child session of the
+// session still running, which only an answer that was cut off leaves,
+// stopped, holding its result, and adds every result held on the
+// session's children to the first call's input, ahead of the messages it
+// takes; the transaction that appends that call's turn deletes them.
+//
+// An allowed or approved start_subagent call starts its sub-agent as a
+// background task of the answer and answers at once; the sub-agent's
+// events and its subagent_finished go to emit as it runs, and its result,
+// held on its child session in the transaction that ends its run, is
+// added to the input ahead of the main agent's next model call, whose
+// turn's transaction deletes it, so a result an answer does not deliver
+// before it ends reaches the session's next answer. A model
+// call that calls no tools while sub-agents run waits for one to end, or
+// for a message for the main agent, which [Service.Begin] on this replica
+// signals and which Run reads the queue for every second while it waits,
+// rather than settling, so the answer, and its request, last until no
+// sub-agent runs. A running sub-agent takes the messages sent to it ahead
+// of each of its model calls, at its first after its instruction,
+// announcing each with a
+// message_started carrying its id, and its turn's transaction deletes
+// them from the queue. A message sent to a running or paused sub-agent
+// does not keep the answer from settling. The main agent's
+// relay_to_subagent call queues its message for a running sub-agent, which
+// takes it as it takes a person's, or resumes a sub-agent that finished,
+// stopped, or failed as a background task as start_subagent starts one;
+// its stop_subagent call cancels a running sub-agent and answers once it
+// has ended stopped, so its result is added ahead of the main agent's next
+// model call. Run calls emit from one goroutine at a time.
 //
 // It returns the answer's error after error, joined with the lease's
 // release's error, if any; after done or interaction_required, nil, or
@@ -259,27 +404,70 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // more, and returns ctx's error, wrapped.
 func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 	s := a.service
+	var sending sync.Mutex
+	send := emit
+	emit = func(e Event) {
+		sending.Lock()
+		defer sending.Unlock()
+		send(e)
+	}
+	a.emit = emit
+	a.children = &children{max: s.policy.MaxSubagents}
+	a.kept = &kept{}
+	a.wake = make(chan struct{}, 1)
+	s.live.Store(a.session, a)
+	defer s.live.CompareAndDelete(a.session, a)
+	defer a.unwatch()
 	prior, err := s.store.items(ctx, a.session)
+	if err != nil {
+		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
+	}
+	held, deferred, err := a.sweep(ctx)
 	if err != nil {
 		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
 	}
 	session := slices.Clone(prior)
 	var (
-		taken   []QueuedMessage
+		taken   []queuedRow
 		stopped []Interaction
 		plain   bool
+		waited  bool
+		idle    bool
 	)
 	resumed := a.resume
 	a.resume = nil
+	waiting, err := a.waiting(ctx, deferred, resumed)
+	if err != nil {
+		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
+	}
+	proceed := func(ctx context.Context) error {
+		rest, err := a.proceed(ctx, waiting)
+		waiting = rest
+		if err != nil {
+			return fmt.Errorf("%w: %w", errStore, err)
+		}
+		return nil
+	}
 	loop := agent.Loop{
 		Client:       s.policy.Agent,
 		Model:        s.policy.Model,
-		Instructions: s.policy.Instructions,
+		Instructions: s.instructions(),
 		Tools:        s.bind(a.contextID, a.session, prior, a).tools(),
 		Policy:       s.Policy(a.contextID),
 		MaxCalls:     s.policy.MaxCalls,
+		Wake:         a.wake,
+		OnTaskEnd:    a.children.release,
+		OnWait: func(ctx context.Context, _ int) {
+			waited = true
+			a.watch(ctx)
+		},
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
-			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease, plain && call == 1)
+			a.unwatch()
+			all := plain && call == 1 || waited
+			waited = false
+			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease, func(m queuedRow) bool {
+				return !m.held() && (all || m.Interrupt)
+			})
 			if err != nil {
 				if errors.Is(err, errLeaseLost) {
 					return nil, err
@@ -287,13 +475,23 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 				return nil, fmt.Errorf("%w: %w", errStore, err)
 			}
 			taken = queued
-			items := make([]protocol.Item, 0, len(taken))
+			items := make([]protocol.Item, 0, len(held)+len(a.late)+len(taken))
+			items = append(items, held...)
+			held = nil
+			items = append(items, a.late...)
+			a.late = nil
 			for _, m := range taken {
+				text := m.Text
+				if m.Child != nil {
+					status := *m.Status
+					emit(Event{Name: EventMessageRedirected, Data: MessageRedirected{Agent: *m.Child, Status: status}})
+					text = fmt.Sprintf(redirectNote, *m.Child, status, m.Text)
+				}
 				emit(Event{Name: EventMessageStarted, Data: MessageStarted{ID: m.ID, Text: m.Text}})
-				items = append(items, protocol.Message{
-					Role:    protocol.RoleUser,
-					Content: []protocol.ContentPart{protocol.InputText{Text: m.Text}},
-				})
+				items = append(items, userText(text))
+			}
+			if err := proceed(ctx); err != nil {
+				return nil, err
 			}
 			return items, nil
 		},
@@ -314,8 +512,6 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			}
 			next := append(session, turn.Items()...)
 			pending := interactions(turn)
-			waiting := a.waiting
-			a.waiting = nil
 			decided := resumed
 			if turn.Call != 0 {
 				decided = nil
@@ -327,13 +523,19 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 					}
 					return fmt.Errorf("%w: %w", errStore, err)
 				}
-				stopped = waiting
+				stopped = nil
 				resumed = nil
 				return nil
 			}
+			delivered := a.kept.taken(turn.Input)
 			hold := func(ctx context.Context, tx *sqlate.Tx, q *event.Queue) error {
 				if err := s.store.takeIn(ctx, tx, a.session, a.holder, s.policy.Lease, taken); err != nil {
 					return err
+				}
+				if len(delivered) > 0 {
+					if err := s.store.deliverIn(ctx, tx, a.session, delivered); err != nil {
+						return err
+					}
 				}
 				if decided != nil {
 					return s.recordAll(ctx, tx, q, a.session, decided)
@@ -350,10 +552,11 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 				return fmt.Errorf("%w: %w", errStore, err)
 			}
 			session = next
-			stopped = append(pending, waiting...)
+			stopped = pending
 			if decided != nil {
 				resumed = nil
 			}
+			a.kept.drop(delivered)
 			emit(Event{Name: EventTurnCommitted, Data: TurnCommitted{Call: turn.Call, Citations: citations}})
 			return nil
 		},
@@ -364,18 +567,46 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			err    error
 		)
 		plain = resumed == nil
-		if resumed != nil {
+		switch {
+		case resumed != nil && len(agent.Unanswered(session)) > 0:
 			a.decided = resumed
 			result, err = loop.Resume(ctx, session, resumed.decisions(a.session, session))
 			a.decided = nil
-		} else {
+		case resumed != nil:
+			r := resumed
+			resumed = nil
+			if err := s.holdDecided(ctx, a, r); err != nil {
+				if !errors.Is(err, errLeaseLost) {
+					err = fmt.Errorf("%w: %w", errStore, err)
+				}
+				return a.end(ctx, emit, err)
+			}
+			result, err = loop.Await(ctx, session, func(ctx context.Context) error {
+				if r.toMain {
+					a.signal()
+				}
+				return proceed(ctx)
+			})
+		case idle:
+			idle = false
+			result, err = loop.Await(ctx, session, proceed)
+		default:
 			result, err = loop.Run(ctx, session)
 		}
 		if err != nil {
 			return a.end(ctx, emit, err)
 		}
-		if len(result.Pending) > 0 || len(result.Suspended) > 0 {
-			return a.stop(ctx, emit, stopped)
+		if len(waiting) > 0 && len(result.Pending) == 0 && len(result.Suspended) == 0 {
+			idle = true
+			continue
+		}
+		asks := a.children.paused()
+		if len(result.Pending) > 0 || len(result.Suspended) > 0 || len(asks) > 0 {
+			var own []Interaction
+			if len(result.Pending) > 0 {
+				own = stopped
+			}
+			return a.stop(ctx, emit, append(own, asks...))
 		}
 		released, err := s.store.settle(ctx, a.session, a.holder, s.policy.Lease)
 		if err != nil {
@@ -389,6 +620,59 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			emit(Event{Name: EventDone, Data: Done{}})
 			return nil
 		}
+	}
+}
+
+func userText(text string) protocol.Message {
+	return protocol.Message{
+		Role:    protocol.RoleUser,
+		Content: []protocol.ContentPart{protocol.InputText{Text: text}},
+	}
+}
+
+func (s *Service) wake(session string) {
+	if a, ok := s.live.Load(session); ok {
+		a.(*Answer).signal()
+	}
+}
+
+func (a *Answer) signal() {
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (a *Answer) watch(ctx context.Context) {
+	a.unwatch()
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	a.watching = func() {
+		cancel()
+		<-done
+	}
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(pollAfter)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			if ready, err := a.service.store.ready(ctx, a.session); err == nil && ready {
+				a.signal()
+				return
+			}
+		}
+	}()
+}
+
+func (a *Answer) unwatch() {
+	if a.watching != nil {
+		a.watching()
+		a.watching = nil
 	}
 }
 

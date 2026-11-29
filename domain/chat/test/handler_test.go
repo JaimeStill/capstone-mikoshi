@@ -74,7 +74,7 @@ func TestRoutes_ListAnswersAPageOfSessions(t *testing.T) {
 }
 
 func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
-	h, _ := routes(t, sessionRows(sessionID), turnRows(`[{"type":"function_call_output","call_id":"c","output":"x"}]`), queuedRows(queued(queuedID, "next")), pendingRows(asked))
+	h, _ := routes(t, sessionRows(sessionID), turnRows(`[{"type":"function_call_output","call_id":"c","output":"x"}]`), queuedRows(queued(queuedID, "next")), pendingRows(asked), childList(finishedChild, runningChild))
 	res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID)
 	if res.Code != http.StatusOK {
 		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
@@ -97,6 +97,13 @@ func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
 	wantPending := `[{"id":"` + interactionID + `","call_id":"c1","name":"read","arguments":"{\"item_id\":\"` + itemID + `\"}"}]`
 	if string(got["pending"]) != wantPending {
 		t.Errorf("pending = %s, want %s", got["pending"], wantPending)
+	}
+	wantChildren := `[{"id":"` + childID + `","call_id":"c1","turn":1,"target":"` + targetID + `","name":"harbor.md","status":"finished","item_id":"` + itemID + `",` +
+		`"started_at":"2026-11-28T12:00:00Z","ended_at":"2026-11-28T12:00:00Z"},` +
+		`{"id":"` + childB + `","call_id":"c2","turn":1,"target":"` + targetID + `","name":"meadow.md","status":"running","item_id":null,` +
+		`"started_at":"2026-11-28T12:00:00Z","ended_at":null}]`
+	if string(got["children"]) != wantChildren {
+		t.Errorf("children = %s, want %s", got["children"], wantChildren)
 	}
 }
 

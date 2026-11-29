@@ -63,16 +63,20 @@ type ItemData struct {
 // a bound analysis's target context, its chat session, its turn's number,
 // absent for an extraction and a bound analysis, the model that served it,
 // its citations, and a bound analysis's approval, absent when a stored
-// rule allowed it. The prompt text, messages, instruction, and schema stay
-// with the analysis, in the read by id.
+// rule allowed it, its sub-agent's child session, and, for a resumed
+// sub-agent's answer, the analysis it continues. The prompt text,
+// messages, instruction, and schema stay with the analysis, in the read by
+// id.
 type OriginData struct {
-	ContextID       string     `json:"context_id"`
-	TargetContextID string     `json:"target_context_id,omitempty"`
-	SessionID       string     `json:"session_id"`
-	TurnSeq         *int       `json:"turn_seq,omitempty"`
-	Model           string     `json:"model"`
-	Citations       []Citation `json:"citations"`
-	Approval        *Approval  `json:"approval,omitempty"`
+	ContextID         string     `json:"context_id"`
+	TargetContextID   string     `json:"target_context_id,omitempty"`
+	SessionID         string     `json:"session_id"`
+	TurnSeq           *int       `json:"turn_seq,omitempty"`
+	Model             string     `json:"model"`
+	Citations         []Citation `json:"citations"`
+	Approval          *Approval  `json:"approval,omitempty"`
+	SubagentSessionID string     `json:"subagent_session_id,omitempty"`
+	Continues         string     `json:"continues,omitempty"`
 }
 
 // ItemDeletedData is the data of ItemDeleted: the deleted item's id.
@@ -96,6 +100,7 @@ func raiseCreated(ctx context.Context, q *event.Queue, i Item) {
 		data.Origin = &OriginData{
 			ContextID: o.ContextID, TargetContextID: o.TargetContextID, SessionID: o.SessionID,
 			TurnSeq: o.TurnSeq, Model: o.Model, Citations: o.Citations, Approval: o.Approval,
+			SubagentSessionID: o.SubagentSessionID, Continues: o.Continues,
 		}
 	}
 	ItemCreated.Raise(q, i.ID, data, correlation.RaiseOptions(ctx))

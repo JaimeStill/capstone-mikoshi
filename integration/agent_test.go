@@ -218,7 +218,7 @@ func servedModel(t *testing.T, client *ai.Client, model string) string {
 	return ""
 }
 
-func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget(t *testing.T) {
+func TestAgent_LiveEndpointStopsOnStartSubagentAndItsApprovalSavesItInTheTarget(t *testing.T) {
 	baseURL, model := liveAgent(t)
 	served := servedModel(t, liveClient(t, baseURL), model)
 	f := newSearchFixture(t, nil)
@@ -237,7 +237,7 @@ func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget
 	session := createSession(t, client, desk)
 
 	st := openStream(t, t.Context(), s, messagesOf(desk, session.ID),
-		`Call the bound_analysis tool exactly once, with target "/lighthouse-shelf", `+
+		`Call the start_subagent tool exactly once, with target "/lighthouse-shelf", `+
 			`instruction "Summarize the book in this context: its title, its author, and the year it was first published.", `+
 			`and name "lighthouse.md". Then tell me in one sentence that the analysis is saved.`)
 	events, err := st.rest()
@@ -245,7 +245,7 @@ func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget
 		t.Fatalf("read the stream: %v", err)
 	}
 	pending := required(t, events)
-	if len(pending) != 1 || pending[0].Name != "bound_analysis" || !strings.Contains(pending[0].Arguments, target) {
+	if len(pending) != 1 || pending[0].Name != "start_subagent" || !strings.Contains(pending[0].Arguments, target) {
 		t.Fatalf("events = %v, interactions = %+v, want the bound analysis asking, its target named by id", eventNames(events), pending)
 	}
 
@@ -254,24 +254,17 @@ func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget
 	if last := resumed[len(resumed)-1]; last.Type != chat.EventDone {
 		t.Fatalf("resumed events = %v, last data = %s, want the answer to end with done", names, last.Data)
 	}
-	var output string
-	for _, e := range resumed {
-		if e.Type == chat.EventToolResult {
-			if r := decodeData[chat.ToolResult](t, e); r.CallID == pending[0].CallID {
-				output = r.Output
-			}
-		}
+	finished := finishedOf(t, resumed)
+	if len(finished) != 1 || finished[0].Status != chat.ChildFinished || finished[0].ItemID == "" {
+		t.Fatalf("resumed events = %v, subagent_finished = %+v, want the sub-agent finished with its analysis", names, finished)
 	}
-	var out boundResult
-	if err := json.Unmarshal([]byte(output), &out); err != nil || out.ItemID == "" || out.Content == "" {
-		t.Fatalf("resumed events = %v, bound_analysis output = %q (%v), want the saved analysis's id and content", names, output, err)
-	}
+	itemID := finished[0].ItemID
 
 	row := interactionRow(t, f.db, pending[0].ID)
-	read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+out.ItemID), http.StatusOK)
+	read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+itemID), http.StatusOK)
 	if read.Type != items.TypeAnalysis || read.Name != "lighthouse.md" || read.MediaType != "text/markdown; charset=utf-8" ||
-		read.Size != int64(len(out.Content)) {
-		t.Errorf("read = %+v, want the lighthouse.md analysis, markdown, the tool output's size", read)
+		read.Size == 0 {
+		t.Errorf("read = %+v, want the lighthouse.md analysis, markdown, with content", read)
 	}
 	o := read.Origin
 	if o == nil || o.ContextID != desk || o.TargetContextID != target || o.SessionID != session.ID || o.TurnSeq != nil ||
@@ -281,10 +274,92 @@ func TestAgent_LiveEndpointStopsOnABoundAnalysisAndItsApprovalSavesItInTheTarget
 	if a := o.Approval; a == nil || a.DecisionID != row.decisionID || a.RequestID != row.requestID || a.DecidedAt.IsZero() {
 		t.Errorf("approval = %+v, want the decision %s under request %s", o.Approval, row.decisionID, row.requestID)
 	}
-	if got := objectOf(t, integration.Bucket(t, bucket), read.SHA256); string(got) != out.Content {
-		t.Errorf("content = %q, want the tool output's content %q", got, out.Content)
+	if got := objectOf(t, integration.Bucket(t, bucket), read.SHA256); int64(len(got)) != read.Size {
+		t.Errorf("content = %q, want the item's %d bytes", got, read.Size)
 	}
-	if got := countRows(t, f.db, `SELECT count(*) FROM context_item WHERE context_id = $1 AND item_id = $2`, target, out.ItemID); got != 1 {
+	if got := countRows(t, f.db, `SELECT count(*) FROM context_item WHERE context_id = $1 AND item_id = $2`, target, itemID); got != 1 {
 		t.Errorf("references in the target = %d, want the analysis placed there", got)
+	}
+}
+
+func TestAgent_LiveEndpointStartsTwoAllowedSubAgentsThatRunTogetherAndSaveAnAnalysisInEachTarget(t *testing.T) {
+	baseURL, _ := liveAgent(t)
+	f := newSearchFixture(t, nil)
+	chunker := registerChunker(t, f.db.Pool)
+	lighthouse := f.item(t, "record", "text", "lighthouse")
+	f.source(t, "lighthouse", "output", "lighthouse text")
+	insertChunk(t, f.db.Pool, chunker, 0, "lighthouse text",
+		"The Lighthouse at Calder Point is a novel by Ines Varga. It was first published in 1962 and tells of a keeper's last winter on the coast. "+
+			"The keeper, Tomas Hale, tends the light alone after his assistant drowns, and the book follows his letters to a daughter he has not seen in twenty years. "+
+			"Its themes are solitude, duty, and the sea as both livelihood and threat.")
+	orchard := f.item(t, "record", "text", "orchard")
+	f.source(t, "orchard", "output", "orchard text")
+	insertChunk(t, f.db.Pool, chunker, 0, "orchard text",
+		"The Orchard Ledger is a novel by Marek Osei. It was first published in 1978 and is set on a family apple farm in a dry valley over three harvests. "+
+			"Two sisters keep the farm's accounts after their father's stroke and disagree over selling the land to a reservoir authority. "+
+			"Its themes are inheritance, drought, and the cost of keeping a promise.")
+	lighthouseShelf := f.context(t, "lighthouse-shelf", lighthouse)
+	orchardShelf := f.context(t, "orchard-shelf", orchard)
+	desk := f.context(t, "desk")
+	bucket := bucketName()
+	s := integration.Start(t, integration.Options{Database: f.db, Env: []string{
+		"MIKOSHI_AGENT_BASE_URL=" + baseURL,
+		"MIKOSHI_STORAGE_CONTAINER=" + bucket,
+	}})
+	client := s.Client()
+	for _, target := range []string{lighthouseShelf, orchardShelf} {
+		addRule(t, client, desk, `{"tool":"start_subagent","argument":"target","values":["`+target+`"],"effect":"allow"}`)
+	}
+	session := createSession(t, client, desk)
+
+	instruction := "Read every item in this context thoroughly, then write a careful analysis of the book it holds: " +
+		"its title, its author, the year it was first published, its setting, its characters, and its themes."
+	st := openStream(t, t.Context(), s, messagesOf(desk, session.ID),
+		`Start two sub-agents at once, in this one response: call the start_subagent tool twice, both calls together, before you wait for either result. `+
+			`The first call has target "`+lighthouseShelf+`", instruction "`+instruction+`", and name "lighthouse.md". `+
+			`The second call has target "`+orchardShelf+`", instruction "`+instruction+`", and name "orchard.md". `+
+			`When both sub-agents' results have arrived, tell me in one sentence that both analyses are saved.`)
+	events, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	names := eventNames(events)
+	if last := events[len(events)-1]; last.Type != chat.EventDone {
+		t.Fatalf("events = %v, last data = %s, want the answer to end with done", names, last.Data)
+	}
+
+	startedFirst := map[string]bool{}
+	for _, e := range events {
+		if e.Type == chat.EventSubagentFinished {
+			break
+		}
+		if e.Type == chat.EventSubagentStarted {
+			startedFirst[decodeData[chat.SubagentStarted](t, e).Target] = true
+		}
+	}
+	if !startedFirst[lighthouseShelf] || !startedFirst[orchardShelf] {
+		t.Fatalf("events = %v, subagent_started = %+v, want a sub-agent started on each target before any subagent_finished",
+			names, startedOf(t, events))
+	}
+
+	saved := map[string]bool{}
+	for _, done := range finishedOf(t, events) {
+		if done.Status != chat.ChildFinished || done.ItemID == "" {
+			continue
+		}
+		read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+done.ItemID), http.StatusOK)
+		o := read.Origin
+		if read.Type != items.TypeAnalysis || read.Size == 0 || o == nil || o.ContextID != desk || o.SessionID != session.ID ||
+			o.SubagentSessionID != done.Agent {
+			t.Errorf("read = %+v, want an analysis with content, started from the desk's session by sub-agent %s", read, done.Agent)
+			continue
+		}
+		if got := countRows(t, f.db, `SELECT count(*) FROM context_item WHERE context_id = $1 AND item_id = $2`, o.TargetContextID, read.ID); got != 1 {
+			t.Errorf("references to %s in its target %s = %d, want the analysis placed there", read.ID, o.TargetContextID, got)
+		}
+		saved[o.TargetContextID] = true
+	}
+	if !saved[lighthouseShelf] || !saved[orchardShelf] {
+		t.Errorf("events = %v, subagent_finished = %+v, want a sub-agent finished with an analysis in each target", names, finishedOf(t, events))
 	}
 }

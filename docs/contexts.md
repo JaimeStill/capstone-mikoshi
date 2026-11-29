@@ -81,8 +81,8 @@ The steps run in one read-only transaction, each reading the child of that name
 ([`child_named.sql`](../domain/contexts/statements/child_named.sql)), since names are unique among
 siblings. A path with an empty name, as in `a//b` or `a/`, is refused as invalid, and one naming
 a context that does not exist is not found. A context whose name holds a slash is reached by id
-alone. `Service.Resolve` has no route: the chat's `bound_analysis` tool resolves its target
-through it ([Chat](chat.md#bound-analyses)).
+alone. `Service.Resolve` has no route: the chat's `start_subagent` tool resolves its target
+through it ([Chat](chat.md#starting)).
 
 ## The HTTP API
 

@@ -35,15 +35,53 @@ type Turn struct {
 
 // Transcript is a session with its turns, oldest first, the messages
 // queued to it that the answer holding its lease has not taken, in the
-// order they arrived, and the calls pending a person's decision that its
-// answer waits on, its own in the order the model made them, then those of
-// each child session a bound analysis waits on, as the read of one
-// session presents it.
+// order they arrived, the calls pending a person's decision that its
+// answer waits on, its own in the order the model made them, then those
+// of each paused child session, then the decided calls of each paused
+// child session that waits for a free slot to run them, and its child
+// sessions, the sub-agents
+// its start_subagent calls started, in the order they started, as the
+// read of one session presents it.
 type Transcript struct {
 	Session
-	Turns   []Turn          `json:"turns"`
-	Queued  []QueuedMessage `json:"queued"`
-	Pending []Interaction   `json:"pending"`
+	Turns    []Turn          `json:"turns"`
+	Queued   []QueuedMessage `json:"queued"`
+	Pending  []Interaction   `json:"pending"`
+	Children []Child         `json:"children"`
+}
+
+// ChildStatus is the state of a child session's run.
+type ChildStatus string
+
+// The states of a child session's run: its sub-agent runs; waits on a
+// person's decision; finished, its answer saved as an analysis; was
+// stopped; or failed.
+const (
+	ChildRunning  ChildStatus = "running"
+	ChildPaused   ChildStatus = "paused"
+	ChildFinished ChildStatus = "finished"
+	ChildStopped  ChildStatus = "stopped"
+	ChildFailed   ChildStatus = "failed"
+)
+
+// Child is one child session as the session read lists it: its id, which
+// start_subagent's output and the stream's agent member carry; the id of
+// the call that started it and the seq of the parent's turn holding the
+// call; its target context; the name of the analysis it saves; its status;
+// the analysis item it last saved, null until it first finishes; and when
+// its latest run started and ended, ended_at null while it runs or waits.
+// A resume by relay_to_subagent starts a new run. The json tags are the
+// scan contract.
+type Child struct {
+	ID        string      `json:"id"`
+	CallID    string      `json:"call_id"`
+	Turn      int         `json:"turn"`
+	Target    string      `json:"target"`
+	Name      *string     `json:"name"`
+	Status    ChildStatus `json:"status"`
+	ItemID    *string     `json:"item_id"`
+	StartedAt time.Time   `json:"started_at"`
+	EndedAt   *time.Time  `json:"ended_at"`
 }
 
 // Interaction is a tool call the policy asked a person to decide, as the
@@ -54,12 +92,16 @@ type Transcript struct {
 // and the id the child's model issued, such as call-1/call-2, so each
 // call a session waits on has its own; the tool's name; and the call's
 // arguments, the JSON text of its arguments after the tool's normalizing
-// step. The json tags are the scan contract.
+// step; and, for a sub-agent's call a person has decided whose sub-agent
+// waits for a free slot to run it, as the session read alone lists it, the
+// decision, approve or deny, absent for a call that waits on a person. The
+// json tags are the scan contract.
 type Interaction struct {
 	ID        string `json:"id"`
 	CallID    string `json:"call_id"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
+	Decision  string `json:"decision,omitempty"`
 }
 
 // InteractionDecidedData is the data of ChatInteractionDecided: the

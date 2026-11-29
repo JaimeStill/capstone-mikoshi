@@ -115,7 +115,7 @@ func endpointPolicy(t *testing.T, maxCalls int, endpoint *aitest.Endpoint) chat.
 		t.Fatal(err)
 	}
 	opts := policy
-	opts.Agent, opts.Model, opts.Instructions, opts.MaxCalls, opts.Lease = client, "agent", "Answer from the context.", maxCalls, 5*time.Minute
+	opts.Agent, opts.Model, opts.Instructions, opts.MaxCalls, opts.MaxSubagents, opts.Lease = client, "agent", "Answer from the context.", maxCalls, 2, 5*time.Minute
 	return opts
 }
 
@@ -156,7 +156,7 @@ func begun() []sqltest.Response {
 }
 
 func read(prior ...string) []sqltest.Response {
-	return []sqltest.Response{sessionRows(sessionID), turnRows(prior...)}
+	return []sqltest.Response{sessionRows(sessionID), turnRows(prior...), heldRows()}
 }
 
 func claimed(messages ...chat.QueuedMessage) []sqltest.Response {
@@ -481,7 +481,7 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 			if got := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL"); len(got) != 1 {
 				t.Errorf("releases = %d, want 1", len(got))
 			}
-			if got := callsTo(rec, "SELECT id, text, interrupt, queued_at"); len(got) != c.reads {
+			if got := callsTo(rec, "SELECT q.id, q.text, q.interrupt, q.queued_at, q.child_session_id"); len(got) != c.reads {
 				t.Errorf("queue reads = %d, want one per renewal ahead of a call and none at the error's release", len(got))
 			}
 			if got := outboxtest.Committed(t, rec); len(got) != c.commits {
@@ -790,7 +790,7 @@ func TestAnswer_ReleasesInTheTransactionThatFindsTheQueueEmpty(t *testing.T) {
 	ops := []sqltest.Op{last[0].Op, last[1].Op, last[2].Op, last[3].Op, last[4].Op}
 	if !slices.Equal(ops, []sqltest.Op{begin, x, q, x, commit}) ||
 		!strings.HasPrefix(last[1].SQL, "UPDATE chat_session SET lease_expires_at") ||
-		!strings.HasPrefix(last[2].SQL, "SELECT id, text, interrupt, queued_at") ||
+		!strings.HasPrefix(last[2].SQL, "SELECT q.id, q.text, q.interrupt, q.queued_at, q.child_session_id") ||
 		!strings.HasPrefix(last[3].SQL, "UPDATE chat_session SET lease_holder = NULL") {
 		t.Errorf("the end = %+v, want renew, read the queue, and release in one transaction", last)
 	}

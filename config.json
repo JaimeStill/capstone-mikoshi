@@ -92,6 +92,7 @@
     "model": "agent",
     "timeout": "2m",
     "max_calls": 8,
+    "max_subagents": 4,
     "lease": "5m",
     "read_text_cap": 32768,
     "extract_text_cap": 131072,

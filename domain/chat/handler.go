@@ -34,13 +34,16 @@ type handler struct {
 }
 
 // SendMessage is the message route's input: Text, the person's message;
-// and Interrupt, which has the running answer take the message ahead of
-// its next model call rather than once it settles, or, while the session
+// Interrupt, which has the running answer take the message ahead of its
+// next model call rather than once it settles, or, while the session
 // holds calls pending a decision, denies them with the message's text as
-// the note and answers the message.
+// the note and answers the message; and To, the id of a sub-agent of the
+// session, its child session's, to send the message to rather than to the
+// main agent.
 type SendMessage struct {
 	Text      string `json:"text"`
 	Interrupt bool   `json:"interrupt"`
+	To        string `json:"to"`
 }
 
 // SaveAnswer is the save route's input: Seq, the number of the session's
@@ -100,8 +103,9 @@ type Decision struct {
 // [SendMessage] body, answering 200 with the answer's event stream
 // through stream, each [Event] an event of its name with its data as
 // JSON, or, while another answer holds the session, or the session holds
-// calls pending a decision and the message does not interrupt, 202 with
-// the [QueuedMessage] an answer takes, whose id the message_started
+// calls pending a decision and the message does not interrupt, or the
+// message is sent to a sub-agent that runs or is paused, 202 with the
+// [QueuedMessage] an answer takes, whose id the message_started
 // announcing it carries; an interrupting message to a session holding
 // calls pending a decision denies them with its text as the note and
 // answers 200 with the stream of the answer to it; a person's response to
@@ -128,7 +132,8 @@ type Decision struct {
 // allow, deny, or ask, or an argument with no values, or decisions that
 // do not decide each pending call exactly once, or name a decision other
 // than approve or deny, or always on a denial, a 400, an unknown context,
-// session, turn, or rule, or a session or rule of another context, a 404,
+// session, turn, or rule, a session or rule of another context, or a
+// message's to that names no sub-agent of the session, a 404,
 // and no configured agent or an unreachable database a 503.
 func Routes(service *Service, limits web.Limits, stream web.EventStream, items string, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, items: items, limits: limits, stream: stream, logger: logger}
@@ -371,6 +376,8 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrContextNotFound.Error()}, true
 	case errors.Is(err, ErrSessionNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrSessionNotFound.Error()}, true
+	case errors.Is(err, ErrSubagentNotFound):
+		return web.Problem{Status: http.StatusNotFound, Detail: ErrSubagentNotFound.Error()}, true
 	case errors.Is(err, ErrRuleNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrRuleNotFound.Error()}, true
 	case errors.Is(err, ErrNothingPending):
