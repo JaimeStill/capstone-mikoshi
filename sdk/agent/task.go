@@ -45,7 +45,6 @@ type tasks struct {
 
 	mu      sync.Mutex
 	running int
-	ended   int
 	items   []protocol.Item
 }
 
@@ -67,10 +66,7 @@ func (g *tasks) start(callID string, work func(context.Context) []protocol.Item)
 		items := work(context.WithValue(g.ctx, callKey{}, callID))
 		g.mu.Lock()
 		g.running--
-		if len(items) > 0 {
-			g.ended++
-			g.items = append(g.items, items...)
-		}
+		g.items = append(g.items, items...)
 		g.mu.Unlock()
 		select {
 		case g.signal <- struct{}{}:
@@ -86,14 +82,14 @@ func (g *tasks) start(callID string, work func(context.Context) []protocol.Item)
 func (g *tasks) state() (running int, ready bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.running, g.ended > 0
+	return g.running, len(g.items) > 0
 }
 
 func (g *tasks) take() []protocol.Item {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	items := g.items
-	g.items, g.ended = nil, 0
+	g.items = nil
 	return items
 }
 

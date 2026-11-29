@@ -475,7 +475,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			for _, m := range taken {
 				text := m.Text
 				if m.Child != nil {
-					status := ChildStatus(*m.Status)
+					status := *m.Status
 					emit(Event{Name: EventMessageRedirected, Data: MessageRedirected{Agent: *m.Child, Status: status}})
 					text = fmt.Sprintf(redirectNote, *m.Child, status, m.Text)
 				}

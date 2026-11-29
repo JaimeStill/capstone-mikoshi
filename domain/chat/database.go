@@ -71,12 +71,12 @@ type store struct {
 
 type queuedRow struct {
 	QueuedMessage
-	Child  *string `json:"child_session_id"`
-	Status *string `json:"status"`
+	Child  *string      `json:"child_session_id"`
+	Status *ChildStatus `json:"status"`
 }
 
 func (m queuedRow) held() bool {
-	return m.Child != nil && m.Status != nil && (ChildStatus(*m.Status) == ChildRunning || ChildStatus(*m.Status) == ChildPaused)
+	return m.Child != nil && m.Status != nil && (*m.Status == ChildRunning || *m.Status == ChildPaused)
 }
 
 func (m queuedRow) to(child string) bool {
