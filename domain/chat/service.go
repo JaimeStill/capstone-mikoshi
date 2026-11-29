@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -25,24 +27,27 @@ import (
 )
 
 // Options is the policy the service is built with: ReadTextCap, the most
-// bytes of chunk text one call of the read tool returns; EventTextCap, the
-// most bytes of answer text one turn's ChatTurnCommitted carries; Reads,
-// the default and most items one call of the list tool returns; and the
-// agent a message is answered through: Agent, go-ai's client of the agent
-// endpoint, nil when none is configured, so [Service.Begin] refuses every
-// message with ErrNoAgent; Model, the model it calls; Instructions, the
-// system prompt; MaxCalls, the most model calls one answer makes; and
-// Lease, how long a session's lease lasts from its take or its latest
-// renewal.
+// bytes of chunk text one call of the read tool returns; ExtractTextCap,
+// the most bytes of chunk text one extraction sends the model;
+// EventTextCap, the most bytes of answer text one turn's
+// ChatTurnCommitted carries; Reads, the default and most items one call
+// of the list tool returns; and the agent a message is answered through:
+// Agent, go-ai's client of the agent endpoint, nil when none is
+// configured, so [Service.Begin] refuses every message, and
+// [Service.Extract] every extraction, with ErrNoAgent; Model, the model
+// it calls; Instructions, the system prompt; MaxCalls, the most model
+// calls one answer makes; and Lease, how long a session's lease lasts
+// from its take or its latest renewal.
 type Options struct {
-	ReadTextCap  int
-	EventTextCap int
-	Reads        web.Limits
-	Agent        *ai.Client
-	Model        string
-	Instructions string
-	MaxCalls     int
-	Lease        time.Duration
+	ReadTextCap    int
+	ExtractTextCap int
+	EventTextCap   int
+	Reads          web.Limits
+	Agent          *ai.Client
+	Model          string
+	Instructions   string
+	MaxCalls       int
+	Lease          time.Duration
 }
 
 // Service is the chat domain service: the layer's public API, the
@@ -70,11 +75,11 @@ type servedModel struct {
 // contexts service it reads a session's context through, the items and
 // search services the tools read a context through, and events, the
 // recorder its appends emit their events through, under its policy. It
-// panics on a nil items or search service, a ReadTextCap or an
-// EventTextCap below 1, Reads with a DefaultSize below 1 or a MaxSize
-// below it, or, with an Agent, an empty Model, a MaxCalls below 1, or a
-// Lease not positive. Construction compiles and binds the statements and
-// performs no I/O.
+// panics on a nil items or search service, a ReadTextCap, an
+// ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize
+// below 1 or a MaxSize below it, or, with an Agent, an empty Model, a
+// MaxCalls below 1, or a Lease not positive. Construction compiles and
+// binds the statements and performs no I/O.
 func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, policy Options) *Service {
 	switch {
 	case scope == nil:
@@ -83,6 +88,8 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 		panic("chat: New requires a search service")
 	case policy.ReadTextCap < 1:
 		panic("chat: New requires a positive ReadTextCap")
+	case policy.ExtractTextCap < 1:
+		panic("chat: New requires a positive ExtractTextCap")
 	case policy.EventTextCap < 1:
 		panic("chat: New requires a positive EventTextCap")
 	case policy.Reads.DefaultSize < 1 || policy.Reads.MaxSize < policy.Reads.DefaultSize:
@@ -161,6 +168,133 @@ func (s *Service) Unsave(ctx context.Context, contextID, id string) error {
 	return s.store.setSaved(ctx, contextID, id, false)
 }
 
+const answerMediaType = "text/markdown; charset=utf-8"
+
+// SaveAnswer saves the answer of the turn numbered in.Seq of the session
+// with the given id, within the context with the given id, as an analysis
+// item, through the items service, and returns the item as its read by id
+// presents it. The content is the turn's answer text byte for byte, its
+// citation marks as written, with media type text/markdown;
+// charset=utf-8, named in.Name, or answer-<seq>.md when it is empty. Its
+// origin is the context, the session, the turn's number, the person's
+// messages the answer answered, the policy's Instructions, the model
+// that served the turn, and the turn's citations, each handle with its
+// occurrences, resolved over the session's items through the turn as its
+// turn_committed's were. The messages are those in the session's turns
+// after the last turn before this one that called no tools, through this
+// turn, in order. The served model is the one the turn's append recorded,
+// and, for a turn appended before turns recorded it, the one the agent
+// endpoint serves the policy's Model as now. Saving reads the session
+// without touching it: neither its saved flag nor its last activity
+// changes. A malformed id, a turn number below 1, a turn with no answer
+// text, and an origin the items service refuses are ErrValidation; a
+// session that does not exist, or belongs to another context,
+// ErrSessionNotFound; a turn the session does not hold ErrTurnNotFound;
+// and a context deleted before the item is created ErrContextNotFound.
+func (s *Service) SaveAnswer(ctx context.Context, contextID, id string, in SaveAnswer) (items.Item, error) {
+	if err := ids(contextID, id); err != nil {
+		return items.Item{}, err
+	}
+	if in.Seq < 1 {
+		return items.Item{}, fmt.Errorf("%w: seq must be at least 1", ErrValidation)
+	}
+	turns, err := s.store.answerTurns(ctx, contextID, id, in.Seq)
+	if err != nil {
+		return items.Item{}, err
+	}
+	var session []protocol.Item
+	for _, t := range turns {
+		session = append(session, t.Items...)
+	}
+	turn := turns[len(turns)-1]
+	text := answerText(turn.Items)
+	if text == "" {
+		return items.Item{}, fmt.Errorf("%w: turn %d has no answer text", ErrValidation, in.Seq)
+	}
+	name := in.Name
+	if name == "" {
+		name = fmt.Sprintf("answer-%d.md", in.Seq)
+	}
+	var model string
+	if turn.Model != nil && *turn.Model != "" {
+		model = *turn.Model
+	} else {
+		model = s.served(ctx, s.policy.Model)
+	}
+	return s.createAnalysis(ctx, items.CreateAnalysis{
+		Name:      name,
+		MediaType: answerMediaType,
+		Origin: items.Origin{
+			ContextID:    contextID,
+			SessionID:    id,
+			TurnSeq:      new(in.Seq),
+			Model:        model,
+			SystemPrompt: new(s.policy.Instructions),
+			Messages:     asked(turns),
+			Citations:    itemCitations(cite(text, session)),
+		},
+	}, []byte(text))
+}
+
+func (s *Service) createAnalysis(ctx context.Context, c items.CreateAnalysis, content []byte) (items.Item, error) {
+	item, err := s.scope.CreateAnalysis(ctx, c, content)
+	switch {
+	case errors.Is(err, items.ErrContextNotFound):
+		return items.Item{}, fmt.Errorf("%w: %s", ErrContextNotFound, c.Origin.ContextID)
+	case errors.Is(err, items.ErrValidation):
+		return items.Item{}, fmt.Errorf("%w: %w", ErrValidation, err)
+	}
+	return item, err
+}
+
+func asked(turns []storedTurn) []string {
+	from := 0
+	for i, t := range turns[:len(turns)-1] {
+		if !slices.ContainsFunc(t.Items, isCall) {
+			from = i + 1
+		}
+	}
+	out := []string{}
+	for _, t := range turns[from:] {
+		for _, item := range t.Items {
+			m, ok := item.(protocol.Message)
+			if !ok || m.Role != protocol.RoleUser {
+				continue
+			}
+			var text strings.Builder
+			for _, part := range m.Content {
+				if p, ok := part.(protocol.InputText); ok {
+					text.WriteString(p.Text)
+				}
+			}
+			out = append(out, text.String())
+		}
+	}
+	return out
+}
+
+func isCall(item protocol.Item) bool {
+	_, ok := item.(protocol.FunctionCall)
+	return ok
+}
+
+func itemCitations(citations []Citation) []items.Citation {
+	out := make([]items.Citation, len(citations))
+	for i, c := range citations {
+		occurrences := make([]items.Occurrence, len(c.Occurrences))
+		for j, o := range c.Occurrences {
+			occurrences[j] = items.Occurrence{
+				ItemID: o.ItemID,
+				Source: o.Source,
+				Chunk:  items.ChunkKey{SourceTextSHA256: o.Chunk.SourceTextSHA256, Chunker: o.Chunk.Chunker, Index: o.Chunk.Index},
+				Span:   items.Span{Start: o.Span.Start, End: o.Span.End},
+			}
+		}
+		out[i] = items.Citation{Handle: c.Handle, Occurrences: occurrences}
+	}
+	return out
+}
+
 func ids(contextID, id string) error {
 	if _, err := uuid.Parse(contextID); err != nil {
 		return fmt.Errorf("%w: context id must be a UUID", ErrValidation)
@@ -208,7 +342,7 @@ func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, h
 				return nil, err
 			}
 		}
-		touched, err := s.store.appendIn(ctx, tx, session, turn)
+		touched, err := s.store.appendIn(ctx, tx, session, turn, model)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +350,7 @@ func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, h
 		if err != nil {
 			return nil, err
 		}
-		citations := cite(turn, items)
+		citations := cite(answerText(turn.Output), items)
 		raiseCommitted(ctx, q, touched.ContextID, session, turn, model, citations, s.policy.EventTextCap)
 		return citations, nil
 	}), nil)

@@ -51,7 +51,8 @@
 //     Merge and Finalize: the base URL, empty for none, the model, the
 //     token, the timeout of one model call, the default system prompt,
 //     the most model calls per answer, the lease an answer holds on its
-//     session, and the read tool's and the turn event's text caps.
+//     session, and the read tool's, the extract tool's, and the turn
+//     event's text caps.
 //     [AgentEnv] records the environment-variable names its Finalize
 //     read.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes

@@ -52,7 +52,7 @@ func chunkRows(texts ...string) sqltest.Response {
 func tools(t *testing.T, s *chat.Service, prior ...protocol.Item) map[string]agent.Tool {
 	t.Helper()
 	out := map[string]agent.Tool{}
-	for _, tool := range s.Tools(contextID, prior) {
+	for _, tool := range s.Tools(contextID, sessionID, prior) {
 		out[tool.Name] = tool
 	}
 	return out
@@ -84,7 +84,7 @@ func called(name, output string) []protocol.Item {
 
 func TestTools_DeclareTheirSchemas(t *testing.T) {
 	s, _ := service(t)
-	got := s.Tools(contextID, nil)
+	got := s.Tools(contextID, sessionID, nil)
 	names := []string{}
 	for _, tool := range got {
 		names = append(names, tool.Name)
@@ -99,8 +99,8 @@ func TestTools_DeclareTheirSchemas(t *testing.T) {
 			t.Errorf("%s has no description or no Run", tool.Name)
 		}
 	}
-	if !slices.Equal(names, []string{"search", "list", "read"}) {
-		t.Errorf("tools = %v, want search, list, read", names)
+	if !slices.Equal(names, []string{"search", "list", "read", "extract"}) {
+		t.Errorf("tools = %v, want search, list, read, extract", names)
 	}
 }
 

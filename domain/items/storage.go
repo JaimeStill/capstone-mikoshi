@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"time"
 
@@ -104,6 +105,8 @@ func (s *store) settle(ctx context.Context, n newItem, err error) (Item, error) 
 			return s.byUpload(ctx, n.UploadID)
 		case constraintBlobKey:
 			return Item{}, errBlobRaced
+		case constraintReferenceContext:
+			return Item{}, fmt.Errorf("%w: %s", ErrContextNotFound, n.origin.ContextID)
 		}
 	}
 	return Item{}, err

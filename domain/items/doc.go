@@ -1,18 +1,32 @@
 // Package items is the items domain layer: Mikoshi's unit of work that
 // contexts hold, served under /api/items as a record create, a read by id,
-// a paged read of every item, and a delete by id, and created from a
-// completed upload by the Complete function the composition root hands
-// go-web-sdk's upload handler. It owns the references that place items in
-// explicit contexts, served under /api/contexts/{id}/items/{item}, and the
-// paged read of the items a context covers, under /api/contexts/{id}/items,
-// and resolves a context through the contexts service, which imports
-// nothing from it. An item is a named entry over a blob: content-keyed
-// bytes, kept in the object store at sha256/<hex> and shared by every item
-// with that digest. An item is a file, from a completed upload, or a
-// record, from a posted JSON body stored byte for byte as
-// application/json; its route and kind are docproc's route package's
-// output for its whole content, and its duration stays null until ingest
-// fills it.
+// a paged read of every item, and a delete by id, created from a completed
+// upload by the Complete function the composition root hands go-web-sdk's
+// upload handler, and created as an analysis by a caller of the service.
+// It owns the references that place items in explicit contexts, served
+// under /api/contexts/{id}/items/{item}, and the paged read of the items a
+// context covers, under /api/contexts/{id}/items, and resolves a context
+// through the contexts service, which imports nothing from it. An item is
+// a named entry over a blob: content-keyed bytes, kept in the object store
+// at sha256/<hex> and shared by every item with that digest. An item is a
+// file, from a completed upload, a record, from a posted JSON body stored
+// byte for byte as application/json, or an analysis, from content a caller
+// derived, a saved chat answer or an extraction, under the media type the
+// caller gives; its route and kind are docproc's route package's output
+// for its whole content, and its duration stays null until ingest fills
+// it.
+//
+// An analysis keeps its origin in a row of its own, created in the
+// transaction that creates the item and deleted with it by cascade: the
+// context and chat session it was made in, the model that served it, its
+// citations in the chat citations' shape, and, for a saved answer, the
+// turn's number, the person's messages, and the system prompt, or, for an
+// extraction, its instruction and schema. The context, session, and cited
+// items are plain values, so deleting any of them leaves the analysis
+// whole. The create places the analysis by reference in its context, in
+// the same transaction, when the context is explicit; under a query
+// context it places nothing. The read by id presents an analysis with its
+// origin; the paged reads leave the origin out.
 //
 // A blob row is written pending, then its object, then the row is marked
 // available, in the transaction that creates the item over it; content
@@ -41,8 +55,8 @@
 //
 // A file create is idempotent on its upload's id, which the item keeps
 // under a unique constraint, so a repeated or overlapping completion
-// returns the item the first created. A record create is idempotent on
-// nothing.
+// returns the item the first created. A record or an analysis create is
+// idempotent on nothing.
 //
 // A context covers the items referenced in every explicit context of its
 // subtree and the items each query context of the subtree selects from
@@ -62,24 +76,27 @@
 // one deleted after it takes the reference with it, by the cascade from
 // the context.
 //
-// Each command that changes an item or a reference emits one event
-// through the recorder the service is built with, in the transaction that
-// makes the change: a create emits [ItemCreated] about the item, a delete
-// [ItemDeleted] about the item, and a placing or a withdrawing
-// [ContextItemAdded] or [ContextItemRemoved] about the context. A command
-// that is refused, fails, or changes nothing emits none: a completion
-// that returns an existing item, a reference already in place or not in
-// place, and the references a delete removes with its item. The
-// reclaimers emit nothing.
+// Each command that changes an item or a reference emits one event through
+// the recorder the service is built with, in the transaction that makes
+// the change: a create emits [ItemCreated] about the item, with an
+// analysis's origin less its prompt text, messages, instruction, and
+// schema, an analysis create that places its analysis then
+// [ContextItemAdded] about the context, a delete [ItemDeleted] about the
+// item, and a placing or a withdrawing [ContextItemAdded] or
+// [ContextItemRemoved] about the context. A command that is refused,
+// fails, or changes nothing emits none: a completion that returns an
+// existing item, a reference already in place or not in place, and the
+// references a delete removes with its item. The reclaimers emit nothing.
 //
 // The package's API:
 //
 //   - [Service], built by [New] over a [Recorder]: the reads, the covered
 //     read, the covered set a search scopes to, the file create, the record
-//     create, the delete, and the reference's placing and withdrawing.
+//     create, the analysis create, the delete, and the reference's placing
+//     and withdrawing.
 //   - [Recorder]: the recorder the layer emits its events through.
-//   - [ItemCreated] and [ItemDeleted], with [ItemData] and
-//     [ItemDeletedData], each about the item's id, and
+//   - [ItemCreated] and [ItemDeleted], with [ItemData], its [OriginData],
+//     and [ItemDeletedData], each about the item's id, and
 //     [ContextItemAdded] and [ContextItemRemoved], with [ReferenceData],
 //     each about the context's id: the events the commands emit.
 //   - [PendingReclaimer], from [Service.PendingReclaimer]: the pending
@@ -91,10 +108,12 @@
 //   - [Routes] and [ReferenceRoutes]: the route groups the composition
 //     root mounts.
 //   - [Completion]: the upload handler's Complete function.
-//   - [Item] and [Type] with [TypeFile] and [TypeRecord]: the read shape
-//     and the item types.
-//   - [CreateFile] and [CreateRecord]: the create commands' inputs, each
-//     validating itself.
+//   - [Item] and [Type] with [TypeFile], [TypeRecord], and [TypeAnalysis]:
+//     the read shape and the item types.
+//   - [Origin], with [Citation], [Occurrence], [ChunkKey], and [Span]: an
+//     analysis's origin as the read by id presents it.
+//   - [CreateFile], [CreateRecord], and [CreateAnalysis]: the create
+//     commands' inputs, each validating itself.
 //   - [ErrValidation]: a refused input, a 400.
 //   - [ErrContextNotFound] and [ErrItemNotFound]: a reference's unknown
 //     context or item, a 404; [ErrQueryContext]: a reference to a query

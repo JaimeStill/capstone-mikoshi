@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -221,5 +222,58 @@ func TestRoutes_DeleteRefusals(t *testing.T) {
 				t.Errorf("status = %d (%s), want a %d problem", res.Code, res.Header().Get("Content-Type"), c.status)
 			}
 		})
+	}
+}
+
+func TestRoutes_GetAnAnalysisAnswersItWithItsOrigin(t *testing.T) {
+	h, _ := routes(t, analysisRow(answer), originRow(t))
+	res := serve(h, http.MethodGet, "/items/"+itemID)
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	var origin map[string]any
+	if err := json.Unmarshal(got["origin"], &origin); err != nil {
+		t.Fatalf("origin %s: %v", got["origin"], err)
+	}
+	want := map[string]any{
+		"context_id": contextID, "session_id": sessionID, "turn_seq": float64(3), "model": "model-a",
+		"system_prompt": "You answer from the context.", "messages": []any{"Which vendors?"},
+	}
+	for k, v := range want {
+		if !reflect.DeepEqual(origin[k], v) {
+			t.Errorf("origin[%q] = %v, want %v", k, origin[k], v)
+		}
+	}
+	for _, k := range []string{"instruction", "schema"} {
+		if _, ok := origin[k]; ok {
+			t.Errorf("origin[%q] present, want a saved answer's origin without it", k)
+		}
+	}
+	if cited, ok := origin["citations"].([]any); !ok || len(cited) != 1 {
+		t.Errorf("origin citations = %v, want the one citation", origin["citations"])
+	}
+}
+
+func TestRoutes_ListAnswersAnAnalysisWithoutItsOrigin(t *testing.T) {
+	h, _ := routes(t, sqltest.WithTotal(analysisRow(answer), 1))
+	res := serve(h, http.MethodGet, "/items?size=5")
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
+	}
+	var got struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 1 {
+		t.Fatalf("items = %v, want the one analysis", got.Items)
+	}
+	if _, ok := got.Items[0]["origin"]; ok {
+		t.Errorf("item = %v, want no origin in a paged read", got.Items[0])
 	}
 }

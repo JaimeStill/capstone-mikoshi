@@ -24,9 +24,9 @@ import (
 )
 
 // Service is the items domain service: the layer's public API, the reads,
-// the file create, the record create, and the placing and withdrawing of
-// an item's reference in a context, every operation delegated to the
-// store.
+// the file create, the record create, the analysis create, and the placing
+// and withdrawing of an item's reference in a context, every operation
+// delegated to the store.
 type Service struct {
 	store *store
 	tree  *contexts.Service
@@ -51,8 +51,8 @@ func FilterFields(db *data.Database) []query.Field {
 	return filterFields(db)
 }
 
-// Find returns the item with the given id, or sql.ErrNoRows. A malformed
-// id is ErrValidation.
+// Find returns the item with the given id, an analysis with its origin,
+// or sql.ErrNoRows. A malformed id is ErrValidation.
 func (s *Service) Find(ctx context.Context, id string) (Item, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return Item{}, fmt.Errorf("%w: id must be a UUID", ErrValidation)
@@ -220,14 +220,51 @@ func (s *Service) CreateRecord(ctx context.Context, c CreateRecord, content []by
 	if !json.Valid(content) {
 		return Item{}, fmt.Errorf("%w: the record is not valid JSON", ErrValidation)
 	}
-	sum := sha256.Sum256(content)
-	n := newItem{
-		Name:      c.Name,
-		MediaType: recordMediaType,
-		SHA256:    hex.EncodeToString(sum[:]),
-		Size:      int64(len(content)),
-		itemType:  TypeRecord,
+	return s.createContent(ctx, newItem{Name: c.Name, MediaType: recordMediaType, itemType: TypeRecord}, content)
+}
+
+// CreateAnalysis creates an analysis item from content, which the caller
+// derived and names with c's name and media type, and returns the item as
+// the read by id presents it, with its origin. The content is stored by
+// the protocol and at the key a record's is, and routed as a file's is;
+// the origin is stored with the item, in the transaction that creates it,
+// and deleted with it. When the origin's context is explicit, that
+// transaction also places the analysis in it by reference; under a query
+// context nothing is placed, and the analysis is reached through the
+// items read. An analysis is idempotent on nothing: two calls create two
+// analyses. The transaction that creates the item emits ItemCreated, with
+// the origin's context, session, turn, model, and citations, then
+// ContextItemAdded when it places the analysis. A malformed command is
+// ErrValidation, and an unknown context, or one deleted before the
+// placing, ErrContextNotFound.
+func (s *Service) CreateAnalysis(ctx context.Context, c CreateAnalysis, content []byte) (Item, error) {
+	if err := c.Validate(); err != nil {
+		return Item{}, err
 	}
+	home, err := s.tree.Find(ctx, c.Origin.ContextID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, fmt.Errorf("%w: %s", ErrContextNotFound, c.Origin.ContextID)
+	}
+	if err != nil {
+		return Item{}, err
+	}
+	origin := c.Origin
+	if origin.Citations == nil {
+		origin.Citations = []Citation{}
+	}
+	n := newItem{
+		Name: c.Name, MediaType: c.MediaType,
+		itemType: TypeAnalysis,
+		origin:   &origin,
+		place:    home.Kind != contexts.KindQuery,
+	}
+	return s.createContent(ctx, n, content)
+}
+
+func (s *Service) createContent(ctx context.Context, n newItem, content []byte) (Item, error) {
+	sum := sha256.Sum256(content)
+	n.SHA256 = hex.EncodeToString(sum[:])
+	n.Size = int64(len(content))
 	body := bytes.NewReader(content)
 	r, kind, err := sniff(body, n.Size, n.Name, n.MediaType)
 	if err != nil {

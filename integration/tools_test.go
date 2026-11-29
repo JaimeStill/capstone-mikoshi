@@ -19,7 +19,9 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
-var chatPolicy = chat.Options{ReadTextCap: 4096, EventTextCap: 4096, Reads: web.Limits{DefaultSize: 20, MaxSize: 100}}
+const toolSession = "0190a5d1-7a2b-7c3d-8e4f-0000000000a1"
+
+var chatPolicy = chat.Options{ReadTextCap: 4096, ExtractTextCap: 4096, EventTextCap: 4096, Reads: web.Limits{DefaultSize: 20, MaxSize: 100}}
 
 type toolsFixture struct {
 	searchFixture
@@ -40,7 +42,7 @@ func newToolsFixture(t *testing.T) toolsFixture {
 
 func (f toolsFixture) tools(contextID string, prior []protocol.Item) map[string]agent.Tool {
 	out := map[string]agent.Tool{}
-	for _, tool := range f.chat.Tools(contextID, prior) {
+	for _, tool := range f.chat.Tools(contextID, toolSession, prior) {
 		out[tool.Name] = tool
 	}
 	return out

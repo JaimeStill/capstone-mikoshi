@@ -19,7 +19,7 @@
 11. [x] go-ai-sse
 12. [x] hybrid-search
 13. [x] context-chat
-14. [ ] analyses
+14. [x] analyses
 15. [ ] bound-analyses
 16. [ ] context-history
 17. [ ] agent-prompt
@@ -38,114 +38,100 @@
 30. [ ] image
 31. [ ] foundation-notes
 
-## Task brief · context-chat
+## Task brief · analyses
 
 **Problem**
 
-Mikoshi can search a context, but there is no chat that reasons over a context. chat-client,
-analyses, and spike-go-harness each need an agent that sees only the selected context: a
-tool-calling loop on Torii's `agent` alias, with stored sessions, its answer streamed as SSE, and
-each model call committed as an event. go-ai has the model client, tools, and stream folding, but
-no loop. The agent frameworks (eino, langchaingo, Genkit, ADK-Go) each bring their own model client
-beside go-ai, and whether go-ai carries a loop is for the harness intake to decide later. So
-Mikoshi writes the loop under an `sdk/` boundary, shaped to graduate into go-ai.
+The chat's answers vanish with their session, and nothing a model derives can sit beside files
+and records. bound-analyses, standing-analyses, lineage, and chat-client each need an analysis
+item: a saved answer or a schema-shaped extraction, held as an item, placed in its context, and
+carrying its `origin`, a copy of what produced it, that outlives the session it came from.
 
 **Behaviors**
 
-1. **`sdk/` boundary.** The agent loop, its tool contract, and the session store interface live
-   under `sdk/`. They import go-ai and the standard library, and no Mikoshi package; the check
-   refuses such an import, and STANDARDS.md states the rule.
-2. **The loop.** Given a session's items, a system prompt, and tools, the loop:
-   - streams a model call through go-ai's `GenerateStream` and folds it with `Accumulator`;
-   - runs the model's tool calls, appends their outputs, and calls the model again until an
-     answer has no tool calls;
-   - refuses an unknown tool name or malformed arguments by sending an error as that call's
-     output, never by ending the answer;
-   - ends with an `error` once the configured most model calls per answer is reached.
-3. **`agent` configuration block**, each field env-overridable:
-   - `base_url`, `model` (`agent`), `token`, timeout, and the default system prompt;
-   - the most model calls per answer, the lease duration, and the read tool's and the turn
-     event's text caps.
-
-   The token is filled from `AI_GATEWAY_TOKEN` as embedding's is. Startup refuses, naming the
-   field: a malformed URL, a non-positive value, or a lease shorter than the timeout. With no
-   `base_url`, the message route answers 503 and the session routes still work.
-4. **Sessions.** A session belongs to one context and is deleted with it. It stores its turns in
-   order. Each model call appends one turn, holding its output items and its tool outputs, in the
-   transaction that writes its event (behavior 9). Any replica serves any session.
-5. **Session routes**: create under a context (201); page a context's sessions; read a session
-   with its turns; save and unsave a session. An unknown context or session is 404, and a
-   malformed ID is 400.
-6. **Expiry.** A new `sessions` reclaimer on the sweeper deletes sessions idle longer than its
-   `age`, 30 days by default, skipping saved sessions and sessions under a live lease. Its fields
-   take the sweep block's overrides.
-7. **Tools.** `search` calls `search.Service.Search` on the session's context; `list` pages the
-   context's covered items; `read` returns an item's metadata and its chunk texts in chunk order,
-   capped. Each tool refuses an item, context, or argument outside the session's context with an
-   error output, and none needs approval.
-8. **Message route.** A person's message to a session, with no live lease, takes the lease and
-   answers 200 with an event stream; while another request holds the lease, it is queued and
-   answers 202; an empty message is 400. The lease is renewed on each model call and released
-   when the answer ends, and a lease left by a dead replica expires. Before each model call, the
-   lease holder adds the queued messages, in order, after that step's tool outputs. When the
-   answer has ended with messages still queued, it starts the next turn on the same stream. A
-   message whose stream dropped waits for the session's next request, which takes it ahead of its
-   own.
-9. **Turn event.** Each committed model call emits one `mikoshi.chat.turn.committed` through the
-   outbox, subject the context ID, data: the session ID, `took_ms`, `usage`, the served model, the
-   tool calls by name, the citations, and the answer text, capped well under 1 MB. The root's
-   events note lists the type.
-10. **Stream events.** In order: `message_started` for each person's message the loop takes; text
-    deltas; `tool_call` and `tool_result`; `turn_committed`; and a final `done` or `error`.
-11. **Citations.** Each search hit and read result in a tool output carries a handle. A turn's
-    citations are the occurrences (item, source kind, chunk key, span) whose handles its answer
-    uses; a handle no tool in the session returned is dropped.
-12. **Cancellation and drain.** A client disconnecting cancels the model call. At shutdown, the
-    stream ends with an `error` naming the shutdown, and the handler returns within its context.
-    In both cases the unfinished call appends no turn and emits no event, and the lease is
-    released.
-13. **Live tier**, gated on an agent endpoint: a tool call through Torii's `agent` alias
-    completes, and gpt-oss accepts a user message placed after tool outputs. If gpt-oss refuses
-    it, the session escalates; delivering queued messages only after the answer ends is the
-    planned fallback.
-14. **Documentation.** The docs describe the chat, sessions, the stream's events, the tools'
-    scope, the `agent` block, and the ingress rules: no buffering of `text/event-stream`, and an
-    idle timeout above the 15 s keepalive. The capability map marks the chat built.
+1. **The type.** Migration 0018 widens `cc_item_type` to `analysis`, and its down narrows it. An
+   analysis is an item like any other: listed, read, placed, withdrawn, and deleted as files and
+   records are, its blob following the blob protocol as a record's does.
+2. **`analysis` table.** One row per analysis, keyed by the item id and deleted with the item,
+   holds `origin`, with its cited occurrences as a jsonb array in the chat citations' shape
+   (`{"handle", "occurrences"}`). Session, turn, and cited item ids are plain values with no
+   foreign key, so deleting a session, context, or cited item leaves the analysis whole.
+3. **Saving an answer.** A route under a session takes the turn's `seq` and an optional name,
+   and answers 201 with the item and a `Location` of `/api/items/{id}`. The content is the
+   turn's answer text byte for byte, citation marks such as `[h3]` kept as written, with media
+   type `text/markdown; charset=utf-8`; with no name given, the name is `answer-<seq>.md`. Its
+   `origin`: context id, session id, turn seq, the person's messages the answer answered, the
+   system prompt, the served model, and the turn's citations, each handle with its occurrences,
+   so a client resolves the marks from `origin` alone. An unknown context, session, or turn is
+   404; a malformed id or seq is 400; a turn with no answer text is refused with 400. Saving
+   changes neither the session's saved flag nor its expiry.
+4. **Placement.** A new analysis is placed by reference in its context in the item's
+   transaction, emitting `mikoshi.context.item.added`, when that context is explicit. Under a
+   query context nothing is placed, and the analysis is reachable through `/api/items`.
+5. **The extraction tool.** A fourth chat tool, `extract`, takes a name, an instruction, a JSON
+   Schema, and covered item ids. It reads each item's chunk texts in chunk order as `read`
+   returns them, capped in total by `agent.extract_text_cap` (env override
+   `MIKOSHI_AGENT_EXTRACT_TEXT_CAP`, refused at startup when non-positive), and calls the model
+   with go-ai's `JSONSchemaFormat{Strict: true}`. Output that decodes as a JSON object becomes
+   an analysis whose content is that JSON, `application/json`, saved while the tool runs with no
+   approval. The tool output is the new item's id and its JSON. Its `origin`: context id,
+   session id, no turn, the instruction, the schema, the served model, and one cited occurrence
+   per chunk given. An extraction stands if the answer is later cancelled.
+6. **Extraction refusals**, each an error output the model reads, saving nothing: an item the
+   context doesn't cover, an item with no chunks, a malformed schema or argument, and output
+   that isn't a JSON object.
+7. **Session-free service.** Extraction is a chat service method taking a context, items,
+   instruction, and schema, with no session; the tool calls it with its session. It has no
+   route.
+8. **Created event.** `mikoshi.item.created` for an analysis carries `type` `analysis` and an
+   `origin` member: context id, session id, turn seq (absent for an extraction), served model,
+   and the cited occurrences. Prompt text, messages, and schema stay in the database. The root's
+   events note says so, on this task's branch.
+9. **Reads.** `GET /api/items/{id}` for an analysis includes its `origin`; paged reads leave it
+   out and stay unchanged.
+10. **Live tier**, gated on the agent endpoint: an extraction through Torii's `agent` alias
+    (vLLM 0.34.0) returns schema-conforming JSON under strict structured output.
+11. **Documentation.** The items doc's "file or record" lines (The model, Events) name analyses,
+    and the doc gains the analysis, its `origin`, and placement; the chat doc gains the save
+    route and `extract` in its tool list, and the `agent` block gains `extract_text_cap`. The
+    capability map marks Analyses built.
 
 **Test seams**
-- The loop over go-ai's client against `aitest`, with tool calls scripted as `aitest.RawReply`
-  frames.
-- The chat domain service (sessions, tools, the message's run) and the session store.
-- The session and message routes in the integration tier, the turn event read from the stream.
-- Configuration's finalize for `agent` and the `sessions` reclaimer.
+- The items domain service and store for the analysis type, its row, placement, and events.
+- The chat domain service: saving a turn, the session-free extraction, and `extract` against
+  `aitest` with tool calls scripted as `aitest.RawReply` frames.
+- The save route and `GET /api/items/{id}` in the integration tier, the created event read from
+  the stream.
+- Configuration's finalize for `extract_text_cap`.
 - `mise run check`, `mise run integration` in capstone-mikoshi; capstone-data-intelligence's
   check.
 
 **Slices**
-1. **The `sdk/` loop**: the tool contract, the loop, the session store interface, and the check's
-   import rule with its STANDARDS.md line (1, 2).
-2. **Configuration and sessions**: the `agent` block, the session migration and PostgreSQL store,
-   the session routes, cascade with the context, the reclaimer (3–6).
-3. **Context tools**: search, list, read, and their refusals (7).
-4. **The chat stream**: the message route, the lease, the stream's events, citations,
-   cancellation and drain (8 without queueing, 10–12).
-5. **The turn event**: the event through the outbox, and the root's events note on its branch (9).
-6. **Queued messages and the live tier**: the queue, 202, pickup before each call, the next turn
-   on the same stream, the gated live test (8, 13).
-7. **Documentation** (14).
+1. **Upgrade capstone-mikoshi**: go-messaging v0.6.0 → v0.7.0, with nats/v0.7.0 and
+   postgres/v0.6.0 moved together, and jdx/mise-action v5.3.0 → v5.4.0. Done when
+   `mise run currency` exits 0 or reports only held items, with `mise run check` passing.
+2. **The analysis item**: migration 0018, the `analysis` table, creation with `origin`,
+   placement, the created event's `origin` member, and the single read's `origin` (1, 2, 4, 8,
+   9), and the events note on capstone-data-intelligence's branch.
+3. **Saving an answer**: the save route and its refusals (3).
+4. **Extraction**: `extract_text_cap`, the session-free method, the tool, its refusals (5–7).
+5. **The live tier** (10).
+6. **Documentation** (11).
 
 **Out of scope**
-- The analysis item type, provenance, saving an answer, the extraction tool (`analyses`).
-- Approval, proposals, bound sub-agents, and the tool permission policy (`bound-analyses`).
-- The event-history tool (`context-history`) and the stored prompt override (`agent-prompt`).
-- Deleting a session by request; any client view (chat-client).
-- HTTP/2, TLS, and an ingress; any change to go-ai, go-web-sdk, or Torii.
+- Approval before an extraction saves, proposals, and bound sub-agents (`bound-analyses`).
+- Rerunning an analysis from its `origin` (`standing-analyses`); lineage reads (`lineage`).
+- Extraction or saving by route outside a chat; any client view (chat-client, items-client).
+- Validating output against the schema in Mikoshi; a JSON Schema library.
+- Any change to go-ai, go-messaging, sqlate, or Torii.
 
 **Door**
 
-Two-way. The branches revert, and the migration has its down. The new event type enters the root's
-events note, which `event-relay` and `signal-flow` will read, so renaming it later means editing
-that note too.
+Two-way. The branches revert, and migration 0018 has its down, though the down fails while an
+analysis row exists, so a revert after use deletes analyses first. The `origin` member enters
+the root's events note, which `event-relay`, `signal-flow`, and `lineage` read, so renaming it
+later means editing that note too.
+
 
 ## Decisions
 
@@ -175,8 +161,6 @@ that note too.
   Rejected: a test server command in go-web-sdk, and tusd as the peer (v2.10.4 speaks interop
   versions 3–6 only).
 - browser-upload: `create` also repeats a creation answered 429 or 5xx, as go-web-sdk's `Client.Create` does (no behavior asked it; flagged at the session brief).
-- items: `analyses` adds the `analysis` item type by a migration that widens `item`'s
-  `cc_item_type` check.
 - items: `ingest` fills an item's `duration` from docproc's media metadata, and ingests a
   record's `application/json` blob as it does a file's; a record keeps no link to the files it
   annotates.
@@ -197,7 +181,6 @@ that note too.
   Rejected: `items-client` right after `items`; admin views as a backlog goal.
 - event-extensions: go-core names no extension and derives none; `ingest` sets `causationid` from the batch in Mikoshi's own code, as the `correlation` package sets `correlationid`. Rejected: correlation constants and a causing-event helper in go-core.
 - event-extensions: go-core's envelope stays standard-library-only. Rejected: CloudEvents sdk-go v2.16.2 (no correlation helper; would replace the envelope every consumer reads).
-- context-events: an item's creation is `mikoshi.item.created` whatever its type; `analyses` emits it for an analysis and adds no type.
 - context-events: `standing-analyses` resolves a deleted item's contexts itself, since `mikoshi.item.deleted` carries only `{"id"}` and the references it withdraws emit none.
 - sse-writer: a handler on `EventStream.Serve` must return once its context ends, or the drain outlasts `ShutdownTimeout` and `Service.Run` exits 1. Rejected: a run context the caller passes to `Serve`.
 - sse-writer: `Last-Event-ID` is left for the handler to read. `event-relay` and `sse-event-sequence` settle how the relay's cursor travels.
@@ -239,14 +222,28 @@ that note too.
   `services`. Rejected: h2c (no browser speaks it), TLS in Mikoshi.
 - context-chat: the default system prompt is the `agent` block's; `agent-prompt` adds the stored
   override.
-- context-chat: tool calls are scripted with `aitest.RawReply` frames; go-ai's `aitest` gains tool
-  calls at its next minor.
 - context-chat: only a person's request crosses a context boundary; the model may propose a bound
   analysis, which runs only on the person's approval (`bound-analyses`). Replaces the "consider a
   context-bound sub-agent" Decision.
 - context-chat: the tool permission policy (allow, deny, ask per tool and argument, with
   pre-authorized and denied target contexts) is proven in `sdk/` in `bound-analyses` and
   graduates into go-ai with the loop.
+- analyses: an analysis's `origin` is a copy (context, session, and turn ids as plain values, no
+  foreign key; messages or instruction and schema; system prompt; served model; cited
+  occurrences) in a one-row `analysis` table keyed by the item id. Rejected: a reference to the
+  session turn, a citations table, W3C PROV-JSON.
+- analyses: an extraction's content is the model's JSON object; conformance rests on strict
+  structured output, and Mikoshi checks only that it is a JSON object. Rejected:
+  santhosh-tekuri/jsonschema v6.0.3.
+- analyses: extraction is a chat service method that loads no session, which `standing-analyses`
+  reruns from `origin`; it has no route, and `extract` saves without approval (`bound-analyses` may
+  make it ask).
+- analyses: `Extract` requires a session id (`analysis.session_id` is NOT NULL) though it never
+  reads the session; `standing-analyses` settles whether a session-less rerun relaxes it.
+- analyses: each chat turn records its served model (`chat_turn.model`), which a saved answer's
+  origin names; a turn from before migration 0020 falls back to the model served now.
+- analyses: an extraction numbers its own handles (`h1`, `h2`, …) per chunk sent, apart from the
+  session's handles; its content carries no marks.
 
 ## Pending edits
 
@@ -288,6 +285,8 @@ that note too.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `space-switch` or `ingest`: at
   the default depth of 100 candidates, the planner reads a space below a few thousand rows by
   sequential scan and sort rather than its HNSW index; the index proof runs at depth 10.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `analyses`: the summary reads
+  "origin" in place of "provenance".
 - go-ai · next-minor list: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools`
   and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item`, so
   Mikoshi's chat keeps its own Open Responses-shaped codec (`domain/chat/entities.go`), and

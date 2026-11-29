@@ -3,9 +3,12 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,9 +16,11 @@ import (
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/format/completions"
 	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-web-sdk/webtest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
 )
 
@@ -30,6 +35,19 @@ func liveAgent(t *testing.T) (baseURL, model string) {
 		model = "agent"
 	}
 	return baseURL, model
+}
+
+func liveClient(t *testing.T, baseURL string) *ai.Client {
+	t.Helper()
+	var opts ai.Options
+	if token := os.Getenv("MIKOSHI_AGENT_TOKEN"); token != "" {
+		opts.Token = func(context.Context) (string, error) { return token, nil }
+	}
+	client, err := ai.New(baseURL, &http.Client{Timeout: 2 * time.Minute}, completions.New(completions.Options{}), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }
 
 func TestAgent_LiveEndpointCompletesAToolCall(t *testing.T) {
@@ -68,14 +86,7 @@ func TestAgent_LiveEndpointCompletesAToolCall(t *testing.T) {
 
 func TestAgent_LiveEndpointAcceptsAUserMessageAfterToolOutputs(t *testing.T) {
 	baseURL, model := liveAgent(t)
-	var opts ai.Options
-	if token := os.Getenv("MIKOSHI_AGENT_TOKEN"); token != "" {
-		opts.Token = func(context.Context) (string, error) { return token, nil }
-	}
-	client, err := ai.New(baseURL, &http.Client{Timeout: 2 * time.Minute}, completions.New(completions.Options{}), opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := liveClient(t, baseURL)
 	user := func(text string) protocol.Item {
 		return protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: text}}}
 	}
@@ -120,4 +131,89 @@ func TestAgent_LiveEndpointAcceptsAUserMessageAfterToolOutputs(t *testing.T) {
 	if !strings.Contains(strings.ToLower(text.String()), "meadow") {
 		t.Errorf("answer = %q, want it to follow the message after the tool output", text.String())
 	}
+}
+
+const bookSchema = `{"type":"object","properties":{"title":{"type":"string"},"year":{"type":"integer"}},"required":["title","year"],"additionalProperties":false}`
+
+func TestAgent_LiveEndpointExtractsSchemaConformingJSONIntoAnAnalysis(t *testing.T) {
+	baseURL, model := liveAgent(t)
+	served := servedModel(t, liveClient(t, baseURL), model)
+	f := newSearchFixture(t, nil)
+	book := f.item(t, "record", "text", "book")
+	f.source(t, "book", "output", "book text")
+	insertChunk(t, f.db.Pool, registerChunker(t, f.db.Pool), 0, "book text",
+		"The Lighthouse at Calder Point is a novel by Ines Varga. It was first published in 1962 and tells of a keeper's last winter on the coast.")
+	library := f.context(t, "library", book)
+	bucket := bucketName()
+	s := integration.Start(t, integration.Options{Database: f.db, Env: []string{
+		"MIKOSHI_AGENT_BASE_URL=" + baseURL,
+		"MIKOSHI_STORAGE_CONTAINER=" + bucket,
+	}})
+	client := s.Client()
+	session := createSession(t, client, library)
+
+	st := openStream(t, t.Context(), s, messagesOf(library, session.ID),
+		`Call the extract tool exactly once, with name "book.json", instruction "Extract the book's title and the year it was first published.", `+
+			`schema `+bookSchema+`, and item_ids ["`+book+`"]. Then tell me the title in one sentence.`)
+	events, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	var output string
+	for _, e := range events {
+		if e.Type == chat.EventToolResult {
+			if r := decodeData[chat.ToolResult](t, e); r.Name == "extract" {
+				output = r.Output
+			}
+		}
+	}
+	var out struct {
+		ItemID string `json:"item_id"`
+	}
+	if err := json.Unmarshal([]byte(output), &out); err != nil || out.ItemID == "" {
+		t.Fatalf("events = %v, extract output = %q (%v), want an extract call that saved an analysis", eventNames(events), output, err)
+	}
+
+	read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+out.ItemID), http.StatusOK)
+	if read.Type != items.TypeAnalysis || read.Name != "book.json" || read.MediaType != "application/json" {
+		t.Errorf("read = %+v, want the book.json analysis, application/json", read)
+	}
+	if o := read.Origin; o == nil || o.ContextID != library || o.SessionID != session.ID || o.Model != served || o.Instruction == nil {
+		t.Errorf("origin = %+v, want the library, the session, the instruction, and the served model %q", o, served)
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(objectOf(t, integration.Bucket(t, bucket), read.SHA256)))
+	dec.UseNumber()
+	var content map[string]any
+	if err := dec.Decode(&content); err != nil {
+		t.Fatalf("decode the analysis's content: %v", err)
+	}
+	title, isString := content["title"].(string)
+	year, isNumber := content["year"].(json.Number)
+	_, yearErr := strconv.ParseInt(string(year), 10, 64)
+	if len(content) != 2 || !isString || title == "" || !isNumber || yearErr != nil {
+		t.Errorf("content = %v, want exactly a string title and an integer year", content)
+	}
+}
+
+func servedModel(t *testing.T, client *ai.Client, model string) string {
+	t.Helper()
+	models, err := client.Models(t.Context())
+	if err != nil {
+		t.Fatalf("list the live endpoint's models: %v", err)
+	}
+	for _, m := range models {
+		if m.ID != model {
+			continue
+		}
+		var native struct {
+			Root string `json:"root"`
+		}
+		if err := json.Unmarshal(m.Native, &native); err != nil || native.Root == "" {
+			return model
+		}
+		return native.Root
+	}
+	t.Fatalf("the live endpoint does not list %s", model)
+	return ""
 }

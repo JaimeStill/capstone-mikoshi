@@ -8,8 +8,8 @@ var (
 	// the reason, it reaches the wire as a 400's detail.
 	ErrValidation = errors.New("invalid item request")
 
-	// ErrContextNotFound reports a reference whose context does not
-	// exist, a 404.
+	// ErrContextNotFound reports a reference or an analysis whose context
+	// does not exist, a 404.
 	ErrContextNotFound = errors.New("the context does not exist")
 
 	// ErrItemNotFound reports a reference whose item does not exist, a
