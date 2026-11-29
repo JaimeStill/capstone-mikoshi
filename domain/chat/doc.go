@@ -305,6 +305,6 @@
 //     each a 409.
 //   - [ErrExtractionOutput]: an extraction's output that is not a JSON
 //     object.
-//   - [ErrNoAgent]: a message, or an extraction, while no agent is
-//     configured; a message's is a 503.
+//   - [ErrNoAgent]: a message, decisions, or an extraction while no
+//     agent is configured; a message's and decisions' are a 503.
 package chat

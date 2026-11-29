@@ -44,8 +44,9 @@ var (
 	// a JSON object, so nothing is saved.
 	ErrExtractionOutput = errors.New("the extraction's output is not a JSON object")
 
-	// ErrNoAgent reports a message sent, or an extraction asked for,
-	// while no agent is configured; a message's is a 503.
+	// ErrNoAgent reports a message sent, decisions sent, or an extraction
+	// asked for while no agent is configured; a message's and decisions'
+	// are a 503.
 	ErrNoAgent = errors.New("no agent is configured")
 )
 
