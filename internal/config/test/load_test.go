@@ -175,7 +175,7 @@ func TestLoad_EnvOverridesSecretsStorageKey(t *testing.T) {
 }
 
 func TestLoad_RepositoryConfigOwnsTheStream(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join("..", "..", "config.json"))
+	body, err := os.ReadFile(filepath.Join("..", "..", "..", "config.json"))
 	if err != nil {
 		t.Fatalf("read the repository's config.json: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestLoad_EnvOverridesSecretsEmbeddingToken(t *testing.T) {
 }
 
 func TestLoad_RepositoryConfigSetsSearchAndEmbedding(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join("..", "..", "config.json"))
+	body, err := os.ReadFile(filepath.Join("..", "..", "..", "config.json"))
 	if err != nil {
 		t.Fatalf("read the repository's config.json: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestLoad_RepositoryConfigSetsSearchAndEmbedding(t *testing.T) {
 }
 
 func TestLoad_RepositoryConfigSetsAgentAndSessions(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join("..", "..", "config.json"))
+	body, err := os.ReadFile(filepath.Join("..", "..", "..", "config.json"))
 	if err != nil {
 		t.Fatalf("read the repository's config.json: %v", err)
 	}
