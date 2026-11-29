@@ -38,7 +38,7 @@ var historyTypes = []string{
 	ChatInteractionDecided.Type(),
 }
 
-const historyDescription = `Read what happened in this chat's context, newest first, from the service's event stream: each event's sequence, type, subject, time, and data. An event is returned when its subject is a context of this context's subtree or an item the context covers, as they stand now; history begins after the latest database reset. A turn's event leaves out its answer text. Narrow the read by event types and by a time range, since and until, inclusive, on each event's time. Pass the next cursor a page returns to read the events before it.`
+const historyDescription = `Read what happened in this chat's context, newest first, from the service's event stream: each event's sequence, type, subject, time, and data. An event is returned when its subject is a context of this context's subtree or an item the context covers, as they stand now; when it is a decision in a session of one of those contexts; or when it is the deletion of a context or item that entered this context's scope after the latest database reset, a context created or moved under it or an item added to it. History begins after the latest database reset. Two deletions are missed: one of something that entered scope before the oldest event the stream keeps, and one of an item only a query context's filter selected. A turn's event leaves out its answer text. Narrow the read by event types and by a time range, since and until, inclusive, on each event's time. Pass the next cursor a page returns to read the events before it.`
 
 var historyParameters = func() string {
 	enum, err := json.Marshal(historyTypes)
@@ -95,10 +95,6 @@ func (b *binding) history(ctx context.Context, args jsontext.Value) (string, err
 	if err != nil {
 		return "", fmt.Errorf("history: %w", err)
 	}
-	scope, err := b.scopeIDs(ctx)
-	if err != nil {
-		return "", fmt.Errorf("history: %w", err)
-	}
 	stream := b.service.history
 	var reset uint64
 	for e, err := range stream.Scan(ctx, messaging.ScanOptions{Types: []string{resetType}, HeadersOnly: true}) {
@@ -110,12 +106,16 @@ func (b *binding) history(ctx context.Context, args jsontext.Value) (string, err
 	if r.before != 0 && r.before <= reset {
 		return "", errors.New("history: the cursor is at or before the latest database reset, where history begins")
 	}
+	scope, err := b.historyScope(ctx, r, reset)
+	if err != nil {
+		return "", fmt.Errorf("history: %w", err)
+	}
 	var kept []uint64
 	for e, err := range stream.Scan(ctx, messaging.ScanOptions{Types: r.types, After: reset, Before: r.before, HeadersOnly: true}) {
 		if err != nil {
 			return "", fmt.Errorf("history: read the stream: %w", err)
 		}
-		if !r.holds(e.Event.Type, e.Event.Time) || !scope[e.Event.Subject] {
+		if !r.holds(e.Event.Type, e.Event.Time) || !scope.holds(e.Event.Type, e.Event.Subject) {
 			continue
 		}
 		kept = append(kept, e.Sequence)
@@ -186,6 +186,10 @@ func rfc3339(name, value string) (time.Time, error) {
 	return t, nil
 }
 
+func (r historyRange) wants(typ string) bool {
+	return len(r.types) == 0 || slices.Contains(r.types, typ)
+}
+
 func (r historyRange) holds(typ string, at time.Time) bool {
 	switch {
 	case !slices.Contains(historyTypes, typ):
@@ -198,23 +202,86 @@ func (r historyRange) holds(typ string, at time.Time) bool {
 	return true
 }
 
-func (b *binding) scopeIDs(ctx context.Context) (map[string]bool, error) {
+type historyScope struct {
+	current  map[string]bool
+	sessions map[string]bool
+	entered  map[string]bool
+}
+
+func (s historyScope) holds(typ, subject string) bool {
+	switch typ {
+	case ChatInteractionDecided.Type():
+		return s.sessions[subject]
+	case contexts.ContextDeleted.Type(), items.ItemDeleted.Type():
+		return s.entered[subject]
+	}
+	return s.current[subject]
+}
+
+func (b *binding) historyScope(ctx context.Context, r historyRange, reset uint64) (historyScope, error) {
 	nodes, err := b.service.tree.Subtree(ctx, b.contextID)
 	if err != nil {
-		return nil, err
+		return historyScope{}, err
 	}
 	covered, err := b.service.scope.Scope(ctx, b.contextID, nil)
 	if err != nil {
-		return nil, err
+		return historyScope{}, err
 	}
-	ids := make(map[string]bool, len(nodes)+len(covered))
-	for _, n := range nodes {
-		ids[n.ID] = true
+	scope := historyScope{current: map[string]bool{}, sessions: map[string]bool{}, entered: map[string]bool{}}
+	contextIDs := make([]string, len(nodes))
+	for i, n := range nodes {
+		contextIDs[i] = n.ID
+		scope.current[n.ID] = true
 	}
 	for _, it := range covered {
-		ids[it.ID] = true
+		scope.current[it.ID] = true
 	}
-	return ids, nil
+	if r.wants(ChatInteractionDecided.Type()) {
+		sessions, err := b.service.store.sessionsOf(ctx, contextIDs)
+		if err != nil {
+			return historyScope{}, err
+		}
+		for _, s := range sessions {
+			scope.sessions[s.ID] = true
+		}
+	}
+	if r.wants(contexts.ContextDeleted.Type()) || r.wants(items.ItemDeleted.Type()) {
+		if err := b.enteredScope(ctx, reset, contextIDs, scope.entered); err != nil {
+			return historyScope{}, err
+		}
+	}
+	return scope, nil
+}
+
+func (b *binding) enteredScope(ctx context.Context, reset uint64, contextIDs []string, entered map[string]bool) error {
+	for _, id := range contextIDs {
+		entered[id] = true
+	}
+	types := []string{contexts.ContextCreated.Type(), contexts.ContextMoved.Type(), items.ContextItemAdded.Type()}
+	for e, err := range b.service.history.Scan(ctx, messaging.ScanOptions{Types: types, After: reset}) {
+		if err != nil {
+			return fmt.Errorf("read the stream: %w", err)
+		}
+		switch e.Event.Type {
+		case items.ContextItemAdded.Type():
+			var ref items.ReferenceData
+			if err := json.Unmarshal(e.Event.Data, &ref); err != nil {
+				return fmt.Errorf("event %d: %w", e.Sequence, err)
+			}
+			if entered[ref.ContextID] {
+				entered[ref.ItemID] = true
+			}
+		default:
+			var c contexts.ContextData
+			if err := json.Unmarshal(e.Event.Data, &c); err != nil {
+				return fmt.Errorf("event %d: %w", e.Sequence, err)
+			}
+			if c.ParentID != nil && entered[*c.ParentID] {
+				entered[e.Event.Subject] = true
+			}
+		}
+	}
+	return nil
 }
 
 func eventData(typ string, data []byte) (jsontext.Value, error) {

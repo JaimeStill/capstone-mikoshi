@@ -12,10 +12,13 @@ import (
 	"testing"
 
 	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-messaging/memory"
 	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/sqlate/postgres/pgtest"
 	"github.com/standards-lab/sqlate/query"
 
+	dbadmin "github.com/JaimeStill/capstone-mikoshi/admin/database"
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
@@ -248,9 +251,10 @@ func TestTools_RefuseMalformedArgumentsAndAnUnknownContext(t *testing.T) {
 }
 
 type historyEvent struct {
-	Sequence uint64 `json:"sequence"`
-	Type     string `json:"type"`
-	Subject  string `json:"subject"`
+	Sequence uint64          `json:"sequence"`
+	Type     string          `json:"type"`
+	Subject  string          `json:"subject"`
+	Data     json.RawMessage `json:"data"`
 }
 
 type historyPage struct {
@@ -326,5 +330,131 @@ func TestTools_HistoryReturnsOnlyTheContextsEvents(t *testing.T) {
 	created := readHistory(t, tool, `{"types":["`+items.ItemCreated.Type()+`"]}`)
 	if len(created.Events) != 1 || created.Events[0].Subject != inside.ID {
 		t.Errorf("item creations = %+v, want the covered item's alone", created)
+	}
+}
+
+func historyOf(t *testing.T, db *pgtest.Database, contextID string) agent.Tool {
+	t.Helper()
+	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
+	events := integration.Recorder(t)
+	tree := contexts.New(d, items.FilterFields(d), events)
+	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
+	s := chat.New(d, tree, its, search.New(d, its, nil, slog.New(slog.DiscardHandler), searchPolicy), events, integration.Broker(t), chatPolicy)
+	for _, tool := range s.Tools(contextID, toolSession, nil) {
+		if tool.Name == "history" {
+			return tool
+		}
+	}
+	t.Fatal("no history tool")
+	return agent.Tool{}
+}
+
+func deniedSession(t *testing.T, s *integration.Service, contextID string) chat.Session {
+	t.Helper()
+	session := createSession(t, s.Client(), contextID)
+	events, err := openStream(t, t.Context(), s, messagesOf(contextID, session.ID), "list it").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	required(t, events)
+	decide(t, s, decisionsOf(contextID, session.ID), chat.Decision{CallID: "call-1", Decision: chat.DecisionDeny})
+	return session
+}
+
+func TestTools_HistoryReturnsTheScopesDecisionsAndDeletions(t *testing.T) {
+	db := integration.Database(t)
+	endpoint := agentEndpoint(t,
+		toolReply(t, modelCall{"call-1", "list", `{}`}),
+		textReply(t, "denied"),
+		toolReply(t, modelCall{"call-1", "list", `{}`}),
+		textReply(t, "denied"),
+	)
+	opts := agentOptions(db, endpoint)
+	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+bucketName())
+	s := integration.Start(t, opts)
+	c := s.Client()
+	stream := integration.Subscribe(t, chat.ChatInteractionDecided.Type(), contexts.ContextDeleted.Type(), items.ItemDeleted.Type())
+
+	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
+	elsewhere := createContext(t, c, explicit(contexts.Root, "elsewhere"))
+	for _, id := range []string{shelf.ID, elsewhere.ID} {
+		addRule(t, c, id, `{"tool":"list","effect":"ask"}`)
+	}
+	mine := deniedSession(t, s, shelf.ID)
+	theirs := deniedSession(t, s, elsewhere.ID)
+
+	child := createContext(t, c, explicit(shelf.ID, "child"))
+	stranger := createContext(t, c, explicit(elsewhere.ID, "stranger"))
+	inside := postRecord(t, c, "inside")
+	outside := postRecord(t, c, "outside")
+	c.Put(t, referencePath(shelf.ID, inside.ID), nil).Expect(t, http.StatusNoContent)
+	c.Put(t, referencePath(elsewhere.ID, outside.ID), nil).Expect(t, http.StatusNoContent)
+	for _, path := range []string{"/api/contexts/" + child.ID, "/api/contexts/" + stranger.ID, "/api/items/" + inside.ID, "/api/items/" + outside.ID} {
+		c.Delete(t, path).Expect(t, http.StatusNoContent)
+	}
+	stream.AwaitType(t, chat.ChatInteractionDecided.Type(), theirs.ID)
+	stream.AwaitType(t, items.ItemDeleted.Type(), outside.ID)
+
+	want := []historyEvent{
+		{Type: items.ItemDeleted.Type(), Subject: inside.ID},
+		{Type: contexts.ContextDeleted.Type(), Subject: child.ID},
+		{Type: chat.ChatInteractionDecided.Type(), Subject: mine.ID},
+	}
+	got := readHistory(t, historyOf(t, db, shelf.ID), `{"types":["`+chat.ChatInteractionDecided.Type()+`","`+contexts.ContextDeleted.Type()+`","`+items.ItemDeleted.Type()+`"]}`)
+	if len(got.Events) != len(want) {
+		t.Fatalf("history = %+v, want %v", got.Events, want)
+	}
+	for i, e := range got.Events {
+		if e.Type != want[i].Type || e.Subject != want[i].Subject {
+			t.Errorf("event %d = %s %s, want %s %s", i, e.Type, e.Subject, want[i].Type, want[i].Subject)
+		}
+	}
+}
+
+func placedInRoot(t *testing.T, p historyPage, itemID string) bool {
+	t.Helper()
+	for _, e := range p.Events {
+		var ref items.ReferenceData
+		if err := json.Unmarshal(e.Data, &ref); err != nil {
+			t.Fatalf("event %d's data %s: %v", e.Sequence, e.Data, err)
+		}
+		if ref.ItemID == itemID {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTools_HistoryBeginsAfterTheLatestReset(t *testing.T) {
+	db := integration.Database(t)
+	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	c := s.Client()
+	stream := integration.Subscribe(t, items.ContextItemAdded.Type(), dbadmin.StateReset.Type())
+	args := `{"types":["` + items.ContextItemAdded.Type() + `"],"size":100}`
+
+	before := postRecord(t, c, "before")
+	c.Put(t, referencePath(contexts.Root, before.ID), nil).Expect(t, http.StatusNoContent)
+	stream.AwaitType(t, items.ContextItemAdded.Type(), contexts.Root)
+	if p := readHistory(t, historyOf(t, db, contexts.Root), args); !placedInRoot(t, p, before.ID) {
+		t.Fatalf("history before the reset = %+v, want the placing of %s", p.Events, before.ID)
+	}
+
+	c.Post(t, "/admin/database/state", `{"state":"empty","confirm":true}`).Expect(t, http.StatusOK)
+	stream.AwaitType(t, dbadmin.StateReset.Type(), data.StateEmpty)
+	after := postRecord(t, c, "after")
+	c.Put(t, referencePath(contexts.Root, after.ID), nil).Expect(t, http.StatusNoContent)
+	processtest.WaitFor(t, "the placing after the reset", func() bool {
+		n := 0
+		for _, e := range stream.Received() {
+			if e.Type == items.ContextItemAdded.Type() && e.Subject == contexts.Root {
+				n++
+			}
+		}
+		return n == 2
+	})
+
+	p := readHistory(t, historyOf(t, db, contexts.Root), args)
+	if placedInRoot(t, p, before.ID) || !placedInRoot(t, p, after.ID) {
+		t.Errorf("history after the reset = %+v, want the placing of %s and not of %s", p.Events, after.ID, before.ID)
 	}
 }

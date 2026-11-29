@@ -311,13 +311,23 @@ the item's metadata with no chunks.
 `{"events", "next"}`: each event is `{"sequence", "type", "subject", "time", "data"}`, its stream
 sequence, its type, its CloudEvents subject, its time, and its data as the event carries it.
 
-- **Scope.** An event is returned when its subject is a context of the session's context's
-  subtree or an item the context covers, both read as they stand at the call. So a context's
-  events, a covered item's `mikoshi.item.created`, the references added to and removed from the
-  subtree's contexts, and the subtree's turn and rule events come back, and an event about a
-  context or item outside the scope does not. A `mikoshi.chat.interaction.decided`, whose
-  subject is a session, and the deletion of a context or item no longer in scope are not
-  returned.
+- **Scope.** An event is returned in one of three cases, each read as the scope stands at the
+  call:
+  - its subject is a context of the session's context's subtree or an item the context covers.
+    So a context's events, a covered item's `mikoshi.item.created`, the references added to and
+    removed from the subtree's contexts, and the subtree's turn and rule events come back, and an
+    event about a context or item outside the scope does not;
+  - it is a `mikoshi.chat.interaction.decided` in a session of one of the subtree's contexts, its
+    child sessions among them, read from `chat_session`. A decision whose session is gone, deleted
+    with its context or reclaimed, is left out;
+  - it is a `mikoshi.context.deleted` or `mikoshi.item.deleted` whose id entered the scope in the
+    stream after the latest reset: a context created or moved under a context in the scope, or an
+    item added to one. The tool learns these from one whole read of `mikoshi.context.created`,
+    `mikoshi.context.moved`, and `mikoshi.context.item.added` from the reset, in sequence order,
+    starting from the subtree's contexts and growing the set as it goes.
+
+  Two deletions are missed, and the tool's description says so: one whose entry into the scope
+  predates the retained stream, and one of an item only a query context's filter selected.
 - **The reset.** History begins after the latest `mikoshi.database.reset`: no event at or before
   it is returned, nor the reset itself.
 - **Order and pages.** Events come newest first. `size` defaults to the `reads` block's default
@@ -332,7 +342,8 @@ sequence, its type, its CloudEvents subject, its time, and its data as the event
 The tool refuses an unknown argument, a malformed value, an unknown type, `until` before `since`,
 and a cursor at or before the latest reset with an error output the model reads. A read the
 broker fails is the call's error output, and the answer goes on. Each call scans the stream from
-the reset, headers only, holding the sequences of one page, then fetches those events whole; it
+the reset, headers only, holding the sequences of one page, then fetches those events whole; when
+the deletion types are among those read, it also reads the scope-entering events whole first; it
 runs under the answer's context, so cancelling the answer ends the scan.
 
 ## Tool rules

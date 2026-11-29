@@ -69,6 +69,7 @@ type store struct {
 	cutRun      query.Statement
 	addResult   query.Statement
 	deliverRuns query.Statement
+	sessionIDs  query.Rows[sessionID]
 }
 
 type queuedRow struct {
@@ -83,6 +84,10 @@ func (m queuedRow) held() bool {
 
 func (m queuedRow) to(child string) bool {
 	return m.Child != nil && *m.Child == child
+}
+
+type sessionID struct {
+	ID string `json:"id"`
 }
 
 type subagentRow struct {
@@ -250,6 +255,7 @@ func newStore(db *data.Database) *store {
 		cutRun:      stmts.Statement("cut_child"),
 		addResult:   stmts.Statement("add_result"),
 		deliverRuns: stmts.Statement("deliver_results"),
+		sessionIDs:  stmts.Statement("context_sessions").Scan(query.Scanner[sessionID]()),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -407,6 +413,10 @@ func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn age
 
 func (s *store) reclaim(ctx context.Context, age time.Duration, budget int) (int64, error) {
 	return s.reclaimIdle.Exec(ctx, s.db, query.Args{"age": age, "budget": budget})
+}
+
+func (s *store) sessionsOf(ctx context.Context, contextIDs []string) ([]sessionID, error) {
+	return s.sessionIDs.All(ctx, s.db, query.Args{"context_ids": contextIDs})
 }
 
 func (s *store) chunksOf(ctx context.Context, sha256 string) ([]chunkRow, error) {

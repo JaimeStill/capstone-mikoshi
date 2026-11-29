@@ -2,6 +2,7 @@ package chat_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"iter"
@@ -22,6 +23,9 @@ import (
 const (
 	otherContext = "0190a5d1-7a2b-7c3d-8e4f-0000000000c9"
 	otherItem    = "0190a5d1-7a2b-7c3d-8e4f-0000000000e9"
+	otherSession = "0190a5d1-7a2b-7c3d-8e4f-0000000000a9"
+	childContext = "0190a5d1-7a2b-7c3d-8e4f-0000000000c2"
+	childSession = "0190a5d1-7a2b-7c3d-8e4f-0000000000a2"
 )
 
 type stream struct {
@@ -53,8 +57,16 @@ func historyTool(t *testing.T, h messaging.History, responses ...sqltest.Respons
 	return tools(t, s)["history"]
 }
 
-func inScope() []sqltest.Response {
-	return []sqltest.Response{subtree(), subtree(), itemRows(itemA)}
+func inScope(sessions ...string) []sqltest.Response {
+	return []sqltest.Response{subtree(), subtree(), itemRows(itemA), sessionIDs(sessions...)}
+}
+
+func sessionIDs(ids ...string) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"id"}}
+	for _, id := range ids {
+		r.Rows = append(r.Rows, []driver.Value{id})
+	}
+	return r
 }
 
 type returned struct {
@@ -157,6 +169,63 @@ func TestHistory_BeginsAfterTheLatestReset(t *testing.T) {
 		_, err := historyTool(t, s.broker, inScope()...).Run(t.Context(), []byte(`{"cursor":"`+strconv.FormatUint(cursor, 10)+`"}`))
 		if err == nil || !strings.Contains(err.Error(), "reset") {
 			t.Errorf("cursor %d: error = %v, want a refusal naming the reset", cursor, err)
+		}
+	}
+}
+
+func TestHistory_ReturnsTheDecisionsOfTheSubtreesSessions(t *testing.T) {
+	s := newStream(t)
+	mine := s.publish("mikoshi.chat.interaction.decided", sessionID, stamp, `{}`)
+	s.publish("mikoshi.chat.interaction.decided", otherSession, stamp, `{}`)
+	child := s.publish("mikoshi.chat.interaction.decided", childSession, stamp, `{}`)
+
+	nodes := sqltest.Response{Columns: []string{"id", "kind", "filter"}, Rows: [][]driver.Value{{contextID, "explicit", nil}, {childContext, "explicit", nil}}}
+	svc, rec := serviceOver(t, s.broker, policy, nodes, nodes, itemRows(), sessionIDs(sessionID, childSession))
+	p := historyPage(t, tools(t, svc)["history"], `{}`)
+	if got, want := sequences(p), []uint64{child, mine}; !slices.Equal(got, want) {
+		t.Errorf("sequences = %v, want %v, the decisions in the subtree's sessions alone", got, want)
+	}
+	read := callsTo(rec, "SELECT id FROM chat_session")
+	if len(read) != 1 || !slices.Equal(read[0].Args, []any{contextID, childContext}) {
+		t.Errorf("sessions read = %+v, want the subtree's contexts", read)
+	}
+}
+
+func TestHistory_ReturnsTheDeletionsOfWhatEnteredScope(t *testing.T) {
+	const (
+		early    = "0190a5d1-7a2b-7c3d-8e4f-0000000000c3"
+		mover    = "0190a5d1-7a2b-7c3d-8e4f-0000000000c4"
+		stranger = "0190a5d1-7a2b-7c3d-8e4f-0000000000c5"
+	)
+	s := newStream(t)
+	s.publish("mikoshi.context.created", early, stamp, `{"id":"`+early+`","parent_id":"`+contextID+`"}`)
+	s.publish("mikoshi.database.reset", "empty", stamp, `"empty"`)
+	s.publish("mikoshi.context.created", childContext, stamp, `{"id":"`+childContext+`","parent_id":"`+contextID+`"}`)
+	s.publish("mikoshi.context.created", stranger, stamp, `{"id":"`+stranger+`","parent_id":"`+otherContext+`"}`)
+	s.publish("mikoshi.context.created", mover, stamp, `{"id":"`+mover+`","parent_id":null}`)
+	s.publish("mikoshi.context.moved", mover, stamp, `{"id":"`+mover+`","parent_id":"`+childContext+`"}`)
+	s.publish("mikoshi.context.item.added", childContext, stamp, `{"context_id":"`+childContext+`","item_id":"`+itemB+`"}`)
+	s.publish("mikoshi.context.item.added", otherContext, stamp, `{"context_id":"`+otherContext+`","item_id":"`+otherItem+`"}`)
+	s.publish("mikoshi.context.deleted", early, stamp, `{"id":"`+early+`"}`)
+	s.publish("mikoshi.context.deleted", stranger, stamp, `{"id":"`+stranger+`"}`)
+	s.publish("mikoshi.item.deleted", otherItem, stamp, `{"id":"`+otherItem+`"}`)
+	item := s.publish("mikoshi.item.deleted", itemB, stamp, `{"id":"`+itemB+`"}`)
+	moved := s.publish("mikoshi.context.deleted", mover, stamp, `{"id":"`+mover+`"}`)
+	child := s.publish("mikoshi.context.deleted", childContext, stamp, `{"id":"`+childContext+`"}`)
+
+	for name, tc := range map[string]struct {
+		args      string
+		responses []sqltest.Response
+	}{
+		"every type":     {`{"size":3}`, inScope()},
+		"deletions only": {`{"types":["mikoshi.context.deleted","mikoshi.item.deleted"],"size":3}`, inScope()[:3]},
+	} {
+		p := historyPage(t, historyTool(t, s.broker, tc.responses...), tc.args)
+		if got, want := sequences(p), []uint64{child, moved, item}; !slices.Equal(got, want) {
+			t.Errorf("%s: sequences = %v, want %v, the deletions of what entered scope after the reset", name, got, want)
+		}
+		if p.Next != nil {
+			t.Errorf("%s: next = %q, want absent", name, *p.Next)
 		}
 	}
 }
