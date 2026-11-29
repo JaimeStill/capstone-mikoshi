@@ -243,7 +243,9 @@
 // id and its data the rule, [RuleData]. [Service.Policy] decides each call
 // of an answer by one walk of the session's context's path to the root:
 // a matching deny anywhere on the path wins, then the nearest context with
-// a matching rule decides, ask over allow, then the tool's default.
+// a matching rule decides, a rule on an argument and its values over a
+// whole-tool rule and ask over allow at equal specificity, then the tool's
+// default.
 //
 // The package's API:
 //

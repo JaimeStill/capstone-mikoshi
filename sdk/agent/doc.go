@@ -35,7 +35,8 @@
 //   - [PolicyFunc] is a function that is a Policy.
 //   - [Rule] sets the effect of a tool's calls, or of those whose argument has one of its values;
 //     [Rule.Matches] reports whether it applies to a call.
-//   - [Rules] is a rule set and a Policy: deny, then ask, then allow, then the tool's default.
+//   - [Rules] is a rule set and a Policy: deny, then the more specific rule (one on an argument
+//     and its values over a whole-tool rule), then ask, then allow, then the tool's default.
 //   - [Store] loads a session's items and appends a turn to it.
 //   - [ErrMaxCalls] is the error an answer ends with at its most model calls.
 //   - [ErrPending], [ErrNothingPending], and [ErrDecisions] are the errors of a run over a stopped
