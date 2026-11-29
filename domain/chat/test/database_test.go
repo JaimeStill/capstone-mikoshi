@@ -212,7 +212,7 @@ func TestService_FindReadsTheSessionItsTurnsAndItsQueueInOneTransaction(t *testi
 	if !reflect.DeepEqual(got.Children, []chat.Child{finishedChild, runningChild}) {
 		t.Errorf("children = %+v, want the session's children in start order", got.Children)
 	}
-	if read := rec.Calls()[5]; !strings.Contains(read.SQL, "ORDER BY started_at, id") || read.Args[0] != sessionID {
+	if read := rec.Calls()[5]; !strings.Contains(read.SQL, "ORDER BY id") || read.Args[0] != sessionID {
 		t.Errorf("children read = %+v, want the session's children in start order", read)
 	}
 	if !reflect.DeepEqual(got.Pending, []chat.Interaction{asked}) {
@@ -444,7 +444,7 @@ func TestService_SaveAnswerSavesTheTurnsTextWithItsOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []any{contextID, sessionID, 2, "model-a", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited), nil, nil, nil, nil}
+	want := []any{contextID, sessionID, 2, "model-a", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited), nil, nil, nil, nil, nil, nil}
 	if !slices.Equal(origin[0].Args[1:], want) {
 		t.Errorf("origin insert args = %v, want %v", origin[0].Args[1:], want)
 	}

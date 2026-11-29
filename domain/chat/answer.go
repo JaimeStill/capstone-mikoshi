@@ -26,8 +26,8 @@ import (
 // its text_delta events and each tool call's tool_call and, unless the
 // call asks for a person's decision, its tool_result, then its
 // turn_committed; and last one of done, interaction_required, or error.
-// A start_subagent call that starts a sub-agent sends subagent_started
-// before its tool_result; the sub-agent's own text_delta, tool_call,
+// A start_subagent call that starts a sub-agent, or a relay_to_subagent
+// call that resumes one, sends subagent_started before its tool_result; the sub-agent's own text_delta, tool_call,
 // tool_result, and turn_committed events, which carry its id as agent,
 // interleave with the main agent's while it runs, and subagent_finished
 // follows them once it ends, before the stream's last event.
@@ -129,8 +129,9 @@ type TurnCommitted struct {
 }
 
 // SubagentStarted is a subagent_started event's data, sent when a
-// start_subagent call starts its sub-agent: the sub-agent's id, its child
-// session's; the call's id; the target context's id; and the name of the
+// start_subagent call starts its sub-agent, or a relay_to_subagent call
+// resumes one: the sub-agent's id, its child session's; the id of the call
+// that started or resumed it; the target context's id; and the name of the
 // analysis it saves.
 type SubagentStarted struct {
 	Agent  string `json:"agent"`
@@ -140,8 +141,8 @@ type SubagentStarted struct {
 }
 
 // SubagentFinished is a subagent_finished event's data, sent when a
-// sub-agent ends: its id, its status, finished or failed, and, when it
-// finished, the id of the analysis item it saved.
+// sub-agent ends: its id, its status, finished, stopped, or failed, and,
+// when it finished, the id of the analysis item it saved.
 type SubagentFinished struct {
 	Agent  string      `json:"agent"`
 	Status ChildStatus `json:"status"`
@@ -341,7 +342,12 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // of each of its model calls after its first, announcing each with a
 // message_started carrying its id, and its turn's transaction deletes
 // them from the queue. A message sent to a running or paused sub-agent
-// does not keep the answer from settling. Run calls emit from one goroutine at a time.
+// does not keep the answer from settling. The main agent's
+// relay_to_subagent call queues its message for a running sub-agent, which
+// takes it as it takes a person's, or resumes a sub-agent that finished,
+// stopped, or failed as a background task as start_subagent starts one;
+// its stop_subagent call cancels a running sub-agent, which then ends
+// stopped. Run calls emit from one goroutine at a time.
 //
 // It returns the answer's error after error, joined with the lease's
 // release's error, if any; after done or interaction_required, nil, or

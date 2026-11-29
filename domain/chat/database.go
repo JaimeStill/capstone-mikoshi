@@ -16,6 +16,7 @@ import (
 	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/capstone-mikoshi/data"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
@@ -58,6 +59,8 @@ type store struct {
 	childRows   query.Rows[Child]
 	callTurn    query.Rows[callTurn]
 	subagent    query.Rows[subagentRow]
+	childRun    query.Rows[childRun]
+	resumeRun   query.Statement
 }
 
 type queuedRow struct {
@@ -76,6 +79,28 @@ func (m queuedRow) to(child string) bool {
 
 type subagentRow struct {
 	Status ChildStatus `json:"status"`
+}
+
+type childRun struct {
+	ID         string      `json:"-"`
+	Status     ChildStatus `json:"status"`
+	Target     string      `json:"target"`
+	Name       *string     `json:"name"`
+	ItemID     *string     `json:"item_id"`
+	DecisionID *string     `json:"decision_id"`
+	DecidedAt  *time.Time  `json:"decided_at"`
+	RequestID  *string     `json:"request_id"`
+}
+
+func (r childRun) approval() *items.Approval {
+	if r.DecisionID == nil || r.DecidedAt == nil {
+		return nil
+	}
+	a := &items.Approval{DecisionID: *r.DecisionID, DecidedAt: *r.DecidedAt}
+	if r.RequestID != nil {
+		a.RequestID = *r.RequestID
+	}
+	return a
 }
 
 type pendingCall struct {
@@ -189,6 +214,8 @@ func newStore(db *data.Database) *store {
 		childRows:   stmts.Statement("children").Scan(query.Scanner[Child]()),
 		callTurn:    stmts.Statement("call_turn").Scan(query.Scanner[callTurn]()),
 		subagent:    stmts.Statement("subagent").Scan(query.Scanner[subagentRow]()),
+		childRun:    stmts.Statement("child").Scan(query.Scanner[childRun]()),
+		resumeRun:   stmts.Statement("resume_child"),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -649,5 +676,31 @@ func (s *store) endChild(ctx context.Context, id string, status ChildStatus, ite
 		args["item_id"] = itemID
 	}
 	_, err := s.endRun.Exec(ctx, s.db, args)
+	return err
+}
+
+func (s *store) child(ctx context.Context, parent, id string) (childRun, error) {
+	run, err := s.childRun.One(ctx, s.db, query.Args{"id": id, "parent_session_id": parent})
+	run.ID = id
+	return run, err
+}
+
+func (s *store) resumeChild(ctx context.Context, parent, id string) (bool, error) {
+	n, err := s.resumeRun.Exec(ctx, s.db, query.Args{"id": id, "parent_session_id": parent})
+	return n == 1, err
+}
+
+func (s *store) relay(ctx context.Context, contextID, id, child, text string) error {
+	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
+		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID})
+		if err != nil {
+			return struct{}{}, err
+		}
+		if n == 0 {
+			return struct{}{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		}
+		_, _, err = s.queue.One(ctx, tx, query.Args{"id": uuid.NewV7().String(), "session_id": id, "text": text, "interrupt": false, "child_session_id": child})
+		return struct{}{}, err
+	}, nil)
 	return err
 }

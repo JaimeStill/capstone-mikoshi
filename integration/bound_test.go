@@ -915,3 +915,278 @@ func TestChat_TheQueuedMessageChildMigrationGoesDownAndUp(t *testing.T) {
 		t.Errorf("child_session_id columns after the up = %d, want 1", n)
 	}
 }
+
+func outputOf(t *testing.T, events []sse.Event, callID string) string {
+	t.Helper()
+	for _, e := range events {
+		if e.Type != chat.EventToolResult {
+			continue
+		}
+		if r := decodeData[chat.ToolResult](t, e); r.CallID == callID && r.Agent == "" {
+			return r.Output
+		}
+	}
+	t.Fatalf("events = %v, want %s's tool_result", eventNames(events), callID)
+	return ""
+}
+
+func subagentIDIn(t *testing.T, output string) string {
+	t.Helper()
+	var out struct {
+		SubagentID string `json:"subagent_id"`
+	}
+	if err := json.Unmarshal([]byte(output), &out); err != nil || out.SubagentID == "" {
+		t.Errorf("output %s names no sub-agent: %v", output, err)
+	}
+	return out.SubagentID
+}
+
+func relayArguments(id, text string) string {
+	return `{"subagent_id":"` + id + `","text":"` + text + `"}`
+}
+
+func TestChat_ARelayReachesARunningSubAgentAndResumesAFinishedOneWhoseNewAnalysisContinuesTheFirst(t *testing.T) {
+	db := integration.Database(t)
+	const (
+		relay = "Look at the lighthouse too."
+		tides = "Add the tides."
+	)
+	var (
+		mu      sync.Mutex
+		childID string
+	)
+	gate := new(aitest.Gate)
+	endpoint := gatedSubagentEndpoint(t, gate,
+		func(last string) aitest.Reply {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case strings.Contains(last, "summarize the harbor files"):
+				return toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})
+			case strings.Contains(last, "add the tides"):
+				return toolReply(t, modelCall{"call-3", "relay_to_subagent", relayArguments(childID, tides)})
+			case strings.Contains(last, `"queued":true`):
+				return textReply(t, "Waiting.")
+			case strings.Contains(last, `"status":"running"`) && childID == "":
+				childID = subagentIDIn(t, last)
+				return toolReply(t, modelCall{"call-2", "relay_to_subagent", relayArguments(childID, relay)})
+			}
+			return textReply(t, "Done.")
+		},
+		[]aitest.Reply{toolReply(t, modelCall{"sub-1", "nope", `{}`}), textReply(t, boundFindings), textReply(t, "The tides are high.")},
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	session := createSession(t, c, source.ID)
+	path := messagesOf(source.ID, session.ID)
+	published := integration.Subscribe(t, items.ItemCreated.Type())
+
+	st := openStream(t, t.Context(), s, path, "summarize the harbor files")
+	events := until(t, st, mainTurnCommitted(t, 2))
+	gate.Open()
+	rest, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	events = append(events, rest...)
+	if names := eventNames(events); names[len(names)-1] != chat.EventDone {
+		t.Fatalf("events = %v, want done last", names)
+	}
+	if got := outputOf(t, events, "call-2"); got != `{"subagent_id":"`+childID+`","status":"running","queued":true}` {
+		t.Errorf("relay output = %s, want the message queued for the running sub-agent", got)
+	}
+	took := slices.IndexFunc(events, func(e sse.Event) bool {
+		if e.Type != chat.EventMessageStarted {
+			return false
+		}
+		d := decodeData[chat.MessageStarted](t, e)
+		return d.Text == relay && d.Agent == childID
+	})
+	if took < 0 {
+		t.Errorf("events = %v, want the sub-agent's message_started for the relayed message", eventNames(events))
+	}
+	first := finishedOf(t, events)
+	if len(first) != 1 || first[0].Status != chat.ChildFinished || first[0].ItemID == "" {
+		t.Fatalf("subagent_finished = %+v, want the child finished with its analysis", first)
+	}
+	child := sentRequests(t, endpoint, false)
+	var text string
+	if len(child) != 2 || json.Unmarshal(child[1][len(child[1])-1].Content, &text) != nil || text != relay {
+		t.Fatalf("sub-agent's model calls = %d, want the second to end with the relayed message", len(child))
+	}
+	before := webtest.Decode[chat.Transcript](t, c.Get(t, sessionsOf(source.ID)+"/"+session.ID), http.StatusOK).Children
+
+	resumed, err := openStream(t, t.Context(), s, path, "add the tides").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if names := eventNames(resumed); names[len(names)-1] != chat.EventDone {
+		t.Fatalf("events = %v, want done last", names)
+	}
+	if got := startedOf(t, resumed); len(got) != 1 || got[0] != (chat.SubagentStarted{Agent: childID, CallID: "call-3", Target: target.ID, Name: "harbor.md"}) {
+		t.Errorf("subagent_started = %+v, want the child started again by the relay", got)
+	}
+	var out map[string]string
+	if err := json.Unmarshal([]byte(outputOf(t, resumed, "call-3")), &out); err != nil ||
+		!reflect.DeepEqual(out, map[string]string{"subagent_id": childID, "target": target.ID, "name": "harbor.md", "status": "running"}) {
+		t.Errorf("relay output = %v, want the shape of a start", out)
+	}
+	second := finishedOf(t, resumed)
+	if len(second) != 1 || second[0].Status != chat.ChildFinished || second[0].ItemID == "" || second[0].ItemID == first[0].ItemID {
+		t.Fatalf("subagent_finished = %+v, want the child finished with a new analysis", second)
+	}
+	child = sentRequests(t, endpoint, false)
+	last := child[len(child)-1]
+	if len(child) != 3 || len(last) < 6 || json.Unmarshal(last[len(last)-1].Content, &text) != nil || text != tides {
+		t.Errorf("resumed sub-agent's call = %+v, want its stored turns, then the relayed message", last)
+	}
+
+	after := webtest.Decode[chat.Transcript](t, c.Get(t, sessionsOf(source.ID)+"/"+session.ID), http.StatusOK).Children
+	if len(before) != 1 || len(after) != 1 {
+		t.Fatalf("children = %+v, then %+v, want the one child", before, after)
+	}
+	ch := after[0]
+	if ch.ID != childID || ch.CallID != "call-1" || ch.Status != chat.ChildFinished || ch.ItemID == nil || *ch.ItemID != second[0].ItemID ||
+		ch.EndedAt == nil || before[0].EndedAt == nil || ch.StartedAt.Before(*before[0].EndedAt) {
+		t.Errorf("child = %+v, after %+v, want its first call, finished, holding the new analysis, its latest run started after the first ended", ch, before[0])
+	}
+
+	firstItem := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+first[0].ItemID), http.StatusOK)
+	if o := firstItem.Origin; o == nil || o.SubagentSessionID != childID || o.Continues != "" {
+		t.Errorf("first origin = %+v, want the sub-agent and no analysis it continues", o)
+	}
+	item := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+second[0].ItemID), http.StatusOK)
+	o := item.Origin
+	if item.Name != "harbor.md" || o == nil || o.TargetContextID != target.ID || o.SessionID != session.ID || o.Instruction == nil || *o.Instruction != tides ||
+		o.SubagentSessionID != childID || o.Continues != first[0].ItemID || o.Approval != nil {
+		t.Errorf("read = %+v with origin %+v, want the relayed message as its instruction, the sub-agent, and the analysis it continues", item, o)
+	}
+	if got := countRows(t, db, `SELECT count(*) FROM context_item WHERE context_id = $1`, target.ID); got != 2 {
+		t.Errorf("references in the target = %d, want both analyses placed there", got)
+	}
+
+	e := published.AwaitType(t, items.ItemCreated.Type(), second[0].ItemID)
+	var data items.ItemData
+	if err := json.Unmarshal(e.Data, &data); err != nil {
+		t.Fatalf("item.created data %s: %v", e.Data, err)
+	}
+	if data.Origin == nil || data.Origin.SubagentSessionID != childID || data.Origin.Continues != first[0].ItemID {
+		t.Errorf("item.created = %s, want the sub-agent and the analysis it continues", e.Data)
+	}
+}
+
+func TestChat_StopCancelsARunningSubAgentWhichSavesNothingAndCannotBeStoppedAgain(t *testing.T) {
+	db := integration.Database(t)
+	var (
+		mu      sync.Mutex
+		childID string
+	)
+	gate := new(aitest.Gate)
+	endpoint := gatedSubagentEndpoint(t, gate,
+		func(last string) aitest.Reply {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case strings.Contains(last, "summarize the harbor files"):
+				return toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})
+			case strings.Contains(last, "stop it again"):
+				return toolReply(t, modelCall{"call-3", "stop_subagent", `{"subagent_id":"` + childID + `"}`})
+			case strings.Contains(last, `"status":"running"`) && childID == "":
+				childID = subagentIDIn(t, last)
+				return toolReply(t, modelCall{"call-2", "stop_subagent", `{"subagent_id":"` + childID + `"}`})
+			}
+			return textReply(t, "Done.")
+		},
+		[]aitest.Reply{textReply(t, boundFindings)},
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	session := createSession(t, c, source.ID)
+	path := messagesOf(source.ID, session.ID)
+
+	events, err := openStream(t, t.Context(), s, path, "summarize the harbor files").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if names := eventNames(events); names[len(names)-1] != chat.EventDone {
+		t.Fatalf("events = %v, want done last", names)
+	}
+	if got := outputOf(t, events, "call-2"); got != `{"subagent_id":"`+childID+`","status":"stopped"}` {
+		t.Errorf("stop output = %s, want the child stopped", got)
+	}
+	if got := finishedOf(t, events); len(got) != 1 || got[0] != (chat.SubagentFinished{Agent: childID, Status: chat.ChildStopped}) {
+		t.Errorf("subagent_finished = %+v, want the child stopped, with no item", got)
+	}
+	if got := deliveredResults(t, endpoint); len(got) != 1 || got[0].Status != "stopped" || got[0].ItemID != "" {
+		t.Errorf("results = %+v, want the child's stopped result", got)
+	}
+	children := webtest.Decode[chat.Transcript](t, c.Get(t, sessionsOf(source.ID)+"/"+session.ID), http.StatusOK).Children
+	if len(children) != 1 || children[0].Status != chat.ChildStopped || children[0].ItemID != nil || children[0].EndedAt == nil {
+		t.Errorf("children = %+v, want the child stopped, with no analysis", children)
+	}
+	if got := countRows(t, db, `SELECT count(*) FROM context_item WHERE context_id = $1`, target.ID); got != 0 {
+		t.Errorf("references in the target = %d, want none", got)
+	}
+
+	again, err := openStream(t, t.Context(), s, path, "stop it again").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if got := outputOf(t, again, "call-3"); !strings.Contains(got, childID) || !strings.Contains(got, "stopped, not running") {
+		t.Errorf("stop output = %s, want an error naming the child and its status", got)
+	}
+	if names := eventNames(again); names[len(names)-1] != chat.EventDone {
+		t.Errorf("events = %v, want done last", names)
+	}
+}
+
+func TestChat_TheAnalysisSubagentMigrationFillsStoredSubAgentsAndGoesDownAndUp(t *testing.T) {
+	db := integration.Database(t)
+	endpoint := subagentEndpoint(t,
+		[]mainTurn{{"summarize the harbor files", toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})}},
+		map[string][]aitest.Reply{harborTask: {textReply(t, boundFindings)}},
+	)
+	c := integration.Start(t, boundOptions(db, endpoint)).Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	session := createSession(t, c, source.ID)
+	c.Post(t, messagesOf(source.ID, session.ID), chat.SendMessage{Text: "summarize the harbor files"}).Expect(t, http.StatusOK)
+	childID, _ := childOf(t, db, session.ID)
+
+	ms := data.Migrations().Migrations
+	at := slices.IndexFunc(ms, func(m migrate.Migration) bool { return m.Name == "analysis_subagent" })
+	if at < 0 {
+		t.Fatal("the migrations hold no analysis_subagent")
+	}
+	steps := len(ms) - at
+	step := func(n int) {
+		t.Helper()
+		c.Post(t, "/admin/database/schema/steps", fmt.Sprintf(`{"set":"app","steps":%d}`, n)).Expect(t, http.StatusOK)
+	}
+	columns := `SELECT count(*) FROM information_schema.columns WHERE table_name = 'analysis' AND column_name IN ('subagent_session_id', 'continues')`
+	stored := `SELECT count(*) FROM analysis WHERE subagent_session_id = $1 AND continues IS NULL`
+	if n := countRows(t, db, stored, childID); n != 1 {
+		t.Fatalf("analyses naming the sub-agent = %d, want 1", n)
+	}
+	if _, err := db.Pool.ExecContext(t.Context(), `UPDATE analysis SET subagent_session_id = NULL, continues = $1 WHERE subagent_session_id = $2`, uuid.NewV7().String(), childID); err == nil {
+		t.Error("an analysis that continues another without naming its sub-agent was accepted")
+	}
+	step(-steps)
+	if n := countRows(t, db, columns); n != 0 {
+		t.Errorf("columns after the down = %d, want none", n)
+	}
+	step(steps)
+	if n := countRows(t, db, columns); n != 2 {
+		t.Fatalf("columns after the up = %d, want both", n)
+	}
+	if n := countRows(t, db, stored, childID); n != 1 {
+		t.Errorf("analyses naming the sub-agent after the up = %d, want the stored analysis filled from its child", n)
+	}
+}

@@ -1217,8 +1217,10 @@ func extraction() items.CreateAnalysis {
 }
 
 const (
-	targetID   = "0190a5d1-7a2b-7c3d-8e4f-0000000000c9"
-	decisionID = "0190a5d1-7a2b-7c3d-8e4f-0000000000b9"
+	targetID    = "0190a5d1-7a2b-7c3d-8e4f-0000000000c9"
+	decisionID  = "0190a5d1-7a2b-7c3d-8e4f-0000000000b9"
+	subagentID  = "0190a5d1-7a2b-7c3d-8e4f-0000000000a9"
+	continuedID = "0190a5d1-7a2b-7c3d-8e4f-000000000002"
 )
 
 var decidedAt = time.Date(2026, 11, 28, 9, 30, 0, 0, time.UTC)
@@ -1229,8 +1231,10 @@ func bound() items.CreateAnalysis {
 		Origin: items.Origin{
 			ContextID: contextID, SessionID: sessionID, TargetContextID: targetID, Model: "model-a",
 			SystemPrompt: new("You answer from the context."), Instruction: new("Summarize the vendors."),
-			Citations: citations(),
-			Approval:  &items.Approval{DecisionID: decisionID, DecidedAt: decidedAt, RequestID: "req-1"},
+			Citations:         citations(),
+			Approval:          &items.Approval{DecisionID: decisionID, DecidedAt: decidedAt, RequestID: "req-1"},
+			SubagentSessionID: subagentID,
+			Continues:         continuedID,
 		},
 	}
 }
@@ -1252,7 +1256,7 @@ func analysisRow(content []byte) sqltest.Response {
 var originColumns = []string{"context_id", "session_id", "turn_seq", "model", "system_prompt", "messages", "instruction", "output_schema", "citations"}
 
 var boundColumns = []string{"context_id", "session_id", "target_context_id", "turn_seq", "model", "system_prompt", "messages", "instruction",
-	"output_schema", "citations", "decision_id", "decided_at", "request_id"}
+	"output_schema", "citations", "decision_id", "decided_at", "request_id", "subagent_session_id", "continues"}
 
 func originRow(t *testing.T) sqltest.Response {
 	t.Helper()
@@ -1292,7 +1296,7 @@ func TestService_CreateAnalysisInAnExplicitContextStoresTheOriginAndPlacesIt(t *
 		t.Fatalf("origin inserts = %+v, want one", origin)
 	}
 	cited, _ := json.Marshal(citations())
-	want := []any{itemID, contextID, sessionID, 3, "model-a", "You answer from the context.", `["Which vendors?"]`, nil, nil, string(cited), nil, nil, nil, nil}
+	want := []any{itemID, contextID, sessionID, 3, "model-a", "You answer from the context.", `["Which vendors?"]`, nil, nil, string(cited), nil, nil, nil, nil, nil, nil}
 	if !slices.Equal(origin[0].Args, want) {
 		t.Errorf("origin insert args = %v, want %v", origin[0].Args, want)
 	}
@@ -1326,7 +1330,7 @@ func TestService_CreateAnalysisStoresAnExtractionsOrigin(t *testing.T) {
 	if len(origin) != 1 {
 		t.Fatalf("origin inserts = %+v, want one", origin)
 	}
-	want := []any{itemID, contextID, sessionID, nil, "model-a", nil, nil, "List the vendors.", `{"type":"object"}`, "[]", nil, nil, nil, nil}
+	want := []any{itemID, contextID, sessionID, nil, "model-a", nil, nil, "List the vendors.", `{"type":"object"}`, "[]", nil, nil, nil, nil, nil, nil}
 	if !slices.Equal(origin[0].Args, want) {
 		t.Errorf("origin insert args = %v, want %v", origin[0].Args, want)
 	}
@@ -1350,7 +1354,7 @@ func TestService_CreateAnalysisPlacesABoundAnalysisInItsTarget(t *testing.T) {
 	}
 	cited, _ := json.Marshal(citations())
 	want := []any{itemID, contextID, sessionID, nil, "model-a", "You answer from the context.", nil, "Summarize the vendors.", nil, string(cited),
-		targetID, decisionID, decidedAt, "req-1"}
+		targetID, decisionID, decidedAt, "req-1", subagentID, continuedID}
 	if !reflect.DeepEqual(origin[0].Args, want) {
 		t.Errorf("origin insert args = %v, want %v", origin[0].Args, want)
 	}
@@ -1412,14 +1416,21 @@ func TestService_CreateAnalysisRefusals(t *testing.T) {
 		"an extraction with an approval": extracting(func(c *items.CreateAnalysis) {
 			c.Origin.Approval = bound().Origin.Approval
 		}),
-		"a malformed target id":                 binding(func(c *items.CreateAnalysis) { c.Origin.TargetContextID = "x" }),
-		"a bound analysis with a turn":          binding(func(c *items.CreateAnalysis) { c.Origin.TurnSeq = new(1) }),
-		"a bound analysis with messages":        binding(func(c *items.CreateAnalysis) { c.Origin.Messages = []string{"x"} }),
-		"a bound analysis with a schema":        binding(func(c *items.CreateAnalysis) { c.Origin.Schema = json.RawMessage(`{}`) }),
-		"a bound analysis without instruction":  binding(func(c *items.CreateAnalysis) { c.Origin.Instruction = nil }),
-		"a bound analysis without its prompt":   binding(func(c *items.CreateAnalysis) { c.Origin.SystemPrompt = nil }),
-		"an approval with a malformed decision": binding(func(c *items.CreateAnalysis) { c.Origin.Approval.DecisionID = "x" }),
-		"an approval without its time":          binding(func(c *items.CreateAnalysis) { c.Origin.Approval.DecidedAt = time.Time{} }),
+		"a malformed target id":                      binding(func(c *items.CreateAnalysis) { c.Origin.TargetContextID = "x" }),
+		"a bound analysis with a turn":               binding(func(c *items.CreateAnalysis) { c.Origin.TurnSeq = new(1) }),
+		"a bound analysis with messages":             binding(func(c *items.CreateAnalysis) { c.Origin.Messages = []string{"x"} }),
+		"a bound analysis with a schema":             binding(func(c *items.CreateAnalysis) { c.Origin.Schema = json.RawMessage(`{}`) }),
+		"a bound analysis without instruction":       binding(func(c *items.CreateAnalysis) { c.Origin.Instruction = nil }),
+		"a bound analysis without its prompt":        binding(func(c *items.CreateAnalysis) { c.Origin.SystemPrompt = nil }),
+		"an approval with a malformed decision":      binding(func(c *items.CreateAnalysis) { c.Origin.Approval.DecisionID = "x" }),
+		"an approval without its time":               binding(func(c *items.CreateAnalysis) { c.Origin.Approval.DecidedAt = time.Time{} }),
+		"a malformed sub-agent":                      binding(func(c *items.CreateAnalysis) { c.Origin.SubagentSessionID = "x" }),
+		"a malformed continued analysis":             binding(func(c *items.CreateAnalysis) { c.Origin.Continues = "x" }),
+		"a continued analysis without its sub-agent": binding(func(c *items.CreateAnalysis) { c.Origin.SubagentSessionID = "" }),
+		"an extraction with a sub-agent":             extracting(func(c *items.CreateAnalysis) { c.Origin.SubagentSessionID = subagentID }),
+		"a saved answer that continues another": saved(func(c *items.CreateAnalysis) {
+			c.Origin.SubagentSessionID, c.Origin.Continues = subagentID, continuedID
+		}),
 	}
 	for name, c := range invalid {
 		t.Run(name, func(t *testing.T) {
@@ -1475,7 +1486,7 @@ func TestService_FindReadsABoundAnalysisWithItsTargetAndApproval(t *testing.T) {
 	f := service(t, analysisRow(answer), sqltest.Response{
 		Columns: boundColumns,
 		Rows: [][]driver.Value{{contextID, sessionID, targetID, nil, "model-a", "You answer from the context.", nil, "Summarize the vendors.", nil, cited,
-			decisionID, decidedAt, "req-1"}},
+			decisionID, decidedAt, "req-1", subagentID, continuedID}},
 	})
 	item, err := f.service.Find(t.Context(), itemID)
 	if err != nil {
@@ -1488,7 +1499,8 @@ func TestService_FindReadsABoundAnalysisWithItsTargetAndApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, member := range []string{`"target_context_id":"` + targetID + `"`, `"approval":{"decision_id":"` + decisionID + `","decided_at":"2026-11-28T09:30:00Z","request_id":"req-1"}`} {
+	for _, member := range []string{`"target_context_id":"` + targetID + `"`, `"approval":{"decision_id":"` + decisionID + `","decided_at":"2026-11-28T09:30:00Z","request_id":"req-1"}`,
+		`"subagent_session_id":"` + subagentID + `"`, `"continues":"` + continuedID + `"`} {
 		if !strings.Contains(string(raw), member) {
 			t.Errorf("origin = %s, want %s", raw, member)
 		}

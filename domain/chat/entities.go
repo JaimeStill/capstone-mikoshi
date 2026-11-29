@@ -66,8 +66,9 @@ const (
 // start_subagent's output and the stream's agent member carry; the id of
 // the call that started it and the seq of the parent's turn holding the
 // call; its target context; the name of the analysis it saves; its status;
-// the analysis item it saved, null until it finishes; and when it started
-// and ended, ended_at null while it runs or waits. The json tags are the
+// the analysis item it last saved, null until it first finishes; and when
+// its latest run started and ended, ended_at null while it runs or waits.
+// A resume by relay_to_subagent starts a new run. The json tags are the
 // scan contract.
 type Child struct {
 	ID        string      `json:"id"`

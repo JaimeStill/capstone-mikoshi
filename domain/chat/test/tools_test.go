@@ -99,8 +99,8 @@ func TestTools_DeclareTheirSchemas(t *testing.T) {
 			t.Errorf("%s has no description or no Run", tool.Name)
 		}
 	}
-	if !slices.Equal(names, []string{"search", "list", "read", "extract", "start_subagent"}) {
-		t.Errorf("tools = %v, want search, list, read, extract, start_subagent", names)
+	if want := []string{"search", "list", "read", "extract", "start_subagent", "relay_to_subagent", "stop_subagent"}; !slices.Equal(names, want) {
+		t.Errorf("tools = %v, want %v", names, want)
 	}
 }
 

@@ -52,22 +52,26 @@ type Item struct {
 // system prompt; an extraction keeps no turn, and keeps its instruction
 // and the JSON Schema its output follows; a bound analysis, a sub-agent's
 // answer over another context, keeps no turn or schema, and keeps the
-// target context it ran over, its instruction, the system prompt, and the
-// approval that let it run, absent when a stored rule allowed it. The
-// contexts, session, and cited items are plain values: deleting any of
-// them leaves the origin whole.
+// target context it ran over, its instruction, the system prompt, the
+// approval that let it run, absent when a stored rule allowed it, and its
+// sub-agent's child session; a resumed sub-agent's answer also keeps the
+// analysis it continues, the child's analysis before the resume, absent
+// when the child had saved none. The contexts, sessions, and cited items
+// are plain values: deleting any of them leaves the origin whole.
 type Origin struct {
-	ContextID       string          `json:"context_id"`
-	SessionID       string          `json:"session_id"`
-	TargetContextID string          `json:"target_context_id,omitempty"`
-	TurnSeq         *int            `json:"turn_seq,omitempty"`
-	Model           string          `json:"model"`
-	SystemPrompt    *string         `json:"system_prompt,omitempty"`
-	Messages        []string        `json:"messages,omitempty"`
-	Instruction     *string         `json:"instruction,omitempty"`
-	Schema          json.RawMessage `json:"schema,omitempty"`
-	Citations       []Citation      `json:"citations"`
-	Approval        *Approval       `json:"approval,omitempty"`
+	ContextID         string          `json:"context_id"`
+	SessionID         string          `json:"session_id"`
+	TargetContextID   string          `json:"target_context_id,omitempty"`
+	TurnSeq           *int            `json:"turn_seq,omitempty"`
+	Model             string          `json:"model"`
+	SystemPrompt      *string         `json:"system_prompt,omitempty"`
+	Messages          []string        `json:"messages,omitempty"`
+	Instruction       *string         `json:"instruction,omitempty"`
+	Schema            json.RawMessage `json:"schema,omitempty"`
+	Citations         []Citation      `json:"citations"`
+	Approval          *Approval       `json:"approval,omitempty"`
+	SubagentSessionID string          `json:"subagent_session_id,omitempty"`
+	Continues         string          `json:"continues,omitempty"`
 }
 
 // Approval is the facts of the person's approval that let a bound analysis
@@ -145,8 +149,10 @@ func (c CreateRecord) Validate() error {
 // or schema; an extraction's names no turn, message, or system prompt,
 // and names its instruction and schema; a bound analysis's names its
 // target, its instruction, and the system prompt, no turn, message, or
-// schema, and its approval when one let it run. Only a bound analysis
-// names a target or an approval. A bound analysis is placed in its
+// schema, its approval when one let it run, and its sub-agent's child
+// session and the analysis it continues when it has them. Only a bound
+// analysis names a target, an approval, a sub-agent, or an analysis it
+// continues. A bound analysis is placed in its
 // target, the others in their context.
 type CreateAnalysis struct {
 	Name      string
@@ -161,9 +167,11 @@ type CreateAnalysis struct {
 // instruction or schema; an extraction with messages or a system prompt,
 // without an instruction, or whose schema is not a JSON object; a bound
 // analysis whose target is not a UUID, with a turn, messages, or a schema,
-// without an instruction or a system prompt, or whose approval's decision
-// id is not a UUID or whose decision time is zero; and an approval on any
-// other origin.
+// without an instruction or a system prompt, whose approval's decision
+// id is not a UUID or whose decision time is zero, whose sub-agent or
+// continued analysis is not a UUID, or that continues an analysis without
+// naming its sub-agent; and an approval, a sub-agent, or a continued
+// analysis on any other origin.
 func (c CreateAnalysis) Validate() error {
 	var errs []error
 	if c.Name == "" {
@@ -187,6 +195,9 @@ func (c CreateAnalysis) Validate() error {
 	}
 	if o.Approval != nil {
 		errs = append(errs, fmt.Errorf("%w: only a bound analysis's origin names an approval", ErrValidation))
+	}
+	if o.SubagentSessionID != "" || o.Continues != "" {
+		errs = append(errs, fmt.Errorf("%w: only a bound analysis's origin names a sub-agent or an analysis it continues", ErrValidation))
 	}
 	if o.TurnSeq != nil {
 		if *o.TurnSeq < 1 {
@@ -230,6 +241,19 @@ func (o Origin) validateBound() []error {
 		}
 		if a.DecidedAt.IsZero() {
 			errs = append(errs, fmt.Errorf("%w: an approval names its decision time", ErrValidation))
+		}
+	}
+	if o.SubagentSessionID != "" {
+		if _, err := uuid.Parse(o.SubagentSessionID); err != nil {
+			errs = append(errs, fmt.Errorf("%w: subagent session id must be a UUID", ErrValidation))
+		}
+	}
+	if o.Continues != "" {
+		if _, err := uuid.Parse(o.Continues); err != nil {
+			errs = append(errs, fmt.Errorf("%w: the continued analysis's id must be a UUID", ErrValidation))
+		}
+		if o.SubagentSessionID == "" {
+			errs = append(errs, fmt.Errorf("%w: an analysis that continues another names its sub-agent", ErrValidation))
 		}
 	}
 	return errs

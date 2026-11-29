@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,31 @@ const subagentParameters = `{
   "additionalProperties": false
 }`
 
+const relayDescription = `Send a further message to a sub-agent you started, by its id. A running sub-agent reads it at its next step, and the call answers at once that the message is queued. A finished, stopped, or failed sub-agent resumes with its earlier work and the message as its next instruction, unless a rule now denies its target: the call answers at once as start_subagent does, with its id and status running, the sub-agent's new answer is saved as a new analysis under the same name in its target, and its result reaches you later as a message from the service. A resumed sub-agent counts toward the sub-agents that run at once.`
+
+const relayParameters = `{
+  "type": "object",
+  "properties": {
+    "subagent_id": {"type": "string", "description": "The sub-agent's id, as start_subagent answered it."},
+    "text": {"type": "string", "description": "The message for the sub-agent."}
+  },
+  "required": ["subagent_id", "text"],
+  "additionalProperties": false
+}`
+
+const stopDescription = `Stop a running sub-agent by its id: it saves nothing, and its status becomes stopped. The call answers at once, and the sub-agent's result, stopped, reaches you later as a message from the service. A sub-agent that is not running cannot be stopped.`
+
+const stopParameters = `{
+  "type": "object",
+  "properties": {
+    "subagent_id": {"type": "string", "description": "The sub-agent's id, as start_subagent answered it."}
+  },
+  "required": ["subagent_id"],
+  "additionalProperties": false
+}`
+
+var errStopped = errors.New("the sub-agent was stopped")
+
 type subagentArgs struct {
 	Target      string `json:"target"`
 	Instruction string `json:"instruction"`
@@ -46,6 +72,26 @@ type startOutput struct {
 	SubagentID string      `json:"subagent_id"`
 	Target     string      `json:"target"`
 	Name       string      `json:"name"`
+	Status     ChildStatus `json:"status"`
+}
+
+type relayArgs struct {
+	SubagentID string `json:"subagent_id"`
+	Text       string `json:"text"`
+}
+
+type stopArgs struct {
+	SubagentID string `json:"subagent_id"`
+}
+
+type relayOutput struct {
+	SubagentID string      `json:"subagent_id"`
+	Status     ChildStatus `json:"status"`
+	Queued     bool        `json:"queued"`
+}
+
+type stopOutput struct {
+	SubagentID string      `json:"subagent_id"`
 	Status     ChildStatus `json:"status"`
 }
 
@@ -111,6 +157,36 @@ func (b *binding) analyze(ctx context.Context, args jsontext.Value) (string, err
 	return b.answer.start(ctx, agent.CallID(ctx), a)
 }
 
+func (b *binding) relay(ctx context.Context, args jsontext.Value) (string, error) {
+	var a relayArgs
+	if err := decodeArgs(relayTool, args, &a); err != nil {
+		return "", err
+	}
+	switch {
+	case strings.TrimSpace(a.SubagentID) == "":
+		return "", errors.New("relay_to_subagent: subagent_id is required")
+	case strings.TrimSpace(a.Text) == "":
+		return "", errors.New("relay_to_subagent: text is required and must not be empty")
+	case b.answer == nil:
+		return "", errors.New("relay_to_subagent: runs only within a session's answer")
+	}
+	return b.answer.relay(ctx, agent.CallID(ctx), a)
+}
+
+func (b *binding) stop(ctx context.Context, args jsontext.Value) (string, error) {
+	var a stopArgs
+	if err := decodeArgs(stopTool, args, &a); err != nil {
+		return "", err
+	}
+	switch {
+	case strings.TrimSpace(a.SubagentID) == "":
+		return "", errors.New("stop_subagent: subagent_id is required")
+	case b.answer == nil:
+		return "", errors.New("stop_subagent: runs only within a session's answer")
+	}
+	return b.answer.halt(ctx, a.SubagentID)
+}
+
 func (s *Service) instructions() string {
 	prompt := strings.ReplaceAll(subagentPrompt, "{n}", strconv.Itoa(s.policy.MaxSubagents))
 	if s.policy.Instructions == "" {
@@ -126,13 +202,17 @@ type children struct {
 }
 
 type child struct {
-	id     string
-	callID string
-	target string
-	name   string
-	status ChildStatus
-	ended  bool
-	held   bool
+	id       string
+	callID   string
+	target   string
+	name     string
+	status   ChildStatus
+	ended    bool
+	held     bool
+	saving   bool
+	stopping bool
+	halt     context.Context
+	halted   context.CancelFunc
 }
 
 func (cs *children) running() []string {
@@ -151,6 +231,7 @@ func (cs *children) add(c *child) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	c.status, c.held = ChildRunning, true
+	c.halt, c.halted = context.WithCancel(context.Background())
 	cs.list = append(cs.list, c)
 }
 
@@ -158,6 +239,37 @@ func (cs *children) end(c *child, status ChildStatus) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	c.status, c.ended = status, true
+	c.halted()
+}
+
+func (cs *children) stop(id string) (status ChildStatus, found, stopped bool) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for _, c := range slices.Backward(cs.list) {
+		if c.id != id {
+			continue
+		}
+		if c.ended || c.saving {
+			return c.status, true, false
+		}
+		c.stopping = true
+		c.halted()
+		return c.status, true, true
+	}
+	return "", false, false
+}
+
+func (cs *children) save(c *child) bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	c.saving = !c.stopping
+	return c.saving
+}
+
+func (cs *children) stopped(c *child) bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return c.stopping
 }
 
 func (cs *children) release(callID string, _ []protocol.Item) {
@@ -187,36 +299,142 @@ func (a *Answer) start(ctx context.Context, callID string, in subagentArgs) (str
 		return "", fmt.Errorf("start_subagent: start the sub-agent: %w", err)
 	}
 	c := &child{id: session.ID, callID: callID, target: in.Target, name: in.Name}
+	return a.launch(ctx, subagentTool, c, runOf{instruction: in.Instruction, approval: approval})
+}
+
+type runOf struct {
+	instruction string
+	prior       []protocol.Item
+	approval    *items.Approval
+	continues   string
+}
+
+func (a *Answer) launch(ctx context.Context, tool string, c *child, r runOf) (string, error) {
 	a.children.add(c)
-	a.emit(Event{Name: EventSubagentStarted, Data: SubagentStarted{Agent: c.id, CallID: callID, Target: c.target, Name: c.name}})
-	err = agent.Start(ctx, func(ctx context.Context) []protocol.Item {
-		item, text, err := a.run(ctx, c, in, approval)
+	a.emit(Event{Name: EventSubagentStarted, Data: SubagentStarted{Agent: c.id, CallID: c.callID, Target: c.target, Name: c.name}})
+	err := agent.Start(ctx, func(ctx context.Context) []protocol.Item {
+		running, cancel := context.WithCancel(ctx)
+		unhook := context.AfterFunc(c.halt, cancel)
+		item, text, err := a.run(running, c, r)
+		unhook()
+		cancel()
 		return a.finish(ctx, c, item, text, err)
 	})
 	if err != nil {
 		a.finish(ctx, c, "", "", err)
-		a.children.release(callID, nil)
-		return "", fmt.Errorf("start_subagent: %w", err)
+		a.children.release(c.callID, nil)
+		return "", fmt.Errorf("%s: %w", tool, err)
 	}
 	return encode(startOutput{SubagentID: c.id, Target: c.target, Name: c.name, Status: ChildRunning})
 }
 
-func (a *Answer) run(ctx context.Context, c *child, in subagentArgs, approval *items.Approval) (string, string, error) {
+func (a *Answer) relay(ctx context.Context, callID string, in relayArgs) (string, error) {
+	run, err := a.subagent(ctx, relayTool, in.SubagentID)
+	if err != nil {
+		return "", err
+	}
+	if run.Status == ChildRunning || run.Status == ChildPaused {
+		if err := a.service.store.relay(ctx, a.contextID, a.session, run.ID, in.Text); err != nil {
+			return "", fmt.Errorf("relay_to_subagent: queue the message: %w", err)
+		}
+		return encode(relayOutput{SubagentID: run.ID, Status: run.Status, Queued: true})
+	}
+	return a.resumeSubagent(ctx, callID, run, in.Text)
+}
+
+func (a *Answer) subagent(ctx context.Context, tool, id string) (childRun, error) {
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return childRun{}, fmt.Errorf("%s: %q names no sub-agent of this session", tool, id)
+	}
+	run, err := a.service.store.child(ctx, a.session, parsed.String())
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return childRun{}, fmt.Errorf("%s: %q names no sub-agent of this session", tool, id)
+	case err != nil:
+		return childRun{}, fmt.Errorf("%s: read the sub-agent: %w", tool, err)
+	}
+	return run, nil
+}
+
+func (a *Answer) resumeSubagent(ctx context.Context, callID string, run childRun, text string) (string, error) {
 	s := a.service
-	var (
-		session []protocol.Item
-		taken   []queuedRow
-	)
+	if ids := a.children.running(); len(ids) >= a.children.max {
+		return "", fmt.Errorf("relay_to_subagent: at most %d sub-agents run at once, and %d run: %s; end your turn to wait for their results", a.children.max, len(ids), strings.Join(ids, ", "))
+	}
+	if run.Name == nil {
+		return "", fmt.Errorf("relay_to_subagent: sub-agent %s names no analysis to save its answer as, so it cannot resume", run.ID)
+	}
+	prior, err := s.store.items(ctx, run.ID)
+	if err != nil {
+		return "", fmt.Errorf("relay_to_subagent: read the sub-agent's turns: %w", err)
+	}
+	if open := agent.Unanswered(prior); len(open) > 0 {
+		return "", fmt.Errorf("relay_to_subagent: sub-agent %s stopped at its call of %s, which waits on a person's decision, so it cannot resume", run.ID, open[0].Name)
+	}
+	args, err := encode(subagentArgs{Target: run.Target, Instruction: text, Name: *run.Name})
+	if err != nil {
+		return "", err
+	}
+	effect, err := s.Policy(a.contextID).Decide(ctx, agent.Call{Tool: subagentTool, Key: subagentKey, Arguments: jsontext.Value(args), Default: agent.Ask})
+	if err != nil {
+		return "", fmt.Errorf("relay_to_subagent: %w", err)
+	}
+	if effect == agent.Deny {
+		return "", fmt.Errorf("relay_to_subagent: the policy denies start_subagent over sub-agent %s's target, %s, so it cannot resume", run.ID, run.Target)
+	}
+	resumed, err := s.store.resumeChild(ctx, a.session, run.ID)
+	if err != nil {
+		return "", fmt.Errorf("relay_to_subagent: resume the sub-agent: %w", err)
+	}
+	if !resumed {
+		return "", fmt.Errorf("relay_to_subagent: sub-agent %s already runs; relay to it again to queue the message", run.ID)
+	}
+	c := &child{id: run.ID, callID: callID, target: run.Target, name: *run.Name}
+	r := runOf{instruction: text, prior: prior, approval: run.approval()}
+	if run.ItemID != nil {
+		r.continues = *run.ItemID
+	}
+	return a.launch(ctx, relayTool, c, r)
+}
+
+func (a *Answer) halt(ctx context.Context, id string) (string, error) {
+	if parsed, err := uuid.Parse(id); err == nil {
+		id = parsed.String()
+	}
+	status, found, stopped := a.children.stop(id)
+	switch {
+	case stopped:
+		return encode(stopOutput{SubagentID: id, Status: ChildStopped})
+	case found && status == ChildRunning:
+		return "", fmt.Errorf("stop_subagent: sub-agent %s is saving its answer and can no longer be stopped", id)
+	case found:
+		return "", fmt.Errorf("stop_subagent: sub-agent %s is %s, not running", id, status)
+	}
+	run, err := a.subagent(ctx, stopTool, id)
+	if err != nil {
+		return "", err
+	}
+	if run.Status == ChildRunning {
+		return "", fmt.Errorf("stop_subagent: sub-agent %s does not run in this answer", id)
+	}
+	return "", fmt.Errorf("stop_subagent: sub-agent %s is %s, not running", id, run.Status)
+}
+
+func (a *Answer) run(ctx context.Context, c *child, r runOf) (string, string, error) {
+	s := a.service
+	var taken []queuedRow
+	session := slices.Clone(r.prior)
 	loop := agent.Loop{
 		Client:       s.policy.Agent,
 		Model:        s.policy.Model,
 		Instructions: s.policy.Instructions,
-		Tools:        s.bind(in.Target, c.id, nil, nil).reading(),
-		Policy:       s.Policy(in.Target),
+		Tools:        s.bind(c.target, c.id, r.prior, nil).reading(),
+		Policy:       s.Policy(c.target),
 		MaxCalls:     s.policy.MaxCalls,
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
 			if call == 1 {
-				return []protocol.Item{userText(in.Instruction)}, nil
+				return []protocol.Item{userText(r.instruction)}, nil
 			}
 			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease, func(m queuedRow) bool { return m.to(c.id) })
 			if err != nil {
@@ -257,7 +475,7 @@ func (a *Answer) run(ctx context.Context, c *child, in subagentArgs, approval *i
 			return nil
 		},
 	}
-	result, err := loop.Run(ctx, nil)
+	result, err := loop.Run(ctx, r.prior)
 	if err != nil {
 		return "", "", fmt.Errorf("the sub-agent failed: %w", err)
 	}
@@ -268,18 +486,23 @@ func (a *Answer) run(ctx context.Context, c *child, in subagentArgs, approval *i
 	if strings.TrimSpace(text) == "" {
 		return "", "", errors.New("the sub-agent answered with no text")
 	}
+	if !a.children.save(c) {
+		return "", "", errStopped
+	}
 	item, err := s.createAnalysis(ctx, items.CreateAnalysis{
-		Name:      in.Name,
+		Name:      c.name,
 		MediaType: answerMediaType,
 		Origin: items.Origin{
-			ContextID:       a.contextID,
-			SessionID:       a.session,
-			TargetContextID: in.Target,
-			Model:           s.served(ctx, result.Response.Model),
-			SystemPrompt:    new(s.policy.Instructions),
-			Instruction:     new(in.Instruction),
-			Citations:       itemCitations(cite(text, session)),
-			Approval:        approval,
+			ContextID:         a.contextID,
+			SessionID:         a.session,
+			TargetContextID:   c.target,
+			Model:             s.served(ctx, result.Response.Model),
+			SystemPrompt:      new(s.policy.Instructions),
+			Instruction:       new(r.instruction),
+			Citations:         itemCitations(cite(text, session)),
+			Approval:          r.approval,
+			SubagentSessionID: c.id,
+			Continues:         r.continues,
 		},
 	}, []byte(text))
 	if err != nil {
@@ -290,7 +513,10 @@ func (a *Answer) run(ctx context.Context, c *child, in subagentArgs, approval *i
 
 func (a *Answer) finish(ctx context.Context, c *child, itemID, text string, err error) []protocol.Item {
 	status := ChildFinished
-	if err != nil {
+	switch {
+	case err != nil && a.children.stopped(c):
+		status, err = ChildStopped, errStopped
+	case err != nil:
 		status = ChildFailed
 	}
 	if ended := a.service.store.endChild(ctx, c.id, status, itemID); ended != nil {

@@ -28,10 +28,12 @@
 // of the context's covered items; list, a page of those items; read, one
 // covered item's metadata and its chunk texts in chunk order, capped at
 // the policy's ReadTextCap bytes; extract, [Service.Extract] over covered
-// items; and start_subagent, an analysis over another context. Each
-// refuses an argument it does not take, a malformed or missing one, and
-// an item outside the context with an error the loop sends the model; the
-// first four default to allow, and start_subagent to ask. Each search hit
+// items; start_subagent, an analysis over another context; and
+// relay_to_subagent and stop_subagent, which message, resume, or stop a
+// sub-agent. Each refuses an argument it does not take, a malformed or
+// missing one, and an item outside the context with an error the loop
+// sends the model; start_subagent defaults to ask, and the others to
+// allow. Each search hit
 // and read chunk in their outputs carries a handle, h1, h2, and on,
 // numbered past the highest handle the session's items hold, so a handle
 // is unique within the session; [Handles] resolves the handles in a
@@ -121,7 +123,8 @@
 //     the tool runs.
 //   - subagent_started, {"agent": "...", "call_id": "...", "target":
 //     "...", "name": "..."}: a start_subagent call started its sub-agent,
-//     the agent its child session's id, before the call's tool_result.
+//     or a relay_to_subagent call resumed one, the agent its child
+//     session's id, before the call's tool_result.
 //   - tool_result, {"call_id": "...", "name": "...", "output": "..."}:
 //     the call's output, the tool's JSON or {"error": "..."}.
 //   - turn_committed, {"call": 1, "citations": [...]}: a model call's
@@ -130,8 +133,8 @@
 //     source kind, the chunk's key, and the span, as search's hits carry
 //     them.
 //   - subagent_finished, {"agent": "...", "status": "...", "item_id":
-//     "..."}: a sub-agent ended, finished or failed, item_id its analysis,
-//     present only when it finished.
+//     "..."}: a sub-agent ended, finished, stopped, or failed, item_id its
+//     analysis, present only when it finished.
 //   - done, {}: the answer ended with a model call that called no tools
 //     and no sub-agent runs.
 //   - interaction_required, {"interactions": [...]}: the answer stopped
@@ -252,21 +255,52 @@
 // by the tool's name, placed in the target when the target is explicit,
 // its origin the session's context, the target, the parent session, the
 // served model, the instruction, the system prompt, the citations
-// resolved over the child session's items, and the approval's decision
-// id, time, and request id, absent when a rule allowed the call, and the
-// child is finished. A sub-agent that fails, or stops at a call a policy
+// resolved over the child session's items, the approval's decision id,
+// time, and request id, absent when a rule allowed the call, and the
+// child session's id as subagent_session_id, and the child is finished,
+// its row holding the analysis. A sub-agent that fails, or stops at a call a policy
 // asks a person to decide, saves nothing, and the child is failed. When a
 // sub-agent ends, the main agent receives, ahead of its next model call, a
 // user message from the service holding one JSON object, the child's
 // subagent_id, target, name, status, and item_id and content, or error
-// for a failed child; results that arrive together come in one call. When
-// the main agent answers with no tool calls while sub-agents run, the
+// for a child that failed or was stopped; results that arrive together
+// come in one call. When the main agent answers with no tool calls while
+// sub-agents run, the
 // answer waits for their results, each wake counting toward the most model
 // calls, and ends only once none runs. A call whose target, resolved again
 // on resume, names another context than the one approved is refused with
 // an error output. The main agent's system prompt is the policy's
 // Instructions followed by a paragraph that tells it how sub-agents work
 // and how many run at once.
+//
+// The main agent alone holds relay_to_subagent and stop_subagent, which
+// take a sub-agent's id, {"subagent_id": "..."}, the relay with a text;
+// both answer at once, and an id that names no child of the session is an
+// error output naming it. A relay to a running sub-agent queues the text
+// on the session for it, as a message sent to it is queued, and answers
+// {"subagent_id": "...", "status": "running", "queued": true}; one to a
+// paused sub-agent queues it as held, its status paused. A relay to a
+// sub-agent that finished, stopped, or failed resumes it from its child
+// session's turns, the text its next message, with the most model calls
+// afresh: the resume counts toward MaxSubagents, a sub-agent whose turns
+// end at a call that waits on a person's decision does not resume, and the
+// rules on start_subagent's target are checked again over the target, the
+// relayed text, and the name, so a deny refuses it with an error output.
+// Anything short of a deny, an ask among it, lets it resume under the
+// original call's approval, the decision of the person's response that
+// approved the start, read from the parent's interaction holding the
+// call, or none when a rule allowed the start. The child runs again from
+// now, its end cleared, it is listed in its first start's place, and the
+// call answers as a start does, after subagent_started. Its answer is
+// saved as a new analysis, placed as the first was, its origin's
+// instruction the relayed text, its approval the original call's, and its
+// continues the analysis the child last saved, absent when it saved none;
+// the child's row then holds the new analysis. A run that saves nothing
+// keeps the analysis an earlier run saved. A stop cancels a running
+// sub-agent, which saves nothing and ends stopped, and answers
+// {"subagent_id": "...", "status": "stopped"}; stopping a sub-agent that
+// is not running, or that is already saving its answer, is an error
+// output.
 //
 // A context's tool rules decide the agent's tool calls in the sessions of
 // its subtree. A rule names a tool, an effect, allow, deny, or ask, and,
