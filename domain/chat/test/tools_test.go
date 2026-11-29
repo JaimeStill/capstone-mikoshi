@@ -14,7 +14,6 @@ import (
 	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
-	"github.com/JaimeStill/capstone-mikoshi/domain/chat/internal/chattest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
@@ -29,13 +28,13 @@ const (
 var itemColumns = []string{"id", "type", "name", "media_type", "sha256", "size", "route", "kind", "duration", "created_at"}
 
 func subtree() sqltest.Response {
-	return sqltest.Response{Columns: []string{"id", "kind", "filter"}, Rows: [][]driver.Value{{chattest.ContextID, "explicit", nil}}}
+	return sqltest.Response{Columns: []string{"id", "kind", "filter"}, Rows: [][]driver.Value{{contextID, "explicit", nil}}}
 }
 
 func itemRows(ids ...string) sqltest.Response {
 	r := sqltest.Response{Columns: itemColumns}
 	for _, id := range ids {
-		r.Rows = append(r.Rows, []driver.Value{id, "file", "n", "text/plain", shaA, int64(1), "text", nil, nil, chattest.Stamp})
+		r.Rows = append(r.Rows, []driver.Value{id, "file", "n", "text/plain", shaA, int64(1), "text", nil, nil, stamp})
 	}
 	return r
 }
@@ -53,7 +52,7 @@ func chunkRows(texts ...string) sqltest.Response {
 func tools(t *testing.T, s *chat.Service, prior ...protocol.Item) map[string]agent.Tool {
 	t.Helper()
 	out := map[string]agent.Tool{}
-	for _, tool := range s.Tools(chattest.ContextID, chattest.SessionID, prior) {
+	for _, tool := range s.Tools(contextID, sessionID, prior) {
 		out[tool.Name] = tool
 	}
 	return out
@@ -84,8 +83,8 @@ func called(name, output string) []protocol.Item {
 }
 
 func TestTools_DeclareTheirSchemas(t *testing.T) {
-	s, _ := chattest.Service(t)
-	got := s.Tools(chattest.ContextID, chattest.SessionID, nil)
+	s, _ := service(t)
+	got := s.Tools(contextID, sessionID, nil)
 	names := []string{}
 	for _, tool := range got {
 		names = append(names, tool.Name)
@@ -113,7 +112,7 @@ func TestTools_SearchReturnsHandledHitsInTheContext(t *testing.T) {
 			{"t2", "a harbor light", shaA, "vision", srcA, int64(1), int64(3), int64(30), int64(44)},
 		},
 	}
-	s, rec := chattest.Service(t, subtree(), itemRows(itemA), sqltest.Response{Columns: []string{"text_sha256"}, Rows: [][]driver.Value{{"t1"}, {"t2"}}}, occurrences)
+	s, rec := service(t, subtree(), itemRows(itemA), sqltest.Response{Columns: []string{"text_sha256"}, Rows: [][]driver.Value{{"t1"}, {"t2"}}}, occurrences)
 	out, err := run(t, tools(t, s)["search"], `{"query":"harbor","size":2,"facets":[{"field":"source","op":"in","value":["output","vision"]}]}`)
 	if err != nil {
 		t.Fatal(err)
@@ -130,14 +129,14 @@ func TestTools_SearchReturnsHandledHitsInTheContext(t *testing.T) {
 	if occ["item_id"] != itemA || occ["source"] != "vision" || occ["chunk"].(map[string]any)["index"] != 3.0 || occ["span"].(map[string]any)["end"] != 44.0 {
 		t.Errorf("occurrence = %v, want item A's vision chunk 3 at [30, 44)", occ)
 	}
-	lexical := chattest.CallsTo(rec, "SELECT c.text_sha256 FROM chunk")
+	lexical := callsTo(rec, "SELECT c.text_sha256 FROM chunk")
 	if len(lexical) != 1 || !reflect.DeepEqual(lexical[0].Args[1], []string{shaA}) {
 		t.Errorf("lexical ranking = %+v, want it scoped to the context's item", lexical)
 	}
 }
 
 func TestTools_SearchOfAnotherContextsItemsIsScopedAway(t *testing.T) {
-	s, rec := chattest.Service(t, subtree(), itemRows(), sqltest.Response{Columns: []string{"text_sha256"}})
+	s, rec := service(t, subtree(), itemRows(), sqltest.Response{Columns: []string{"text_sha256"}})
 	out, err := run(t, tools(t, s)["search"], `{"query":"harbor"}`)
 	if err != nil {
 		t.Fatal(err)
@@ -145,13 +144,13 @@ func TestTools_SearchOfAnotherContextsItemsIsScopedAway(t *testing.T) {
 	if hits := out["hits"].([]any); len(hits) != 0 {
 		t.Errorf("hits = %v, want none from an empty context", hits)
 	}
-	if lexical := chattest.CallsTo(rec, "SELECT c.text_sha256 FROM chunk"); len(lexical) != 1 || !reflect.DeepEqual(lexical[0].Args[1], []string{}) {
+	if lexical := callsTo(rec, "SELECT c.text_sha256 FROM chunk"); len(lexical) != 1 || !reflect.DeepEqual(lexical[0].Args[1], []string{}) {
 		t.Errorf("lexical ranking = %+v, want it scoped to no item", lexical)
 	}
 }
 
 func TestTools_ListPagesTheContextsItems(t *testing.T) {
-	s, rec := chattest.Service(t, subtree(), sqltest.WithTotal(itemRows(itemA, itemB), 3))
+	s, rec := service(t, subtree(), sqltest.WithTotal(itemRows(itemA, itemB), 3))
 	out, err := run(t, tools(t, s)["list"], `{}`)
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +162,7 @@ func TestTools_ListPagesTheContextsItems(t *testing.T) {
 	if fetch := fmt.Sprint(rec.Calls()[1].Args[3]); fetch != "3" {
 		t.Errorf("page read fetches %s rows, want the default size of 2 and one more", fetch)
 	}
-	s, rec = chattest.Service(t, subtree(), sqltest.WithTotal(itemRows(itemA), 3))
+	s, rec = service(t, subtree(), sqltest.WithTotal(itemRows(itemA), 3))
 	if _, err := run(t, tools(t, s)["list"], `{"size":1}`); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +172,7 @@ func TestTools_ListPagesTheContextsItems(t *testing.T) {
 }
 
 func TestTools_ReadReturnsTheItemsChunksInOrder(t *testing.T) {
-	s, rec := chattest.Service(t, subtree(), itemRows(itemB, itemA), chunkRows("first ", "second"))
+	s, rec := service(t, subtree(), itemRows(itemB, itemA), chunkRows("first ", "second"))
 	out, err := run(t, tools(t, s)["read"], `{"item_id":"`+itemA+`"}`)
 	if err != nil {
 		t.Fatal(err)
@@ -189,14 +188,14 @@ func TestTools_ReadReturnsTheItemsChunksInOrder(t *testing.T) {
 	if _, ok := out["truncated"]; ok {
 		t.Errorf("output = %v, want no truncation under the cap", out)
 	}
-	read := chattest.CallsTo(rec, "SELECT s.kind")
+	read := callsTo(rec, "SELECT s.kind")
 	if len(read) != 1 || read[0].Args[0] != shaA {
 		t.Errorf("chunk read = %+v, want it by the item's content", read)
 	}
 }
 
 func TestTools_ReadOfAnItemWithoutChunksReturnsItsMetadata(t *testing.T) {
-	s, _ := chattest.Service(t, subtree(), itemRows(itemA), chunkRows())
+	s, _ := service(t, subtree(), itemRows(itemA), chunkRows())
 	out, err := run(t, tools(t, s)["read"], `{"item_id":"`+itemA+`"}`)
 	if err != nil {
 		t.Fatal(err)
@@ -207,12 +206,12 @@ func TestTools_ReadOfAnItemWithoutChunksReturnsItsMetadata(t *testing.T) {
 }
 
 func TestTools_ReadRefusesAnItemOutsideTheContext(t *testing.T) {
-	s, rec := chattest.Service(t, subtree(), itemRows(itemA))
+	s, rec := service(t, subtree(), itemRows(itemA))
 	_, err := run(t, tools(t, s)["read"], `{"item_id":"`+itemB+`"}`)
 	if err == nil || !strings.Contains(err.Error(), "not in this chat's context") {
 		t.Errorf("read = %v, want a refusal naming the context", err)
 	}
-	if got := chattest.CallsTo(rec, "SELECT s.kind"); len(got) != 0 {
+	if got := callsTo(rec, "SELECT s.kind"); len(got) != 0 {
 		t.Errorf("chunk reads = %+v, want none for an item outside the context", got)
 	}
 }
@@ -230,9 +229,9 @@ func TestTools_ReadCapsTheText(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			opts := chattest.Policy
+			opts := policy
 			opts.ReadTextCap = c.cap
-			s, _ := chattest.ServiceWith(t, opts, subtree(), itemRows(itemA), chunkRows(c.texts...))
+			s, _ := serviceWith(t, opts, subtree(), itemRows(itemA), chunkRows(c.texts...))
 			out, err := run(t, tools(t, s)["read"], `{"item_id":"`+itemA+`"}`)
 			if err != nil {
 				t.Fatal(err)
@@ -257,7 +256,7 @@ func TestTools_RefuseMalformedAndMissingArguments(t *testing.T) {
 	}{
 		{"search", `{}`, "query is required"},
 		{"search", `{"query":"  "}`, "query is required"},
-		{"search", `{"query":"a","context":"` + chattest.ContextID + `"}`, "arguments must be"},
+		{"search", `{"query":"a","context":"` + contextID + `"}`, "arguments must be"},
 		{"search", `not json`, "arguments must be"},
 		{"search", `[1]`, "arguments must be"},
 		{"search", `{"query":"a","size":"2"}`, "arguments must be"},
@@ -277,19 +276,19 @@ func TestTools_RefuseMalformedAndMissingArguments(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.tool+" "+c.args, func(t *testing.T) {
-			s, rec := chattest.Service(t)
+			s, rec := service(t)
 			_, err := run(t, tools(t, s)[c.tool], c.args)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("Run = %v, want an error containing %q", err, c.want)
 			}
-			chattest.SameOps(t, rec)
+			sameOps(t, rec)
 		})
 	}
 }
 
 func TestTools_ASearchFacetTheSearchDoesNotTakeIsRefused(t *testing.T) {
-	s, _ := chattest.Service(t)
-	_, err := run(t, tools(t, s)["search"], `{"query":"a","facets":[{"field":"context","op":"eq","value":"`+chattest.ContextID+`"}]}`)
+	s, _ := service(t)
+	_, err := run(t, tools(t, s)["search"], `{"query":"a","facets":[{"field":"context","op":"eq","value":"`+contextID+`"}]}`)
 	if err == nil || !strings.Contains(err.Error(), `field "context" is not one of`) {
 		t.Errorf("Run = %v, want the search's refusal of the field", err)
 	}
@@ -297,7 +296,7 @@ func TestTools_ASearchFacetTheSearchDoesNotTakeIsRefused(t *testing.T) {
 
 func TestTools_HandlesAreUniqueAcrossCallsAndPastTheSessions(t *testing.T) {
 	prior := called("read", `{"item":{"id":"`+itemB+`"},"chunks":[{"handle":"h7","source":"output","chunk":{"source_text_sha256":"`+srcA+`","chunker":1,"index":0},"span":{"start":0,"end":3},"text":"abc"}]}`)
-	s, _ := chattest.Service(t, subtree(), itemRows(itemA), chunkRows("one", "two"), subtree(), itemRows(itemA), chunkRows("three"))
+	s, _ := service(t, subtree(), itemRows(itemA), chunkRows("one", "two"), subtree(), itemRows(itemA), chunkRows("three"))
 	ts := tools(t, s, prior...)
 	first, err := ts["read"].Run(t.Context(), []byte(`{"item_id":"`+itemA+`"}`))
 	if err != nil {

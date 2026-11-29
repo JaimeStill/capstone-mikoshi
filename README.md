@@ -67,9 +67,8 @@ through its API. A release is cut only from a main whose [integration](#integrat
 Tests are black-box: golangci-lint's `testpackage` keeps every test in its package's `_test`
 package. A package's unit tests live in `<pkg>/test/`, and `internal/app`'s fixtures in the internal
 [`apptest`](internal/app/apptest/doc.go) package. The one white-box file allowed, `export_test.go`,
-exports only a clock or probe hook the API cannot reach; no package has one. The internal
-[`chattest`](domain/chat/internal/chattest/doc.go) package holds the helpers of the chat tests in
-`domain/chat/test/`. `cmd/server` has no unit tests; the integration tier runs it
+exports only a clock or probe hook the API cannot reach; no package has one. `cmd/server` has no
+unit tests; the integration tier runs it
 (`architecture/standards/go-elemental/principles/tests-and-docs.md`).
 
 `internal/app`'s graph tests check the composition itself. Each `Nodes` field names its node

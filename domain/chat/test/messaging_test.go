@@ -12,7 +12,6 @@ import (
 	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
-	"github.com/JaimeStill/capstone-mikoshi/domain/chat/internal/chattest"
 	"github.com/JaimeStill/capstone-mikoshi/internal/outboxtest"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
@@ -37,12 +36,12 @@ func answered(text string) agent.Turn {
 }
 
 func TestAppend_EmitsTheTurnsEventInItsTransaction(t *testing.T) {
-	s, rec := chattest.Service(t, chattest.SessionRows(chattest.SessionID), chattest.Affected(1), chattest.TurnRows(priorSearch(t)), chattest.EventWritten())
-	ctx := web.WithRequestID(context.Background(), chattest.RequestID)
-	if err := s.Append(ctx, chattest.SessionID, answered("north [h1], not [h7]")); err != nil {
+	s, rec := service(t, sessionRows(sessionID), affected(1), turnRows(priorSearch(t)), eventWritten())
+	ctx := web.WithRequestID(context.Background(), requestID)
+	if err := s.Append(ctx, sessionID, answered("north [h1], not [h7]")); err != nil {
 		t.Fatal(err)
 	}
-	chattest.SameOps(t, rec, begin, q, x, q, x, commit)
+	sameOps(t, rec, begin, q, x, q, x, commit)
 	if write := rec.Calls()[4]; !outboxtest.IsWrite(write) {
 		t.Fatalf("call 4 = %s, want the outbox's insert, ahead of the turn's commit", write.SQL)
 	}
@@ -50,8 +49,8 @@ func TestAppend_EmitsTheTurnsEventInItsTransaction(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("events committed = %d, want 1", len(events))
 	}
-	outboxtest.Want(t, events[0], "mikoshi.chat.turn.committed", chattest.ContextID, chattest.RequestID, map[string]any{
-		"session_id": chattest.SessionID,
+	outboxtest.Want(t, events[0], "mikoshi.chat.turn.committed", contextID, requestID, map[string]any{
+		"session_id": sessionID,
 		"took_ms":    1500,
 		"usage": map[string]any{
 			"input_tokens": 10, "output_tokens": 5, "total_tokens": 15, "cached_tokens": 4, "reasoning_tokens": 2,
@@ -79,10 +78,10 @@ func TestAppend_CapsTheEventsTextAtACharacterBoundary(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			opts := chattest.Policy
+			opts := policy
 			opts.EventTextCap = 8
-			s, rec := chattest.ServiceWith(t, opts, chattest.SessionRows(chattest.SessionID), chattest.Affected(1), chattest.TurnRows(), chattest.EventWritten())
-			if err := s.Append(t.Context(), chattest.SessionID, answered(c.text)); err != nil {
+			s, rec := serviceWith(t, opts, sessionRows(sessionID), affected(1), turnRows(), eventWritten())
+			if err := s.Append(t.Context(), sessionID, answered(c.text)); err != nil {
 				t.Fatal(err)
 			}
 			events := outboxtest.Committed(t, rec)
@@ -102,11 +101,11 @@ func TestAppend_CapsTheEventsTextAtACharacterBoundary(t *testing.T) {
 
 func TestAppend_AFailedAppendEmitsNothing(t *testing.T) {
 	failed := sqltest.Response{Err: errors.New("disk full")}
-	s, rec := chattest.Service(t, chattest.SessionRows(chattest.SessionID), failed)
-	if err := s.Append(t.Context(), chattest.SessionID, answered("lost")); err == nil {
+	s, rec := service(t, sessionRows(sessionID), failed)
+	if err := s.Append(t.Context(), sessionID, answered("lost")); err == nil {
 		t.Fatal("Append = nil, want the insert's error")
 	}
-	chattest.SameOps(t, rec, begin, q, x, rollback)
+	sameOps(t, rec, begin, q, x, rollback)
 	if got := outboxtest.Writes(rec); len(got) != 0 {
 		t.Errorf("outbox writes = %d, want none", len(got))
 	}

@@ -14,7 +14,6 @@ import (
 	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
-	"github.com/JaimeStill/capstone-mikoshi/domain/chat/internal/chattest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 )
 
@@ -50,24 +49,24 @@ func extractPolicy(t *testing.T, extraction aitest.Reply, replies ...aitest.Repl
 		calls++
 		return replies[min(calls, len(replies))-1]
 	}})
-	return chattest.EndpointPolicy(t, 4, endpoint), seen
+	return endpointPolicy(t, 4, endpoint), seen
 }
 
 func extractionRow(name string, size int) sqltest.Response {
 	return sqltest.Response{
 		Columns: itemColumns,
-		Rows:    [][]driver.Value{{chattest.ItemID, "analysis", name, "application/json", strings.Repeat("a", 64), int64(size), "text", nil, nil, chattest.Stamp}},
+		Rows:    [][]driver.Value{{itemID, "analysis", name, "application/json", strings.Repeat("a", 64), int64(size), "text", nil, nil, stamp}},
 	}
 }
 
 func saved(name string, size int) []sqltest.Response {
-	return []sqltest.Response{contextRow(), availableBlob(), extractionRow(name, size), chattest.Affected(1), chattest.EventWritten(), chattest.Affected(1), chattest.EventWritten()}
+	return []sqltest.Response{contextRow(), availableBlob(), extractionRow(name, size), affected(1), eventWritten(), affected(1), eventWritten()}
 }
 
 func extraction(ids ...string) chat.Extract {
 	return chat.Extract{
-		ContextID:   chattest.ContextID,
-		SessionID:   chattest.SessionID,
+		ContextID:   contextID,
+		SessionID:   sessionID,
 		Name:        "places.json",
 		Instruction: "List the places named.",
 		Schema:      []byte(extractSchema),
@@ -85,7 +84,7 @@ func citedChunk(handle, item string, index, start, end int) items.Citation {
 
 func TestExtract_SavesTheObjectWithItsOrigin(t *testing.T) {
 	opts, seen := extractPolicy(t, aitest.ChatReply{Text: " " + extracted + "\n"})
-	s, rec := chattest.ServiceWith(t, opts, chattest.Script(
+	s, rec := serviceWith(t, opts, script(
 		[]sqltest.Response{subtree(), itemRows(itemB, itemA), chunkRows("first ", "second"), chunkRows("third")},
 		saved("places.json", len(extracted)),
 	)...)
@@ -93,7 +92,7 @@ func TestExtract_SavesTheObjectWithItsOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Item.ID != chattest.ItemID || got.Item.MediaType != "application/json" || string(got.Content) != extracted || got.Truncated {
+	if got.Item.ID != itemID || got.Item.MediaType != "application/json" || string(got.Content) != extracted || got.Truncated {
 		t.Errorf("Extract = %+v, want the saved analysis and its JSON, untruncated", got)
 	}
 
@@ -123,12 +122,12 @@ func TestExtract_SavesTheObjectWithItsOrigin(t *testing.T) {
 		t.Errorf("user message = %q, want a repeated item read once", user)
 	}
 
-	insert := chattest.CallsTo(rec, "INSERT INTO item")
+	insert := callsTo(rec, "INSERT INTO item")
 	if len(insert) != 1 || insert[0].Args[1] != "analysis" || insert[0].Args[2] != "places.json" ||
 		insert[0].Args[3] != "application/json" || insert[0].Args[5] != int64(len(extracted)) {
 		t.Errorf("item insert = %+v, want places.json, application/json, the trimmed object's size", insert)
 	}
-	origin := chattest.CallsTo(rec, "INSERT INTO analysis")
+	origin := callsTo(rec, "INSERT INTO analysis")
 	if len(origin) != 1 {
 		t.Fatalf("origin inserts = %+v, want one", origin)
 	}
@@ -141,7 +140,7 @@ func TestExtract_SavesTheObjectWithItsOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := origin[0].Args[1:]
-	if len(args) != 13 || args[0] != chattest.ContextID || args[1] != chattest.SessionID || args[2] != nil || args[3] != "agent" ||
+	if len(args) != 13 || args[0] != contextID || args[1] != sessionID || args[2] != nil || args[3] != "agent" ||
 		args[4] != nil || args[5] != nil || args[6] != "List the places named." || args[8] != string(cited) {
 		t.Errorf("origin insert args = %v, want the context, the session, no turn, the served model, the instruction, and a citation per chunk %s", args, cited)
 	}
@@ -155,7 +154,7 @@ func TestExtract_SavesTheObjectWithItsOrigin(t *testing.T) {
 	if !reflect.DeepEqual(schema, want) {
 		t.Errorf("origin schema = %s, want %s", args[7], extractSchema)
 	}
-	if touches := chattest.CallsTo(rec, "UPDATE chat_session"); len(touches) != 0 {
+	if touches := callsTo(rec, "UPDATE chat_session"); len(touches) != 0 {
 		t.Errorf("session writes = %+v, want none: an extraction needs no session", touches)
 	}
 }
@@ -163,7 +162,7 @@ func TestExtract_SavesTheObjectWithItsOrigin(t *testing.T) {
 func TestExtract_CapsTheTextInAll(t *testing.T) {
 	opts, seen := extractPolicy(t, aitest.ChatReply{Text: extracted})
 	opts.ExtractTextCap = 8
-	s, rec := chattest.ServiceWith(t, opts, chattest.Script(
+	s, rec := serviceWith(t, opts, script(
 		[]sqltest.Response{subtree(), itemRows(itemA, itemB), chunkRows("abcdef", "ghijkl"), chunkRows("mnop")},
 		saved("places.json", len(extracted)),
 	)...)
@@ -183,7 +182,7 @@ func TestExtract_CapsTheTextInAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if origin := chattest.CallsTo(rec, "INSERT INTO analysis"); len(origin) != 1 || origin[0].Args[9] != string(cited) {
+	if origin := callsTo(rec, "INSERT INTO analysis"); len(origin) != 1 || origin[0].Args[9] != string(cited) {
 		t.Errorf("origin insert = %+v, want a citation per chunk sent: %s", origin, cited)
 	}
 }
@@ -219,24 +218,24 @@ func TestExtract_Refusals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			opts, seen := extractPolicy(t, aitest.ChatReply{Text: extracted})
-			s, rec := chattest.ServiceWith(t, opts, c.responses...)
+			s, rec := serviceWith(t, opts, c.responses...)
 			if _, err := s.Extract(t.Context(), c.in); !errors.Is(err, c.want) {
 				t.Errorf("Extract = %v, want %v", err, c.want)
 			}
 			if got := seen.requests(); len(got) != 0 {
 				t.Errorf("extraction calls = %d, want none", len(got))
 			}
-			if got := chattest.CallsTo(rec, "INSERT"); len(got) != 0 {
+			if got := callsTo(rec, "INSERT"); len(got) != 0 {
 				t.Errorf("inserts = %+v, want none", got)
 			}
 		})
 	}
 	t.Run("no agent", func(t *testing.T) {
-		s, rec := chattest.Service(t)
+		s, rec := service(t)
 		if _, err := s.Extract(t.Context(), extraction(itemA)); !errors.Is(err, chat.ErrNoAgent) {
 			t.Errorf("Extract = %v, want ErrNoAgent", err)
 		}
-		chattest.SameOps(t, rec)
+		sameOps(t, rec)
 	})
 }
 
@@ -244,14 +243,14 @@ func TestExtract_OutputThatIsNotAJSONObjectSavesNothing(t *testing.T) {
 	for _, output := range []string{"", "not json", `["harbor"]`, `"harbor"`, "null", `{"places":`, `{"a":1}{"b":2}`} {
 		t.Run(output, func(t *testing.T) {
 			opts, seen := extractPolicy(t, aitest.ChatReply{Text: output})
-			s, rec := chattest.ServiceWith(t, opts, subtree(), itemRows(itemA), chunkRows("one"))
+			s, rec := serviceWith(t, opts, subtree(), itemRows(itemA), chunkRows("one"))
 			if _, err := s.Extract(t.Context(), extraction(itemA)); !errors.Is(err, chat.ErrExtractionOutput) {
 				t.Errorf("Extract = %v, want ErrExtractionOutput", err)
 			}
 			if got := seen.requests(); len(got) != 1 {
 				t.Errorf("extraction calls = %d, want 1", len(got))
 			}
-			if got := chattest.CallsTo(rec, "INSERT"); len(got) != 0 {
+			if got := callsTo(rec, "INSERT"); len(got) != 0 {
 				t.Errorf("inserts = %+v, want none", got)
 			}
 		})
@@ -260,7 +259,7 @@ func TestExtract_OutputThatIsNotAJSONObjectSavesNothing(t *testing.T) {
 
 func TestTools_ExtractSavesAnAnalysisAndOutputsItsIDAndJSON(t *testing.T) {
 	opts, _ := extractPolicy(t, aitest.ChatReply{Text: extracted})
-	s, rec := chattest.ServiceWith(t, opts, chattest.Script(
+	s, rec := serviceWith(t, opts, script(
 		[]sqltest.Response{subtree(), itemRows(itemA), chunkRows("one", "two")},
 		saved("places.json", len(extracted)),
 	)...)
@@ -272,13 +271,13 @@ func TestTools_ExtractSavesAnAnalysisAndOutputsItsIDAndJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out["item_id"] != chattest.ItemID || string(content) != extracted {
+	if out["item_id"] != itemID || string(content) != extracted {
 		t.Errorf("output = %v, want the new item's id and its JSON", out)
 	}
 	if _, ok := out["truncated"]; ok {
 		t.Errorf("output = %v, want no truncation under the cap", out)
 	}
-	if origin := chattest.CallsTo(rec, "INSERT INTO analysis"); len(origin) != 1 || origin[0].Args[2] != chattest.SessionID {
+	if origin := callsTo(rec, "INSERT INTO analysis"); len(origin) != 1 || origin[0].Args[2] != sessionID {
 		t.Errorf("origin insert = %+v, want the tool's session", origin)
 	}
 }
@@ -303,12 +302,12 @@ func TestTools_ExtractRefusals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			opts, _ := extractPolicy(t, aitest.ChatReply{Text: c.reply})
-			s, rec := chattest.ServiceWith(t, opts, c.responses...)
+			s, rec := serviceWith(t, opts, c.responses...)
 			_, err := run(t, tools(t, s)["extract"], c.args)
 			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.HasPrefix(err.Error(), "extract: ") {
 				t.Errorf("Run = %v, want an extract error containing %q", err, c.want)
 			}
-			if got := chattest.CallsTo(rec, "INSERT"); len(got) != 0 {
+			if got := callsTo(rec, "INSERT"); len(got) != 0 {
 				t.Errorf("inserts = %+v, want none", got)
 			}
 		})
@@ -318,41 +317,41 @@ func TestTools_ExtractRefusals(t *testing.T) {
 func TestAnswer_TheModelsExtractCallSavesAnAnalysisWhileTheToolRuns(t *testing.T) {
 	args := `{"name":"places.json","instruction":"List the places named.","schema":` + extractSchema + `,"item_ids":["` + itemA + `"]}`
 	opts, seen := extractPolicy(t, aitest.ChatReply{Text: extracted},
-		chattest.ToolReply(t, chattest.ModelCall{ID: "c1", Name: "extract", Args: args}),
-		chattest.TextReply(t, "Saved the places."),
+		toolReply(t, modelCall{ID: "c1", Name: "extract", Args: args}),
+		textReply(t, "Saved the places."),
 	)
-	s, rec := chattest.ServiceWith(t, opts, chattest.Script(
-		chattest.Begun(), chattest.Read(),
-		chattest.Claimed(chattest.Queued(chattest.OwnID, chattest.Question)),
-		[]sqltest.Response{chattest.PathRows(), subtree(), itemRows(itemA), chunkRows("the harbor")},
+	s, rec := serviceWith(t, opts, script(
+		begun(), read(),
+		claimed(queued(ownID, question)),
+		[]sqltest.Response{pathRows(), subtree(), itemRows(itemA), chunkRows("the harbor")},
 		saved("places.json", len(extracted)),
-		chattest.Committed(chattest.Queued(chattest.OwnID, chattest.Question)),
-		chattest.Claimed(), chattest.Committed(),
-		chattest.Released(),
+		committed(queued(ownID, question)),
+		claimed(), committed(),
+		released(),
 	)...)
-	events, err := chattest.Answer(t.Context(), chattest.BeginAnswer(t, s))
+	events, err := answer(t.Context(), beginAnswer(t, s))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(events) < 3 || events[2].Name != chat.EventToolResult {
-		t.Fatalf("events = %v, want the extract call's result third", chattest.Names(events))
+		t.Fatalf("events = %v, want the extract call's result third", names(events))
 	}
 	result := events[2].Data.(chat.ToolResult)
 	var out struct {
 		ItemID  string          `json:"item_id"`
 		Content json.RawMessage `json:"content"`
 	}
-	if err := json.Unmarshal([]byte(result.Output), &out); err != nil || out.ItemID != chattest.ItemID || string(out.Content) != extracted {
+	if err := json.Unmarshal([]byte(result.Output), &out); err != nil || out.ItemID != itemID || string(out.Content) != extracted {
 		t.Errorf("tool_result = %s (%v), want the analysis's id and its JSON", result.Output, err)
 	}
 	if got := seen.requests(); len(got) != 1 {
 		t.Errorf("extraction calls = %d, want 1", len(got))
 	}
-	origin := chattest.CallsTo(rec, "INSERT INTO analysis")
-	if len(origin) != 1 || origin[0].Args[1] != chattest.ContextID || origin[0].Args[2] != chattest.SessionID || origin[0].Args[3] != nil {
+	origin := callsTo(rec, "INSERT INTO analysis")
+	if len(origin) != 1 || origin[0].Args[1] != contextID || origin[0].Args[2] != sessionID || origin[0].Args[3] != nil {
 		t.Errorf("origin insert = %+v, want the session's context, the session, and no turn", origin)
 	}
-	if chattest.Names(events)[len(events)-1] != chat.EventDone {
-		t.Errorf("events = %v, want the answer to end with done", chattest.Names(events))
+	if names(events)[len(events)-1] != chat.EventDone {
+		t.Errorf("events = %v, want the answer to end with done", names(events))
 	}
 }
