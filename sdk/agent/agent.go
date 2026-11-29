@@ -143,8 +143,8 @@ type Decision struct {
 // decision, the suspended calls, and the items of the background tasks that ended after the last
 // model call, when the answer stopped for them, all empty when the model answered.
 type Result struct {
-	// Response is the last model call's response, nil when Loop.Resume stopped before calling the
-	// model.
+	// Response is the last model call's response, nil when Loop.Resume or Loop.Await stopped
+	// before calling the model.
 	Response *protocol.Response
 	// Pending holds the last model call's calls awaiting a decision, in order.
 	Pending []Pending
@@ -310,6 +310,34 @@ func (l Loop) Resume(ctx context.Context, items []protocol.Item, decisions []Dec
 		return Result{Suspended: turn.Suspended, Ended: ended}, nil
 	}
 	return l.loop(ctx, g, tools, specs, input)
+}
+
+// Await continues a session whose items are items, and whose answer waits on background work
+// rather than on the model: it calls start with a ctx Start takes, to start the answer's tasks,
+// then waits for them as Run waits when the model answers with no tool calls. Once a task ends
+// with items or a wake comes on Wake, it answers as Run does, its model calls numbered from 1.
+// When its tasks end with no items and no wake comes, it returns an empty Result without calling
+// the model. It returns an error matching ErrPending when items hold a function call with no
+// output, start's error, wrapped, and ctx's error, wrapped, when ctx ends while it waits; it
+// returns only once every task has ended.
+func (l Loop) Await(ctx context.Context, items []protocol.Item, start func(ctx context.Context) error) (Result, error) {
+	tools, specs := l.prepare()
+	if p := Unanswered(items); len(p) > 0 {
+		return Result{}, fmt.Errorf("%w: %d", ErrPending, len(p))
+	}
+	ctx, g := l.tasks(ctx)
+	defer g.stop()
+	if err := start(ctx); err != nil {
+		return Result{}, fmt.Errorf("agent: start the awaited tasks: %w", err)
+	}
+	woke, err := l.wait(ctx, g, 0)
+	if err != nil {
+		return Result{}, err
+	}
+	if !woke {
+		return Result{}, nil
+	}
+	return l.loop(ctx, g, tools, specs, slices.Clone(items))
 }
 
 func (l Loop) prepare() (map[string]Tool, []protocol.FunctionTool) {

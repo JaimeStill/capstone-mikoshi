@@ -395,3 +395,136 @@ func TestStartOutsideALoopErrs(t *testing.T) {
 		t.Fatal("Start outside a Loop returned no error")
 	}
 }
+
+func quiet(release chan struct{}) func(context.Context) []protocol.Item {
+	return func(ctx context.Context) []protocol.Item {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil
+	}
+}
+
+func TestATaskThatEndsWithNoItemsWakesNothing(t *testing.T) {
+	client, reqs := serve(t,
+		toolReply(t, call{"call-1", "pause", `{}`}),
+		textReply(t, "Waiting."),
+	)
+	release := make(chan struct{})
+	var waits []int
+	res, err := agent.Loop{
+		Client: client,
+		Model:  "agent",
+		Tools: []agent.Tool{{
+			Name: "pause",
+			Run: func(ctx context.Context, _ jsontext.Value) (string, error) {
+				return running, agent.Start(ctx, quiet(release))
+			},
+		}},
+		MaxCalls: 4,
+		OnWait: func(_ context.Context, running int) {
+			waits = append(waits, running)
+			close(release)
+		},
+	}.Run(t.Context(), []protocol.Item{user("hi")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Response.OutputText() != "Waiting." || len(reqs()) != 2 {
+		t.Errorf("answer = %q after %d model calls, want Waiting. after 2: the task's end called no model", res.Response.OutputText(), len(reqs()))
+	}
+	if !slices.Equal(waits, []int{1}) {
+		t.Errorf("waits = %v, want one wait on one task", waits)
+	}
+}
+
+func TestAwaitWaitsOnItsTasksBeforeTheFirstModelCall(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "Got it."))
+	release := make(chan struct{})
+	var waits []int
+	var turns []agent.Turn
+	res, err := agent.Loop{
+		Client:   client,
+		Model:    "agent",
+		MaxCalls: 2,
+		OnWait: func(_ context.Context, running int) {
+			waits = append(waits, running)
+			if len(reqs()) != 0 {
+				t.Error("the model was called before the wait")
+			}
+			close(release)
+		},
+		OnTurn: func(_ context.Context, turn agent.Turn) error {
+			turns = append(turns, turn)
+			return nil
+		},
+	}.Await(t.Context(), []protocol.Item{user("hi")}, func(ctx context.Context) error {
+		return agent.Start(ctx, func(ctx context.Context) []protocol.Item {
+			<-release
+			if id := agent.CallID(ctx); id != "" {
+				t.Errorf("CallID = %q, want none for a task start started", id)
+			}
+			return []protocol.Item{user("result")}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Response.OutputText() != "Got it." || len(reqs()) != 1 || len(turns) != 1 || turns[0].Call != 1 {
+		t.Fatalf("answer = %q, model calls %d, turns %+v, want one call once the task ended", res.Response.OutputText(), len(reqs()), turns)
+	}
+	if got := texts(turns[0].Input); !slices.Equal(got, []string{"result"}) {
+		t.Errorf("first turn's input = %q, want the task's result", got)
+	}
+	if !slices.Equal(waits, []int{1}) {
+		t.Errorf("waits = %v, want one wait on one task", waits)
+	}
+}
+
+func TestAwaitReturnsWithoutAModelCallWhenItsTasksEndWithNoItems(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "never"))
+	release := make(chan struct{})
+	close(release)
+	res, err := agent.Loop{Client: client, Model: "agent", MaxCalls: 2}.Await(t.Context(), []protocol.Item{user("hi")}, func(ctx context.Context) error {
+		return agent.Start(ctx, quiet(release))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Response != nil || len(reqs()) != 0 {
+		t.Errorf("Await = %+v after %d model calls, want an empty result and none", res, len(reqs()))
+	}
+}
+
+func TestAwaitTakesAWakeAndAStartFailure(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "Woken."))
+	release := make(chan struct{})
+	wake := make(chan struct{}, 1)
+	wake <- struct{}{}
+	res, err := agent.Loop{
+		Client:   client,
+		Model:    "agent",
+		MaxCalls: 2,
+		Wake:     wake,
+		OnTurn: func(context.Context, agent.Turn) error {
+			close(release)
+			return nil
+		},
+	}.Await(t.Context(), []protocol.Item{user("hi")}, func(ctx context.Context) error {
+		return agent.Start(ctx, quiet(release))
+	})
+	if err != nil || res.Response.OutputText() != "Woken." || len(reqs()) != 1 {
+		t.Errorf("Await = %+v, %v after %d model calls, want the wake to call the model once", res, err, len(reqs()))
+	}
+
+	failed := errors.New("no tasks")
+	_, err = agent.Loop{Client: client, Model: "agent", MaxCalls: 2}.Await(t.Context(), []protocol.Item{user("hi")}, func(context.Context) error { return failed })
+	if !errors.Is(err, failed) {
+		t.Errorf("Await = %v, want start's error", err)
+	}
+	_, err = agent.Loop{Client: client, Model: "agent", MaxCalls: 2}.Await(t.Context(), []protocol.Item{protocol.FunctionCall{CallID: "x", Name: "pause"}}, func(context.Context) error { return nil })
+	if !errors.Is(err, agent.ErrPending) {
+		t.Errorf("Await over a pending call = %v, want ErrPending", err)
+	}
+}

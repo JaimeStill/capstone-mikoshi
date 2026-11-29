@@ -156,7 +156,7 @@ func begun() []sqltest.Response {
 }
 
 func read(prior ...string) []sqltest.Response {
-	return []sqltest.Response{sessionRows(sessionID), turnRows(prior...)}
+	return []sqltest.Response{sessionRows(sessionID), turnRows(prior...), heldRows()}
 }
 
 func claimed(messages ...chat.QueuedMessage) []sqltest.Response {

@@ -27,10 +27,12 @@ import (
 // call asks for a person's decision, its tool_result, then its
 // turn_committed; and last one of done, interaction_required, or error.
 // A start_subagent call that starts a sub-agent, or a relay_to_subagent
-// call that resumes one, sends subagent_started before its tool_result; the sub-agent's own text_delta, tool_call,
-// tool_result, and turn_committed events, which carry its id as agent,
-// interleave with the main agent's while it runs, and subagent_finished
-// follows them once it ends, before the stream's last event.
+// call that resumes one, sends subagent_started before its tool_result,
+// and a resumed answer sends it for each paused sub-agent it resumes; the
+// sub-agent's own text_delta, tool_call, tool_result, and turn_committed
+// events, which carry its id as agent, interleave with the main agent's
+// while it runs, and subagent_paused or subagent_finished follows them
+// once it pauses or ends, before the stream's last event.
 const (
 	EventMessageStarted      = "message_started"
 	EventMessageRedirected   = "message_redirected"
@@ -39,6 +41,7 @@ const (
 	EventToolResult          = "tool_result"
 	EventTurnCommitted       = "turn_committed"
 	EventSubagentStarted     = "subagent_started"
+	EventSubagentPaused      = "subagent_paused"
 	EventSubagentFinished    = "subagent_finished"
 	EventDone                = "done"
 	EventInteractionRequired = "interaction_required"
@@ -63,8 +66,9 @@ const (
 // Event is one event of an answer's stream: its name, one of the Event
 // constants, and its data, which encodes as the event's JSON data:
 // [MessageStarted], [TextDelta], [ToolCall], [ToolResult],
-// [TurnCommitted], [SubagentStarted], [SubagentFinished],
-// [MessageRedirected], [Done], or [Failure].
+// [TurnCommitted], [SubagentStarted], [SubagentPaused],
+// [SubagentFinished], [MessageRedirected], [Done], [InteractionRequired],
+// or [Failure].
 type Event struct {
 	Name string
 	Data any
@@ -140,6 +144,17 @@ type SubagentStarted struct {
 	Name   string `json:"name"`
 }
 
+// SubagentPaused is a subagent_paused event's data, sent when a
+// sub-agent stops at calls the policy asks a person to decide, which
+// pauses it alone while the main agent and the other sub-agents go on:
+// its id, and its pending calls as interaction_required lists them, each
+// call id the start_subagent call's that started it, a slash, and the
+// sub-agent's own, such as c1/k1.
+type SubagentPaused struct {
+	Agent        string        `json:"agent"`
+	Interactions []Interaction `json:"interactions"`
+}
+
 // SubagentFinished is a subagent_finished event's data, sent when a
 // sub-agent ends: its id, its status, finished, stopped, or failed, and,
 // when it finished, the id of the analysis item it saved.
@@ -162,8 +177,11 @@ type Citation struct {
 type Done struct{}
 
 // InteractionRequired is an interaction_required event's data: the
-// calls the answer stopped for, each pending a person's decision, in the
-// order the model made them.
+// calls the answer stopped for, each pending a person's decision: the main
+// agent's own, in the order its model made them, then each paused
+// sub-agent's, in the order the sub-agents were created, each call id the
+// start_subagent call's that started the sub-agent, a slash, and the
+// sub-agent's own.
 type InteractionRequired struct {
 	Interactions []Interaction `json:"interactions"`
 }
@@ -198,6 +216,7 @@ type Answer struct {
 	resume    *resumption
 	decided   *resumption
 	children  *children
+	late      []protocol.Item
 	emit      func(Event)
 	wake      chan struct{}
 	watching  func()
@@ -218,13 +237,11 @@ type Answer struct {
 // resumed answer to take once it settles; an interrupting one takes the
 // lease, unless another answer's live lease holds the session, and
 // returns the [Answer] whose [Answer.Run] denies each pending call, the
-// session's own and its child sessions', with the message's text as the
-// note, then answers the message. It denies with the same note each bound
-// analysis call that waits on a child, so the child is not resumed, saves
-// no analysis, and keeps its turns as they are: the bound call's denial
-// is its output in the decided turn, whose transaction records every
-// decision, the children's among them, and emits one
-// ChatInteractionDecided naming each denied call that was pending.
+// session's own and its paused child sessions', with the message's text
+// as the note, resumes each paused sub-agent on its denials, so it goes
+// on, and answers the message. One transaction records every decision,
+// the children's among them, and emits one ChatInteractionDecided naming
+// each denied call.
 //
 // A message whose To names a child session of the session is sent to
 // its sub-agent and queued naming the child. While the child runs, Begin
@@ -272,6 +289,7 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 	a := &Answer{service: s, contextID: contextID, session: id, holder: holder}
 	if len(r.pending) > 0 {
 		a.resume = denial(ctx, r.pending, in.Text)
+		a.resume.toMain = in.To == ""
 	}
 	return a, nil, nil
 }
@@ -319,16 +337,33 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // When a model call's tool calls include one the policy asks a person to
 // decide, its other calls run, and its turn is appended with each pending
 // call stored, as an [Interaction] with an id minted for it, in the
-// turn's transaction; once its sub-agents have ended, Run releases the
-// lease and sends interaction_required with the pending calls, so the
-// session waits, on no replica, for [Service.Resume] or an interrupting
-// message. An answer
-// from [Service.Resume], or from [Service.Begin] for an interrupting
-// message that denies the pending calls, first sends a tool_result for
-// each decided call and appends their outputs as one turn, numbered 0 on
-// the stream, whose transaction records the decisions, then answers on as
-// a message's answer does, taking only interrupting messages until it
-// settles.
+// turn's transaction. A sub-agent's call the policy asks a person to
+// decide is stored the same way under its child session, and pauses the
+// sub-agent alone: the child is paused, Run sends subagent_paused, and the
+// main agent and the other sub-agents go on. Once no sub-agent runs, when
+// the main agent stopped at an ask or a sub-agent paused, Run holds on
+// their child sessions the results of the sub-agents that ended after the
+// main agent's last model call, releases the lease, and sends
+// interaction_required with the pending calls, the main agent's, then each
+// paused sub-agent's, so the session waits, on no replica, for
+// [Service.Resume] or an interrupting message. An answer from
+// [Service.Resume], or from [Service.Begin] for an interrupting message
+// that denies the pending calls, records every decision in one
+// transaction and resumes each paused sub-agent with its own, as a
+// running sub-agent of the answer, ahead of the main agent's first model
+// call. When the main agent had calls pending, it first sends a
+// tool_result for each decided call and appends their outputs as one
+// turn, numbered 0 on the stream, whose transaction records the
+// decisions, then answers on as a message's answer does, taking only
+// interrupting messages until it settles; when it had none, the main
+// agent waits for its sub-agents' results, or a message for it, before
+// its first model call.
+//
+// Before its first model call, Run marks each child session of the
+// session still running, which only an answer that was cut off leaves,
+// stopped, holding its result, and adds every result held on the
+// session's children to the first call's input, ahead of the messages it
+// takes; the transaction that appends that call's turn clears them.
 //
 // An allowed or approved start_subagent call starts its sub-agent as a
 // background task of the answer and answers at once; the sub-agent's
@@ -373,15 +408,34 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 	if err != nil {
 		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
 	}
+	held, err := a.sweep(ctx)
+	if err != nil {
+		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
+	}
 	session := slices.Clone(prior)
 	var (
-		taken   []queuedRow
-		stopped []Interaction
-		plain   bool
-		waited  bool
+		taken      []queuedRow
+		stopped    []Interaction
+		plain      bool
+		waited     bool
+		delivering []string
+		waiting    []paused
 	)
 	resumed := a.resume
 	a.resume = nil
+	if resumed != nil {
+		if waiting, err = a.waiting(ctx, resumed); err != nil {
+			return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
+		}
+	}
+	proceed := func(ctx context.Context) error {
+		w := waiting
+		waiting = nil
+		if err := a.proceed(ctx, w); err != nil {
+			return fmt.Errorf("%w: %w", errStore, err)
+		}
+		return nil
+	}
 	loop := agent.Loop{
 		Client:       s.policy.Agent,
 		Model:        s.policy.Model,
@@ -410,7 +464,14 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 				return nil, fmt.Errorf("%w: %w", errStore, err)
 			}
 			taken = queued
-			items := make([]protocol.Item, 0, len(taken))
+			items := make([]protocol.Item, 0, len(held)+len(a.late)+len(taken))
+			for _, h := range held {
+				items = append(items, h.item)
+				delivering = append(delivering, h.child)
+			}
+			held = nil
+			items = append(items, a.late...)
+			a.late = nil
 			for _, m := range taken {
 				text := m.Text
 				if m.Child != nil {
@@ -420,6 +481,9 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 				}
 				emit(Event{Name: EventMessageStarted, Data: MessageStarted{ID: m.ID, Text: m.Text}})
 				items = append(items, userText(text))
+			}
+			if err := proceed(ctx); err != nil {
+				return nil, err
 			}
 			return items, nil
 		},
@@ -455,9 +519,18 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 				resumed = nil
 				return nil
 			}
+			delivered := delivering
+			if turn.Call == 0 {
+				delivered = nil
+			}
 			hold := func(ctx context.Context, tx *sqlate.Tx, q *event.Queue) error {
 				if err := s.store.takeIn(ctx, tx, a.session, a.holder, s.policy.Lease, taken); err != nil {
 					return err
+				}
+				if len(delivered) > 0 {
+					if err := s.store.deliverIn(ctx, tx, a.session, delivered); err != nil {
+						return err
+					}
 				}
 				if decided != nil {
 					return s.recordAll(ctx, tx, q, a.session, decided)
@@ -478,6 +551,9 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			if decided != nil {
 				resumed = nil
 			}
+			if turn.Call != 0 {
+				delivering = nil
+			}
 			emit(Event{Name: EventTurnCommitted, Data: TurnCommitted{Call: turn.Call, Citations: citations}})
 			return nil
 		},
@@ -488,18 +564,39 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			err    error
 		)
 		plain = resumed == nil
-		if resumed != nil {
+		switch {
+		case resumed != nil && len(agent.Unanswered(session)) > 0:
 			a.decided = resumed
 			result, err = loop.Resume(ctx, session, resumed.decisions(a.session, session))
 			a.decided = nil
-		} else {
+		case resumed != nil:
+			r := resumed
+			resumed = nil
+			if err := s.holdDecided(ctx, a, r); err != nil {
+				if !errors.Is(err, errLeaseLost) {
+					err = fmt.Errorf("%w: %w", errStore, err)
+				}
+				return a.end(ctx, emit, err)
+			}
+			result, err = loop.Await(ctx, session, func(ctx context.Context) error {
+				if r.toMain {
+					a.signal()
+				}
+				return proceed(ctx)
+			})
+		default:
 			result, err = loop.Run(ctx, session)
 		}
 		if err != nil {
 			return a.end(ctx, emit, err)
 		}
-		if len(result.Pending) > 0 || len(result.Suspended) > 0 {
-			return a.stop(ctx, emit, stopped)
+		asks := a.children.paused()
+		if len(result.Pending) > 0 || len(result.Suspended) > 0 || len(asks) > 0 {
+			var own []Interaction
+			if len(result.Pending) > 0 {
+				own = stopped
+			}
+			return a.stop(ctx, emit, append(own, asks...), result.Ended)
 		}
 		released, err := s.store.settle(ctx, a.session, a.holder, s.policy.Lease)
 		if err != nil {
@@ -582,7 +679,10 @@ func (s *Service) holdDecided(ctx context.Context, a *Answer, decided *resumptio
 	return err
 }
 
-func (a *Answer) stop(ctx context.Context, emit func(Event), pending []Interaction) error {
+func (a *Answer) stop(ctx context.Context, emit func(Event), pending []Interaction, ended []protocol.Item) error {
+	if err := a.hold(ctx, ended); err != nil && ctx.Err() == nil {
+		return a.end(ctx, emit, fmt.Errorf("%w: %w", errStore, err))
+	}
 	err := a.Release(ctx)
 	if ctx.Err() != nil {
 		return errors.Join(fmt.Errorf("chat: the answer stopped for a decision: %w", ctx.Err()), err)

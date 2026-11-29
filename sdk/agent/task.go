@@ -15,20 +15,22 @@ var ErrTaskLimit = errors.New("agent: the answer runs its most tasks")
 
 type tasksKey struct{}
 
-// Start starts work as a background task of the answer whose tool call's Run ctx is ctx, and
-// returns at once, so the call's output can answer before the work ends. Work runs on its own
-// goroutine with a ctx that carries the starting call's id, which CallID returns, and ends when
-// the answer ends, and it returns the items the loop delivers ahead of its next model call. Work
-// must return once its ctx ends. Start returns an error matching ErrTaskLimit when the answer
-// runs its Loop's MaxTasks tasks, and an error when ctx is no Loop tool's Run ctx; it panics when
-// work is nil.
+// Start starts work as a background task of the answer whose ctx is ctx, and returns at once, so
+// the call's output can answer before the work ends. ctx is a ctx the Loop passes to a tool's Run,
+// to its Before, OnWait, or OnTurn, or to Loop.Await's start. Work runs on its own goroutine with
+// a ctx that carries the id of the call whose Run started it, which CallID returns, "" for a task
+// a hook started, and ends when the answer ends, and it returns the items the loop delivers ahead
+// of its next model call; a task that returns no items ends without waking the loop. Work must
+// return once its ctx ends. Start returns an error matching ErrTaskLimit when the answer runs its
+// Loop's MaxTasks tasks, and an error when ctx is no ctx of a Loop's answer; it panics when work
+// is nil.
 func Start(ctx context.Context, work func(ctx context.Context) []protocol.Item) error {
 	if work == nil {
 		panic("agent: Start requires work")
 	}
 	g, ok := ctx.Value(tasksKey{}).(*tasks)
 	if !ok {
-		return errors.New("agent: Start's ctx is no Loop tool's Run ctx")
+		return errors.New("agent: Start's ctx is no ctx of a Loop's answer")
 	}
 	return g.start(CallID(ctx), work)
 }
@@ -65,8 +67,10 @@ func (g *tasks) start(callID string, work func(context.Context) []protocol.Item)
 		items := work(context.WithValue(g.ctx, callKey{}, callID))
 		g.mu.Lock()
 		g.running--
-		g.ended++
-		g.items = append(g.items, items...)
+		if len(items) > 0 {
+			g.ended++
+			g.items = append(g.items, items...)
+		}
 		g.mu.Unlock()
 		select {
 		case g.signal <- struct{}{}:
@@ -122,8 +126,12 @@ func (l Loop) wait(ctx context.Context, g *tasks, call int) (bool, error) {
 	for {
 		select {
 		case <-g.signal:
-			if _, ready := g.state(); ready {
+			running, ready := g.state()
+			if ready {
 				return true, nil
+			}
+			if running == 0 {
+				return false, nil
 			}
 		case <-l.Wake:
 			return true, nil

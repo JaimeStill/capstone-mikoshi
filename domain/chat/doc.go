@@ -132,6 +132,10 @@
 //     {"handle": "h3", "occurrences": [...]}, each occurrence the item, the
 //     source kind, the chunk's key, and the span, as search's hits carry
 //     them.
+//   - subagent_paused, {"agent": "...", "interactions": [...]}: a
+//     sub-agent stopped at calls a policy asks a person to decide, which
+//     pauses it alone, its calls listed as interaction_required lists
+//     them.
 //   - subagent_finished, {"agent": "...", "status": "...", "item_id":
 //     "..."}: a sub-agent ended, finished, stopped, or failed, item_id its
 //     analysis, present only when it finished.
@@ -203,7 +207,9 @@
 // a POST of /api/contexts/{id}/sessions/{session}/decisions with a
 // [Decisions] body, {"decisions": [{"call_id": "...", "decision":
 // "approve", "note": "...", "always": false}]}, one decision per pending
-// call, approve or deny. [Service.Resume] takes the session's lease and
+// call, approve or deny; a response that leaves a pending call undecided
+// is refused whole, and nothing resumes. [Service.Resume] takes the
+// session's lease and
 // the route answers 200 with the resumed answer's stream, its events and
 // endings the message route's: each decided call's tool_result, an
 // approved call run unless the policy now denies it and a denied one's
@@ -258,8 +264,8 @@
 // resolved over the child session's items, the approval's decision id,
 // time, and request id, absent when a rule allowed the call, and the
 // child session's id as subagent_session_id, and the child is finished,
-// its row holding the analysis. A sub-agent that fails, or stops at a call a policy
-// asks a person to decide, saves nothing, and the child is failed. When a
+// its row holding the analysis. A sub-agent that fails saves nothing, and
+// the child is failed. When a
 // sub-agent ends, the main agent receives, ahead of its next model call, a
 // user message from the service holding one JSON object, the child's
 // subagent_id, target, name, status, and item_id and content, or error
@@ -273,6 +279,39 @@
 // Instructions followed by a paragraph that tells it how sub-agents work
 // and how many run at once.
 //
+// A sub-agent whose call a policy asks a person to
+// decide pauses alone, its pending calls stored under its child session:
+// the child is paused, the stream sends subagent_paused, and the main
+// agent and the other sub-agents go on, a paused sub-agent holding its
+// place among the MaxSubagents. Once nothing runs, the answer ends with
+// interaction_required, listing the main agent's own pending calls, then
+// each paused sub-agent's, in the order the children were created, each
+// call id the start_subagent call's that started it, a slash, and the
+// sub-agent's own, such as c1/k1. The session read lists them as pending,
+// and a message to the main agent answers 202 and stays queued. The
+// decisions route decides them all: its answer records every decision in
+// one transaction, the main agent's decided turn's when the main agent had
+// calls pending, and resumes each paused sub-agent within the answer as
+// a running child of it, after subagent_started, the child's own decided
+// turn numbered 0, then the messages held for it, then its model calls,
+// its answer saved as the first run's would have been, under the run's
+// instruction and the original call's approval. The main agent resumes
+// with its own decisions, or, with none, waits for its sub-agents' results
+// before its first model call. Results of sub-agents that ended after the
+// main agent's last model call, when the answer stopped for a decision,
+// are held on their child sessions and delivered ahead of the resumed
+// answer's first model call. An interrupting message, to the main agent or
+// to a paused sub-agent, denies every pending call, the sub-agents'
+// among them, with its text as the note, and the sub-agents go on.
+//
+// A disconnect or a shutdown cancels the answer's running sub-agents,
+// which record nothing. The session's next answer marks each child it
+// finds still running stopped, holding its result, a JSON object as a
+// sub-agent's result is, its status stopped and its error naming the cut,
+// and delivers every result held on the session's children ahead of its
+// first model call, before the messages it takes; the transaction that
+// appends that call's turn clears them, so each is delivered once.
+//
 // The main agent alone holds relay_to_subagent and stop_subagent, which
 // take a sub-agent's id, {"subagent_id": "..."}, the relay with a text;
 // both answer at once, and an id that names no child of the session is an
@@ -282,8 +321,9 @@
 // paused sub-agent queues it as held, its status paused. A relay to a
 // sub-agent that finished, stopped, or failed resumes it from its child
 // session's turns, the text its next message, with the most model calls
-// afresh: the resume counts toward MaxSubagents, a sub-agent whose turns
-// end at a call that waits on a person's decision does not resume, and the
+// afresh: the resume counts toward MaxSubagents, a paused sub-agent is
+// resumed by the decisions route alone, a sub-agent whose turns end at a
+// call that waits on a person's decision does not resume, and the
 // rules on start_subagent's target are checked again over the target, the
 // relayed text, and the name, so a deny refuses it with an error output.
 // Anything short of a deny, an ask among it, lets it resume under the
@@ -340,11 +380,12 @@
 //   - [Extract] and [Extraction]: an extraction's input and result.
 //   - [Event], the stream's events, named by EventMessageStarted,
 //     EventTextDelta, EventToolCall, EventToolResult, EventTurnCommitted,
-//     EventSubagentStarted, EventSubagentFinished, EventDone,
+//     EventSubagentStarted, EventSubagentPaused, EventSubagentFinished,
+//     EventDone,
 //     EventInteractionRequired, and EventError, with their data,
 //     [MessageStarted], [TextDelta], [ToolCall], [ToolResult],
 //     [TurnCommitted] with its [Citation] list, [SubagentStarted],
-//     [SubagentFinished], [Done],
+//     [SubagentPaused], [SubagentFinished], [Done],
 //     [InteractionRequired], and [Failure], whose [Reason] is one of
 //     ReasonMaxCalls, ReasonModelError, ReasonLeaseLost, ReasonShutdown,
 //     and ReasonInternal.

@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"github.com/standards-lab/go-ai/aitest"
+	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
@@ -381,11 +382,247 @@ func TestChat_TwoSubAgentsRunAtOnceAndEachSavesItsAnalysis(t *testing.T) {
 	}
 }
 
-func TestChat_AnAskInTheSubAgentFailsTheChildAndTheParentGoesOn(t *testing.T) {
+func pausedOf(t *testing.T, events []sse.Event) []chat.SubagentPaused {
+	t.Helper()
+	var out []chat.SubagentPaused
+	for _, e := range events {
+		if e.Type == chat.EventSubagentPaused {
+			out = append(out, decodeData[chat.SubagentPaused](t, e))
+		}
+	}
+	return out
+}
+
+func childStatus(t *testing.T, db *pgtest.Database, id string) (status string, result *string) {
+	t.Helper()
+	if err := db.Pool.QueryRowContext(t.Context(), `SELECT status, result FROM chat_session WHERE id = $1`, id).Scan(&status, &result); err != nil {
+		t.Fatalf("read child %s: %v", id, err)
+	}
+	return status, result
+}
+
+func TestChat_AnAskInTheSubAgentPausesItAloneAndTheDecisionsRouteResumesIt(t *testing.T) {
 	db := integration.Database(t)
+	const held = "Look at the lighthouse too."
 	endpoint := subagentEndpoint(t,
 		[]mainTurn{{"summarize the harbor files", toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})}},
-		map[string][]aitest.Reply{harborTask: {toolReply(t, modelCall{"sub-1", "list", `{}`})}},
+		map[string][]aitest.Reply{harborTask: {toolReply(t, modelCall{"sub-1", "list", `{}`}), textReply(t, boundFindings)}},
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	addRule(t, c, target.ID, `{"tool":"list","effect":"ask"}`)
+	session := createSession(t, c, source.ID)
+	published := integration.Subscribe(t, items.ItemCreated.Type(), chat.ChatInteractionDecided.Type())
+
+	events, err := openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "summarize the harbor files").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	pending := required(t, events)
+	childID, _ := childOf(t, db, session.ID)
+	if len(pending) != 1 || pending[0].CallID != "call-1/sub-1" || pending[0].Name != "list" {
+		t.Fatalf("interactions = %+v, want the sub-agent's list as call-1/sub-1", pending)
+	}
+	if got := pausedOf(t, events); len(got) != 1 || got[0].Agent != childID || !reflect.DeepEqual(got[0].Interactions, pending) {
+		t.Errorf("subagent_paused = %+v, want the child and its list as interaction_required lists it", got)
+	}
+	if got := finishedOf(t, events); len(got) != 0 {
+		t.Errorf("subagent_finished = %+v, want none: the child paused", got)
+	}
+	read := readSession(t, c, source.ID, session.ID)
+	if !reflect.DeepEqual(read.Pending, pending) || len(read.Children) != 1 || read.Children[0].Status != chat.ChildPaused || read.Children[0].EndedAt != nil {
+		t.Fatalf("read = pending %+v, children %+v, want the list pending and the child paused", read.Pending, read.Children)
+	}
+	if leased(t, db, session.ID) {
+		t.Error("leased after the stop, want released")
+	}
+	q := queueMessageTo(t, c, messagesOf(source.ID, session.ID), "and the meadow?")
+	h := queueTo(t, c, messagesOf(source.ID, session.ID), chat.SendMessage{Text: held, To: childID})
+
+	resumed := decide(t, s, decisionsOf(source.ID, session.ID), chat.Decision{CallID: "call-1/sub-1", Decision: chat.DecisionApprove})
+	if last := resumed[len(resumed)-1]; last.Type != chat.EventDone {
+		t.Fatalf("resumed events = %v, want the answer done", eventNames(resumed))
+	}
+	if got := startedOf(t, resumed); len(got) != 1 || got[0] != (chat.SubagentStarted{Agent: childID, CallID: "call-1", Target: target.ID, Name: "harbor.md"}) {
+		t.Errorf("subagent_started = %+v, want the paused child resumed under its start call", got)
+	}
+	finished := finishedOf(t, resumed)
+	if len(finished) != 1 || finished[0].Agent != childID || finished[0].Status != chat.ChildFinished || finished[0].ItemID == "" {
+		t.Fatalf("subagent_finished = %+v, want the child finished with its analysis", finished)
+	}
+	var taken []chat.MessageStarted
+	for _, e := range resumed {
+		if e.Type == chat.EventMessageStarted {
+			taken = append(taken, decodeData[chat.MessageStarted](t, e))
+		}
+	}
+	if len(taken) != 2 || taken[0] != (chat.MessageStarted{ID: h.ID, Text: held, Agent: childID}) || taken[1].ID != q.ID || taken[1].Agent != "" {
+		t.Errorf("messages started = %+v, want the held message taken by the child after the decisions, then the main agent's", taken)
+	}
+	child := sentRequests(t, endpoint, false)
+	if len(child) != 2 || !reflect.DeepEqual(messageRoles(child[1]), []string{"system", "user", "assistant", "tool", "user"}) {
+		t.Fatalf("child's model calls = %d, want its resumed call with the approved list's output, then the held message", len(child))
+	}
+	if results := deliveredResults(t, endpoint); len(results) != 1 || results[0].SubagentID != childID || results[0].Status != "finished" || results[0].Content != boundFindings {
+		t.Errorf("results = %+v, want the resumed child's", results)
+	}
+	if row := interactionRow(t, db, pending[0].ID); row.decision != "approve" {
+		t.Errorf("child's interaction = %+v, want approved", row)
+	}
+	read = readSession(t, c, source.ID, session.ID)
+	if len(read.Pending) != 0 || len(read.Queued) != 0 || read.Children[0].Status != chat.ChildFinished || read.Children[0].ItemID == nil || *read.Children[0].ItemID != finished[0].ItemID {
+		t.Errorf("after the resume: pending %+v, queued %+v, children %+v, want none, none, and the child finished", read.Pending, read.Queued, read.Children)
+	}
+	decided := published.AwaitType(t, chat.ChatInteractionDecided.Type(), session.ID)
+	if !strings.Contains(string(decided.Data), pending[0].ID) {
+		t.Errorf("interaction.decided = %s, want the sub-agent's call, about the parent session", decided.Data)
+	}
+	published.AwaitType(t, items.ItemCreated.Type(), finished[0].ItemID)
+}
+
+func TestChat_AChildsCallIDThatCollidesWithTheMainAgentsIsListedUnderItsStartCallAndDecidedApart(t *testing.T) {
+	db := integration.Database(t)
+	readArgs := `{"item_id":"0190a5d1-7a2b-7c3d-8e4f-0000000000ff"}`
+	endpoint := subagentEndpoint(t,
+		[]mainTurn{{"go", twoCalls(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")}, modelCall{"call-2", "list", `{}`})}},
+		map[string][]aitest.Reply{harborTask: {toolReply(t, modelCall{"call-2", "read", readArgs}), textReply(t, boundFindings)}},
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	addRule(t, c, source.ID, `{"tool":"list","effect":"ask"}`)
+	addRule(t, c, target.ID, `{"tool":"read","effect":"ask"}`)
+	session := createSession(t, c, source.ID)
+	published := integration.Subscribe(t, chat.ChatInteractionDecided.Type())
+
+	events, err := openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "go").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	pending := required(t, events)
+	if len(pending) != 2 || pending[0].CallID != "call-2" || pending[0].Name != "list" ||
+		pending[1].CallID != "call-1/call-2" || pending[1].Name != "read" || pending[1].Arguments != readArgs {
+		t.Fatalf("interactions = %+v, want the main agent's call-2 list, then the child's call-2 read listed as call-1/call-2", pending)
+	}
+	if got := readSession(t, c, source.ID, session.ID).Pending; !reflect.DeepEqual(got, pending) {
+		t.Errorf("parent's pending = %+v, want %+v", got, pending)
+	}
+
+	resumed := decide(t, s, decisionsOf(source.ID, session.ID),
+		chat.Decision{CallID: "call-2", Decision: chat.DecisionApprove},
+		chat.Decision{CallID: "call-1/call-2", Decision: chat.DecisionDeny, Note: "not that one"},
+	)
+	if last := resumed[len(resumed)-1]; last.Type != chat.EventDone {
+		t.Fatalf("resumed events = %v, want the answer done", eventNames(resumed))
+	}
+	if first := resumed[0]; first.Type != chat.EventToolResult || decodeData[chat.ToolResult](t, first).CallID != "call-2" || decodeData[chat.ToolResult](t, first).Agent != "" {
+		t.Errorf("first resumed event = %s %s, want the main agent's list", first.Type, first.Data)
+	}
+	if row := interactionRow(t, db, pending[0].ID); row.decision != "approve" {
+		t.Errorf("parent's list = %+v, want approved", row)
+	}
+	row := interactionRow(t, db, pending[1].ID)
+	if row.decision != "deny" || row.note == nil || *row.note != "not that one" {
+		t.Errorf("child's read = %+v, want denied with its note", row)
+	}
+	child := sentRequests(t, endpoint, false)
+	if len(child) != 2 || !reflect.DeepEqual(messageRoles(child[1]), []string{"system", "user", "assistant", "tool"}) {
+		t.Errorf("child's model calls = %d, want its resumed call over its own session with the denied read's output", len(child))
+	}
+	childID, _ := childOf(t, db, session.ID)
+	if status, _ := childStatus(t, db, childID); status != "finished" {
+		t.Errorf("child = %s, want finished", status)
+	}
+	decided := published.AwaitType(t, chat.ChatInteractionDecided.Type(), session.ID)
+	var data chat.InteractionDecidedData
+	if err := json.Unmarshal(decided.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	if len(data.Calls) != 2 || data.Calls[0].InteractionID != pending[0].ID || data.Calls[0].Decision != "approve" ||
+		data.Calls[1].InteractionID != pending[1].ID || data.Calls[1].Decision != "deny" || data.DecisionID != row.decisionID {
+		t.Errorf("interaction.decided = %+v, want the main agent's list approved, then the child's read denied, under the response's id", data)
+	}
+}
+
+func TestChat_TwoChildrensCollidingCallIDsAreDecidedApart(t *testing.T) {
+	db := integration.Database(t)
+	const meadowTask = "Summarize the meadow."
+	readArgs := `{"item_id":"0190a5d1-7a2b-7c3d-8e4f-0000000000ff"}`
+	meadowArgs := `{"target":"/meadow","instruction":"` + meadowTask + `","name":"meadow.md"}`
+	endpoint := subagentEndpoint(t,
+		[]mainTurn{{"go", twoCalls(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")}, modelCall{"call-2", "start_subagent", meadowArgs})}},
+		map[string][]aitest.Reply{
+			harborTask: {toolReply(t, modelCall{"k-1", "read", readArgs}), textReply(t, boundFindings)},
+			meadowTask: {toolReply(t, modelCall{"k-1", "read", readArgs}), textReply(t, boundFindings)},
+		},
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	harbor := createContext(t, c, explicit(contexts.Root, "harbor"))
+	meadow := createContext(t, c, explicit(contexts.Root, "meadow"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+harbor.ID+`","`+meadow.ID+`"],"effect":"allow"}`)
+	addRule(t, c, harbor.ID, `{"tool":"read","effect":"ask"}`)
+	addRule(t, c, meadow.ID, `{"tool":"read","effect":"ask"}`)
+	session := createSession(t, c, source.ID)
+
+	events, err := openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "go").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	pending := required(t, events)
+	if len(pending) != 2 || pending[0].CallID != "call-1/k-1" || pending[1].CallID != "call-2/k-1" {
+		t.Fatalf("interactions = %+v, want each child's k-1 under its start call, in start order", pending)
+	}
+	if got := pausedOf(t, events); len(got) != 2 {
+		t.Errorf("subagent_paused = %+v, want both children paused", got)
+	}
+	owners := map[string]string{}
+	for _, p := range pending {
+		var owner string
+		if err := db.Pool.QueryRowContext(t.Context(),
+			`SELECT s.context_id::text FROM chat_interaction i JOIN chat_session s ON s.id = i.session_id WHERE i.id = $1`, p.ID,
+		).Scan(&owner); err != nil {
+			t.Fatalf("read the owner of %s: %v", p.ID, err)
+		}
+		owners[p.CallID] = owner
+	}
+	if owners["call-1/k-1"] != harbor.ID || owners["call-2/k-1"] != meadow.ID {
+		t.Fatalf("owners = %v, want call-1's child over harbor and call-2's over meadow", owners)
+	}
+
+	resumed := decide(t, s, decisionsOf(source.ID, session.ID),
+		chat.Decision{CallID: "call-1/k-1", Decision: chat.DecisionApprove},
+		chat.Decision{CallID: "call-2/k-1", Decision: chat.DecisionDeny},
+	)
+	if last := resumed[len(resumed)-1]; last.Type != chat.EventDone {
+		t.Fatalf("resumed events = %v, want the answer done", eventNames(resumed))
+	}
+	if got := finishedOf(t, resumed); len(got) != 2 {
+		t.Errorf("subagent_finished = %+v, want both children finished", got)
+	}
+	if row := interactionRow(t, db, pending[0].ID); row.decision != "approve" {
+		t.Errorf("harbor child's read = %+v, want approved", row)
+	}
+	if row := interactionRow(t, db, pending[1].ID); row.decision != "deny" {
+		t.Errorf("meadow child's read = %+v, want denied", row)
+	}
+	if results := deliveredResults(t, endpoint); len(results) != 2 {
+		t.Errorf("results = %+v, want both children's, taken by the main agent with no ask of its own", results)
+	}
+}
+
+func TestChat_AnInterruptingMessageWhileASubAgentIsPausedDeniesItsAskAndTheSubAgentGoesOn(t *testing.T) {
+	db := integration.Database(t)
+	const text = "Never mind the listing; just say hello."
+	endpoint := subagentEndpoint(t,
+		[]mainTurn{{"summarize the harbor files", toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})}},
+		map[string][]aitest.Reply{harborTask: {toolReply(t, modelCall{"sub-1", "list", `{}`}), textReply(t, boundFindings)}},
 	)
 	s := integration.Start(t, boundOptions(db, endpoint))
 	c := s.Client()
@@ -399,23 +636,101 @@ func TestChat_AnAskInTheSubAgentFailsTheChildAndTheParentGoesOn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the stream: %v", err)
 	}
-	if last := events[len(events)-1]; last.Type != chat.EventDone {
-		t.Fatalf("events = %v, want the answer done: the child's ask does not stop it", eventNames(events))
+	pending := required(t, events)
+
+	answered, err := openMessage(t, t.Context(), s, messagesOf(source.ID, session.ID), chat.SendMessage{Text: text, Interrupt: true}).rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if last := answered[len(answered)-1]; last.Type != chat.EventDone {
+		t.Fatalf("events = %v, want the answer done", eventNames(answered))
 	}
 	childID, _ := childOf(t, db, session.ID)
-	if got := finishedOf(t, events); len(got) != 1 || got[0] != (chat.SubagentFinished{Agent: childID, Status: chat.ChildFailed}) {
-		t.Errorf("subagent_finished = %+v, want the child failed, with no item", got)
+	var denied bool
+	for _, e := range answered {
+		if e.Type == chat.EventToolResult {
+			r := decodeData[chat.ToolResult](t, e)
+			denied = denied || r.Agent == childID && r.CallID == "sub-1" && strings.Contains(r.Output, text)
+		}
 	}
-	results := deliveredResults(t, endpoint)
-	if len(results) != 1 || results[0].Status != "failed" || !strings.Contains(results[0].Error, "list") {
-		t.Errorf("results = %+v, want the child failed, its error naming the list awaiting a decision", results)
+	if !denied {
+		t.Errorf("events = %v, want the child's list denied with the message's text", eventNames(answered))
+	}
+	row := interactionRow(t, db, pending[0].ID)
+	if row.decision != "deny" || row.note == nil || *row.note != text {
+		t.Errorf("child's list = %+v, want denied with the message's text", row)
+	}
+	if got := finishedOf(t, answered); len(got) != 1 || got[0].Status != chat.ChildFinished {
+		t.Errorf("subagent_finished = %+v, want the child gone on to finish", got)
+	}
+	var took bool
+	for _, messages := range sentRequests(t, endpoint, true) {
+		for _, m := range messages {
+			var content string
+			took = took || m.Role == "user" && json.Unmarshal(m.Content, &content) == nil && content == text
+		}
+	}
+	if !took {
+		t.Error("the main agent never took the interrupting message")
+	}
+	if read := readSession(t, c, source.ID, session.ID); len(read.Pending) != 0 || len(read.Queued) != 0 {
+		t.Errorf("after the interrupt: pending %+v, queued %+v, want none", read.Pending, read.Queued)
+	}
+}
+
+func TestChat_ADisconnectCutsOffARunningSubAgentWhichTheNextAnswerMarksStoppedAndDeliversFirst(t *testing.T) {
+	db := integration.Database(t)
+	gate := new(aitest.Gate)
+	endpoint := gatedSubagentEndpoint(t, gate,
+		func(last string) aitest.Reply {
+			if strings.Contains(last, "summarize the harbor files") {
+				return toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})
+			}
+			return textReply(t, "Waiting.")
+		},
+		[]aitest.Reply{textReply(t, boundFindings)},
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	session := createSession(t, c, source.ID)
+	path := messagesOf(source.ID, session.ID)
+
+	reqCtx, cancel := context.WithCancel(t.Context())
+	st := openStream(t, reqCtx, s, path, "summarize the harbor files")
+	until(t, st, mainTurnCommitted(t, 2))
+	gate.Await(t, 1)
+	cancel()
+	processtest.WaitFor(t, "the lease released", func() bool { return !leased(t, db, session.ID) })
+	childID, _ := childOf(t, db, session.ID)
+	if status, result := childStatus(t, db, childID); status != "running" || result != nil {
+		t.Fatalf("child after the cut = %s, %v, want left running, holding nothing", status, result)
+	}
+
+	events, err := openStream(t, t.Context(), s, path, "what happened?").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if last := events[len(events)-1]; last.Type != chat.EventDone {
+		t.Fatalf("events = %v, want done", eventNames(events))
+	}
+	if status, result := childStatus(t, db, childID); status != "stopped" || result != nil {
+		t.Errorf("child = %s, %v, want stopped, its result delivered", status, result)
+	}
+	main := sentRequests(t, endpoint, true)
+	last := main[len(main)-1]
+	var first, second string
+	_ = json.Unmarshal(last[len(last)-2].Content, &first)
+	_ = json.Unmarshal(last[len(last)-1].Content, &second)
+	var result subagentResult
+	if err := json.Unmarshal([]byte(first), &result); err != nil || result.SubagentID != childID || result.Status != "stopped" || !strings.Contains(result.Error, "cut off") || second != "what happened?" {
+		t.Errorf("last model call ends %q, %q, want the stopped result ahead of the message", first, second)
 	}
 	read := readSession(t, c, source.ID, session.ID)
-	if len(read.Pending) != 0 || len(read.Children) != 1 || read.Children[0].Status != chat.ChildFailed || read.Children[0].ItemID != nil || read.Children[0].EndedAt == nil {
-		t.Errorf("read = pending %+v, children %+v, want nothing pending and the child failed, ended", read.Pending, read.Children)
-	}
-	if got := countRows(t, db, "SELECT count(*) FROM analysis WHERE session_id = $1", session.ID); got != 0 {
-		t.Errorf("analyses = %d, want none", got)
+	if len(read.Children) != 1 || read.Children[0].Status != chat.ChildStopped || read.Children[0].EndedAt == nil {
+		t.Errorf("children = %+v, want the child stopped, ended", read.Children)
 	}
 }
 
@@ -1188,5 +1503,36 @@ func TestChat_TheAnalysisSubagentMigrationFillsStoredSubAgentsAndGoesDownAndUp(t
 	}
 	if n := countRows(t, db, stored, childID); n != 1 {
 		t.Errorf("analyses naming the sub-agent after the up = %d, want the stored analysis filled from its child", n)
+	}
+}
+
+func TestChat_TheChildHoldMigrationGoesDownAndUp(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db}).Client()
+	ms := data.Migrations().Migrations
+	at := slices.IndexFunc(ms, func(m migrate.Migration) bool { return m.Name == "chat_session_child_hold" })
+	if at < 0 {
+		t.Fatal("the migrations hold no chat_session_child_hold")
+	}
+	steps := len(ms) - at
+	step := func(n int) {
+		t.Helper()
+		c.Post(t, "/admin/database/schema/steps", fmt.Sprintf(`{"set":"app","steps":%d}`, n)).Expect(t, http.StatusOK)
+	}
+	columns := `SELECT count(*) FROM information_schema.columns WHERE table_name = 'chat_session' AND column_name IN ('instruction', 'result')`
+	if n := countRows(t, db, columns); n != 2 {
+		t.Fatalf("instruction and result columns = %d, want 2", n)
+	}
+	session := createSession(t, c, createContext(t, c, explicit(contexts.Root, "desk")).ID)
+	if _, err := db.Pool.ExecContext(t.Context(), `UPDATE chat_session SET result = 'x' WHERE id = $1`, session.ID); err == nil {
+		t.Error("a session a person created was given a result")
+	}
+	step(-steps)
+	if n := countRows(t, db, columns); n != 0 {
+		t.Errorf("columns after the down = %d, want none", n)
+	}
+	step(steps)
+	if n := countRows(t, db, columns); n != 2 {
+		t.Errorf("columns after the up = %d, want 2", n)
 	}
 }

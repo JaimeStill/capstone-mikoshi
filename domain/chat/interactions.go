@@ -24,6 +24,7 @@ type resumption struct {
 	request     string
 	calls       []decidedCall
 	interrupted bool
+	toMain      bool
 	note        string
 }
 
@@ -81,8 +82,9 @@ func (r *resumption) approved(session, callID string) (*items.Approval, string) 
 
 // Resume answers a person's response to the calls the session with the
 // given id, within the context with the given id, holds pending, its own
-// and those of each child session a bound analysis of it still waits on:
-// one [Decision] per pending call. In one transaction that locks the
+// and those of each paused child session, a sub-agent's call listed as
+// the start_subagent call's id, a slash, and its own: one [Decision] per
+// pending call. In one transaction that locks the
 // session's row, it reads the pending calls, checks the decisions against
 // them, and takes the session's lease for a holder it mints, until the
 // policy's Lease from now, returning the [Answer] whose [Answer.Run]
@@ -95,14 +97,16 @@ func (r *resumption) approved(session, callID string) (*items.Approval, string) 
 // each always approval at the context of the session holding the call, on
 // the tool's permission key and the call's value of it, or on the whole
 // tool when the tool declares no key, and emits the turn's
-// ChatTurnCommitted. A child session's decided calls are recorded the same
-// way in the child's own decided turn, when its parent's waiting call
-// resumes it. The session's decided turn's transaction, or, when no output
+// ChatTurnCommitted. A paused child session's decided calls are recorded
+// in the same transaction, and the answer resumes the child with them as a
+// running sub-agent of it. The session's decided turn's transaction, or, when no output
 // of the session's own is decided, the one that renews its lease, emits
 // one ChatInteractionDecided about the session for the whole response,
 // naming each call the response's transactions recorded, the session's
 // own and its children's. It then answers as a message's answer does,
-// stopping again at the next ask.
+// stopping again at the next ask; when the session had no call of its own
+// pending, the main agent waits for its resumed sub-agents' results
+// before its first model call.
 //
 // A malformed id, a decision other than approve or deny, always on a
 // denial, always on a call that names no value of its tool's permission
@@ -239,14 +243,12 @@ func (s *Service) recordAll(ctx context.Context, tx *sqlate.Tx, q *event.Queue, 
 	if err != nil {
 		return err
 	}
-	if r.interrupted {
-		for _, child := range r.children(session) {
-			calls, err := s.record(ctx, tx, child, r)
-			if err != nil {
-				return err
-			}
-			own = append(own, calls...)
+	for _, child := range r.children(session) {
+		calls, err := s.record(ctx, tx, child, r)
+		if err != nil {
+			return err
 		}
+		own = append(own, calls...)
 	}
 	byID := make(map[string]DecidedCall, len(own))
 	for _, d := range own {

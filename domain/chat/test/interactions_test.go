@@ -94,7 +94,7 @@ func TestRoutes_DecisionsStreamTheResumedAnswer(t *testing.T) {
 	turn := turnJSON(t, userItem(question), callItem("c1", "read", asked.Arguments))
 	h, _ := routesWith(t, agentPolicy(t, 2, textReply(t, "Not read.")), script(
 		opened(asked),
-		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		read(turn),
 		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		claimed(), committed(), released(),
 	)...)
@@ -240,7 +240,7 @@ func TestAnswer_AFreshServiceResumesAnApprovalFromTheStoredRowsAndAlwaysAllowsTh
 	g := newAgents([]aitest.Reply{textReply(t, "Started it."), textReply(t, "Saved it.")}, map[string][]aitest.Reply{harborTask: {textReply(t, findings)}})
 	s, rec := serviceWith(t, g.policy(t, 4), script(
 		opened(pending),
-		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		read(turn),
 		[]sqltest.Response{contextOf(contexts.Root, "", "root", "explicit"), target(), pathRows()},
 		childStarted(childID),
 		[]sqltest.Response{affected(1), ruleRows(ruleC, "start_subagent", "target", `["`+targetID+`"]`, agent.Allow), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
@@ -333,7 +333,7 @@ func TestAnswer_AlwaysOnAToolWithNoKeyAllowsTheWholeTool(t *testing.T) {
 	turn, pending := stopRead(t)
 	s, rec := serviceWith(t, agentPolicy(t, 4, textReply(t, "Read.")), script(
 		opened(pending),
-		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		read(turn),
 		[]sqltest.Response{askReadInContext(), subtree(), itemRows(itemID), chunkRows("the harbor lies north")},
 		[]sqltest.Response{affected(1), ruleRows(ruleC, "read", "", "", agent.Allow), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		claimed(), committed(), released(),
@@ -352,7 +352,7 @@ func TestAnswer_ADenialSendsTheNoteAndAResumedAnswerStopsAgainAtTheNextAsk(t *te
 	next := `{"item_id":"` + itemB + `"}`
 	s, rec := serviceWith(t, agentPolicy(t, 4, toolReply(t, modelCall{ID: "c2", Name: "read", Args: next})), script(
 		opened(pending),
-		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		read(turn),
 		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		claimed(),
 		[]sqltest.Response{askReadInContext()},
@@ -443,7 +443,7 @@ func TestAnswer_AnInterruptingMessageDeniesThePendingCallsWithItsTextThenAnswers
 	seen := new(requests)
 	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "Looking south.")), script(
 		[]sqltest.Response{affected(1), affected(0), pendingRows(pending), affected(1), queuedRows(interrupting(ownID, text))},
-		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		read(turn),
 		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		claimed(interrupting(ownID, text)), committed(interrupting(ownID, text)), released(),
 	)...)
@@ -501,7 +501,7 @@ func TestAnswer_APlainMessageWhileCallsArePendingIsAnsweredOnceTheResumedAnswerS
 	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "Not read."), textReply(t, "The meadow.")), script(
 		[]sqltest.Response{affected(1), affected(0), queuedRows(plain)},
 		opened(pending),
-		[]sqltest.Response{sessionRows(sessionID), turnRows(turn)},
+		read(turn),
 		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		waiting(plain), committed(),
 		waiting(plain),
