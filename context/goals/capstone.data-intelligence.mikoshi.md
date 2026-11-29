@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
-- **Task:** bound-analyses
-- **Branch:** bound-analyses
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -20,7 +20,7 @@
 12. [x] hybrid-search
 13. [x] context-chat
 14. [x] analyses
-15. [ ] bound-analyses
+15. [x] bound-analyses
 16. [ ] context-history
 17. [ ] agent-prompt
 18. [ ] pgvector-types
@@ -51,8 +51,7 @@ and the pause are proven in `sdk/`, shaped to graduate into go-ai.
 **Behaviors**
 
 1. **The policy.** `sdk/agent` checks every tool call against rules, each a tool, an optional
-   argument with its values, and an effect: a deny wins, then ask, then allow, then the tool's
-   declared default. A denied call's output is an error the model reads. A tool may declare a
+   argument with its values, and an effect: a deny wins, then the more specific rule, then ask, then allow, then the tool's declared default. A denied call's output is an error the model reads. A tool may declare a
    permission key (an argument) and a normalizing step that runs before the check.
 2. **Stop and resume.** A model call's allowed and denied calls run; when any call asks, the loop
    reports the turn and returns its pending calls. Resume takes one decision per pending call
@@ -63,7 +62,7 @@ and the pause are proven in `sdk/`, shaped to graduate into go-ai.
    The search, list, read, and extract tools default to allow. A context's effective rules (its
    own and those on its path to the root) come from one recursive query over the parent chain,
    standard tier as the contexts walks are, serving both the check and the read. A deny anywhere
-   on the path wins; otherwise the nearest matching allow or ask decides.
+   on the path wins; otherwise the nearest context's rules decide.
 4. **Rule routes.** `GET` and `POST /api/contexts/{id}/rules` and `DELETE .../rules/{rule}`. The
    read returns the context's rules and its ancestors' as `inherited`. An add answers 201 with
    the rule's id; a rule is never updated. An unknown tool, an argument the tool doesn't declare,
@@ -146,9 +145,6 @@ while a bound analysis exists, so a revert after use deletes those first. A plai
 longer joins a running answer, which a client sees. The new event types and origin members enter
 the root's events note, which `event-relay`, `signal-flow`, and `lineage` read.
 
-## Progress
-
-slices 0/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -236,12 +232,6 @@ slices 0/7 committed · standards — · spec — · editor —
   `services`. Rejected: h2c (no browser speaks it), TLS in Mikoshi.
 - context-chat: the default system prompt is the `agent` block's; `agent-prompt` adds the stored
   override.
-- context-chat: only a person's request crosses a context boundary; the model may propose a bound
-  analysis, which runs only on the person's approval (`bound-analyses`). Replaces the "consider a
-  context-bound sub-agent" Decision.
-- context-chat: the tool permission policy (allow, deny, ask per tool and argument, with
-  pre-authorized and denied target contexts) is proven in `sdk/` in `bound-analyses` and
-  graduates into go-ai with the loop.
 - analyses: an analysis's `origin` is a copy (context, session, and turn ids as plain values, no
   foreign key; messages or instruction and schema; system prompt; served model; cited
   occurrences) in a one-row `analysis` table keyed by the item id. Rejected: a reference to the
@@ -257,16 +247,16 @@ slices 0/7 committed · standards — · spec — · editor —
   origin names; a turn from before migration 0020 falls back to the model served now.
 - analyses: an extraction numbers its own handles (`h1`, `h2`, …) per chunk sent, apart from the
   session's handles; its content carries no marks.
-- bound-analyses: `sdk/agent` decides every tool call by its own allow/deny/ask rules (tool, optional argument and values, effect; deny, then ask, then allow, then the tool's default), graduating into go-ai with the loop. Rejected: cedar-go, OPA, casbin (none is a Go standard, and each breaks `sdk/`'s go-ai-and-standard-library-only rule).
-- bound-analyses: a call the policy marks ask commits the turn, stores the pending call, and ends the answer with `interaction_required`; one response deciding every pending call resumes the loop from the stored turns, under the lease, as a stream, and a pending call lasts as long as its session. Rejected: holding the answer open in its stream while it waits for the person.
-- bound-analyses: rules are stored per context, apply down its subtree, and are edited at runtime through `/api/contexts/{id}/rules` (add and remove, never update), each edit emitting `mikoshi.chat.rule.added` or `.removed`. One recursive query over the parent chain composes the effective rules, a deny anywhere on the path winning and otherwise the nearest allow or ask. Rejected: startup configuration, a whole-list PUT, rules per session, and a global rule set.
-- bound-analyses: pre-authorized and denied target contexts are allow or deny rules on the bound-analysis tool's target argument. Rejected: a table of source/target pairs.
-- bound-analyses: an "always allow" in a response writes an allow rule at the session's context on the tool's permission key, and the response's one event, `mikoshi.chat.interaction.decided`, names it.
-- bound-analyses: a decided call records the decision's id, time, and request id with no approver, until v1.auth supplies a subject. Rejected: a name the response supplies, and a configured operator.
-- bound-analyses: an approved bound analysis runs as a child session bound to the target context with search, list, and read; an ask inside it stops the whole answer. The result is a markdown analysis placed only in the target, its origin naming the source and target contexts. Rejected: an extraction-only bound analysis, and placement in the source context.
-- bound-analyses: a policy check runs again at resume, and a deny added after the stop overrides the person's approval.
-- context-chat: every message goes through the session's queue. A plain message sent during an answer answers 202 and is answered when that answer settles; one sent with `interrupt` joins the answer at its next model-call boundary. While calls are pending, a plain message waits for the resumed answer, and an interrupting one denies the pending calls with its text as the note. Whether to fold the message into the work or start over is the model's choice. Rejected: 409, cancelling the call or tool in flight.
-- analyses: `extract` saves without approval; its default effect is allow, and a stored rule can set it to ask.
+- context-chat: a message sent during an answer is queued (202), and an interrupting one joins at the next model-call boundary. Rejected: 409, and cancelling the call or tool in flight.
+- bound-analyses: `sdk/agent` decides tool calls by its own allow/deny/ask rules, graduating into go-ai with the loop. Rejected: cedar-go, OPA, casbin (none is a Go standard, and each breaks `sdk/`'s go-ai-and-standard-library-only rule).
+- bound-analyses: rules are stored per context, apply down its subtree, and are added and removed at runtime through `/api/contexts/{id}/rules`; target contexts are pre-authorized or denied by rules on `bound_analysis`'s `target`. Rejected: startup configuration, a whole-list PUT, rules per session, a global rule set, and a table of source/target pairs.
+- bound-analyses: a deny anywhere on the context path wins; within the nearest context with a matching rule, the more specific rule decides (argument-scoped over whole-tool), ask winning at equal specificity.
+- bound-analyses: an ask ends the answer with `interaction_required`, and a decisions response resumes it from the stored turns. Rejected: holding the answer open in its stream while it waits for the person.
+- bound-analyses: a decision records no approver until v1.auth supplies a subject. Rejected: a name the response supplies, and a configured operator.
+- bound-analyses: a bound analysis runs as a child session over the target, its markdown answer placed only in the target. Rejected: an extraction-only bound analysis, and placement in the source context.
+- bound-analyses: a child session is keyed by its parent session, the turn holding its call, and the call id, so a reused call id gets a new child; a child's calls are listed as `<parent call>/<child call>`.
+- bound-analyses: a decisions response emits one `mikoshi.chat.interaction.decided`, naming the session's and its children's decided calls.
+- bound-analyses: an interrupting message goes to the main agent: while a child waits, the bound call is denied with the message as its note, and the child saves nothing. Targeting or relaying to a sub-agent, and concurrent sub-agents, belong to `subagent-orchestration`.
 
 ## Pending edits
 
@@ -324,3 +314,4 @@ slices 0/7 committed · standards — · spec — · editor —
 - coordinator · same file, `chat-client`: the summary gains the `interaction_required` ending, the decisions route with "always allow", sending with `interrupt`, and the session read's `pending`.
 - coordinator · same file, `bound-analyses`: the summary reads "origin" in place of "provenance".
 - coordinator · retro topic: the chat's session create, save, unsave, and queue are state-changing public commands that emit no event, despite messaging.md's one-event rule.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: add task `subagent-orchestration` after `bound-analyses` in `order`: messages go to the main agent unless they target a sub-agent; the main agent reacts directly or relays a message to a sub-agent, and spawns and juggles concurrent sub-agent loops. Planned in detail by the architect's next session.
