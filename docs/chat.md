@@ -306,54 +306,62 @@ the item's metadata with no chunks.
 
 ### The history tool
 
-`history` reads the service's events from the `MIKOSHI` JetStream stream through go-messaging's
-`History`, which the composition root hands the chat domain as the broker. Its output is
-`{"events", "next"}`: each event is `{"sequence", "type", "subject", "time", "data"}`, its stream
-sequence, its type, its CloudEvents subject, its time, and its data as the event carries it.
+`history` reads the service's events from the `MIKOSHI` JetStream stream. The composition root
+hands the chat domain the broker as go-messaging's `History` interface. The tool's output is
+`{"events", "next"}`, and each event is `{"sequence", "type", "subject", "time", "data"}`: its
+stream sequence, its type, its CloudEvents subject, its time, and its data as the event carries
+it.
 
-- **Scope.** An event is returned in one of three cases, each read as the scope stands at the
-  call:
-  - its subject is a context of the session's context's subtree or an item the context covers.
-    So a context's events, a covered item's `mikoshi.item.created`, the references added to and
-    removed from the subtree's contexts, and the subtree's turn and rule events come back, and an
-    event about a context or item outside the scope does not;
-  - it is a `mikoshi.chat.interaction.decided` in a session of one of the subtree's contexts, its
-    child sessions among them, read from `chat_session`. A decision whose session is gone, deleted
-    with its context or reclaimed, is left out;
-  - it is a `mikoshi.context.deleted` or `mikoshi.item.deleted` whose id entered the scope in the
-    stream after the latest reset: a context created or moved under a context in the scope, or an
-    item added to one. The tool learns these by replaying one whole read of
-    `mikoshi.context.created`, `mikoshi.context.moved`, `mikoshi.context.deleted`,
-    `mikoshi.context.item.added`, `mikoshi.context.item.removed`, and `mikoshi.item.deleted` from
-    the reset, in stream order, keeping each context's parent and the items placed in it as they
-    stood at each event. A deleted context leaves its parent, with every context beneath it and
-    the items placed in them, and a deleted item leaves every context it was placed in. A context
-    is in the scope at an event when its chain of parents then reaches the session's context; a
-    context the read never places, other than the session's own, is outside it. When a context is
-    created or moved into the scope, it enters with every context then beneath it and every item
-    then placed in them, and an item added to a context in the scope enters. A context moved away or
-    deleted, or an item withdrawn or deleted, before its parent entered does not enter with it.
-    Once an id enters, its later deletion is returned.
-
-  Two deletions are missed, and the tool's description says so: one whose entry into the scope
-  predates the retained stream, and one of an item only a query context's filter selected.
-- **The reset.** History begins after the latest `mikoshi.database.reset`: no event at or before
-  it is returned, nor the reset itself.
+- **Scope.** The tool returns an event in three cases:
+  - Its subject is a context of the session's context's subtree, or an item the context covers,
+    as they stand at the call. So the tool returns a context's events, a covered item's
+    `mikoshi.item.created`, the references added to and removed from the subtree's contexts, and
+    the subtree's turn and rule events, and leaves out an event about a context or item outside
+    the scope.
+  - It is a `mikoshi.chat.interaction.decided` in a session of one of the subtree's contexts,
+    child sessions included, as `chat_session` holds them at the call. A decision whose session
+    is gone, deleted with its context or reclaimed, is left out.
+  - It is a `mikoshi.context.deleted` or `mikoshi.item.deleted` whose id entered the scope in the
+    stream after the latest reset: a context created or moved under a context in the scope, or
+    an item added to one ([How history finds deletions](#how-history-finds-deletions)).
+- **The reset.** History begins after the latest `mikoshi.database.reset`. The tool returns no
+  event at or before it, nor the reset itself.
 - **Order and pages.** Events come newest first. `size` defaults to the `reads` block's default
   and is refused above its maximum. `next` is the decimal stream sequence of the page's oldest
-  event, absent on the last page; passing it back as `cursor` returns the events before it.
-- **Filters.** `types` names event types from the tool's list, Mikoshi's events but the reset,
-  which its JSON Schema enumerates; with none, every type is read. `since` and `until` are RFC
-  3339 times, each inclusive, compared with each event's `time`.
+  event, absent on the last page. Passing it back as `cursor` returns the events before it.
+- **Filters.** `types` names event types from the tool's list, which its JSON Schema enumerates:
+  Mikoshi's event types other than the reset. Without `types`, the tool reads every type.
+  `since` and `until` are RFC 3339 times, each inclusive, compared with each event's `time`.
 - **What it leaves out.** A `mikoshi.chat.turn.committed` is returned without its `text` and
-  `truncated`; the session's own items hold the answer.
+  `truncated`; the session's turns keep the answer's text, and a saved answer is an analysis item.
 
 The tool refuses an unknown argument, a malformed value, an unknown type, `until` before `since`,
-and a cursor at or before the latest reset with an error output the model reads. A read the
-broker fails is the call's error output, and the answer goes on. Each call scans the stream from
-the reset, headers only, holding the sequences of one page, then fetches those events whole; when
-the deletion types are among those read, it also reads the scope-entering events whole first; it
-runs under the answer's context, so cancelling the answer ends the scan.
+and a cursor at or before the latest reset with an error output the model reads. When the broker
+fails a read, the failure is the call's error output, and the answer goes on.
+
+Each call scans the stream's headers from the reset, keeps the sequences of one page, and then
+fetches those events whole. When the types it reads include a deletion type, it first reads the
+events of the deletion replay whole. The call runs under the answer's context, so cancelling the
+answer ends the scan.
+
+### How history finds deletions
+
+The tool learns which ids entered the scope by replaying one read of `mikoshi.context.created`,
+`mikoshi.context.moved`, `mikoshi.context.deleted`, `mikoshi.context.item.added`,
+`mikoshi.context.item.removed`, and `mikoshi.item.deleted` from the reset, in stream order. The
+replay keeps each context's parent and the items placed in it as they stood at each event:
+
+- A context is in the scope at an event when its chain of parents then reaches the session's
+  context. A context the replay never places, other than the session's own, is outside it.
+- A context created or moved into the scope enters with every context then beneath it and every
+  item then placed in them. An item added to a context in the scope enters.
+- The replay forgets a deleted context with every context beneath it and the items placed in
+  them, and removes a deleted item from every context it was placed in. So a context moved away
+  or deleted, or an item withdrawn or deleted, before its parent entered does not enter with it.
+- Once an id enters, the tool returns its later deletion.
+
+The tool misses two deletions, and its description says so: one whose entry into the scope
+predates the retained stream, and one of an item only a query context's filter selected.
 
 ## Tool rules
 
