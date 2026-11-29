@@ -55,6 +55,7 @@ type store struct {
 	decideCall  query.Statement
 	createChild query.Returning[Session]
 	childRows   query.Rows[Session]
+	callTurn    query.Rows[callTurn]
 	approvals   query.Rows[approvalRow]
 }
 
@@ -64,6 +65,10 @@ type pendingCall struct {
 	ContextID    string  `json:"context_id"`
 	ParentCallID *string `json:"parent_call_id"`
 	call         string
+}
+
+type callTurn struct {
+	Seq int `json:"seq"`
 }
 
 type approvalRow struct {
@@ -168,6 +173,7 @@ func newStore(db *data.Database) *store {
 		decideCall:  stmts.Statement("decide_interaction"),
 		createChild: stmts.Statement("create_child").Returning(scan),
 		childRows:   stmts.Statement("child_session").Scan(scan),
+		callTurn:    stmts.Statement("call_turn").Scan(query.Scanner[callTurn]()),
 		approvals:   stmts.Statement("approval").Scan(query.Scanner[approvalRow]()),
 	}
 	db.Register("chat", stmts, s)
@@ -572,11 +578,16 @@ func (s *store) decideIn(ctx context.Context, tx *sqlate.Tx, id string, r *resum
 }
 
 func (s *store) child(ctx context.Context, parent, callID, contextID string) (Session, error) {
-	found, err := s.childRows.One(ctx, s.db, query.Args{"parent_session_id": parent, "parent_call_id": callID})
+	turn, err := s.callTurn.One(ctx, s.db, query.Args{"session_id": parent, "call_id": callID})
+	if err != nil {
+		return Session{}, err
+	}
+	key := query.Args{"parent_session_id": parent, "parent_turn_seq": turn.Seq, "parent_call_id": callID}
+	found, err := s.childRows.One(ctx, s.db, key)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return found, err
 	}
-	args := query.Args{"id": uuid.NewV7().String(), "context_id": contextID, "parent_session_id": parent, "parent_call_id": callID}
+	args := query.Args{"id": uuid.NewV7().String(), "context_id": contextID, "parent_session_id": parent, "parent_turn_seq": turn.Seq, "parent_call_id": callID}
 	created, _, err := s.createChild.One(ctx, s.db, args)
 	if errors.Is(err, sqlate.ErrForeignKeyViolation) {
 		return Session{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)

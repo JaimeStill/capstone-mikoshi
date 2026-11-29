@@ -87,13 +87,16 @@ func (r Rule) Matches(call Call) bool {
 	return ok && slices.Contains(r.Values, v)
 }
 
-// Rules is a rule set and a Policy: of the rules matching a call, a deny wins, then an ask, then
-// an allow, and a call no rule matches takes its tool's default.
+// Rules is a rule set and a Policy: of the rules matching a call, a deny wins; otherwise the most
+// specific rules decide, a rule on an argument and its values more specific than a rule on every
+// call of its tool, an ask among them winning over an allow; and a call no rule matches takes its
+// tool's default.
 type Rules []Rule
 
 // Decide returns the effect the rules give call. A rule whose Effect is not Allow, Deny, or Ask is
 // an error.
 func (rs Rules) Decide(_ context.Context, call Call) (Effect, error) {
+	specific := -1
 	var ask, allow bool
 	for _, r := range rs {
 		if !r.Effect.Valid() {
@@ -102,9 +105,20 @@ func (rs Rules) Decide(_ context.Context, call Call) (Effect, error) {
 		if !r.Matches(call) {
 			continue
 		}
-		switch r.Effect {
-		case Deny:
+		if r.Effect == Deny {
 			return Deny, nil
+		}
+		level := 0
+		if r.Argument != "" {
+			level = 1
+		}
+		if level < specific {
+			continue
+		}
+		if level > specific {
+			specific, ask, allow = level, false, false
+		}
+		switch r.Effect {
 		case Ask:
 			ask = true
 		case Allow:

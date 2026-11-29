@@ -61,8 +61,12 @@ func allowBound() sqltest.Response {
 	)
 }
 
+func callTurn(seq int) sqltest.Response {
+	return sqltest.Response{Columns: []string{"seq"}, Rows: [][]driver.Value{{int64(seq)}}}
+}
+
 func childStarted() []sqltest.Response {
-	return []sqltest.Response{none(), childRows(), childRows(), turnRows()}
+	return []sqltest.Response{callTurn(1), none(), childRows(), childRows(), turnRows()}
 }
 
 func childCommitted(pending bool) []sqltest.Response {
@@ -241,8 +245,8 @@ func TestAnswer_AnApprovalRunsTheChildAndSavesTheAnalysisInTheTarget(t *testing.
 		t.Errorf("output = %+v, want the analysis's id and content", out)
 	}
 	child := callsTo(rec, "INSERT INTO chat_session")
-	if len(child) != 1 || child[0].Args[1] != targetID || child[0].Args[2] != sessionID || child[0].Args[3] != "c1" {
-		t.Fatalf("child inserts = %+v, want one under the target, naming the parent and the call", child)
+	if len(child) != 1 || child[0].Args[1] != targetID || child[0].Args[2] != sessionID || child[0].Args[3] != 1 || child[0].Args[4] != "c1" {
+		t.Fatalf("child inserts = %+v, want one under the target, naming the parent, the call's turn, and the call", child)
 	}
 	first := seen.messages()[0]
 	if got := roles(first); !reflect.DeepEqual(got, []string{"system", "user"}) || first[1].Text != "Summarize the harbor." {
@@ -378,7 +382,7 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 		[]sqltest.Response{affected(1), childPending("c1", "k1", pending), affected(1)},
 		[]sqltest.Response{sessionRows(sessionID), turnRows(parentTurn)},
 		[]sqltest.Response{target(), allowBound()},
-		[]sqltest.Response{childRows(), childRows(), turnRows(childTurn)},
+		[]sqltest.Response{callTurn(1), childRows(), childRows(), turnRows(childTurn)},
 		[]sqltest.Response{askRead, subtree(), itemRows(itemA), chunkRows("the harbor lies north")},
 		[]sqltest.Response{affected(1), affected(1), childRows(), affected(1)},
 		childCommitted(false),

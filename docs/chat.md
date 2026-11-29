@@ -278,7 +278,9 @@ Each call is decided by one recursive walk up the session's context's parent cha
 call, so a rule added or removed mid-answer applies to the next call:
 
 1. A matching `deny` on any context of the path wins.
-2. Otherwise the nearest context with a matching rule decides, `ask` over `allow` within it.
+2. Otherwise the nearest context with a matching rule decides. Within it the more specific rule
+   wins: a rule on an argument and its values over a rule on the whole tool; at equal
+   specificity, `ask` over `allow`.
 3. A call no rule matches takes its tool's default: `allow` for `search`, `list`, `read`, and
    `extract`, `ask` for `bound_analysis`.
 
@@ -328,8 +330,10 @@ session's call the response decided ([Bound analyses](#bound-analyses)), recorde
 child's own decided turn.
 
 `always` on an approval also writes an allow rule at the session's context: on the tool's
-permission key and the call's value of it, or on the whole tool when it declares none. The
-decided event names the rule; no `mikoshi.chat.rule.added` is emitted for it.
+permission key and the call's value of it, or on the whole tool when it declares none. A keyed
+allow is more specific than a whole-tool `ask` on the same context, so it takes effect over it;
+a whole-tool allow, from a tool with no permission key, stays behind a whole-tool `ask` on the
+same context. The decided event names the rule; no `mikoshi.chat.rule.added` is emitted for it.
 
 ## Extraction
 
@@ -359,7 +363,9 @@ target pre-authorizes it, a `deny` refuses it, and an `always` approval allows t
 then on.
 
 An allowed or approved call runs a sub-agent in a child session: a session under the target
-naming its parent session and the call, one per call, created on the call's first run. The
+naming its parent session, the parent's turn that holds the call, and the call, one per call of
+a turn, created on the call's first run. A call id the model reuses after an earlier call of that
+id finished runs in a child of its own, and the earlier child is left as it was. The
 sub-agent runs under the same `agent` settings, the person's instruction its one message, with
 only `search`, `list`, and `read` over the target, its handles numbered within its own session,
 and each of its calls decided by the target's rules. Its turns are appended to the child session
@@ -379,7 +385,8 @@ An ask in the child stops the whole answer. The child's turn stores its pending 
 parent's call is left without an output in the parent's turn, and the stream ends with
 `interaction_required` listing the child's calls. The parent's `pending`, its
 `interaction_required`, its decisions route, and an interrupting message take in the calls of
-each child whose parent call is still without an output, after the parent's own. A child's call
+each child whose parent call, in the turn the child is keyed by, is still without an output, after
+the parent's own. A child's call
 is listed with its `call_id` under the parent's call: the parent's `bound_analysis` call id, a
 `/`, and the id the child's model issued, such as `call-1/call-2`, while the parent's own calls
 keep the ids the model issued, so every listed call has its own `call_id` and a decision naming

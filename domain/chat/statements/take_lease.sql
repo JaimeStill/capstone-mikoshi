@@ -22,11 +22,11 @@ WHERE id = {{id:uuid}} AND context_id = {{context_id:uuid}}
         OR (
           s.parent_session_id = {{id:uuid}}
           AND EXISTS (
-            SELECT 1 FROM chat_turn t WHERE t.session_id = s.parent_session_id
+            SELECT 1 FROM chat_turn t WHERE t.session_id = s.parent_session_id AND t.seq = s.parent_turn_seq
               AND t.items @> jsonb_build_array(jsonb_build_object('type', 'function_call', 'call_id', s.parent_call_id))
           )
           AND NOT EXISTS (
-            SELECT 1 FROM chat_turn t WHERE t.session_id = s.parent_session_id
+            SELECT 1 FROM chat_turn t WHERE t.session_id = s.parent_session_id AND t.seq >= s.parent_turn_seq
               AND t.items @> jsonb_build_array(jsonb_build_object('type', 'function_call_output', 'call_id', s.parent_call_id))
           )
         )

@@ -13,6 +13,7 @@ import (
 
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-core/process/processtest"
+	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
@@ -456,5 +457,157 @@ func TestChat_ABoundAnalysisReusingAnApprovedCallsIDCarriesNoApproval(t *testing
 	read := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+out.ItemID), http.StatusOK)
 	if read.Origin == nil || read.Origin.Approval != nil {
 		t.Errorf("origin = %+v, want no approval: a rule allowed the call, whatever the earlier list's approval", read.Origin)
+	}
+}
+
+func boundResultOf(t *testing.T, events []sse.Event) boundResult {
+	t.Helper()
+	for _, e := range events {
+		if e.Type != chat.EventToolResult {
+			continue
+		}
+		if r := decodeData[chat.ToolResult](t, e); r.Name == "bound_analysis" {
+			var out boundResult
+			if err := json.Unmarshal([]byte(r.Output), &out); err != nil {
+				t.Fatalf("bound_analysis output %s: %v", r.Output, err)
+			}
+			return out
+		}
+	}
+	t.Fatalf("events = %v, want a bound analysis's output", eventNames(events))
+	return boundResult{}
+}
+
+func TestChat_AlwaysOnABoundAnalysisTakesEffectOverAWholeToolAskOnTheSameContext(t *testing.T) {
+	db := integration.Database(t)
+	endpoint := agentEndpoint(t,
+		toolReply(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor")}),
+		textReply(t, boundFindings),
+		textReply(t, "Saved the summary."),
+		toolReply(t, modelCall{"call-2", "bound_analysis", boundArguments("/harbor")}),
+		textReply(t, boundFindings),
+		textReply(t, "Saved it again."),
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor"))
+	addRule(t, c, source.ID, `{"tool":"bound_analysis","effect":"ask"}`)
+	session := createSession(t, c, source.ID)
+
+	st := openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "summarize the harbor")
+	events, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if pending := required(t, events); len(pending) != 1 || pending[0].CallID != "call-1" {
+		t.Fatalf("interactions = %+v, want the bound analysis asking", pending)
+	}
+	resumed := decide(t, s, decisionsOf(source.ID, session.ID), chat.Decision{CallID: "call-1", Decision: chat.DecisionApprove, Always: true})
+	if last := resumed[len(resumed)-1]; last.Type != chat.EventDone {
+		t.Fatalf("resumed events = %v, want the answer done", eventNames(resumed))
+	}
+	first := boundResultOf(t, resumed)
+	rules := webtest.Decode[chat.ContextRules](t, c.Get(t, rulesOf(source.ID)), http.StatusOK).Rules
+	if len(rules) != 2 || rules[1].Argument != "target" || !reflect.DeepEqual(rules[1].Values, []string{target.ID}) || rules[1].Effect != "allow" {
+		t.Fatalf("source's rules = %+v, want the whole-tool ask and an allow on the target", rules)
+	}
+
+	st = openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "and again")
+	events, err = st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if last := events[len(events)-1]; last.Type != chat.EventDone {
+		t.Fatalf("events = %v, want the later bound analysis run without stopping", eventNames(events))
+	}
+	second := boundResultOf(t, events)
+	if second.ItemID == "" || second.ItemID == first.ItemID || second.Content != boundFindings {
+		t.Errorf("later analysis = %+v, want a new analysis beside %s", second, first.ItemID)
+	}
+	if got := countRows(t, db, `SELECT count(*) FROM chat_interaction WHERE session_id = $1`, session.ID); got != 1 {
+		t.Errorf("interactions = %d, want the first call's alone", got)
+	}
+}
+
+func TestChat_ABoundAnalysisCallIDReusedAfterTheFirstFinishedRunsInANewChild(t *testing.T) {
+	db := integration.Database(t)
+	readArgs := `{"item_id":"0190a5d1-7a2b-7c3d-8e4f-0000000000ff"}`
+	again := `{"target":"/harbor","instruction":"Summarize the harbor again.","name":"harbor-again.md"}`
+	const later = "The harbor still lies north."
+	endpoint := agentEndpoint(t,
+		toolReply(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor")}),
+		textReply(t, boundFindings),
+		textReply(t, "Saved the summary."),
+		toolReply(t, modelCall{"call-1", "bound_analysis", again}),
+		toolReply(t, modelCall{"k-1", "read", readArgs}),
+		textReply(t, later),
+		textReply(t, "Saved it again."),
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor"))
+	addRule(t, c, source.ID, `{"tool":"bound_analysis","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	session := createSession(t, c, source.ID)
+
+	st := openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "summarize the harbor")
+	events, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if last := events[len(events)-1]; last.Type != chat.EventDone {
+		t.Fatalf("events = %v, want the first analysis run", eventNames(events))
+	}
+	first := boundResultOf(t, events)
+	firstChild, _ := childOf(t, db, session.ID)
+	firstTurns := turnCount(t, db, firstChild)
+
+	addRule(t, c, target.ID, `{"tool":"read","effect":"ask"}`)
+	st = openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "and again")
+	events, err = st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	pending := required(t, events)
+	if len(pending) != 1 || pending[0].CallID != "call-1/k-1" || pending[0].Name != "read" {
+		t.Fatalf("interactions = %+v, want the new child's read under the reused call", pending)
+	}
+	if got := readSession(t, c, source.ID, session.ID).Pending; !reflect.DeepEqual(got, pending) {
+		t.Errorf("parent's pending = %+v, want %+v", got, pending)
+	}
+	var secondChild string
+	if err := db.Pool.QueryRowContext(t.Context(),
+		`SELECT id::text FROM chat_session WHERE parent_session_id = $1 AND id <> $2`, session.ID, firstChild,
+	).Scan(&secondChild); err != nil {
+		t.Fatalf("read the second child session: %v", err)
+	}
+	if got := countRows(t, db, `SELECT count(*) FROM chat_interaction WHERE id = $1 AND session_id = $2`, pending[0].ID, secondChild); got != 1 {
+		t.Errorf("the read's session is not the new child %s", secondChild)
+	}
+	if got := messageRoles(modelMessages(t, endpoint, 5)); !reflect.DeepEqual(got, []string{"system", "user"}) {
+		t.Errorf("new child's first model call's roles = %v, want the system prompt and its own instruction alone", got)
+	}
+
+	resumed := decide(t, s, decisionsOf(source.ID, session.ID), chat.Decision{CallID: "call-1/k-1", Decision: chat.DecisionApprove})
+	if last := resumed[len(resumed)-1]; last.Type != chat.EventDone {
+		t.Fatalf("resumed events = %v, want the answer done", eventNames(resumed))
+	}
+	second := boundResultOf(t, resumed)
+	if second.ItemID == first.ItemID || second.Content != later {
+		t.Errorf("second analysis = %+v, want a new one with the new child's answer", second)
+	}
+	if row := interactionRow(t, db, pending[0].ID); row.decision != "approve" {
+		t.Errorf("new child's read = %+v, want approved", row)
+	}
+	if got := countRows(t, db, `SELECT count(*) FROM chat_session WHERE parent_session_id = $1`, session.ID); got != 2 {
+		t.Errorf("child sessions = %d, want one for each call", got)
+	}
+	if got := turnCount(t, db, firstChild); got != firstTurns {
+		t.Errorf("first child's turns = %d, want its %d untouched", got, firstTurns)
+	}
+	read := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+first.ItemID), http.StatusOK)
+	if read.Name != "harbor.md" || read.Origin == nil || read.Origin.Instruction == nil || *read.Origin.Instruction != "Summarize the harbor." {
+		t.Errorf("first analysis = %+v, want it untouched", read)
 	}
 }

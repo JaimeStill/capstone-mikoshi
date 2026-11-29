@@ -6,9 +6,11 @@
 -- own, in the order the model made them, then those of each child
 -- session, a bound analysis's sub-agent, that still waits, in the order
 -- the children were created and, within one, the order its model made
--- them. A child waits while its parent's turns hold the call it runs for
--- and no output of that call, so a child whose call has its output, or
--- whose call's turn never committed, holds the parent back no more. The
+-- them. A child waits while its parent's turn of the child's turn seq
+-- holds the call it runs for and no turn from that one on holds an output
+-- of that call, so a child whose call has its output, or whose call's
+-- turn never committed, holds the parent back no more, and a call id the
+-- model reuses in a later turn is judged by that turn's child alone. The
 -- session read lists them, a response to them and an interrupting
 -- message read them, and a stop announces them.
 -- ix_chat_interaction_session serves each session's order.
@@ -21,11 +23,11 @@ WHERE i.decision IS NULL
     OR (
       s.parent_session_id = {{session_id:uuid}}
       AND EXISTS (
-        SELECT 1 FROM chat_turn t WHERE t.session_id = s.parent_session_id
+        SELECT 1 FROM chat_turn t WHERE t.session_id = s.parent_session_id AND t.seq = s.parent_turn_seq
           AND t.items @> jsonb_build_array(jsonb_build_object('type', 'function_call', 'call_id', s.parent_call_id))
       )
       AND NOT EXISTS (
-        SELECT 1 FROM chat_turn t WHERE t.session_id = s.parent_session_id
+        SELECT 1 FROM chat_turn t WHERE t.session_id = s.parent_session_id AND t.seq >= s.parent_turn_seq
           AND t.items @> jsonb_build_array(jsonb_build_object('type', 'function_call_output', 'call_id', s.parent_call_id))
       )
     )

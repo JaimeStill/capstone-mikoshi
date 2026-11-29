@@ -29,17 +29,22 @@ func TestRulesDecide(t *testing.T) {
 		call  agent.Call
 		want  agent.Effect
 	}{
-		"allow":                {agent.Rules{on(agent.Allow)}, call(`{"q":"a"}`, agent.Ask), agent.Allow},
-		"deny":                 {agent.Rules{on(agent.Deny)}, call(`{"q":"a"}`, agent.Allow), agent.Deny},
-		"ask":                  {agent.Rules{on(agent.Ask)}, call(`{"q":"a"}`, agent.Allow), agent.Ask},
-		"default":              {nil, call(`{"q":"a"}`, agent.Ask), agent.Ask},
-		"empty default allows": {nil, call(`{"q":"a"}`, ""), agent.Allow},
-		"deny wins":            {agent.Rules{on(agent.Allow), on(agent.Ask), on(agent.Deny, "a")}, call(`{"q":"a"}`, agent.Allow), agent.Deny},
-		"ask over allow":       {agent.Rules{on(agent.Allow, "a"), on(agent.Ask)}, call(`{"q":"a"}`, agent.Allow), agent.Ask},
-		"value misses":         {agent.Rules{on(agent.Deny, "b", "c")}, call(`{"q":"a"}`, agent.Allow), agent.Allow},
-		"argument absent":      {agent.Rules{on(agent.Deny, "a")}, call(`{}`, agent.Allow), agent.Allow},
-		"other tool":           {agent.Rules{{Tool: "fetch", Effect: agent.Deny}}, call(`{"q":"a"}`, agent.Allow), agent.Allow},
-		"number value":         {agent.Rules{{Tool: "lookup", Argument: "n", Values: []string{"7"}, Effect: agent.Deny}}, call(`{"n": 7}`, agent.Allow), agent.Deny},
+		"allow":                               {agent.Rules{on(agent.Allow)}, call(`{"q":"a"}`, agent.Ask), agent.Allow},
+		"deny":                                {agent.Rules{on(agent.Deny)}, call(`{"q":"a"}`, agent.Allow), agent.Deny},
+		"ask":                                 {agent.Rules{on(agent.Ask)}, call(`{"q":"a"}`, agent.Allow), agent.Ask},
+		"default":                             {nil, call(`{"q":"a"}`, agent.Ask), agent.Ask},
+		"empty default allows":                {nil, call(`{"q":"a"}`, ""), agent.Allow},
+		"deny wins":                           {agent.Rules{on(agent.Allow), on(agent.Ask), on(agent.Deny, "a")}, call(`{"q":"a"}`, agent.Allow), agent.Deny},
+		"ask over allow":                      {agent.Rules{on(agent.Allow), on(agent.Ask)}, call(`{"q":"a"}`, agent.Allow), agent.Ask},
+		"ask over allow, both keyed":          {agent.Rules{on(agent.Allow, "a"), on(agent.Ask, "a", "b")}, call(`{"q":"a"}`, agent.Allow), agent.Ask},
+		"keyed allow over whole-tool ask":     {agent.Rules{on(agent.Ask), on(agent.Allow, "a")}, call(`{"q":"a"}`, agent.Ask), agent.Allow},
+		"keyed ask over whole-tool allow":     {agent.Rules{on(agent.Ask, "a"), on(agent.Allow)}, call(`{"q":"a"}`, agent.Allow), agent.Ask},
+		"whole-tool deny over keyed allow":    {agent.Rules{on(agent.Allow, "a"), on(agent.Deny)}, call(`{"q":"a"}`, agent.Allow), agent.Deny},
+		"a missed keyed allow leaves the ask": {agent.Rules{on(agent.Ask), on(agent.Allow, "b")}, call(`{"q":"a"}`, agent.Allow), agent.Ask},
+		"value misses":                        {agent.Rules{on(agent.Deny, "b", "c")}, call(`{"q":"a"}`, agent.Allow), agent.Allow},
+		"argument absent":                     {agent.Rules{on(agent.Deny, "a")}, call(`{}`, agent.Allow), agent.Allow},
+		"other tool":                          {agent.Rules{{Tool: "fetch", Effect: agent.Deny}}, call(`{"q":"a"}`, agent.Allow), agent.Allow},
+		"number value":                        {agent.Rules{{Tool: "lookup", Argument: "n", Values: []string{"7"}, Effect: agent.Deny}}, call(`{"n": 7}`, agent.Allow), agent.Deny},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

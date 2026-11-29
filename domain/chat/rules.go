@@ -99,22 +99,24 @@ func (s *Service) RemoveRule(ctx context.Context, contextID, id string) error {
 // reads them by, so a rule added or removed takes effect on the next call.
 // Of the rules matching a call, a deny anywhere on the path wins;
 // otherwise the rules of the nearest context with a matching rule decide,
-// an ask among them winning over an allow; and a call no rule matches
-// takes its tool's default. A failed read is an error, which ends the
-// answer.
+// as [agent.Rules] decides: the most specific of them, a rule on an
+// argument and its values more specific than a rule on every call of its
+// tool, an ask among those winning over an allow; and a call no rule
+// matches takes its tool's default. A failed read is an error, which ends
+// the answer.
 func (s *Service) Policy(contextID string) agent.Policy {
 	return agent.PolicyFunc(func(ctx context.Context, call agent.Call) (agent.Effect, error) {
 		path, err := s.store.path(ctx, contextID)
 		if err != nil {
 			return "", fmt.Errorf("%w: %w", errStore, err)
 		}
-		return decide(path, call), nil
+		return decide(ctx, path, call)
 	})
 }
 
-func decide(path []pathRule, call agent.Call) agent.Effect {
+func decide(ctx context.Context, path []pathRule, call agent.Call) (agent.Effect, error) {
 	nearest := -1
-	var ask, allow bool
+	var rules agent.Rules
 	for _, p := range path {
 		r, ok := p.rule()
 		if !ok {
@@ -125,30 +127,16 @@ func decide(path []pathRule, call agent.Call) agent.Effect {
 			continue
 		}
 		if r.Effect == agent.Deny {
-			return agent.Deny
+			return agent.Deny, nil
 		}
 		if nearest == -1 {
 			nearest = p.Depth
 		}
-		if p.Depth != nearest {
-			continue
-		}
-		switch r.Effect {
-		case agent.Ask:
-			ask = true
-		case agent.Allow:
-			allow = true
+		if p.Depth == nearest {
+			rules = append(rules, rule)
 		}
 	}
-	switch {
-	case ask:
-		return agent.Ask
-	case allow:
-		return agent.Allow
-	case call.Default == "":
-		return agent.Allow
-	}
-	return call.Default
+	return rules.Decide(ctx, call)
 }
 
 func (p pathRule) rule() (Rule, bool) {

@@ -261,6 +261,20 @@ func TestService_PolicyComposesThePathsRules(t *testing.T) {
 			{context: contextID, id: ruleC, tool: "read", argument: "item_id", values: `["x"]`, effect: agent.Ask},
 			{context: contexts.Root, depth: 1},
 		}, readCall("x"), agent.Ask},
+		{"a keyed allow beats a whole-tool ask in the same context", []stepRule{
+			{context: contextID, id: ruleA, tool: "read", effect: agent.Ask},
+			{context: contextID, id: ruleC, tool: "read", argument: "item_id", values: `["x"]`, effect: agent.Allow},
+			{context: contexts.Root, depth: 1},
+		}, readCall("x"), agent.Allow},
+		{"an ask beats an allow of equal specificity in the same context", []stepRule{
+			{context: contextID, id: ruleA, tool: "read", effect: agent.Ask},
+			{context: contextID, id: ruleC, tool: "read", effect: agent.Allow},
+			{context: contexts.Root, depth: 1},
+		}, readCall("x"), agent.Ask},
+		{"a keyed allow does not reach past the nearest context", []stepRule{
+			{context: contextID, id: ruleA, tool: "read", effect: agent.Ask},
+			{context: contexts.Root, depth: 1, id: ruleB, tool: "read", argument: "item_id", values: `["x"]`, effect: agent.Allow},
+		}, readCall("x"), agent.Ask},
 		{"a rule whose values miss the call does not decide it", []stepRule{
 			{context: contextID, id: ruleA, tool: "read", argument: "item_id", values: `["y"]`, effect: agent.Deny},
 			{context: contexts.Root, depth: 1, id: ruleB, tool: "read", effect: agent.Ask},
