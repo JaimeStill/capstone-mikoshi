@@ -145,6 +145,8 @@ type Answer struct {
 	holder    string
 	released  bool
 	resume    *resumption
+	decided   *resumption
+	waiting   []Interaction
 }
 
 // Begin sends the person's message to the session with the given id,
@@ -228,11 +230,15 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // answer, and sends error last.
 //
 // When a model call's tool calls include one the policy asks a person to
-// decide, its other calls run, and its turn is appended with each pending
+// decide, or a bound analysis whose sub-agent stopped at an ask of its
+// own, its other calls run, and its turn is appended with each pending
 // call stored, as an [Interaction] with an id minted for it, in the
-// turn's transaction; Run then releases the lease and sends
-// interaction_required with the pending calls, so the session waits, on
-// no replica, for [Service.Resume] or an interrupting message. An answer
+// turn's transaction, the bound analysis's call without an output; Run
+// then releases the lease and sends interaction_required with the pending
+// calls, the session's own and then its sub-agents', so the session waits,
+// on no replica, for [Service.Resume] or an interrupting message. A
+// resumed answer runs a bound analysis waiting on its sub-agent again,
+// which resumes the sub-agent with the decisions on its calls. An answer
 // from [Service.Resume], or from [Service.Begin] for an interrupting
 // message that denies the pending calls, first sends a tool_result for
 // each decided call and appends their outputs as one turn, numbered 0 on
@@ -263,7 +269,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		Client:       s.policy.Agent,
 		Model:        s.policy.Model,
 		Instructions: s.policy.Instructions,
-		Tools:        s.Tools(a.contextID, a.session, prior),
+		Tools:        s.bind(a.contextID, a.session, prior, a).tools(),
 		Policy:       s.Policy(a.contextID),
 		MaxCalls:     s.policy.MaxCalls,
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
@@ -299,22 +305,35 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		OnTurn: func(ctx context.Context, turn agent.Turn) error {
 			next := append(session, turn.Items()...)
 			pending := interactions(turn)
+			waiting := a.waiting
+			a.waiting = nil
 			decided := resumed
 			if turn.Call != 0 {
 				decided = nil
+			}
+			if turn.Call == 0 && len(turn.ToolOutputs) == 0 {
+				if err := s.holdDecided(ctx, a, decided); err != nil {
+					if errors.Is(err, errLeaseLost) {
+						return err
+					}
+					return fmt.Errorf("%w: %w", errStore, err)
+				}
+				stopped = waiting
+				resumed = nil
+				return nil
 			}
 			hold := func(ctx context.Context, tx *sqlate.Tx, q *event.Queue) error {
 				if err := s.store.takeIn(ctx, tx, a.session, a.holder, s.policy.Lease, taken); err != nil {
 					return err
 				}
 				if decided != nil {
-					return s.record(ctx, tx, q, a.contextID, a.session, decided)
+					return s.record(ctx, tx, q, a.session, a.session, decided)
 				}
 				return nil
 			}
 			citations, err := s.commit(ctx, a.session, turn, pending, hold, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
 				return next, nil
-			})
+			}, true)
 			if errors.Is(err, errLeaseLost) {
 				return err
 			}
@@ -322,7 +341,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 				return fmt.Errorf("%w: %w", errStore, err)
 			}
 			session = next
-			stopped = pending
+			stopped = append(pending, waiting...)
 			if decided != nil {
 				resumed = nil
 			}
@@ -337,14 +356,16 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		)
 		plain = resumed == nil
 		if resumed != nil {
-			result, err = loop.Resume(ctx, session, resumed.decisions())
+			a.decided = resumed
+			result, err = loop.Resume(ctx, session, resumed.decisions(a.session, session))
+			a.decided = nil
 		} else {
 			result, err = loop.Run(ctx, session)
 		}
 		if err != nil {
 			return a.end(ctx, emit, err)
 		}
-		if len(result.Pending) > 0 {
+		if len(result.Pending) > 0 || len(result.Suspended) > 0 {
 			return a.stop(ctx, emit, stopped)
 		}
 		released, err := s.store.settle(ctx, a.session, a.holder, s.policy.Lease)
@@ -360,6 +381,19 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			return nil
 		}
 	}
+}
+
+func (s *Service) holdDecided(ctx context.Context, a *Answer, decided *resumption) error {
+	_, err := s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (struct{}, error) {
+		if err := s.store.holdIn(ctx, tx, a.session, a.holder, s.policy.Lease); err != nil {
+			return struct{}{}, err
+		}
+		if decided == nil {
+			return struct{}{}, nil
+		}
+		return struct{}{}, s.record(ctx, tx, q, a.session, a.session, decided)
+	}), nil)
+	return err
 }
 
 func (a *Answer) stop(ctx context.Context, emit func(Event), pending []Interaction) error {

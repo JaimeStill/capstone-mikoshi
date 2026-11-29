@@ -451,3 +451,79 @@ func TestRunPolicyErrorEndsAnswer(t *testing.T) {
 		t.Errorf("lookup ran %d times, want none", len(looked))
 	}
 }
+
+func waiting(ids *[]string, suspend *bool) agent.Tool {
+	return agent.Tool{
+		Name: "wait",
+		Run: func(ctx context.Context, _ jsontext.Value) (string, error) {
+			*ids = append(*ids, agent.CallID(ctx))
+			if *suspend {
+				return "", fmt.Errorf("the child asks: %w", agent.ErrSuspend)
+			}
+			return "waited", nil
+		},
+	}
+}
+
+func TestRunSuspendedCallStopsTheAnswerAndResumeRunsItAgain(t *testing.T) {
+	client, reqs := serve(t,
+		toolReply(t, call{"c1", "wait", `{}`}, call{"c2", "lookup", `{"q":"open"}`}),
+		textReply(t, "Done."),
+	)
+	var ids, looked []string
+	suspend := true
+	var r recorder
+	loop := r.hook(agent.Loop{
+		Client: client, Model: "agent", MaxCalls: 4,
+		Tools: []agent.Tool{waiting(&ids, &suspend), lookup(&looked)},
+	})
+	start := []protocol.Item{user("hi")}
+	res, err := loop.Run(t.Context(), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Suspended) != 1 || res.Suspended[0].CallID != "c1" || len(res.Pending) != 0 || res.Response == nil {
+		t.Fatalf("result = %+v, want c1 suspended and the stopped call's response", res)
+	}
+	if len(ids) != 1 || ids[0] != "c1" {
+		t.Errorf("wait ran for calls %v, want c1, its ctx carrying the call's id", ids)
+	}
+	if len(r.turns) != 1 || len(r.turns[0].Suspended) != 1 || len(r.turns[0].ToolOutputs) != 1 || r.turns[0].ToolOutputs[0].CallID != "c2" {
+		t.Fatalf("turns = %+v, want one turn holding c2's output and c1 suspended", r.turns)
+	}
+	if len(r.results) != 1 {
+		t.Errorf("results = %d, want only c2's: a suspended call reports none", len(r.results))
+	}
+
+	again, err := loop.Resume(t.Context(), r.items(start...), []agent.Decision{{CallID: "c1", Approve: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Suspended) != 1 || again.Response != nil || len(reqs()) != 1 {
+		t.Fatalf("result = %+v after %d model calls, want c1 suspended again before any model call", again, len(reqs()))
+	}
+	if len(r.turns) != 2 || r.turns[1].Call != 0 || len(r.turns[1].ToolOutputs) != 0 || len(r.turns[1].Suspended) != 1 {
+		t.Fatalf("resume's turn = %+v, want call 0 with no outputs and c1 suspended", r.turns[len(r.turns)-1])
+	}
+
+	suspend = false
+	done, err := loop.Resume(t.Context(), r.items(start...), []agent.Decision{{CallID: "c1", Approve: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Response.OutputText() != "Done." || len(done.Suspended) != 0 {
+		t.Errorf("result = %+v, want the answer once the tool gives its output", done)
+	}
+	if outs := outputs(r.turns[2]); r.turns[2].Call != 0 || outs["c1"] != "waited" {
+		t.Errorf("resume's turn = %+v, want call 0 with c1's output", r.turns[2])
+	}
+	if len(ids) != 3 {
+		t.Errorf("wait ran %d times, want once per run and resume", len(ids))
+	}
+}
+
+func TestCallIDOutsideARun(t *testing.T) {
+	if got := agent.CallID(t.Context()); got != "" {
+		t.Errorf("CallID = %q, want empty outside a tool's run", got)
+	}
+}

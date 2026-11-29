@@ -35,8 +35,10 @@ type Turn struct {
 
 // Transcript is a session with its turns, oldest first, the messages
 // queued to it that the answer holding its lease has not taken, in the
-// order they arrived, and its calls pending a person's decision, in the
-// order the model made them, as the read of one session presents it.
+// order they arrived, and the calls pending a person's decision that its
+// answer waits on, its own in the order the model made them, then those of
+// each child session a bound analysis waits on, as the read of one
+// session presents it.
 type Transcript struct {
 	Session
 	Turns   []Turn          `json:"turns"`

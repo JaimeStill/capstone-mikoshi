@@ -21,16 +21,17 @@
 // which an answer in progress takes. A session left idle past the
 // sessions' reclaimer's age, neither saved nor under a lease that has not
 // expired, is deleted with its turns by the [Reclaimer] go-database's
-// sweeper runs.
+// sweeper runs, a child session's never: it goes with its parent.
 //
 // [Service.Tools] builds the tools a session's agent calls, bound to the
 // session's context and the session: search, the search service's search
 // of the context's covered items; list, a page of those items; read, one
 // covered item's metadata and its chunk texts in chunk order, capped at
-// the policy's ReadTextCap bytes; and extract, [Service.Extract] over
-// covered items. Each refuses an argument it does not take, a malformed or
-// missing one, and an item outside the context with an error the loop
-// sends the model, and each defaults to allow. Each search hit and read chunk
+// the policy's ReadTextCap bytes; extract, [Service.Extract] over covered
+// items; and bound_analysis, an analysis over another context. Each
+// refuses an argument it does not take, a malformed or missing one, and an
+// item outside the context with an error the loop sends the model; the
+// first four default to allow, and bound_analysis to ask. Each search hit and read chunk
 // in their outputs carries a handle, h1, h2, and on, numbered past the
 // highest handle the session's items hold, so a handle is unique within
 // the session; [Handles] resolves the handles in a session's stored items
@@ -181,10 +182,51 @@
 // [ChatInteractionDecided], mikoshi.chat.interaction.decided, its subject
 // the session's id and its data, [InteractionDecidedData], each call's
 // interaction, tool, decision, and rule, never its arguments, beside the
-// turn's ChatTurnCommitted, with no served model. Decisions that do not
+// turn's ChatTurnCommitted, with no served model; a response whose
+// approved calls all wait on a child again appends no turn, and records
+// its decisions in a transaction of their own. Decisions that do not
 // decide each pending call exactly once, a decision other than approve or
 // deny, and always on a denial are a 400; a session with nothing pending,
 // or whose lease another answer holds, a 409.
+//
+// The bound_analysis tool takes a target context, by id or by its path of
+// names from the root, an instruction, and a name. Its normalizing step
+// resolves the target to its id through the contexts service before the
+// policy check, so stored rules, which name context ids, match, and an
+// unknown target is an error output; its permission key is the target,
+// so allow and deny rules on it pre-authorize or refuse targets. An
+// allowed or approved call runs a sub-agent in a child session: a session
+// under the target context naming its parent session and the call, one per
+// call, created on the call's first run, left out of the context's session
+// list and of every session route, never reclaimed of its own, and deleted
+// with its parent by cascade. The sub-agent runs under the same agent
+// settings, the person's instruction its one message, with only search,
+// list, and read over the target, its handles numbered within its own
+// session, and each of its calls decided by [Service.Policy] for the
+// target. Its model calls append turns to the child session in
+// transactions that renew the parent's lease, and emit no
+// ChatTurnCommitted: the analysis's ItemCreated stands for them. Once it
+// answers, the answer is saved as a text/markdown analysis named by the
+// tool's name, placed in the target when the target is explicit, its
+// origin the session's context, the target, the parent session, the
+// served model, the instruction, the system prompt, the citations
+// resolved over the child session's items, and the approval's decision
+// id, time, and request id, absent when a rule allowed the call; the
+// call's output is {"item_id": "...", "content": "..."}. A call whose
+// target, resolved again on resume, names another context than the one
+// approved or the one its child runs over is refused with an error
+// output. An ask in the child stops the whole answer: the child's turn
+// stores its pending calls under the child, the parent's call is left
+// without an output, its turn appended as it stands, and the stream ends
+// with interaction_required listing the child's calls. The parent's
+// pending, its interaction_required, and its decisions route take in the
+// calls of each child whose parent call is still without an output, so a
+// person decides them through the parent's route; the resumed answer runs
+// the parent's waiting call again, which resumes the child with those
+// decisions, the child's decided calls' turn recording them and emitting
+// a ChatInteractionDecided about the parent session, and once the child
+// answers, the parent goes on with the call's output. Every state is the
+// parent's and the child's rows, so any replica resumes it.
 //
 // A context's tool rules decide the agent's tool calls in the sessions of
 // its subtree. A rule names a tool, an effect, allow, deny, or ask, and,

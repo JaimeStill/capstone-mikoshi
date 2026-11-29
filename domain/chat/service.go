@@ -336,11 +336,11 @@ func (s *Service) Append(ctx context.Context, session string, turn agent.Turn) e
 	}
 	_, err := s.commit(ctx, session, turn, interactions(turn), nil, func(ctx context.Context, tx *sqlate.Tx) ([]protocol.Item, error) {
 		return s.store.itemsIn(ctx, tx, session)
-	})
+	}, true)
 	return err
 }
 
-func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, pending []Interaction, hold func(context.Context, *sqlate.Tx, *event.Queue) error, after func(context.Context, *sqlate.Tx) ([]protocol.Item, error)) ([]Citation, error) {
+func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, pending []Interaction, hold func(context.Context, *sqlate.Tx, *event.Queue) error, after func(context.Context, *sqlate.Tx) ([]protocol.Item, error), announce bool) ([]Citation, error) {
 	var model *string
 	if len(turn.Output) > 0 || turn.Model != "" {
 		model = new(s.served(ctx, turn.Model))
@@ -363,7 +363,9 @@ func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, p
 			return nil, err
 		}
 		citations := cite(answerText(turn.Output), items)
-		raiseCommitted(ctx, q, touched.ContextID, session, turn, model, citations, s.policy.EventTextCap)
+		if announce {
+			raiseCommitted(ctx, q, touched.ContextID, session, turn, model, citations, s.policy.EventTextCap)
+		}
 		return citations, nil
 	}), nil)
 }

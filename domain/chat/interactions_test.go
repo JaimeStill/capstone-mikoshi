@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/standards-lab/go-core/sse"
@@ -28,9 +29,9 @@ const interactionID = "0190a5d1-7a2b-7c3d-8e4f-0000000000b1"
 var asked = chat.Interaction{ID: interactionID, CallID: "c1", Name: "read", Arguments: `{"item_id":"` + itemID + `"}`}
 
 func pendingRows(pending ...chat.Interaction) sqltest.Response {
-	r := sqltest.Response{Columns: []string{"id", "call_id", "name", "arguments"}}
+	r := sqltest.Response{Columns: []string{"id", "call_id", "name", "arguments", "session_id", "context_id"}}
 	for _, p := range pending {
-		r.Rows = append(r.Rows, []driver.Value{p.ID, p.CallID, p.Name, p.Arguments})
+		r.Rows = append(r.Rows, []driver.Value{p.ID, p.CallID, p.Name, p.Arguments, sessionID, contextID})
 	}
 	return r
 }
@@ -214,8 +215,11 @@ func TestAnswer_AFreshServiceResumesAnApprovalFromTheStoredRowsAndAlwaysAllowsTh
 	}
 	d := decided[0].Args
 	decisionID, _ := d[2].(string)
-	if _, err := uuid.Parse(decisionID); err != nil || d[0] != "approve" || d[1] != nil || d[3] != requestID || d[4] != ruleC || d[5] != pending.ID || d[6] != sessionID {
+	if _, err := uuid.Parse(decisionID); err != nil || d[0] != "approve" || d[1] != nil || d[4] != requestID || d[5] != ruleC || d[6] != pending.ID || d[7] != sessionID {
 		t.Errorf("decision args = %v, want approve, no note, a minted decision id, the request id, the rule, and the interaction", d)
+	}
+	if at, ok := d[3].(time.Time); !ok || at.IsZero() || time.Since(at) > time.Minute {
+		t.Errorf("decided at = %v, want the time the response was taken", d[3])
 	}
 	appends := callsTo(rec, "INSERT INTO chat_turn")
 	if len(appends) != 2 || appends[0].Args[len(appends[0].Args)-1] != nil {
@@ -305,7 +309,7 @@ func TestAnswer_ADenialSendsTheNoteAndAResumedAnswerStopsAgainAtTheNextAsk(t *te
 		t.Errorf("rule inserts = %d, want none for a denial", len(got))
 	}
 	d := callsTo(rec, "UPDATE chat_interaction")[0].Args
-	if d[0] != "deny" || d[1] != "not north" || d[4] != nil {
+	if d[0] != "deny" || d[1] != "not north" || d[5] != nil {
 		t.Errorf("decision args = %v, want the denial with its note and no rule", d)
 	}
 	committed := outboxtest.Committed(t, rec)
@@ -468,7 +472,7 @@ func TestAnswer_AnInterruptingMessageDeniesThePendingCallsWithItsTextThenAnswers
 		t.Errorf("model calls = %v, want one: the denial's output, then the message", calls)
 	}
 	d := callsTo(rec, "UPDATE chat_interaction")[0].Args
-	if d[0] != "deny" || d[1] != text || d[3] != requestID || d[4] != nil || d[5] != pending.ID {
+	if d[0] != "deny" || d[1] != text || d[4] != requestID || d[5] != nil || d[6] != pending.ID {
 		t.Errorf("decision args = %v, want the denial with the message's text, the request's id, and no rule", d)
 	}
 	committed := outboxtest.Committed(t, rec)

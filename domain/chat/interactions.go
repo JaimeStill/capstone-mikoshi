@@ -5,38 +5,83 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"strings"
+	"time"
 	"uuid"
 
+	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
 type resumption struct {
 	id      string
+	at      time.Time
 	request string
 	calls   []decidedCall
 }
 
 type decidedCall struct {
-	interaction Interaction
-	decision    Decision
-	rule        *CreateRule
+	pendingCall
+	decision Decision
+	rule     *CreateRule
 }
 
-func (r *resumption) decisions() []agent.Decision {
-	out := make([]agent.Decision, len(r.calls))
-	for i, c := range r.calls {
-		out[i] = agent.Decision{CallID: c.interaction.CallID, Approve: c.decision.Decision == DecisionApprove, Note: c.decision.Note}
+func (r *resumption) decisions(session string, held []protocol.Item) []agent.Decision {
+	var out []agent.Decision
+	decided := map[string]bool{}
+	if r != nil {
+		for _, c := range r.calls {
+			if c.SessionID != session {
+				continue
+			}
+			decided[c.CallID] = true
+			out = append(out, agent.Decision{CallID: c.CallID, Approve: c.decision.Decision == DecisionApprove, Note: c.decision.Note})
+		}
+	}
+	for _, fc := range unanswered(held) {
+		if !decided[fc.CallID] {
+			out = append(out, agent.Decision{CallID: fc.CallID, Approve: true})
+		}
+	}
+	return out
+}
+
+func (r *resumption) approved(session, callID string) (*items.Approval, string) {
+	if r == nil {
+		return nil, ""
+	}
+	for _, c := range r.calls {
+		if c.SessionID == session && c.CallID == callID && c.decision.Decision == DecisionApprove {
+			return &items.Approval{DecisionID: r.id, DecidedAt: r.at, RequestID: r.request}, c.Arguments
+		}
+	}
+	return nil, ""
+}
+
+func unanswered(session []protocol.Item) []protocol.FunctionCall {
+	answered := map[string]bool{}
+	for _, item := range session {
+		if o, ok := item.(protocol.FunctionCallOutput); ok {
+			answered[o.CallID] = true
+		}
+	}
+	var out []protocol.FunctionCall
+	for _, item := range session {
+		if fc, ok := item.(protocol.FunctionCall); ok && !answered[fc.CallID] {
+			out = append(out, fc)
+		}
 	}
 	return out
 }
 
 // Resume answers a person's response to the calls the session with the
-// given id, within the context with the given id, holds pending: one
-// [Decision] per pending call. In one transaction that locks the session's
+// given id, within the context with the given id, holds pending, its own
+// and those of each child session a bound analysis of it still waits on:
+// one [Decision] per pending call. In one transaction that locks the session's
 // row, it reads the pending calls, checks the decisions against them, and
 // takes the session's lease for a holder it mints, until the policy's
 // Lease from now, returning the [Answer] whose [Answer.Run] resumes the
@@ -46,9 +91,12 @@ func (r *resumption) decisions() []agent.Decision {
 // the decided calls' outputs as one turn, in a transaction that records
 // each call's decision, the response's id minted here, the decision time,
 // and the request's id, writes the allow rule of each always approval at
-// the session's context, on the tool's permission key and the call's
-// value of it, or on the whole tool when the tool declares no key, and
-// emits one ChatInteractionDecided and the turn's ChatTurnCommitted. It
+// the context of the session holding the call, on the tool's permission
+// key and the call's value of it, or on the whole tool when the tool
+// declares no key, and emits one ChatInteractionDecided and the turn's
+// ChatTurnCommitted. A child session's decided calls are recorded the same
+// way in the child's own decided turn, when its parent's waiting call
+// resumes it, with a ChatInteractionDecided about the parent session. It
 // then answers as a message's answer does, stopping again at the next
 // ask.
 //
@@ -82,7 +130,7 @@ func (s *Service) Resume(ctx context.Context, contextID, id string, in Decisions
 	}
 	r := newResumption(ctx)
 	holder := uuid.NewV7().String()
-	err := s.store.open(ctx, contextID, id, holder, s.policy.Lease, func(pending []Interaction) error {
+	err := s.store.open(ctx, contextID, id, holder, s.policy.Lease, func(pending []pendingCall) error {
 		calls, err := matchDecisions(pending, in.Decisions, keys)
 		r.calls = calls
 		return err
@@ -94,22 +142,22 @@ func (s *Service) Resume(ctx context.Context, contextID, id string, in Decisions
 }
 
 func newResumption(ctx context.Context) *resumption {
-	r := &resumption{id: uuid.NewV7().String()}
+	r := &resumption{id: uuid.NewV7().String(), at: time.Now().UTC().Truncate(time.Microsecond)}
 	if rid, ok := web.RequestIDFrom(ctx); ok {
 		r.request = rid
 	}
 	return r
 }
 
-func denial(ctx context.Context, pending []Interaction, note string) *resumption {
+func denial(ctx context.Context, pending []pendingCall, note string) *resumption {
 	r := newResumption(ctx)
 	for _, p := range pending {
-		r.calls = append(r.calls, decidedCall{interaction: p, decision: Decision{CallID: p.CallID, Decision: DecisionDeny, Note: note}})
+		r.calls = append(r.calls, decidedCall{pendingCall: p, decision: Decision{CallID: p.CallID, Decision: DecisionDeny, Note: note}})
 	}
 	return r
 }
 
-func matchDecisions(pending []Interaction, decisions []Decision, keys map[string]string) ([]decidedCall, error) {
+func matchDecisions(pending []pendingCall, decisions []Decision, keys map[string]string) ([]decidedCall, error) {
 	byCall := make(map[string]Decision, len(decisions))
 	for _, d := range decisions {
 		if _, ok := byCall[d.CallID]; ok {
@@ -127,9 +175,9 @@ func matchDecisions(pending []Interaction, decisions []Decision, keys map[string
 			undecided = append(undecided, p.CallID)
 			continue
 		}
-		c := decidedCall{interaction: p, decision: d}
+		c := decidedCall{pendingCall: p, decision: d}
 		if d.Always {
-			rule, err := always(p, keys[p.Name])
+			rule, err := always(p.Interaction, keys[p.Name])
 			if err != nil {
 				return nil, err
 			}
@@ -159,22 +207,27 @@ func always(p Interaction, key string) (CreateRule, error) {
 	return CreateRule{Tool: p.Name, Argument: key, Values: []string{value}, Effect: agent.Allow}, nil
 }
 
-func (s *Service) record(ctx context.Context, tx *sqlate.Tx, q *event.Queue, contextID, session string, r *resumption) error {
-	calls := make([]DecidedCall, len(r.calls))
-	for i, c := range r.calls {
-		d := DecidedCall{InteractionID: c.interaction.ID, Tool: c.interaction.Name, Decision: c.decision.Decision}
+func (s *Service) record(ctx context.Context, tx *sqlate.Tx, q *event.Queue, session, subject string, r *resumption) error {
+	var calls []DecidedCall
+	for _, c := range r.calls {
+		if c.SessionID != session {
+			continue
+		}
+		d := DecidedCall{InteractionID: c.ID, Tool: c.Name, Decision: c.decision.Decision}
 		if c.rule != nil {
-			added, err := s.store.insertRuleIn(ctx, tx, contextID, *c.rule)
+			added, err := s.store.insertRuleIn(ctx, tx, c.ContextID, *c.rule)
 			if err != nil {
 				return err
 			}
 			d.RuleID = added.ID
 		}
-		if err := s.store.decideIn(ctx, tx, session, r.id, r.request, d, c.decision.Note); err != nil {
+		if err := s.store.decideIn(ctx, tx, session, r, d, c.decision.Note); err != nil {
 			return err
 		}
-		calls[i] = d
+		calls = append(calls, d)
 	}
-	raiseDecided(ctx, q, session, r.id, calls)
+	if len(calls) > 0 {
+		raiseDecided(ctx, q, subject, r.id, calls)
+	}
 	return nil
 }

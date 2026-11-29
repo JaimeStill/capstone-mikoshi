@@ -228,22 +228,23 @@ func (s *Service) CreateRecord(ctx context.Context, c CreateRecord, content []by
 // the read by id presents it, with its origin. The content is stored by
 // the protocol and at the key a record's is, and routed as a file's is;
 // the origin is stored with the item, in the transaction that creates it,
-// and deleted with it. When the origin's context is explicit, that
-// transaction also places the analysis in it by reference; under a query
-// context nothing is placed, and the analysis is reached through the
-// items read. An analysis is idempotent on nothing: two calls create two
-// analyses. The transaction that creates the item emits ItemCreated, with
-// the origin's context, session, turn, model, and citations, then
+// and deleted with it. When the analysis's home, a bound analysis's target
+// or any other's context, is explicit, that transaction also places the
+// analysis in it by reference; under a query context nothing is placed,
+// and the analysis is reached through the items read. An analysis is
+// idempotent on nothing: two calls create two analyses. The transaction
+// that creates the item emits ItemCreated, with the origin's context,
+// target, session, turn, model, citations, and approval, then
 // ContextItemAdded when it places the analysis. A malformed command is
-// ErrValidation, and an unknown context, or one deleted before the
-// placing, ErrContextNotFound.
+// ErrValidation, and an unknown home, or one deleted before the placing,
+// ErrContextNotFound.
 func (s *Service) CreateAnalysis(ctx context.Context, c CreateAnalysis, content []byte) (Item, error) {
 	if err := c.Validate(); err != nil {
 		return Item{}, err
 	}
-	home, err := s.tree.Find(ctx, c.Origin.ContextID)
+	home, err := s.tree.Find(ctx, c.Origin.home())
 	if errors.Is(err, sql.ErrNoRows) {
-		return Item{}, fmt.Errorf("%w: %s", ErrContextNotFound, c.Origin.ContextID)
+		return Item{}, fmt.Errorf("%w: %s", ErrContextNotFound, c.Origin.home())
 	}
 	if err != nil {
 		return Item{}, err

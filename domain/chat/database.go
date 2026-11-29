@@ -15,6 +15,7 @@ import (
 	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/capstone-mikoshi/data"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
@@ -50,8 +51,23 @@ type store struct {
 	pathRows    query.Rows[pathRule]
 	takeDecide  query.Statement
 	addPending  query.Statement
-	pendingRows query.Rows[Interaction]
+	pendingRows query.Rows[pendingCall]
 	decideCall  query.Statement
+	createChild query.Returning[Session]
+	childRows   query.Rows[Session]
+	approvals   query.Rows[approvalRow]
+}
+
+type pendingCall struct {
+	Interaction
+	SessionID string `json:"session_id"`
+	ContextID string `json:"context_id"`
+}
+
+type approvalRow struct {
+	DecisionID string    `json:"decision_id"`
+	DecidedAt  time.Time `json:"decided_at"`
+	RequestID  *string   `json:"request_id"`
 }
 
 type storedRule struct {
@@ -146,8 +162,11 @@ func newStore(db *data.Database) *store {
 		pathRows:    stmts.Statement("path_rules").Scan(query.Scanner[pathRule]()),
 		takeDecide:  stmts.Statement("take_lease_to_decide"),
 		addPending:  stmts.Statement("add_interaction"),
-		pendingRows: stmts.Statement("pending_interactions").Scan(query.Scanner[Interaction]()),
+		pendingRows: stmts.Statement("pending_interactions").Scan(query.Scanner[pendingCall]()),
 		decideCall:  stmts.Statement("decide_interaction"),
+		createChild: stmts.Statement("create_child").Returning(scan),
+		childRows:   stmts.Statement("child_session").Scan(scan),
+		approvals:   stmts.Statement("approval").Scan(query.Scanner[approvalRow]()),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -218,7 +237,7 @@ func (s *store) transcript(ctx context.Context, contextID, id string) (Transcrip
 		if err != nil {
 			return Transcript{}, err
 		}
-		return Transcript{Session: session, Turns: turns, Queued: queued, Pending: pending}, nil
+		return Transcript{Session: session, Turns: turns, Queued: queued, Pending: calls(pending)}, nil
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
@@ -306,7 +325,7 @@ func (s *store) chunksOf(ctx context.Context, sha256 string) ([]chunkRow, error)
 
 type sent struct {
 	took    bool
-	pending []Interaction
+	pending []pendingCall
 	message QueuedMessage
 }
 
@@ -324,7 +343,7 @@ func (s *store) send(ctx context.Context, contextID, id, holder string, in SendM
 		if err != nil {
 			return sent{}, err
 		}
-		var pending []Interaction
+		var pending []pendingCall
 		if took == 0 && in.Interrupt {
 			if pending, err = s.pendingIn(ctx, tx, id); err != nil {
 				return sent{}, err
@@ -459,12 +478,16 @@ func (s *store) path(ctx context.Context, contextID string) ([]pathRule, error) 
 	return s.pathRows.All(ctx, s.db, query.Args{"context_id": contextID})
 }
 
-func (s *store) pendingIn(ctx context.Context, tx *sqlate.Tx, id string) ([]Interaction, error) {
-	pending, err := s.pendingRows.All(ctx, tx, query.Args{"session_id": id})
-	if pending == nil {
-		pending = []Interaction{}
+func (s *store) pendingIn(ctx context.Context, tx *sqlate.Tx, id string) ([]pendingCall, error) {
+	return s.pendingRows.All(ctx, tx, query.Args{"session_id": id})
+}
+
+func calls(pending []pendingCall) []Interaction {
+	out := make([]Interaction, len(pending))
+	for i, p := range pending {
+		out[i] = p.Interaction
 	}
-	return pending, err
+	return out
 }
 
 func (s *store) addPendingIn(ctx context.Context, tx *sqlate.Tx, id string, pending []Interaction) error {
@@ -477,7 +500,7 @@ func (s *store) addPendingIn(ctx context.Context, tx *sqlate.Tx, id string, pend
 	return nil
 }
 
-func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func([]Interaction) error) error {
+func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func([]pendingCall) error) error {
 	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
 		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID})
 		if err != nil {
@@ -508,8 +531,12 @@ func (s *store) open(ctx context.Context, contextID, id, holder string, lease ti
 	return err
 }
 
-func (s *store) decideIn(ctx context.Context, tx *sqlate.Tx, id, decisionID, requestID string, call DecidedCall, note string) error {
-	args := query.Args{"decision": call.Decision, "note": nil, "decision_id": decisionID, "request_id": nil, "rule_id": nil, "id": call.InteractionID, "session_id": id}
+func (s *store) decideIn(ctx context.Context, tx *sqlate.Tx, id string, r *resumption, call DecidedCall, note string) error {
+	args := query.Args{
+		"decision": call.Decision, "note": nil, "decision_id": r.id, "decided_at": r.at, "request_id": nil, "rule_id": nil,
+		"id": call.InteractionID, "session_id": id,
+	}
+	requestID := r.request
 	if note != "" {
 		args["note"] = note
 	}
@@ -527,4 +554,32 @@ func (s *store) decideIn(ctx context.Context, tx *sqlate.Tx, id, decisionID, req
 		return fmt.Errorf("chat: interaction %s is no longer pending", call.InteractionID)
 	}
 	return nil
+}
+
+func (s *store) child(ctx context.Context, parent, callID, contextID string) (Session, error) {
+	found, err := s.childRows.One(ctx, s.db, query.Args{"parent_session_id": parent, "parent_call_id": callID})
+	if !errors.Is(err, sql.ErrNoRows) {
+		return found, err
+	}
+	args := query.Args{"id": uuid.NewV7().String(), "context_id": contextID, "parent_session_id": parent, "parent_call_id": callID}
+	created, _, err := s.createChild.One(ctx, s.db, args)
+	if errors.Is(err, sqlate.ErrForeignKeyViolation) {
+		return Session{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+	}
+	return created, err
+}
+
+func (s *store) approval(ctx context.Context, session, callID string) (*items.Approval, error) {
+	found, err := s.approvals.One(ctx, s.db, query.Args{"session_id": session, "call_id": callID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a := &items.Approval{DecisionID: found.DecisionID, DecidedAt: found.DecidedAt}
+	if found.RequestID != nil {
+		a.RequestID = *found.RequestID
+	}
+	return a, nil
 }

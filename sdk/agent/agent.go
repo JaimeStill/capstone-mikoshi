@@ -31,10 +31,25 @@ var ErrNothingPending = errors.New("agent: the session holds no call awaiting a 
 // pending call exactly once.
 var ErrDecisions = errors.New("agent: the decisions don't decide every pending call exactly once")
 
+// ErrSuspend is the error a Tool's Run returns, wrapped or not, to leave its call without an
+// output for now, as a tool does that waits on a decision of its own: the call joins its turn's
+// Suspended calls, and the answer stops as it does at an ask. Loop.Resume takes the call up as a
+// pending call, and a decision approving it runs the tool again.
+var ErrSuspend = errors.New("agent: the tool's call waits")
+
+type callKey struct{}
+
+// CallID returns the id of the function call whose Tool.Run ctx is, or "" for any other ctx.
+func CallID(ctx context.Context) string {
+	id, _ := ctx.Value(callKey{}).(string)
+	return id
+}
+
 // Tool is a function the model may call: its name, its description, the JSON Schema of its
 // arguments, the function that runs it, and how a Loop's Policy sees its calls. Run takes the
 // call's arguments, a JSON object, and returns the output the model reads; an error Run returns is
-// sent to the model as the call's output, in place of one, and the answer goes on.
+// sent to the model as the call's output, in place of one, and the answer goes on, except an error
+// matching ErrSuspend, which leaves the call without an output.
 type Tool struct {
 	// Name is the name the model calls the tool by, 1 to 64 letters, digits, underscores, and
 	// hyphens, unique among a Loop's tools.
@@ -43,7 +58,8 @@ type Tool struct {
 	Description string
 	// Parameters is the JSON Schema object of the tool's arguments; empty declares none.
 	Parameters jsontext.Value
-	// Run runs one call of the tool with its arguments, a JSON object. It is required.
+	// Run runs one call of the tool with its arguments, a JSON object; its ctx carries the call's
+	// id, which CallID returns. It is required.
 	Run func(ctx context.Context, args jsontext.Value) (string, error)
 	// Key is the tool's permission key, the argument whose value names what a call reaches, such
 	// as a target; empty declares none.
@@ -59,9 +75,10 @@ type Tool struct {
 
 // Turn is one completed model call of an answer: the items added to the input before it, its
 // output items, the outputs of the tools it called that ran or were denied, in its calls' order,
-// the calls awaiting a decision, its usage, the model that served it, and how long the call took,
-// from its request to its stream's end, the tools' runs not counted. A turn Loop.Resume reports
-// ahead of its first model call has Call 0 and holds only the outputs of the calls it decided.
+// the calls awaiting a decision, the calls whose tools suspended them, its usage, the model that
+// served it, and how long the call took, from its request to its stream's end, the tools' runs not
+// counted. A turn Loop.Resume reports ahead of its first model call has Call 0 and holds only the
+// outputs of the calls it decided and the calls whose tools suspended them again.
 type Turn struct {
 	// Call is the model call's place in its answer, from 1, or 0 for Loop.Resume's decided calls.
 	Call int
@@ -70,10 +87,14 @@ type Turn struct {
 	// Output holds the model's output items, in order.
 	Output []protocol.Item
 	// ToolOutputs holds an output for each function call in Output that ran or was denied, in the
-	// calls' order, or, at Call 0, for each call Loop.Resume decided, in the calls' order.
+	// calls' order, or, at Call 0, for each call Loop.Resume decided that its tool did not suspend,
+	// in the calls' order.
 	ToolOutputs []protocol.FunctionCallOutput
 	// Pending holds the function calls in Output the policy asks a person to decide, in order.
 	Pending []Pending
+	// Suspended holds the function calls whose tools' Run returned ErrSuspend, in order: each has
+	// no output among the turn's items.
+	Suspended []protocol.FunctionCall
 	// Usage counts the call's tokens.
 	Usage protocol.Usage
 	// Model is the model that answered, as the endpoint reports it.
@@ -83,7 +104,7 @@ type Turn struct {
 }
 
 // Items returns the turn's items in the order a session holds them: Input, then Output, then
-// ToolOutputs. A pending call has no output among them.
+// ToolOutputs. A pending or suspended call has no output among them.
 func (t Turn) Items() []protocol.Item {
 	items := make([]protocol.Item, 0, len(t.Input)+len(t.Output)+len(t.ToolOutputs))
 	items = append(items, t.Input...)
@@ -118,12 +139,16 @@ type Decision struct {
 }
 
 // Result is how an answer ended: the last model call's response, and the calls awaiting a
-// decision when the answer stopped for one, empty when the model answered.
+// decision and the suspended calls when the answer stopped for them, both empty when the model
+// answered.
 type Result struct {
-	// Response is the last model call's response.
+	// Response is the last model call's response, nil when Loop.Resume stopped before calling the
+	// model.
 	Response *protocol.Response
 	// Pending holds the last model call's calls awaiting a decision, in order.
 	Pending []Pending
+	// Suspended holds the last turn's calls whose tools suspended them, in order.
+	Suspended []protocol.FunctionCall
 }
 
 // Store holds sessions' items: Items returns a session's items in order, the items of each turn
@@ -177,8 +202,8 @@ type Loop struct {
 // whose arguments aren't a JSON object, an error output, {"error": "..."}, as it does a call whose
 // tool or Normalize returns an error, and the answer goes on; a call whose arguments aren't JSON
 // at all keeps them, in its response's output and in its Turn, as a JSON string, so the session
-// can be sent again. When a model call's calls ask, its allowed and denied calls still run, and the
-// answer stops once its turn is reported to OnTurn. It returns an error matching ErrPending when
+// can be sent again. When a model call's calls ask, or a tool suspends its call, its allowed and
+// denied calls still run, and the answer stops once its turn is reported to OnTurn. It returns an error matching ErrPending when
 // items hold a function call with no output, ErrMaxCalls when the model still calls tools after
 // MaxCalls calls, and an error when the policy fails, a call fails, its stream breaks, or its
 // response is failed or incomplete. A cancelled ctx stops the call or the tool running and ends
@@ -195,7 +220,8 @@ func (l Loop) Run(ctx context.Context, items []protocol.Item) (Result, error) {
 // with one decision per pending call, a function call in items with no output. It checks each
 // approved call against the Policy again, runs it unless the policy now denies it, sends a denied
 // one {"error": "the person denied the call", "note": "..."}, the note absent when empty, and
-// reports their outputs to OnTurn as a turn of Call 0, in the pending calls' order. It then
+// reports their outputs to OnTurn as a turn of Call 0, in the pending calls' order. When an
+// approved call's tool suspends it again, Resume stops once that turn is reported; otherwise it
 // answers as Run does, its model calls numbered from 1, stopping again at the next ask. It returns
 // an error matching ErrNothingPending when items hold no pending call, and ErrDecisions when
 // decisions don't decide each pending call exactly once; both before running anything.
@@ -222,12 +248,17 @@ func (l Loop) Resume(ctx context.Context, items []protocol.Item, decisions []Dec
 			if c.effect == Ask {
 				c.effect = Allow
 			}
-			out = c.output(ctx, tools, fc)
+			var suspended bool
+			out, suspended = c.output(ctx, tools, fc)
+			if err := ctx.Err(); err != nil {
+				return Result{}, fmt.Errorf("agent: resume tool %s: %w", fc.Name, err)
+			}
+			if suspended {
+				turn.Suspended = append(turn.Suspended, fc)
+				continue
+			}
 		} else {
 			out = protocol.FunctionCallOutput{CallID: fc.CallID, Output: personDenied(d.Note)}
-		}
-		if err := ctx.Err(); err != nil {
-			return Result{}, fmt.Errorf("agent: resume tool %s: %w", fc.Name, err)
 		}
 		if l.OnToolResult != nil {
 			l.OnToolResult(fc, out)
@@ -239,6 +270,9 @@ func (l Loop) Resume(ctx context.Context, items []protocol.Item, decisions []Dec
 		if err := l.OnTurn(ctx, turn); err != nil {
 			return Result{}, fmt.Errorf("agent: resume's turn: %w", err)
 		}
+	}
+	if len(turn.Suspended) > 0 {
+		return Result{Suspended: turn.Suspended}, nil
 	}
 	return l.loop(ctx, tools, specs, input)
 }
@@ -311,9 +345,13 @@ func (l Loop) loop(ctx context.Context, tools map[string]Tool, specs []protocol.
 				turn.Pending = append(turn.Pending, Pending{Call: fc, Arguments: c.args, Value: c.value})
 				continue
 			}
-			out := c.output(ctx, tools, fc)
+			out, suspended := c.output(ctx, tools, fc)
 			if err := ctx.Err(); err != nil {
 				return Result{}, fmt.Errorf("agent: model call %d's tool %s: %w", call, fc.Name, err)
+			}
+			if suspended {
+				turn.Suspended = append(turn.Suspended, fc)
+				continue
 			}
 			if l.OnToolResult != nil {
 				l.OnToolResult(fc, out)
@@ -326,8 +364,8 @@ func (l Loop) loop(ctx context.Context, tools map[string]Tool, specs []protocol.
 				return Result{}, fmt.Errorf("agent: model call %d's turn: %w", call, err)
 			}
 		}
-		if len(turn.Pending) > 0 {
-			return Result{Response: resp, Pending: turn.Pending}, nil
+		if len(turn.Pending) > 0 || len(turn.Suspended) > 0 {
+			return Result{Response: resp, Pending: turn.Pending, Suspended: turn.Suspended}, nil
 		}
 		if calls == 0 {
 			return Result{Response: resp}, nil
@@ -386,7 +424,7 @@ func (l Loop) check(ctx context.Context, tools map[string]Tool, fc protocol.Func
 	return c, nil
 }
 
-func (c checked) output(ctx context.Context, tools map[string]Tool, fc protocol.FunctionCall) protocol.FunctionCallOutput {
+func (c checked) output(ctx context.Context, tools map[string]Tool, fc protocol.FunctionCall) (protocol.FunctionCallOutput, bool) {
 	out := protocol.FunctionCallOutput{CallID: fc.CallID}
 	switch {
 	case c.refuse != "":
@@ -394,13 +432,16 @@ func (c checked) output(ctx context.Context, tools map[string]Tool, fc protocol.
 	case c.effect == Deny:
 		out.Output = errorOutput(fmt.Sprintf("the policy denies this call of tool %s", fc.Name))
 	default:
-		res, err := tools[fc.Name].Run(ctx, c.args)
+		res, err := tools[fc.Name].Run(context.WithValue(ctx, callKey{}, fc.CallID), c.args)
+		if errors.Is(err, ErrSuspend) {
+			return protocol.FunctionCallOutput{}, true
+		}
 		if err != nil {
 			res = errorOutput(err.Error())
 		}
 		out.Output = res
 	}
-	return out
+	return out, false
 }
 
 func pending(items []protocol.Item) []protocol.FunctionCall {

@@ -18,7 +18,8 @@ import (
 // model call that is cancelled or fails, which appends nothing. Its
 // subject is the id of the context the session belongs to, and its data
 // the turn's account, [TurnCommittedData]. A turn records activity in a
-// context, not a change to it. Its type and its data are public API: a
+// context, not a change to it. A bound analysis's sub-agent's turns, in a
+// child session, emit none. Its type and its data are public API: a
 // consumer in another service binds both.
 var ChatTurnCommitted = event.Define[TurnCommittedData]("mikoshi.chat.turn.committed")
 
@@ -40,8 +41,10 @@ var (
 // ChatInteractionDecided is the event a person's response to an
 // answer's pending calls emits, one per response, committed in the
 // transaction that records the decisions with the decided calls' outputs,
-// so it is published exactly when the decisions stand. Its subject is the
-// session's id, and its data the decisions, [InteractionDecidedData]. An
+// so it is published exactly when the decisions stand; a child session's
+// decided calls emit their own, in the child's transaction. Its subject is
+// the id of the session whose route took the response, and its data the
+// decisions, [InteractionDecidedData]. An
 // always approval's allow rule, written in the same transaction, emits no
 // ChatRuleAdded of its own: this event names it. Its type and its data are
 // public API: a consumer in another service binds both.

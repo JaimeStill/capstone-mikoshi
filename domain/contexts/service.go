@@ -3,6 +3,8 @@ package contexts
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/standards-lab/go-web-sdk"
@@ -33,6 +35,27 @@ func New(db *data.Database, fields []query.Field, events *Recorder) *Service {
 // sql.ErrNoRows.
 func (s *Service) Find(ctx context.Context, id string) (Context, error) {
 	return s.store.find(ctx, s.store.db, id)
+}
+
+// Resolve returns the context a path from the root names: the names of
+// the contexts on the way down, each a child of the one before it,
+// separated by slashes, as in "/projects/harbor", the leading slash
+// optional. An empty path, or "/", names the root. Each step reads the
+// child of that name, names being unique among siblings, in one
+// read-only transaction. A path with an empty name, as in "a//b" or
+// "a/", is ErrValidation, and one naming a context that does not exist
+// sql.ErrNoRows. A context whose name holds a slash is reached by id
+// alone.
+func (s *Service) Resolve(ctx context.Context, path string) (Context, error) {
+	path = strings.TrimPrefix(path, "/")
+	var names []string
+	if path != "" {
+		names = strings.Split(path, "/")
+	}
+	if slices.Contains(names, "") {
+		return Context{}, fmt.Errorf("%w: path %q names an empty context name", ErrValidation, path)
+	}
+	return s.store.resolve(ctx, names)
 }
 
 // Children returns one page of the direct children of the context with

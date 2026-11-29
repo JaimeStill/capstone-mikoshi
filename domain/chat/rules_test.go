@@ -294,11 +294,15 @@ func TestService_PolicyEndsTheAnswerWhenTheWalkFails(t *testing.T) {
 	}
 }
 
-func TestTools_DefaultToAllow(t *testing.T) {
+func TestTools_DefaultToAllowButTheBoundAnalysisAsks(t *testing.T) {
 	s, _ := service(t)
 	for name, tool := range tools(t, s) {
-		if tool.Default != agent.Allow {
-			t.Errorf("%s default = %q, want allow", name, tool.Default)
+		want := agent.Allow
+		if name == "bound_analysis" {
+			want = agent.Ask
+		}
+		if tool.Default != want {
+			t.Errorf("%s default = %q, want %q", name, tool.Default, want)
 		}
 	}
 }

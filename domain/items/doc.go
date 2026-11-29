@@ -20,12 +20,15 @@
 // transaction that creates the item and deleted with it by cascade: the
 // context and chat session it was made in, the model that served it, its
 // citations in the chat citations' shape, and, for a saved answer, the
-// turn's number, the person's messages, and the system prompt, or, for an
-// extraction, its instruction and schema. The context, session, and cited
-// items are plain values, so deleting any of them leaves the analysis
-// whole. The create places the analysis by reference in its context, in
-// the same transaction, when the context is explicit; under a query
-// context it places nothing. The read by id presents an analysis with its
+// turn's number, the person's messages, and the system prompt; for an
+// extraction, its instruction and schema; or, for a bound analysis, the
+// target context its sub-agent ran over, its instruction, the system
+// prompt, and the facts of the approval that let it run. The contexts,
+// session, and cited items are plain values, so deleting any of them
+// leaves the analysis whole. The create places the analysis by reference
+// in its home, a bound analysis's target or any other's context, in the
+// same transaction, when the home is explicit; under a query context it
+// places nothing. The read by id presents an analysis with its
 // origin; the paged reads leave the origin out.
 //
 // A blob row is written pending, then its object, then the row is marked
@@ -80,7 +83,7 @@
 // the recorder the service is built with, in the transaction that makes
 // the change: a create emits [ItemCreated] about the item, with an
 // analysis's origin less its prompt text, messages, instruction, and
-// schema, an analysis create that places its analysis then
+// schema, its target and approval included, an analysis create that places its analysis then
 // [ContextItemAdded] about the context, a delete [ItemDeleted] about the
 // item, and a placing or a withdrawing [ContextItemAdded] or
 // [ContextItemRemoved] about the context. A command that is refused,
@@ -110,8 +113,8 @@
 //   - [Completion]: the upload handler's Complete function.
 //   - [Item] and [Type] with [TypeFile], [TypeRecord], and [TypeAnalysis]:
 //     the read shape and the item types.
-//   - [Origin], with [Citation], [Occurrence], [ChunkKey], and [Span]: an
-//     analysis's origin as the read by id presents it.
+//   - [Origin], with [Citation], [Occurrence], [ChunkKey], [Span], and
+//     [Approval]: an analysis's origin as the read by id presents it.
 //   - [CreateFile], [CreateRecord], and [CreateAnalysis]: the create
 //     commands' inputs, each validating itself.
 //   - [ErrValidation]: a refused input, a 400.

@@ -436,7 +436,7 @@ func TestService_SaveAnswerSavesTheTurnsTextWithItsOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []any{contextID, sessionID, 2, "model-a", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited)}
+	want := []any{contextID, sessionID, 2, "model-a", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited), nil, nil, nil, nil}
 	if !slices.Equal(origin[0].Args[1:], want) {
 		t.Errorf("origin insert args = %v, want %v", origin[0].Args[1:], want)
 	}
