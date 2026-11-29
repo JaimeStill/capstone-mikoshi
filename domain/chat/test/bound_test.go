@@ -660,8 +660,8 @@ func TestAnswer_SubAgentsRunAtOnceUpToTheLimitAndTheirResultsWakeTheParent(t *te
 		if sys := req.Messages[0].Text; sys != "Answer from the context." {
 			t.Errorf("child system prompt = %q, want the system prompt alone", sys)
 		}
-		if got := toolNames(t, req); !reflect.DeepEqual(got, []string{"search", "list", "read"}) {
-			t.Errorf("child tools = %v, want search, list, and read, without start_subagent", got)
+		if got := toolNames(t, req); !reflect.DeepEqual(got, []string{"search", "list", "read", "history"}) {
+			t.Errorf("child tools = %v, want search, list, read, and history, without start_subagent", got)
 		}
 	}
 	if got := toolNames(t, main[0]); !slices.Contains(got, "start_subagent") {
@@ -1067,8 +1067,8 @@ func TestAnswer_ARelayToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T) 
 		t.Fatalf("child model calls = %d, want the second to take the relayed message", len(child))
 	}
 	for _, req := range child {
-		if got := toolNames(t, req); !reflect.DeepEqual(got, []string{"search", "list", "read"}) {
-			t.Errorf("child tools = %v, want search, list, and read, without relay_to_subagent or stop_subagent", got)
+		if got := toolNames(t, req); !reflect.DeepEqual(got, []string{"search", "list", "read", "history"}) {
+			t.Errorf("child tools = %v, want search, list, read, and history, without relay_to_subagent or stop_subagent", got)
 		}
 	}
 	if got := toolNames(t, g.requests(true)[0]); !slices.Contains(got, "relay_to_subagent") || !slices.Contains(got, "stop_subagent") {

@@ -57,7 +57,7 @@ func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
 
 func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 	cfg := s.Use(n.Config)
-	return chat.New(s.Use(n.SQL), s.Use(n.Contexts), s.Use(n.Items), s.Use(n.Search), s.Use(n.Runtime).Recorder, chat.Options{
+	return chat.New(s.Use(n.SQL), s.Use(n.Contexts), s.Use(n.Items), s.Use(n.Search), s.Use(n.Runtime).Recorder, s.Use(n.Broker), chat.Options{
 		ReadTextCap:    *cfg.Agent.ReadTextCap,
 		ExtractTextCap: *cfg.Agent.ExtractTextCap,
 		EventTextCap:   *cfg.Agent.EventTextCap,

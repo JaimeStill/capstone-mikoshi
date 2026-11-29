@@ -101,7 +101,14 @@ const extractParameters = `{
 // the search service's search of the context's covered items; list, a
 // page of those items; read, one of those items' metadata and its chunk
 // texts in chunk order, at most the policy's ReadTextCap bytes of text;
-// extract, [Service.Extract] over those items, its origin naming the
+// history, a page of the events the history [New] took holds after its
+// latest mikoshi.database.reset whose subject is a context of the
+// context's subtree or an item the context covers, as they stand at the
+// call, newest first, each with its stream sequence, type, subject, time,
+// and data, a ChatTurnCommitted's without its text and truncated, its next
+// cursor the sequence of the page's oldest event and its size bounded by
+// the policy's Reads, which also refuses until before since and a cursor
+// at or before the reset; extract, [Service.Extract] over those items, its origin naming the
 // session, which saves an analysis while it runs and outputs the new
 // item's id and its JSON content; and start_subagent, which takes a
 // target context by id or by path from the root, normalized to its id
@@ -115,8 +122,8 @@ const extractParameters = `{
 // The others default to allow and declare no permission key, so a call no
 // rule decides runs without approval. Each refuses malformed or missing
 // arguments, an argument the tool does not take, and an item outside the
-// context with an error, which the agent loop sends the model as the
-// call's output; extract also refuses, saving nothing, an item with no
+// context with an error, and a failed read of what it reads is its error,
+// which the agent loop sends the model as the call's output; extract also refuses, saving nothing, an item with no
 // chunks and model output that is not a JSON object.
 //
 // Each search hit and each read chunk in a tool's output carries a handle,
@@ -143,6 +150,7 @@ func (b *binding) reading() []agent.Tool {
 		{Name: searchTool, Description: searchDescription, Parameters: jsontext.Value(searchParameters), Run: b.search, Default: agent.Allow},
 		{Name: listTool, Description: listDescription, Parameters: jsontext.Value(listParameters), Run: b.list, Default: agent.Allow},
 		{Name: readTool, Description: readDescription, Parameters: jsontext.Value(readParameters), Run: b.read, Default: agent.Allow},
+		{Name: historyTool, Description: historyDescription, Parameters: jsontext.Value(historyParameters), Run: b.history, Default: agent.Allow},
 	}
 }
 

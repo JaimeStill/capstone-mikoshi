@@ -1,0 +1,272 @@
+package chat
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/standards-lab/go-messaging"
+
+	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+)
+
+const (
+	historyTool = "history"
+	resetType   = "mikoshi.database.reset"
+)
+
+var historyTypes = []string{
+	contexts.ContextCreated.Type(),
+	contexts.ContextRenamed.Type(),
+	contexts.ContextMoved.Type(),
+	contexts.ContextDeleted.Type(),
+	items.ItemCreated.Type(),
+	items.ItemDeleted.Type(),
+	items.ContextItemAdded.Type(),
+	items.ContextItemRemoved.Type(),
+	ChatTurnCommitted.Type(),
+	ChatRuleAdded.Type(),
+	ChatRuleRemoved.Type(),
+	ChatInteractionDecided.Type(),
+}
+
+const historyDescription = `Read what happened in this chat's context, newest first, from the service's event stream: each event's sequence, type, subject, time, and data. An event is returned when its subject is a context of this context's subtree or an item the context covers, as they stand now; history begins after the latest database reset. A turn's event leaves out its answer text. Narrow the read by event types and by a time range, since and until, inclusive, on each event's time. Pass the next cursor a page returns to read the events before it.`
+
+var historyParameters = func() string {
+	enum, err := json.Marshal(historyTypes)
+	if err != nil {
+		panic(err)
+	}
+	return `{
+  "type": "object",
+  "properties": {
+    "types": {"type": "array", "items": {"type": "string", "enum": ` + string(enum) + `}, "description": "The event types to return; every type when absent."},
+    "since": {"type": "string", "format": "date-time", "description": "An RFC 3339 time; only events at or after it."},
+    "until": {"type": "string", "format": "date-time", "description": "An RFC 3339 time; only events at or before it."},
+    "cursor": {"type": "string", "description": "The next cursor of the page before; absent for the first page."},
+    "size": {"type": "integer", "minimum": 1, "description": "The number of events to return; the default when absent."}
+  },
+  "additionalProperties": false
+}`
+}()
+
+type historyArgs struct {
+	Types  []string `json:"types"`
+	Since  string   `json:"since"`
+	Until  string   `json:"until"`
+	Cursor string   `json:"cursor"`
+	Size   int      `json:"size"`
+}
+
+type historyOutput struct {
+	Events []historyEvent `json:"events"`
+	Next   string         `json:"next,omitempty"`
+}
+
+type historyEvent struct {
+	Sequence uint64         `json:"sequence"`
+	Type     string         `json:"type"`
+	Subject  string         `json:"subject"`
+	Time     time.Time      `json:"time"`
+	Data     jsontext.Value `json:"data"`
+}
+
+type historyRange struct {
+	types        []string
+	since, until time.Time
+	before       uint64
+	size         int
+}
+
+func (b *binding) history(ctx context.Context, args jsontext.Value) (string, error) {
+	var a historyArgs
+	if err := decodeArgs(historyTool, args, &a); err != nil {
+		return "", err
+	}
+	r, err := b.historyRange(a)
+	if err != nil {
+		return "", fmt.Errorf("history: %w", err)
+	}
+	scope, err := b.scopeIDs(ctx)
+	if err != nil {
+		return "", fmt.Errorf("history: %w", err)
+	}
+	stream := b.service.history
+	var reset uint64
+	for e, err := range stream.Scan(ctx, messaging.ScanOptions{Types: []string{resetType}, HeadersOnly: true}) {
+		if err != nil {
+			return "", fmt.Errorf("history: read the stream: %w", err)
+		}
+		reset = e.Sequence
+	}
+	if r.before != 0 && r.before <= reset {
+		return "", errors.New("history: the cursor is at or before the latest database reset, where history begins")
+	}
+	var kept []uint64
+	for e, err := range stream.Scan(ctx, messaging.ScanOptions{Types: r.types, After: reset, Before: r.before, HeadersOnly: true}) {
+		if err != nil {
+			return "", fmt.Errorf("history: read the stream: %w", err)
+		}
+		if !r.holds(e.Event.Type, e.Event.Time) || !scope[e.Event.Subject] {
+			continue
+		}
+		kept = append(kept, e.Sequence)
+		if len(kept) > r.size+1 {
+			kept = kept[1:]
+		}
+	}
+	out := historyOutput{Events: []historyEvent{}}
+	if len(kept) > r.size {
+		kept = kept[1:]
+		out.Next = strconv.FormatUint(kept[0], 10)
+	}
+	for _, seq := range slices.Backward(kept) {
+		e, err := stream.Get(ctx, seq)
+		if err != nil {
+			return "", fmt.Errorf("history: read event %d: %w", seq, err)
+		}
+		data, err := eventData(e.Event.Type, e.Event.Data)
+		if err != nil {
+			return "", fmt.Errorf("history: event %d: %w", seq, err)
+		}
+		out.Events = append(out.Events, historyEvent{Sequence: seq, Type: e.Event.Type, Subject: e.Event.Subject, Time: e.Event.Time, Data: data})
+	}
+	return encode(out)
+}
+
+func (b *binding) historyRange(a historyArgs) (historyRange, error) {
+	r := historyRange{types: a.Types, size: a.Size}
+	limits := b.service.policy.Reads
+	switch {
+	case r.size == 0:
+		r.size = limits.DefaultSize
+	case r.size < 0 || r.size > limits.MaxSize:
+		return historyRange{}, fmt.Errorf("size must be between 1 and %d", limits.MaxSize)
+	}
+	for _, t := range a.Types {
+		if !slices.Contains(historyTypes, t) {
+			return historyRange{}, fmt.Errorf("type %q is not one of the event types: %s", t, strings.Join(historyTypes, ", "))
+		}
+	}
+	var err error
+	if r.since, err = rfc3339("since", a.Since); err != nil {
+		return historyRange{}, err
+	}
+	if r.until, err = rfc3339("until", a.Until); err != nil {
+		return historyRange{}, err
+	}
+	if !r.since.IsZero() && !r.until.IsZero() && r.until.Before(r.since) {
+		return historyRange{}, errors.New("until must not be before since")
+	}
+	if a.Cursor != "" {
+		r.before, err = strconv.ParseUint(a.Cursor, 10, 64)
+		if err != nil || r.before == 0 {
+			return historyRange{}, errors.New("the cursor must be the next cursor a page of this history returned, a stream sequence")
+		}
+	}
+	return r, nil
+}
+
+func rfc3339(name, value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s must be an RFC 3339 time, such as 2026-01-02T15:04:05Z: %q", name, value)
+	}
+	return t, nil
+}
+
+func (r historyRange) holds(typ string, at time.Time) bool {
+	switch {
+	case !slices.Contains(historyTypes, typ):
+		return false
+	case !r.since.IsZero() && at.Before(r.since):
+		return false
+	case !r.until.IsZero() && at.After(r.until):
+		return false
+	}
+	return true
+}
+
+func (b *binding) scopeIDs(ctx context.Context) (map[string]bool, error) {
+	nodes, err := b.service.tree.Subtree(ctx, b.contextID)
+	if err != nil {
+		return nil, err
+	}
+	covered, err := b.service.scope.Scope(ctx, b.contextID, nil)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]bool, len(nodes)+len(covered))
+	for _, n := range nodes {
+		ids[n.ID] = true
+	}
+	for _, it := range covered {
+		ids[it.ID] = true
+	}
+	return ids, nil
+}
+
+func eventData(typ string, data []byte) (jsontext.Value, error) {
+	v := jsontext.Value(bytes.Clone(data))
+	if !v.IsValid() {
+		return nil, errors.New("its data is not JSON")
+	}
+	if typ != ChatTurnCommitted.Type() {
+		return v, nil
+	}
+	return withoutMembers(v, "text", "truncated")
+}
+
+func withoutMembers(v jsontext.Value, names ...string) (jsontext.Value, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(v))
+	var out bytes.Buffer
+	enc := jsontext.NewEncoder(&out)
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return nil, err
+	}
+	if tok.Kind() != '{' {
+		return v, nil
+	}
+	if err := enc.WriteToken(tok); err != nil {
+		return nil, err
+	}
+	for dec.PeekKind() != '}' {
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		name := tok.String()
+		if slices.Contains(names, name) {
+			if err := dec.SkipValue(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		value, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		if err := enc.WriteToken(jsontext.String(name)); err != nil {
+			return nil, err
+		}
+		if err := enc.WriteValue(value); err != nil {
+			return nil, err
+		}
+	}
+	if err := enc.WriteToken(jsontext.EndObject); err != nil {
+		return nil, err
+	}
+	return jsontext.Value(bytes.TrimSpace(out.Bytes())), nil
+}

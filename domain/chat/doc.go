@@ -27,7 +27,10 @@
 // session's context and the session: search, the search service's search
 // of the context's covered items; list, a page of those items; read, one
 // covered item's metadata and its chunk texts in chunk order, capped at
-// the policy's ReadTextCap bytes; extract, [Service.Extract] over covered
+// the policy's ReadTextCap bytes; history, a page of the events the
+// service's event stream holds about a context of the subtree or an item
+// the context covers, as they stand at the call, newest first, from after
+// the latest database reset; extract, [Service.Extract] over covered
 // items; start_subagent, an analysis over another context; and
 // relay_to_subagent and stop_subagent, which message, resume, or stop a
 // sub-agent. Each refuses an argument it does not take, a malformed or
@@ -253,7 +256,7 @@
 // the running children's ids. A paused sub-agent holds no slot, and the
 // refusal leaves it out. The sub-agent runs under the same agent
 // settings and system prompt, the instruction its one message, with only
-// search, list, and read over the target, so it starts no sub-agent of its
+// search, list, read, and history over the target, so it starts no sub-agent of its
 // own, its handles numbered within its own session, and each of its calls
 // decided by [Service.Policy] for the target. Its model calls append turns
 // to the child session in transactions that renew the parent's lease, and
@@ -390,7 +393,7 @@
 // The package's API:
 //
 //   - [Service], built by [New] over the contexts, items, and search
-//     services and a [Recorder] under [Options]: the layer's operations,
+//     services, a [Recorder], and go-messaging's History under [Options]: the layer's operations,
 //     one per endpoint, the agent.Store's Items and Append,
 //     [Service.Tools], [Service.Policy], [Service.Begin],
 //     [Service.Resume], [Service.SaveAnswer], and [Service.Extract].

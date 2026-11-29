@@ -269,7 +269,7 @@ activity, and so its expiry, are unchanged.
 
 ## The tools
 
-Each session's agent has seven tools, bound to the session's context. All but `start_subagent`
+Each session's agent has eight tools, bound to the session's context. All but `start_subagent`
 default to `allow`, so with no rule stored they run without approval; `start_subagent` defaults
 to `ask` ([Tool rules](#tool-rules)).
 
@@ -282,6 +282,8 @@ to `ask` ([Tool rules](#tool-rules)).
 - **`read`** returns one covered item's metadata and its chunk texts in chunk order, each chunk
   with its handle, source kind, key, and span. The text stops at `agent.read_text_cap` bytes, and
   the output then says so and how many chunks it shows.
+- **`history`** reads what happened in the context from the `MIKOSHI` stream
+  ([History](#the-history-tool)).
 - **`extract`** saves structured data from covered items as an analysis
   ([Extraction](#extraction)), with a `name`, an `instruction`, a JSON `schema`, and `item_ids`.
   Its output is `{"item_id", "content"}`, the new item's id and its JSON, adding `truncated` and
@@ -295,12 +297,43 @@ to `ask` ([Tool rules](#tool-rules)).
   with a `subagent_id` and a `text` ([Relay, stop, and resume](#relay-stop-and-resume)).
 - **`stop_subagent`** stops a running sub-agent, with a `subagent_id`.
 
-A sub-agent has `search`, `list`, and `read` alone, over its target.
+A sub-agent has `search`, `list`, `read`, and `history` alone, over its target.
 
 A tool refuses an argument it does not take, a missing or malformed one, a cursor its list did
 not return, and an item the context does not cover, with an error output the model reads. Only
 `ingest` writes chunks, so until it runs an item has none: search finds nothing, and read returns
 the item's metadata with no chunks.
+
+### The history tool
+
+`history` reads the service's events from the `MIKOSHI` JetStream stream through go-messaging's
+`History`, which the composition root hands the chat domain as the broker. Its output is
+`{"events", "next"}`: each event is `{"sequence", "type", "subject", "time", "data"}`, its stream
+sequence, its type, its CloudEvents subject, its time, and its data as the event carries it.
+
+- **Scope.** An event is returned when its subject is a context of the session's context's
+  subtree or an item the context covers, both read as they stand at the call. So a context's
+  events, a covered item's `mikoshi.item.created`, the references added to and removed from the
+  subtree's contexts, and the subtree's turn and rule events come back, and an event about a
+  context or item outside the scope does not. A `mikoshi.chat.interaction.decided`, whose
+  subject is a session, and the deletion of a context or item no longer in scope are not
+  returned.
+- **The reset.** History begins after the latest `mikoshi.database.reset`: no event at or before
+  it is returned, nor the reset itself.
+- **Order and pages.** Events come newest first. `size` defaults to the `reads` block's default
+  and is refused above its maximum. `next` is the decimal stream sequence of the page's oldest
+  event, absent on the last page; passing it back as `cursor` returns the events before it.
+- **Filters.** `types` names event types from the tool's list, Mikoshi's events but the reset,
+  which its JSON Schema enumerates; with none, every type is read. `since` and `until` are RFC
+  3339 times, each inclusive, compared with each event's `time`.
+- **What it leaves out.** A `mikoshi.chat.turn.committed` is returned without its `text` and
+  `truncated`; the session's own items hold the answer.
+
+The tool refuses an unknown argument, a malformed value, an unknown type, `until` before `since`,
+and a cursor at or before the latest reset with an error output the model reads. A read the
+broker fails is the call's error output, and the answer goes on. Each call scans the stream from
+the reset, headers only, holding the sequences of one page, then fetches those events whole; it
+runs under the answer's context, so cancelling the answer ends the scan.
 
 ## Tool rules
 

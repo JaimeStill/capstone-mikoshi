@@ -20,6 +20,7 @@ import (
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/format/completions"
 	"github.com/standards-lab/go-core/process/processtest"
+	"github.com/standards-lab/go-messaging/memory"
 	"github.com/standards-lab/go-web-sdk/webtest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
@@ -237,7 +238,7 @@ func TestChat_ExtractionRefusalsSaveNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts.Agent, opts.Model, opts.MaxCalls, opts.MaxSubagents, opts.Lease = client, "agent", 2, 4, time.Minute
-	s := chat.New(f.sql, f.contexts, f.items, f.search, integration.Recorder(t), opts)
+	s := chat.New(f.sql, f.contexts, f.items, f.search, integration.Recorder(t), memory.New(), opts)
 	in := func(ids ...string) chat.Extract {
 		return chat.Extract{ContextID: c.shelf, SessionID: toolSession, Name: "p.json", Instruction: "List the places.", Schema: []byte(placesSchema), ItemIDs: ids}
 	}

@@ -16,6 +16,7 @@ import (
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-core/event"
+	"github.com/standards-lab/go-messaging"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 
@@ -31,7 +32,7 @@ import (
 // the most bytes of chunk text one extraction sends the model;
 // EventTextCap, the most bytes of answer text one turn's
 // ChatTurnCommitted carries; Reads, the default and most items one call
-// of the list tool returns; and the agent a message is answered through:
+// of the list tool, and events one call of the history tool, returns; and the agent a message is answered through:
 // Agent, go-ai's client of the agent endpoint, nil when none is
 // configured, so [Service.Begin] refuses every message, and
 // [Service.Extract] every extraction, with ErrNoAgent; Model, the model
@@ -60,14 +61,15 @@ type Options struct {
 // operation delegated to the store, and the tools a session's agent calls
 // over its context. It is an agent.Store.
 type Service struct {
-	store  *store
-	tree   *contexts.Service
-	scope  *items.Service
-	finder *search.Service
-	events *Recorder
-	policy Options
-	model  servedModel
-	live   sync.Map
+	store   *store
+	tree    *contexts.Service
+	scope   *items.Service
+	finder  *search.Service
+	events  *Recorder
+	history messaging.History
+	policy  Options
+	model   servedModel
+	live    sync.Map
 }
 
 type servedModel struct {
@@ -78,15 +80,18 @@ type servedModel struct {
 
 // New constructs the service over the database the domains share, the
 // contexts service it reads a session's context through, the items and
-// search services the tools read a context through, and events, the
-// recorder its appends emit their events through, under its policy. It
-// panics on a nil items or search service, a ReadTextCap, an
+// search services the tools read a context through, events, the recorder
+// its appends emit their events through, and history, the event stream
+// the history tool reads, under its policy. It panics on a nil items or
+// search service or a nil history, a ReadTextCap, an
 // ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize
 // below 1 or a MaxSize below it, or, with an Agent, an empty Model, a
 // MaxCalls or a MaxSubagents below 1, or a Lease not positive.
 // Construction compiles and binds the statements and performs no I/O.
-func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, policy Options) *Service {
+func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, history messaging.History, policy Options) *Service {
 	switch {
+	case history == nil:
+		panic("chat: New requires a history")
 	case scope == nil:
 		panic("chat: New requires an items service")
 	case finder == nil:
@@ -108,7 +113,7 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 	case policy.Agent != nil && policy.Lease <= 0:
 		panic("chat: New requires a positive Lease with an Agent")
 	}
-	return &Service{store: newStore(db), tree: tree, scope: scope, finder: finder, events: events, policy: policy}
+	return &Service{store: newStore(db), tree: tree, scope: scope, finder: finder, events: events, history: history, policy: policy}
 }
 
 // Create creates a session under the context with the given id, with an

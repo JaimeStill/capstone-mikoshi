@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-messaging"
+	"github.com/standards-lab/go-messaging/memory"
 	"github.com/standards-lab/go-messaging/outbox"
 	msgpg "github.com/standards-lab/go-messaging/postgres"
 	"github.com/standards-lab/go-web-sdk"
@@ -46,13 +48,18 @@ func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqlte
 
 func serviceWith(t *testing.T, opts chat.Options, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
 	t.Helper()
+	return serviceOver(t, memory.New(), opts, responses...)
+}
+
+func serviceOver(t *testing.T, history messaging.History, opts chat.Options, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
+	t.Helper()
 	pool, rec := sqltest.Open(t, responses...)
 	db := data.New(sqlate.Wrap(pool, sqltest.ReturningDialect{}), query.MustCatalog(query.Patterns()))
 	tree := contexts.New(db, items.FilterFields(db), nil)
 	events := recorder(t)
 	scope := items.New(db, nil, tree, events)
 	finder := search.New(db, scope, nil, slog.New(slog.DiscardHandler), search.Options{RRFK: 60, Candidates: 10, DefaultSize: 2, MaxSize: 3})
-	return chat.New(db, tree, scope, finder, events, opts), rec
+	return chat.New(db, tree, scope, finder, events, history, opts), rec
 }
 
 func recorder(t *testing.T) *chat.Recorder {
