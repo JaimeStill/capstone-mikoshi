@@ -1,7 +1,7 @@
-// mise run size: the build's size, a report and never a gate. It reads every file under dist/ and
-// prints three totals: the raw bytes, and the bytes each file compresses to, one at a time as a
-// server sends it, under gzip and under brotli at their highest levels, with node:zlib. No budget
-// is enforced; the totals are for reading, a build's against the last.
+// scripts/check/size.sh: the build's size, a report and never a gate. It reads every file under
+// dist/ and prints three totals: the raw bytes, and the bytes each file compresses to, one at a time
+// as a server sends it, under gzip and under brotli at their highest levels, with node:zlib. No
+// budget is enforced; the totals are for reading, a build's against the last.
 //
 //   node scripts/size.ts [dir]
 

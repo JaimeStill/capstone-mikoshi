@@ -16,8 +16,9 @@ mise run currency  # report every tool, package, and layer pin behind its latest
 ```
 
 Only `install` and `currency` read the network. No other task installs a missing tool; each names
-`mise run install` when one is missing. `size` is a report, with no budget. The check needs no Go:
-its browser tier serves the build behind the shell `NewClient` renders.
+`mise run install` when one is missing. The check runs the step scripts in `scripts/check/` in
+turn and stops at the first that fails; its size step is a report, with no budget. The check needs
+no Go: its browser tier serves the build behind the shell `NewClient` renders.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
 `mise run serve` builds the client, then runs the service, and `mise run dev` builds the client,
