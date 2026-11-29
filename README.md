@@ -23,7 +23,8 @@ mise run serve
 The service needs its development stack: `db:up` starts PostgreSQL, SeaweedFS, and NATS
 ([Database](#database)), and startup fails, naming the node, when one can't be reached. `serve`
 builds the web client in [`web/`](web/README.md) first; the service embeds the build and serves its
-shell at `/`. The service logs `server ready` on `localhost:8080`. From a second shell:
+shell at `/`. The service logs `server ready` on `localhost:8080` (the `local` overlay binds
+loopback and runs debug logging). From a second shell:
 
 ```sh
 curl localhost:8080/healthz   # 200 {"status":"ok"}
@@ -57,18 +58,18 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has
 
 ## Testing
 
-Two tiers. The unit tier is hermetic and runs on every pull request: `go test -race ./...`, touching
-no service, network, or disk. The integration tier is the `integration` package: an untagged harness
-that builds `cmd/server` once, runs it as a subprocess configured by `MIKOSHI_*` variables on a port
-it reserved, and drives it through its HTTP surface, over go-core's `process/processtest` and
-go-web-sdk's `webtest`. Under the `integration` build tag, the suite asserts the service's behavior
-through its API. A release is cut only from a main whose [integration](#integration) run has passed.
+Tests run in two tiers. The unit tier, `go test -race ./...`, is hermetic, touching no service,
+network, or disk, and runs on every pull request. The integration tier is the `integration` package:
+an untagged harness that builds `cmd/server` once, runs it as a subprocess configured by `MIKOSHI_*`
+variables on a port it reserved, and drives it through its HTTP surface with go-core's
+`process/processtest` and go-web-sdk's `webtest`. Under the `integration` build tag, its suite
+asserts the service's behavior through its API. The tier runs below the per-PR rate by design
+([Integration](#integration)), and a release is cut only from a main whose run has passed.
 
-Tests are black-box: golangci-lint's `testpackage` keeps every test in its package's `_test`
-package. A package's unit tests live in `<pkg>/test/`, and `internal/app`'s fixtures in the internal
-[`apptest`](internal/app/apptest/doc.go) package. The one white-box file allowed, `export_test.go`,
-exports only a clock or probe hook the API cannot reach; no package has one. `cmd/server` has no
-unit tests; the integration tier runs it
+Tests are black-box, driving the exported API. Each package's unit tests live in `<pkg>/test/`, in
+the `_test` package golangci-lint's `testpackage` requires, and `internal/app`'s fixtures are in the
+internal [`apptest`](internal/app/apptest/doc.go) package. No package has a white-box
+`export_test.go`, and `cmd/server` has no unit tests; the integration tier runs it
 (`architecture/standards/go-elemental/principles/tests-and-docs.md`).
 
 `internal/app`'s graph tests check the composition itself. Each `Nodes` field names its node
@@ -154,8 +155,9 @@ Configuration layers in a fixed precedence, later sources winning:
    - `MIKOSHI_AGENT_<FIELD>` ([Chat](docs/chat.md#configuration))
    - `MIKOSHI_SHUTDOWN_TIMEOUT`
 
-Every file is optional, so a deployment can run on environment variables alone. Each file present
-decodes strictly: a key the `Config` types do not declare fails the load.
+Every file is optional: a deployment can run on the base file and environment variables, or on
+environment variables alone. Each file present decodes strictly: a key the `Config` types do not
+declare fails the load.
 
 ## Building out the service
 
