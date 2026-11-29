@@ -167,7 +167,7 @@ that detach, `to`, and new events. The origin members enter the root's events no
 
 ## Progress
 
-slices 7/8 committed · standards — · spec — · editor —
+slices 8/8 committed · standards — · spec — · editor —
 - plan: currency current in both repositories; the brief's two upgrade slices had already landed on main (922a3de, 11a658f), so they were dropped and the rest renumbered.
 - slice 1 (302e026), decided: `OnTaskEnd` hook for deterministic batching; a stop at an ask waits for running tasks and returns their items in `Result.Ended` for the caller to deliver after decisions (slice 6 confirms); a wake always makes a model call; `MaxTasks` 0 means no limit.
 - slice 2 (feaeb68): migration 0026 renames the tool in rules, interactions, and turns' function calls; integration passes. Decided: docs/secrets.md's pointer to the renamed live test updated now.
@@ -176,6 +176,7 @@ slices 7/8 committed · standards — · spec — · editor —
 - slice 5 (9a5e4eb): `relay_to_subagent`, `stop_subagent`, resume from stored turns, migration 0029 (`analysis.subagent_session_id`, `continues`). Decided: the original approval is read by joining the parent's interaction; an ask rule on a resume stands on that approval, only a deny refuses; `started_at` moves to the resume and `children` orders by UUIDv7 id; `end_child` keeps the last `item_id` when a run saves nothing; a stop is refused once a child is saving; a child ending at an unanswered call can't resume (slice 6).
 - slice 6 (a50b165): paused children, `subagent_paused`, decisions resuming children, interrupts denying children's asks, cut-off sweep at the next answer; migration 0030 (`chat_session.instruction`, `result`); `sdk/agent` `Loop.Await`. Decided: partial decisions refused whole (400); a paused child holds its slot for the answer; the sweep sends no `subagent_finished`; a child paused at a cut-off stays paused. Open: a finished child's undelivered result is lost on a cut-off.
 - slice 7 (74cb19b): live test of two allowed sub-agents; 8/8 live runs passed. The model starts them one call at a time, never in parallel, so the started-before-finished margin rests on each child's three calls; it says "saved" before results arrive.
+- slice 8 (3e955e2; capstone-data-intelligence 1a705fc): docs, capability map, events note (tightened to its word budget). Open: a `to` message to a child cut off but not yet swept waits, 202, until the next answer.
 
 ## Decisions
 
