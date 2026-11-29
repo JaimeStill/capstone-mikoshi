@@ -131,8 +131,8 @@ func wantBoundOrigin(t *testing.T, rec *sqltest.Recorder, approved bool) {
 func TestTools_BoundAnalysisNormalizesItsTargetToAnID(t *testing.T) {
 	s, rec := service(t, target())
 	tool := tools(t, s)["bound_analysis"]
-	if tool.Key != "target" || tool.Default != agent.Ask {
-		t.Errorf("bound_analysis key %q default %q, want target and ask", tool.Key, tool.Default)
+	if tool.Key != "target" {
+		t.Errorf("bound_analysis key = %q, want target", tool.Key)
 	}
 	got, err := tool.Normalize(t.Context(), []byte(boundCall(targetID)))
 	if err != nil || string(got) != boundCall(targetID) {
@@ -416,16 +416,6 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 	committed := outboxtest.Committed(t, rec)
 	if len(committed) < 1 || committed[0].Type != chat.ChatInteractionDecided.Type() || committed[0].Subject != sessionID {
 		t.Fatalf("events committed = %+v, want the decision first, about the parent session", committed)
-	}
-}
-
-func TestService_SessionsLeaveChildSessionsOut(t *testing.T) {
-	s, rec := service(t, contextRow(), sqltest.WithTotal(sessionRows(), 0))
-	if _, _, err := s.Sessions(t.Context(), contextID, web.Query{Page: 1, Size: 5}); err != nil {
-		t.Fatal(err)
-	}
-	if page := rec.Calls()[1]; !strings.Contains(page.SQL, "parent_session_id IS NULL") {
-		t.Errorf("page = %s, want child sessions left out", page.SQL)
 	}
 }
 

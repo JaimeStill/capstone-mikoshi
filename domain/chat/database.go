@@ -536,12 +536,11 @@ func (s *store) decideIn(ctx context.Context, tx *sqlate.Tx, id string, r *resum
 		"decision": call.Decision, "note": nil, "decision_id": r.id, "decided_at": r.at, "request_id": nil, "rule_id": nil,
 		"id": call.InteractionID, "session_id": id,
 	}
-	requestID := r.request
 	if note != "" {
 		args["note"] = note
 	}
-	if requestID != "" {
-		args["request_id"] = requestID
+	if r.request != "" {
+		args["request_id"] = r.request
 	}
 	if call.RuleID != "" {
 		args["rule_id"] = call.RuleID

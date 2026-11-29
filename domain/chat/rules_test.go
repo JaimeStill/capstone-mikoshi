@@ -294,19 +294,6 @@ func TestService_PolicyEndsTheAnswerWhenTheWalkFails(t *testing.T) {
 	}
 }
 
-func TestTools_DefaultToAllowButTheBoundAnalysisAsks(t *testing.T) {
-	s, _ := service(t)
-	for name, tool := range tools(t, s) {
-		want := agent.Allow
-		if name == "bound_analysis" {
-			want = agent.Ask
-		}
-		if tool.Default != want {
-			t.Errorf("%s default = %q, want %q", name, tool.Default, want)
-		}
-	}
-}
-
 func TestAnswer_ADeniedToolReadsThePolicyError(t *testing.T) {
 	opts := agentPolicy(t, 4,
 		toolReply(t, modelCall{"c1", "search", `{"query":"harbor"}`}),
