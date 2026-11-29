@@ -22,7 +22,7 @@
 14. [x] analyses
 15. [x] bound-analyses
 16. [x] subagent-orchestration
-17. [ ] context-history
+17. [x] context-history
 18. [ ] agent-prompt
 19. [ ] pgvector-types
 20. [ ] ingest
@@ -141,6 +141,16 @@
 - subagent-orchestration: the model starts sub-agents one call at a time, never in parallel tool calls, and tells the person an analysis is saved before its result arrives, as the live tier saw.
 - subagent-orchestration: a `to` message to a sub-agent cut off but not yet swept answers 202 and waits for the session's next answer.
 - chat-client: the session read's `pending` also lists the decided calls of sub-agents waiting for a slot, each with a `decision` field; the client filters them out before asking the person to decide.
+- context-history: Mikoshi reads its events through go-messaging's `History`. Rejected: methods
+  on `Journal` (they break its implementers), the outbox table, and a Mikoshi events table.
+- context-history: a follow across types is `event-relay`'s, in a later go-messaging minor.
+  `History` has no start-time option; a reader filters on each event's `time`.
+- context-history: the scope is the subtree and the covered items as they stand at the call;
+  `interaction.decided` resolves through `chat_session`. A deletion is in scope when an in-order
+  replay of the created, moved, added, removed, and deleted events after the latest reset shows
+  its id entering. A context the retained stream never placed is out of scope (a miss), as is an
+  item only a query filter selected.
+- context-history: one call's scan has no cap; `ingest` revisits that once batch events exist.
 
 ## Pending edits
 
@@ -197,3 +207,11 @@
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: give the rules modal a client task (Admin/Settings/Help modal pattern, oriented to the selected context, rules defined from the tree's path over `/api/contexts/{id}/rules` and its `inherited`): in `chat-client`'s summary or its own task after `client-design`.
 - coordinator · same file, `bound-analyses`: the summary reads "origin" in place of "provenance".
 - coordinator · retro topic: the chat's session create, save, unsave, and queue are state-changing public commands that emit no event, despite messaging.md's one-event rule.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: goal `repos` gain `go-messaging`;
+  `context-history` gains `repos` capstone-mikoshi, capstone-data-intelligence, and go-messaging,
+  and proof "Through the agent alias, the history tool returns a reference placed in its subtree, not
+  one outside it"; `event-relay` adds go-messaging's follow across types, and a recreated stream
+  stales history cursors; `ingest`'s batch event needs a subject the history scope resolves;
+  `standing-analyses` needs history's covered-item rule for item events.
+- coordinator · backlog: a cap on one history call's scan, measured once `ingest` lands.
+- coordinator · retro topic: `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
