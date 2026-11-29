@@ -281,3 +281,85 @@ func TestAgent_LiveEndpointStopsOnStartSubagentAndItsApprovalSavesItInTheTarget(
 		t.Errorf("references in the target = %d, want the analysis placed there", got)
 	}
 }
+
+func TestAgent_LiveEndpointStartsTwoAllowedSubAgentsThatRunTogetherAndSaveAnAnalysisInEachTarget(t *testing.T) {
+	baseURL, _ := liveAgent(t)
+	f := newSearchFixture(t, nil)
+	chunker := registerChunker(t, f.db.Pool)
+	lighthouse := f.item(t, "record", "text", "lighthouse")
+	f.source(t, "lighthouse", "output", "lighthouse text")
+	insertChunk(t, f.db.Pool, chunker, 0, "lighthouse text",
+		"The Lighthouse at Calder Point is a novel by Ines Varga. It was first published in 1962 and tells of a keeper's last winter on the coast. "+
+			"The keeper, Tomas Hale, tends the light alone after his assistant drowns, and the book follows his letters to a daughter he has not seen in twenty years. "+
+			"Its themes are solitude, duty, and the sea as both livelihood and threat.")
+	orchard := f.item(t, "record", "text", "orchard")
+	f.source(t, "orchard", "output", "orchard text")
+	insertChunk(t, f.db.Pool, chunker, 0, "orchard text",
+		"The Orchard Ledger is a novel by Marek Osei. It was first published in 1978 and is set on a family apple farm in a dry valley over three harvests. "+
+			"Two sisters keep the farm's accounts after their father's stroke and disagree over selling the land to a reservoir authority. "+
+			"Its themes are inheritance, drought, and the cost of keeping a promise.")
+	lighthouseShelf := f.context(t, "lighthouse-shelf", lighthouse)
+	orchardShelf := f.context(t, "orchard-shelf", orchard)
+	desk := f.context(t, "desk")
+	bucket := bucketName()
+	s := integration.Start(t, integration.Options{Database: f.db, Env: []string{
+		"MIKOSHI_AGENT_BASE_URL=" + baseURL,
+		"MIKOSHI_STORAGE_CONTAINER=" + bucket,
+	}})
+	client := s.Client()
+	for _, target := range []string{lighthouseShelf, orchardShelf} {
+		addRule(t, client, desk, `{"tool":"start_subagent","argument":"target","values":["`+target+`"],"effect":"allow"}`)
+	}
+	session := createSession(t, client, desk)
+
+	instruction := "Read every item in this context thoroughly, then write a careful analysis of the book it holds: " +
+		"its title, its author, the year it was first published, its setting, its characters, and its themes."
+	st := openStream(t, t.Context(), s, messagesOf(desk, session.ID),
+		`Start two sub-agents at once, in this one response: call the start_subagent tool twice, both calls together, before you wait for either result. `+
+			`The first call has target "`+lighthouseShelf+`", instruction "`+instruction+`", and name "lighthouse.md". `+
+			`The second call has target "`+orchardShelf+`", instruction "`+instruction+`", and name "orchard.md". `+
+			`When both sub-agents' results have arrived, tell me in one sentence that both analyses are saved.`)
+	events, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	names := eventNames(events)
+	if last := events[len(events)-1]; last.Type != chat.EventDone {
+		t.Fatalf("events = %v, last data = %s, want the answer to end with done", names, last.Data)
+	}
+
+	startedFirst := map[string]bool{}
+	for _, e := range events {
+		if e.Type == chat.EventSubagentFinished {
+			break
+		}
+		if e.Type == chat.EventSubagentStarted {
+			startedFirst[decodeData[chat.SubagentStarted](t, e).Target] = true
+		}
+	}
+	if !startedFirst[lighthouseShelf] || !startedFirst[orchardShelf] {
+		t.Fatalf("events = %v, subagent_started = %+v, want a sub-agent started on each target before any subagent_finished",
+			names, startedOf(t, events))
+	}
+
+	saved := map[string]bool{}
+	for _, done := range finishedOf(t, events) {
+		if done.Status != chat.ChildFinished || done.ItemID == "" {
+			continue
+		}
+		read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+done.ItemID), http.StatusOK)
+		o := read.Origin
+		if read.Type != items.TypeAnalysis || read.Size == 0 || o == nil || o.ContextID != desk || o.SessionID != session.ID ||
+			o.SubagentSessionID != done.Agent {
+			t.Errorf("read = %+v, want an analysis with content, started from the desk's session by sub-agent %s", read, done.Agent)
+			continue
+		}
+		if got := countRows(t, f.db, `SELECT count(*) FROM context_item WHERE context_id = $1 AND item_id = $2`, o.TargetContextID, read.ID); got != 1 {
+			t.Errorf("references to %s in its target %s = %d, want the analysis placed there", read.ID, o.TargetContextID, got)
+		}
+		saved[o.TargetContextID] = true
+	}
+	if !saved[lighthouseShelf] || !saved[orchardShelf] {
+		t.Errorf("events = %v, subagent_finished = %+v, want a sub-agent finished with an analysis in each target", names, finishedOf(t, events))
+	}
+}
