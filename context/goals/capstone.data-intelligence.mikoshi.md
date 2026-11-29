@@ -167,7 +167,7 @@ that detach, `to`, and new events. The origin members enter the root's events no
 
 ## Progress
 
-slices 8/8 committed · standards — · spec — · editor —
+slices 8/8 committed · standards done (555307f, 2b236c7, f9f4e37) · spec — · editor —
 - plan: currency current in both repositories; the brief's two upgrade slices had already landed on main (922a3de, 11a658f), so they were dropped and the rest renumbered.
 - slice 1 (302e026), decided: `OnTaskEnd` hook for deterministic batching; a stop at an ask waits for running tasks and returns their items in `Result.Ended` for the caller to deliver after decisions (slice 6 confirms); a wake always makes a model call; `MaxTasks` 0 means no limit.
 - slice 2 (feaeb68): migration 0026 renames the tool in rules, interactions, and turns' function calls; integration passes. Decided: docs/secrets.md's pointer to the renamed live test updated now.
