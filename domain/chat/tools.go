@@ -99,7 +99,8 @@ const extractParameters = `{
 // texts in chunk order, at most the policy's ReadTextCap bytes of text;
 // and extract, [Service.Extract] over those items, its origin naming the
 // session, which saves an analysis while it runs and outputs the new
-// item's id and its JSON content. None needs approval. Each refuses
+// item's id and its JSON content. Each defaults to allow, so a call no
+// rule decides runs without approval. Each refuses
 // malformed or missing arguments, an argument the tool does not take,
 // and an item outside the context with an error, which the agent loop
 // sends the model as the call's output; extract also refuses, saving
@@ -119,10 +120,10 @@ func (s *Service) Tools(contextID, sessionID string, prior []protocol.Item) []ag
 		}
 	}
 	return []agent.Tool{
-		{Name: searchTool, Description: searchDescription, Parameters: jsontext.Value(searchParameters), Run: b.search},
-		{Name: listTool, Description: listDescription, Parameters: jsontext.Value(listParameters), Run: b.list},
-		{Name: readTool, Description: readDescription, Parameters: jsontext.Value(readParameters), Run: b.read},
-		{Name: extractTool, Description: extractDescription, Parameters: jsontext.Value(extractParameters), Run: b.extract},
+		{Name: searchTool, Description: searchDescription, Parameters: jsontext.Value(searchParameters), Run: b.search, Default: agent.Allow},
+		{Name: listTool, Description: listDescription, Parameters: jsontext.Value(listParameters), Run: b.list, Default: agent.Allow},
+		{Name: readTool, Description: readDescription, Parameters: jsontext.Value(readParameters), Run: b.read, Default: agent.Allow},
+		{Name: extractTool, Description: extractDescription, Parameters: jsontext.Value(extractParameters), Run: b.extract, Default: agent.Allow},
 	}
 }
 

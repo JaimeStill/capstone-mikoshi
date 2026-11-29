@@ -22,6 +22,21 @@ import (
 // consumer in another service binds both.
 var ChatTurnCommitted = event.Define[TurnCommittedData]("mikoshi.chat.turn.committed")
 
+// The events the rules' edits emit, one per add or removal, each
+// committed in the transaction that makes the edit, so it is published
+// exactly when the edit stands, and never for one that is refused or
+// fails. Each event's subject is the id of the context the rule is
+// attached to, and its data the rule, [RuleData]. Their types and their
+// data are public API: a consumer in another service binds both.
+var (
+	// ChatRuleAdded is the event an add emits, its data the rule as the
+	// add stored it.
+	ChatRuleAdded = event.Define[RuleData]("mikoshi.chat.rule.added")
+	// ChatRuleRemoved is the event a removal emits, its data the rule as
+	// it stood when it was removed.
+	ChatRuleRemoved = event.Define[RuleData]("mikoshi.chat.rule.removed")
+)
+
 // Recorder is the recorder the layer emits its events through, in the
 // append's own transaction: go-messaging's Runtime.Recorder, which the
 // composition root injects.
@@ -62,4 +77,8 @@ func capText(text string, limit int) (string, bool) {
 		cut--
 	}
 	return text[:cut], true
+}
+
+func raiseRule(ctx context.Context, q *event.Queue, kind event.EventKind[RuleData], r Rule) {
+	kind.Raise(q, r.ContextID, RuleData{ID: r.ID, ContextID: r.ContextID, Tool: r.Tool, Argument: r.Argument, Values: r.Values, Effect: r.Effect}, correlation.RaiseOptions(ctx))
 }

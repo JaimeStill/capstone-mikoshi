@@ -13,11 +13,14 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
+
+	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
 const (
 	maxMessageBody = 1 << 16
 	maxSaveBody    = 1 << 12
+	maxRuleBody    = 1 << 14
 	finalWrite     = 5 * time.Second
 )
 
@@ -43,6 +46,17 @@ type SaveAnswer struct {
 	Name string `json:"name"`
 }
 
+// CreateRule is the rules route's input: Tool, the tool the rule applies
+// to; Argument, an argument the tool declares, which the rule matches by
+// its Values, or empty for a rule on every call of the tool; and Effect,
+// allow, deny, or ask.
+type CreateRule struct {
+	Tool     string       `json:"tool"`
+	Argument string       `json:"argument"`
+	Values   []string     `json:"values"`
+	Effect   agent.Effect `json:"effect"`
+}
+
 // Routes builds the layer's route group, /contexts, which the composition
 // root mounts beside the contexts layer's group of the same prefix: the
 // create of a session under a context, a POST of /{id}/sessions with no
@@ -61,14 +75,21 @@ type SaveAnswer struct {
 // and the saving of a turn's answer as an analysis item, a POST of
 // /{id}/sessions/{session}/analyses with a [SaveAnswer] body, answering
 // 201 with the item and a Location of items, the items route group's path,
-// then the item's id. When the stream ends because the service is shutting
+// then the item's id; the read of a context's rules, its own and those it
+// inherits, a GET of /{id}/rules answering 200 with [ContextRules]; the
+// add of a rule, a POST of /{id}/rules with a [CreateRule] body, answering
+// 201 with the [Rule] and a Location of the request's path, then the
+// rule's id; and the removal of a rule, a DELETE of /{id}/rules/{rule},
+// answering 204. When the stream ends because the service is shutting
 // down, the handler writes a last error event, reason shutdown, and
 // returns. logger records the cause of every 5xx the group's error writer
 // sends, and of an answer that ends with an error. Every refusal is a
 // problem response: a malformed id or body, an empty message, a sort or
-// filter, or a cursor the read did not issue, a turn number below 1, or a
-// turn with no answer text a 400, an unknown context, session, or turn, or
-// a session of another context, a 404, and no configured agent or an
+// filter, or a cursor the read did not issue, a turn number below 1, a
+// turn with no answer text, or a rule naming an unknown tool, an argument
+// its tool does not declare, an effect other than allow, deny, or ask, or
+// an argument with no values a 400, an unknown context, session, turn, or
+// rule, or a session or rule of another context, a 404, and no configured agent or an
 // unreachable database a 503.
 func Routes(service *Service, limits web.Limits, stream web.EventStream, items string, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, items: items, limits: limits, stream: stream, logger: logger}
@@ -81,6 +102,9 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 	g.HandleErr("DELETE", "/{id}/sessions/{session}/saved", h.unsave)
 	g.HandleErr("POST", "/{id}/sessions/{session}/messages", h.message)
 	g.HandleErr("POST", "/{id}/sessions/{session}/analyses", h.saveAnswer)
+	g.HandleErr("GET", "/{id}/rules", h.rules)
+	g.HandleErr("POST", "/{id}/rules", h.addRule)
+	g.HandleErr("DELETE", "/{id}/rules/{rule}", h.removeRule)
 	return g
 }
 
@@ -221,6 +245,51 @@ func (h *handler) unsave(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (h *handler) rules(w http.ResponseWriter, r *http.Request) error {
+	contextID, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	rules, err := h.service.Rules(r.Context(), contextID)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, rules)
+}
+
+func (h *handler) addRule(w http.ResponseWriter, r *http.Request) error {
+	contextID, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	body, err := web.DecodeJSON[CreateRule](w, r, maxRuleBody)
+	if err != nil {
+		return err
+	}
+	rule, err := h.service.AddRule(r.Context(), contextID, body)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Location", r.URL.Path+"/"+rule.ID)
+	return web.WriteJSON(w, http.StatusCreated, rule)
+}
+
+func (h *handler) removeRule(w http.ResponseWriter, r *http.Request) error {
+	contextID, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	id, err := web.PathUUID(r, "rule")
+	if err != nil {
+		return err
+	}
+	if err := h.service.RemoveRule(r.Context(), contextID, id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func sessionPath(r *http.Request) (string, string, error) {
 	contextID, err := web.PathUUID(r, "id")
 	if err != nil {
@@ -241,6 +310,8 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrContextNotFound.Error()}, true
 	case errors.Is(err, ErrSessionNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrSessionNotFound.Error()}, true
+	case errors.Is(err, ErrRuleNotFound):
+		return web.Problem{Status: http.StatusNotFound, Detail: ErrRuleNotFound.Error()}, true
 	case errors.Is(err, ErrTurnNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrTurnNotFound.Error()}, true
 	case errors.Is(err, ErrNoAgent):

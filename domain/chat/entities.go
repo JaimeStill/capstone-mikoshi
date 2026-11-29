@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
 
 // Session is one chat session as the read presents it: its id, the
@@ -48,6 +50,43 @@ type QueuedMessage struct {
 	ID       string    `json:"id"`
 	Text     string    `json:"text"`
 	QueuedAt time.Time `json:"queued_at"`
+}
+
+// Rule is one tool rule as the rules read presents it: its id, minted
+// when it is added; the context it is attached to, whose subtree's
+// sessions it applies to; the tool it applies to; the argument it matches
+// and the argument's values, both absent for a rule on every call of the
+// tool; its effect, allow, deny, or ask; and when it was added.
+type Rule struct {
+	ID        string       `json:"id"`
+	ContextID string       `json:"context_id"`
+	Tool      string       `json:"tool"`
+	Argument  string       `json:"argument,omitempty"`
+	Values    []string     `json:"values,omitempty"`
+	Effect    agent.Effect `json:"effect"`
+	CreatedAt time.Time    `json:"created_at"`
+}
+
+// ContextRules is the read of a context's rules: Rules, the rules attached
+// to the context, in the order they were added; and Inherited, read-only,
+// the rules attached to its ancestors, each naming its context, nearest
+// ancestor first and, within one, in the order they were added. Each list
+// is empty, never null, when it has no rule.
+type ContextRules struct {
+	Rules     []Rule `json:"rules"`
+	Inherited []Rule `json:"inherited"`
+}
+
+// RuleData is the data of ChatRuleAdded and ChatRuleRemoved: the rule as
+// the add stored it or as it stood when it was removed, under the read's
+// field names, without its creation time.
+type RuleData struct {
+	ID        string       `json:"id"`
+	ContextID string       `json:"context_id"`
+	Tool      string       `json:"tool"`
+	Argument  string       `json:"argument,omitempty"`
+	Values    []string     `json:"values,omitempty"`
+	Effect    agent.Effect `json:"effect"`
 }
 
 // TurnCommittedData is the data of ChatTurnCommitted: the session the

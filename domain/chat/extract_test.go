@@ -323,7 +323,7 @@ func TestAnswer_TheModelsExtractCallSavesAnAnalysisWhileTheToolRuns(t *testing.T
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(),
 		claimed(queued(ownID, question)),
-		[]sqltest.Response{subtree(), itemRows(itemA), chunkRows("the harbor")},
+		[]sqltest.Response{pathRows(), subtree(), itemRows(itemA), chunkRows("the harbor")},
 		saved("places.json", len(extracted)),
 		committed(queued(ownID, question)),
 		claimed(), committed(),

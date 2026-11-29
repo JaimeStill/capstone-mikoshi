@@ -44,6 +44,54 @@ type store struct {
 	waitingRows query.Rows[QueuedMessage]
 	markTaken   query.Statement
 	dequeue     query.Statement
+	addRule     query.Returning[storedRule]
+	ruleRows    query.Rows[storedRule]
+	removeRule  query.Statement
+	pathRows    query.Rows[pathRule]
+}
+
+type storedRule struct {
+	ID        string     `json:"id"`
+	ContextID string     `json:"context_id"`
+	Tool      string     `json:"tool"`
+	Argument  *string    `json:"argument"`
+	Values    ruleValues `json:"argument_values"`
+	Effect    string     `json:"effect"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+func (r storedRule) rule() Rule {
+	out := Rule{ID: r.ID, ContextID: r.ContextID, Tool: r.Tool, Values: r.Values, Effect: agent.Effect(r.Effect), CreatedAt: r.CreatedAt}
+	if r.Argument != nil {
+		out.Argument = *r.Argument
+	}
+	return out
+}
+
+type pathRule struct {
+	ContextID string     `json:"context_id"`
+	Depth     int        `json:"depth"`
+	ID        *string    `json:"id"`
+	Tool      *string    `json:"tool"`
+	Argument  *string    `json:"argument"`
+	Values    ruleValues `json:"argument_values"`
+	Effect    *string    `json:"effect"`
+	CreatedAt *time.Time `json:"created_at"`
+}
+
+type ruleValues []string
+
+func (v *ruleValues) Scan(src any) error {
+	switch b := src.(type) {
+	case nil:
+		*v = nil
+		return nil
+	case []byte:
+		return json.Unmarshal(b, (*[]string)(v))
+	case string:
+		return json.Unmarshal([]byte(b), (*[]string)(v))
+	}
+	return fmt.Errorf("chat: cannot scan %T into a rule's values", src)
 }
 
 type storedTurn struct {
@@ -88,6 +136,10 @@ func newStore(db *data.Database) *store {
 		waitingRows: stmts.Statement("waiting_messages").Scan(query.Scanner[QueuedMessage]()),
 		markTaken:   stmts.Statement("mark_taken"),
 		dequeue:     stmts.Statement("dequeue"),
+		addRule:     stmts.Statement("add_rule").Returning(query.Scanner[storedRule]()),
+		ruleRows:    stmts.Statement("rule").Scan(query.Scanner[storedRule]()),
+		removeRule:  stmts.Statement("remove_rule"),
+		pathRows:    stmts.Statement("path_rules").Scan(query.Scanner[pathRule]()),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -319,4 +371,45 @@ func (s *store) takeIn(ctx context.Context, tx *sqlate.Tx, id, holder string, le
 func (s *store) release(ctx context.Context, id, holder string) error {
 	_, err := s.freeLease.Exec(ctx, s.db, query.Args{"id": id, "holder": holder})
 	return err
+}
+
+func (s *store) insertRuleIn(ctx context.Context, tx *sqlate.Tx, contextID string, in CreateRule) (Rule, error) {
+	args := query.Args{"id": uuid.NewV7().String(), "context_id": contextID, "tool": in.Tool, "argument": nil, "argument_values": nil, "effect": string(in.Effect)}
+	if in.Argument != "" {
+		raw, err := json.Marshal(in.Values)
+		if err != nil {
+			return Rule{}, err
+		}
+		args["argument"], args["argument_values"] = in.Argument, string(raw)
+	}
+	added, _, err := s.addRule.One(ctx, tx, args)
+	if errors.Is(err, sqlate.ErrForeignKeyViolation) {
+		return Rule{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
+	}
+	if err != nil {
+		return Rule{}, err
+	}
+	return added.rule(), nil
+}
+
+func (s *store) deleteRuleIn(ctx context.Context, tx *sqlate.Tx, contextID, id string) (Rule, error) {
+	found, err := s.ruleRows.One(ctx, tx, query.Args{"id": id, "context_id": contextID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Rule{}, fmt.Errorf("%w: %s", ErrRuleNotFound, id)
+	}
+	if err != nil {
+		return Rule{}, err
+	}
+	n, err := s.removeRule.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID})
+	if err != nil {
+		return Rule{}, err
+	}
+	if n == 0 {
+		return Rule{}, fmt.Errorf("%w: %s", ErrRuleNotFound, id)
+	}
+	return found.rule(), nil
+}
+
+func (s *store) path(ctx context.Context, contextID string) ([]pathRule, error) {
+	return s.pathRows.All(ctx, s.db, query.Args{"context_id": contextID})
 }

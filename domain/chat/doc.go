@@ -2,7 +2,8 @@
 // the agent in, each belonging to one context, served under
 // /api/contexts/{id}/sessions as a create, a paged read of a context's
 // sessions, a read of one session with its turns, a save and unsave, and
-// the saving of a turn's answer as an analysis item.
+// the saving of a turn's answer as an analysis item, and the tool rules
+// attached to contexts, served under /api/contexts/{id}/rules.
 // The service is also the session store the agent loop reads a session's
 // items from and appends each committed model call to, sdk/agent's Store
 // over PostgreSQL.
@@ -28,7 +29,7 @@
 // the policy's ReadTextCap bytes; and extract, [Service.Extract] over
 // covered items. Each refuses an argument it does not take, a malformed or
 // missing one, and an item outside the context with an error the loop
-// sends the model, and none needs approval. Each search hit and read chunk
+// sends the model, and each defaults to allow. Each search hit and read chunk
 // in their outputs carries a handle, h1, h2, and on, numbered past the
 // highest handle the session's items hold, so a handle is unique within
 // the session; [Handles] resolves the handles in a session's stored items
@@ -150,17 +151,36 @@
 // item with no chunks, a malformed argument or schema, and output that is
 // not a JSON object save nothing, each an error output the model reads.
 //
+// A context's tool rules decide the agent's tool calls in the sessions of
+// its subtree. A rule names a tool, an effect, allow, deny, or ask, and,
+// to match only some calls, an argument the tool declares with its
+// values. The rules are served under /api/contexts/{id}/rules: a GET
+// answers [ContextRules], the context's own rules and, read-only, those it
+// inherits from its ancestors, each naming its context; a POST with a
+// [CreateRule] body adds a rule, answering 201 with the [Rule] and its
+// Location; and a DELETE of /api/contexts/{id}/rules/{rule} removes one,
+// answering 204. A rule is never updated, and is deleted with its context
+// by cascade. Each add and removal emits [ChatRuleAdded],
+// mikoshi.chat.rule.added, or [ChatRuleRemoved],
+// mikoshi.chat.rule.removed, in its transaction, its subject the context's
+// id and its data the rule, [RuleData]. [Service.Policy] decides each call
+// of an answer by one walk of the session's context's path to the root:
+// a matching deny anywhere on the path wins, then the nearest context with
+// a matching rule decides, ask over allow, then the tool's default.
+//
 // The package's API:
 //
 //   - [Service], built by [New] over the contexts, items, and search
 //     services and a [Recorder] under [Options]: the layer's operations,
 //     one per endpoint, the agent.Store's Items and Append,
-//     [Service.Tools], [Service.Begin], [Service.SaveAnswer], and
-//     [Service.Extract].
+//     [Service.Tools], [Service.Policy], [Service.Begin],
+//     [Service.SaveAnswer], and [Service.Extract].
 //   - [Answer], from [Service.Begin]: one answer to a message, its
 //     [Answer.Run] and [Answer.Release].
 //   - [SendMessage]: the message route's input.
 //   - [SaveAnswer]: the save route's input.
+//   - [CreateRule]: the rules route's input; [Rule] and [ContextRules]:
+//     a rule and a context's rules as the read presents them.
 //   - [Extract] and [Extraction]: an extraction's input and result.
 //   - [Event], the stream's events, named by EventMessageStarted,
 //     EventTextDelta, EventToolCall, EventToolResult, EventTurnCommitted,
@@ -173,6 +193,8 @@
 //     occurrences.
 //   - [ChatTurnCommitted]: the event each append emits, with its data,
 //     [TurnCommittedData], and its [Usage].
+//   - [ChatRuleAdded] and [ChatRuleRemoved]: the events the rules'
+//     edits emit, with their data, [RuleData].
 //   - [Recorder]: the recorder the layer emits its events through.
 //   - [Routes]: the route group the composition root mounts.
 //   - [Session], [Turn], [QueuedMessage], and [Transcript]: the read
@@ -183,9 +205,10 @@
 //   - [Reclaimer], from [Service.Reclaimer]: the idle sessions'
 //     go-database sweep.Reclaimer.
 //   - [ErrValidation]: a refused input, a 400.
-//   - [ErrContextNotFound], [ErrSessionNotFound], and [ErrTurnNotFound]:
-//     an unknown context, an unknown session or one of another context,
-//     and a turn the session does not hold, each a 404.
+//   - [ErrContextNotFound], [ErrSessionNotFound], [ErrRuleNotFound], and
+//     [ErrTurnNotFound]: an unknown context, an unknown session or one of
+//     another context, an unknown rule or one of another context, and a
+//     turn the session does not hold, each a 404.
 //   - [ErrExtractionOutput]: an extraction's output that is not a JSON
 //     object.
 //   - [ErrNoAgent]: a message, or an extraction, while no agent is

@@ -166,7 +166,8 @@ func (s *Service) Begin(ctx context.Context, contextID, id, text string) (*Answe
 }
 
 // Run answers the session's queued messages through the agent loop over
-// the session's items and the tools bound to its context, calling emit
+// the session's items and the tools bound to its context, each tool call
+// decided by [Service.Policy] for the session's context, calling emit
 // with each event of the answer's stream in order. Ahead of each model
 // call it renews the lease and takes the messages queued to the session,
 // in the order they arrived, the first call's among them the message
@@ -212,6 +213,7 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 		Model:        s.policy.Model,
 		Instructions: s.policy.Instructions,
 		Tools:        s.Tools(a.contextID, a.session, prior),
+		Policy:       s.Policy(a.contextID),
 		MaxCalls:     s.policy.MaxCalls,
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
 			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease)
