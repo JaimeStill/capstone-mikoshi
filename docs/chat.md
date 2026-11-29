@@ -162,7 +162,12 @@ for the resumed answer to take once it settles. An interrupting message answers 
 calls instead: when no live lease holds the session, it takes the lease, denies each pending call
 with its text as the note, recording the decisions and emitting
 `mikoshi.chat.interaction.decided` as [the decisions route](#the-decisions) does, and answers 200
-with the stream of the answer to it, which takes the message at its first model call. While a
+with the stream of the answer to it, which takes the message at its first model call. The
+message goes to the main agent: when a pending call is a child session's, the parent's waiting
+`bound_analysis` call is denied with the same note, its output
+`{"error": "the person denied the call", "note"}`, and the child is not resumed, so it saves no
+analysis and keeps its turns as they are; the main agent reads the denials and answers the
+message ([Bound analyses](#bound-analyses)). While a
 live lease holds the session it is queued, 202, as any interrupting message is. The default
 system prompt tells the model that a person's message arriving mid-answer may change the task,
 for it to fold into the work in progress or to start over.
@@ -396,6 +401,14 @@ call writes its rule at the target. Once the child answers, the parent goes on w
 output. A target that resolves on resume to another context than the one approved, or than its
 child runs over, is refused with an error output, so a rename or a move after the stop can't
 redirect an approval.
+
+An interrupting message instead denies the child's pending calls and the parent's waiting call
+with its text as the note, and the child is not resumed: it saves no analysis and keeps its turns
+as they are. The child's decisions are recorded in the parent's call-0 turn's transaction, whose
+`mikoshi.chat.interaction.decided` names the child's denied calls; the waiting call is not a
+pending call of its own, so its denial is its output in that turn. With an output, the waiting call
+no longer holds the parent back: `pending` drops the child's calls, and a decisions request
+afterwards is a 409.
 
 ## The turn event
 

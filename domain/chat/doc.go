@@ -225,8 +225,14 @@
 // the parent's waiting call again, which resumes the child with those
 // decisions, the child's decided calls' turn recording them and emitting
 // a ChatInteractionDecided about the parent session, and once the child
-// answers, the parent goes on with the call's output. Every state is the
-// parent's and the child's rows, so any replica resumes it.
+// answers, the parent goes on with the call's output. An interrupting
+// message instead denies the child's calls and the parent's waiting call
+// with its text as the note, and the child is not resumed: it saves no
+// analysis and keeps its turns as they are, the waiting call's denial is
+// its output in the parent's decided turn, and that turn's transaction
+// records the child's decisions and emits the ChatInteractionDecided
+// naming them. Every state is the parent's and the child's rows, so any
+// replica resumes it.
 //
 // A context's tool rules decide the agent's tool calls in the sessions of
 // its subtree. A rule names a tool, an effect, allow, deny, or ask, and,

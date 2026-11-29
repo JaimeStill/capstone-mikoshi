@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -18,11 +19,13 @@ import (
 )
 
 type resumption struct {
-	id       string
-	at       time.Time
-	request  string
-	calls    []decidedCall
-	recorded []DecidedCall
+	id          string
+	at          time.Time
+	request     string
+	calls       []decidedCall
+	recorded    []DecidedCall
+	interrupted bool
+	note        string
 }
 
 type decidedCall struct {
@@ -44,8 +47,22 @@ func (r *resumption) decisions(session string, held []protocol.Item) []agent.Dec
 		}
 	}
 	for _, fc := range agent.Unanswered(held) {
-		if !decided[fc.CallID] {
+		switch {
+		case decided[fc.CallID]:
+		case r != nil && r.interrupted:
+			out = append(out, agent.Decision{CallID: fc.CallID, Note: r.note})
+		default:
 			out = append(out, agent.Decision{CallID: fc.CallID, Approve: true})
+		}
+	}
+	return out
+}
+
+func (r *resumption) children(session string) []string {
+	var out []string
+	for _, c := range r.calls {
+		if c.SessionID != session && !slices.Contains(out, c.SessionID) {
+			out = append(out, c.SessionID)
 		}
 	}
 	return out
@@ -139,6 +156,7 @@ func newResumption(ctx context.Context) *resumption {
 
 func denial(ctx context.Context, pending []pendingCall, note string) *resumption {
 	r := newResumption(ctx)
+	r.interrupted, r.note = true, note
 	for _, p := range pending {
 		r.calls = append(r.calls, decidedCall{pendingCall: p, decision: Decision{CallID: p.CallID, Decision: DecisionDeny, Note: note}})
 	}
@@ -221,6 +239,15 @@ func (s *Service) recordAll(ctx context.Context, tx *sqlate.Tx, q *event.Queue, 
 	own, err := s.record(ctx, tx, session, r)
 	if err != nil {
 		return err
+	}
+	if r.interrupted {
+		for _, child := range r.children(session) {
+			calls, err := s.record(ctx, tx, child, r)
+			if err != nil {
+				return err
+			}
+			own = append(own, calls...)
+		}
 	}
 	byID := make(map[string]DecidedCall, len(own)+len(r.recorded))
 	for _, d := range append(own, r.recorded...) {

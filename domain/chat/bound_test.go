@@ -335,8 +335,12 @@ func TestAnswer_AnUnknownTargetIsAnErrorOutput(t *testing.T) {
 	}
 }
 
-func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildThenTheParent(t *testing.T) {
-	askRead := pathRows(stepRule{context: targetID, id: ruleB, tool: "read", effect: agent.Ask}, stepRule{context: contexts.Root, depth: 1})
+func askRead() sqltest.Response {
+	return pathRows(stepRule{context: targetID, id: ruleB, tool: "read", effect: agent.Ask}, stepRule{context: contexts.Root, depth: 1})
+}
+
+func stopInChild(t *testing.T) (string, string, chat.Interaction) {
+	t.Helper()
 	readArgs := `{"item_id":"` + itemA + `"}`
 	opts := agentPolicy(t, 4,
 		toolReply(t, modelCall{"c1", "bound_analysis", boundCall(targetID)}),
@@ -345,7 +349,7 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(), claimed(queued(ownID, question)),
 		[]sqltest.Response{target(), allowBound()},
-		childStarted(), []sqltest.Response{askRead}, childCommitted(true),
+		childStarted(), []sqltest.Response{askRead()}, childCommitted(true),
 		committed(queued(ownID, question)),
 		[]sqltest.Response{affected(1)},
 	)...)
@@ -376,14 +380,17 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 	if committed := outboxtest.Committed(t, rec); len(committed) != 1 || committed[0].Type != chat.ChatTurnCommitted.Type() {
 		t.Errorf("events committed = %+v, want the parent's turn alone", committed)
 	}
+	return childTurn, parentTurn, required[0]
+}
 
-	pending := required[0]
-	s, rec = serviceWith(t, agentPolicy(t, 4, textReply(t, findings), textReply(t, "Saved it.")), script(
+func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildThenTheParent(t *testing.T) {
+	childTurn, parentTurn, pending := stopInChild(t)
+	s, rec := serviceWith(t, agentPolicy(t, 4, textReply(t, findings), textReply(t, "Saved it.")), script(
 		[]sqltest.Response{affected(1), childPending("c1", "k1", pending), affected(1)},
 		[]sqltest.Response{sessionRows(sessionID), turnRows(parentTurn)},
 		[]sqltest.Response{target(), allowBound()},
 		[]sqltest.Response{callTurn(1), childRows(), childRows(), turnRows(childTurn)},
-		[]sqltest.Response{askRead, subtree(), itemRows(itemA), chunkRows("the harbor lies north")},
+		[]sqltest.Response{askRead(), subtree(), itemRows(itemA), chunkRows("the harbor lies north")},
 		[]sqltest.Response{affected(1), affected(1), childRows(), affected(1)},
 		childCommitted(false),
 		[]sqltest.Response{none()},
@@ -392,11 +399,11 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 		claimed(), committed(), released(),
 	)...)
 	a := resumeAnswer(t, s, chat.Decision{CallID: "c1/k1", Decision: chat.DecisionApprove})
-	events, err = answer(web.WithRequestID(t.Context(), requestID), a)
+	events, err := answer(web.WithRequestID(t.Context(), requestID), a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = []string{chat.EventToolResult, chat.EventTurnCommitted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
+	want := []string{chat.EventToolResult, chat.EventTurnCommitted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
 	if got := names(events); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
@@ -407,7 +414,7 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 	if len(decided) != 1 || decided[0].Args[0] != "approve" || decided[0].Args[6] != pending.ID || decided[0].Args[7] != childID {
 		t.Fatalf("decisions = %+v, want the child's read approved under the child", decided)
 	}
-	appends = callsTo(rec, "INSERT INTO chat_turn")
+	appends := callsTo(rec, "INSERT INTO chat_turn")
 	if len(appends) != 4 || appends[0].Args[0] != childID || appends[1].Args[0] != childID || appends[2].Args[0] != sessionID || appends[3].Args[0] != sessionID {
 		t.Fatalf("appends = %+v, want the child's decided call and answer, then the parent's", appends)
 	}
@@ -426,6 +433,64 @@ func TestAnswer_AnAskInTheChildStopsTheWholeAnswerAndItsApprovalResumesTheChildT
 	if len(decidedEvents) != 1 || !strings.HasPrefix(decidedEvents[0], sessionID+" ") || !strings.Contains(decidedEvents[0], pending.ID) {
 		t.Fatalf("decided events = %v, want one, about the parent session, naming the child's read", decidedEvents)
 	}
+}
+
+func TestAnswer_AnInterruptingMessageWhileAChildsCallIsPendingDeniesTheBoundCallAndLeavesTheChild(t *testing.T) {
+	_, parentTurn, pending := stopInChild(t)
+	const text = "Never mind; just say hello."
+	seen := new(requests)
+	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "Hello.")), script(
+		[]sqltest.Response{affected(1), affected(0), childPending("c1", "k1", pending), affected(1), queuedRows(interrupting(ownID, text))},
+		[]sqltest.Response{sessionRows(sessionID), turnRows(parentTurn)},
+		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		claimed(interrupting(ownID, text)), committed(interrupting(ownID, text)), released(),
+	)...)
+	ctx := web.WithRequestID(t.Context(), requestID)
+	a, msg, err := s.Begin(ctx, contextID, sessionID, chat.SendMessage{Text: text, Interrupt: true})
+	if err != nil || a == nil || msg != nil {
+		t.Fatalf("Begin = %v, %+v, %v, want an answer", a, msg, err)
+	}
+	events, err := answer(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		chat.EventToolResult, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
+	}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if got := events[0].Data.(chat.ToolResult); got.CallID != "c1" || got.Name != "bound_analysis" ||
+		got.Output != `{"error":"the person denied the call","note":"Never mind; just say hello."}` {
+		t.Errorf("tool_result = %+v, want the bound call denied with the message's text as its note", got)
+	}
+	if calls := seen.messages(); len(calls) != 1 || !reflect.DeepEqual(roles(calls[0]), []string{"system", "user", "assistant", "tool", "user"}) || calls[0][4].Text != text {
+		t.Errorf("model calls = %v, want one by the parent: the bound call's denial, then the message", calls)
+	}
+	decided := callsTo(rec, "UPDATE chat_interaction")
+	if len(decided) != 1 || decided[0].Args[0] != "deny" || decided[0].Args[1] != text || decided[0].Args[6] != pending.ID || decided[0].Args[7] != childID {
+		t.Fatalf("decisions = %+v, want the child's read denied under the child with the message's text", decided)
+	}
+	appends := callsTo(rec, "INSERT INTO chat_turn")
+	if len(appends) != 2 || appends[0].Args[0] != sessionID || appends[1].Args[0] != sessionID {
+		t.Errorf("appends = %+v, want the parent's decided turn and answer, none of the child's", appends)
+	}
+	if got := callsTo(rec, "INSERT INTO analysis"); len(got) != 0 {
+		t.Errorf("analysis inserts = %+v, want none: the child is not resumed", got)
+	}
+	var types []string
+	for _, e := range outboxtest.Committed(t, rec) {
+		types = append(types, e.Type)
+	}
+	if want := []string{chat.ChatInteractionDecided.Type(), chat.ChatTurnCommitted.Type(), chat.ChatTurnCommitted.Type()}; !reflect.DeepEqual(types, want) {
+		t.Fatalf("events committed = %v, want %v", types, want)
+	}
+	outboxtest.Want(t, outboxtest.Committed(t, rec)[0], chat.ChatInteractionDecided.Type(), sessionID, requestID, map[string]any{
+		"session_id":  sessionID,
+		"decision_id": decided[0].Args[2],
+		"calls":       []any{map[string]any{"interaction_id": pending.ID, "tool": "read", "decision": "deny"}},
+	})
 }
 
 func TestAnswer_ATargetThatNamesAnotherContextSinceTheApprovalIsRefused(t *testing.T) {

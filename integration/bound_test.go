@@ -611,3 +611,85 @@ func TestChat_ABoundAnalysisCallIDReusedAfterTheFirstFinishedRunsInANewChild(t *
 		t.Errorf("first analysis = %+v, want it untouched", read)
 	}
 }
+
+func TestChat_AnInterruptingMessageWhileTheSubAgentWaitsDeniesTheBoundCallAndTheParentAnswersIt(t *testing.T) {
+	db := integration.Database(t)
+	const text = "Never mind; just say hello."
+	endpoint := agentEndpoint(t,
+		toolReply(t, modelCall{"call-1", "bound_analysis", boundArguments("/harbor-quiet")}),
+		toolReply(t, modelCall{"sub-1", "list", `{}`}),
+		textReply(t, "Hello."),
+		textReply(t, "Hello again."),
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "quiet-desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-quiet"))
+	addRule(t, c, source.ID, `{"tool":"bound_analysis","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	addRule(t, c, target.ID, `{"tool":"list","effect":"ask"}`)
+	session := createSession(t, c, source.ID)
+	published := integration.Subscribe(t, items.ItemCreated.Type(), chat.ChatInteractionDecided.Type(), chat.ChatTurnCommitted.Type())
+	path := messagesOf(source.ID, session.ID)
+
+	events, err := openStream(t, t.Context(), s, path, "summarize the harbor files").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	pending := required(t, events)
+	if len(pending) != 1 || pending[0].CallID != "call-1/sub-1" {
+		t.Fatalf("interactions = %+v, want the sub-agent's list", pending)
+	}
+	childID, _ := childOf(t, db, session.ID)
+
+	events, err = openMessage(t, t.Context(), s, path, chat.SendMessage{Text: text, Interrupt: true}).rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	want := []string{
+		chat.EventToolResult, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone,
+	}
+	if got := eventNames(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if got := decodeData[chat.ToolResult](t, events[0]); got.CallID != "call-1" || got.Name != "bound_analysis" ||
+		got.Output != `{"error":"the person denied the call","note":"Never mind; just say hello."}` {
+		t.Errorf("tool_result = %+v, want the parent's bound call denied with the message's text as its note", got)
+	}
+	if got := messageRoles(modelMessages(t, endpoint, 3)); !reflect.DeepEqual(got, []string{"system", "user", "assistant", "tool", "user"}) {
+		t.Errorf("third model call's roles = %v, want the parent's: the bound call's denial, then the message", got)
+	}
+	row := interactionRow(t, db, pending[0].ID)
+	if row.decision != "deny" || row.note == nil || *row.note != text || !row.decided {
+		t.Errorf("child's interaction = %+v, want denied with the message's text", row)
+	}
+	if got := turnCount(t, db, childID); got != 1 {
+		t.Errorf("child turns = %d, want the ask alone: the child is not resumed", got)
+	}
+	if got := countRows(t, db, "SELECT count(*) FROM analysis WHERE session_id = $1", session.ID); got != 0 {
+		t.Errorf("analyses = %d, want none", got)
+	}
+	decided := decidedEvents(t, published, source.ID, session.ID, 3)
+	if len(decided) != 1 || !reflect.DeepEqual(decidedIDs(decided[0]), map[string]string{pending[0].ID: chat.DecisionDeny}) {
+		t.Errorf("interaction.decided = %+v, want one naming the sub-agent's denied list", decided)
+	}
+	for _, e := range published.Received() {
+		if e.Type == items.ItemCreated.Type() {
+			t.Errorf("item.created = %s, want none", e.Data)
+		}
+	}
+	read := readSession(t, c, source.ID, session.ID)
+	if len(read.Pending) != 0 || len(read.Turns) != 3 || leased(t, db, session.ID) {
+		t.Errorf("after the interrupt: %d pending, %d turns, leased %v, want none, 3, released", len(read.Pending), len(read.Turns), leased(t, db, session.ID))
+	}
+	c.Post(t, decisionsOf(source.ID, session.ID), chat.Decisions{Decisions: []chat.Decision{{CallID: "call-1/sub-1", Decision: chat.DecisionApprove}}}).
+		Expect(t, http.StatusConflict)
+
+	events, err = openStream(t, t.Context(), s, path, "and now?").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if got := eventNames(events); !reflect.DeepEqual(got, []string{chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}) {
+		t.Errorf("a plain message afterwards = %v, want it answered: the child no longer holds the session back", got)
+	}
+}

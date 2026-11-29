@@ -163,10 +163,15 @@ type Answer struct {
 // person's decision, it returns a plain message as queued, for the
 // resumed answer to take once it settles; an interrupting one takes the
 // lease, unless another answer's live lease holds the session, and
-// returns the [Answer] whose [Answer.Run] denies each pending call with
-// the message's text as the note, recording the decisions and emitting
-// ChatInteractionDecided as [Service.Resume] does a denial, then answers
-// the message. A malformed id or an empty text is ErrValidation; no
+// returns the [Answer] whose [Answer.Run] denies each pending call, the
+// session's own and its child sessions', with the message's text as the
+// note, then answers the message. It denies with the same note each bound
+// analysis call that waits on a child, so the child is not resumed, saves
+// no analysis, and keeps its turns as they are: the bound call's denial
+// is its output in the decided turn, whose transaction records every
+// decision, the children's among them, and emits one
+// ChatInteractionDecided naming each denied call that was pending. A
+// malformed id or an empty text is ErrValidation; no
 // configured agent is ErrNoAgent; and a session that does not exist, or
 // belongs to another context, ErrSessionNotFound.
 func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessage) (*Answer, *QueuedMessage, error) {
@@ -236,9 +241,10 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // turn's transaction, the bound analysis's call without an output; Run
 // then releases the lease and sends interaction_required with the pending
 // calls, the session's own and then its sub-agents', so the session waits,
-// on no replica, for [Service.Resume] or an interrupting message. A
-// resumed answer runs a bound analysis waiting on its sub-agent again,
-// which resumes the sub-agent with the decisions on its calls. An answer
+// on no replica, for [Service.Resume] or an interrupting message. An
+// answer from [Service.Resume] runs a bound analysis waiting on its
+// sub-agent again, which resumes the sub-agent with the decisions on its
+// calls; one from an interrupting message denies it instead. An answer
 // from [Service.Resume], or from [Service.Begin] for an interrupting
 // message that denies the pending calls, first sends a tool_result for
 // each decided call and appends their outputs as one turn, numbered 0 on
