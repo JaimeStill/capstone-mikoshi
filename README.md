@@ -35,17 +35,18 @@ Ctrl-C drains in-flight requests and exits with `server stopped`.
 
 ## Tasks
 
-Each task wraps a plain command, so the repository works without mise:
+Each task wraps a plain command, so the repository works without mise. The multi-line tasks are
+file tasks in [`mise-tasks/`](mise-tasks/). An agent, under `MISE_ENV=agent`, also has `test`,
+`vet`, `lint`, and the check's steps one at a time (`check:client`, `check:go`, `check:sqlint`,
+`check:lints`, `check:secrets`):
 
 | Task | Command | What it does |
 |------|---------|--------------|
-| `mise run check` | `client:build`, `client:check`, then build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `lint-secrets` | The check, as CI runs it, writing only the client's build, `web/dist/` |
+| `mise run check` | `mise -C web run build`, `mise -C web run check`, then build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `go tool sqlint`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The check, as CI runs it, through the step scripts under `scripts/check/`, writing only the client's build, `web/dist/` |
 | `mise run currency` | `bash scripts/currency.sh report` | Report the tools, Go version, requirements, action pins, the PostgreSQL image tag, and the pgvector pin behind their latest; the client's report is `mise -C web run currency` |
 | `mise run upgrade` | `bash scripts/currency.sh upgrade` | Move every trailing pin `currency` reports, rewriting `mise.toml`, `go.mod`, `go.sum`, the workflows, and the compose files |
-| `mise run build` | `go build ./...` | Build the module |
-| `mise run vet` | `go vet -tags integration ./...` | Compile-check and vet, the integration suite included |
+| `mise run build` | `go build -o bin/ ./...` | Build the commands into the git-ignored `bin/` |
 | `mise run serve` | `go run ./cmd/server` | Run the service locally, after `client:build`, with the gateway key ([Secrets](#secrets)) |
-| `mise run test` | `go test -race ./...` | Run the unit tier, after `client:build` |
 | `mise run integration` | `docker compose up -d --wait --build postgres-integration seaweedfs-integration nats-integration`, `go test -race -count=1 -tags integration ./integration/` | Start the integration stack, run the integration tier against the built service, and tear the stack down, after `client:build` |
 | `mise run db:up` | `docker compose up -d --wait --build` | Build and start the development stack and wait until it is healthy |
 | `mise run db:down` | `docker compose down` | Stop the development stack, keeping its volumes |
@@ -55,7 +56,6 @@ Each task wraps a plain command, so the repository works without mise:
 | `mise run dev` | `vite build --watch` in `web/` beside `air` | Rebuild the client and restart the service on each change (`.air.toml`) |
 | `mise run fmt` | `gofmt -w .` | Format the source |
 | `mise run tidy` | `go mod tidy` | Reconcile module requirements |
-| `mise run lint` | `golangci-lint run --build-tags integration ./...` | Lint, the integration suite included |
 
 ## Testing
 

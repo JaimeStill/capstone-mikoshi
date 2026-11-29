@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#MISE description="Run the dev loop: vite build --watch in web beside air, which rebuilds and restarts the server on each Go, JS, and CSS change (.air.toml), giving the server AI_GATEWAY_TOKEN as MIKOSHI_EMBEDDING_TOKEN and MIKOSHI_AGENT_TOKEN, each when it is unset"
+#MISE depends=["client:build"]
+#MISE secrets=["AI_GATEWAY_TOKEN"]
+set -e
+if [ -z "${MIKOSHI_EMBEDDING_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
+  export MIKOSHI_EMBEDDING_TOKEN="$AI_GATEWAY_TOKEN"
+fi
+if [ -z "${MIKOSHI_AGENT_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
+  export MIKOSHI_AGENT_TOKEN="$AI_GATEWAY_TOKEN"
+fi
+trap 'kill 0' EXIT INT TERM
+(mise -C web exec -- pnpm exec vite build --watch) &
+air &
+wait

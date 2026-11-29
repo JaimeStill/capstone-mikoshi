@@ -26,43 +26,6 @@ MIKOSHI_INTEGRATION_NATS = "nats://127.0.0.1:{{ get_env(name='NATS_PORT', defaul
 
 [secrets.fnox]
 
-[tasks.check]
-depends = ["client:build", "client:check"]
-description = "Build and check the web client in web, then build, vet, format, fix, tidy, test the unit tier, and lint every module, vetting, fixing, and linting the integration suite too, sqlint the SQL files, then run lint-context and lint-references at the project root and, when the project is nested, at the git top level, then lint-secrets; writes nothing but the client's build, web/dist/"
-run = '''
-set -eu
-export GOWORK=off
-for mod in $GO_MODULES; do
-  echo "check: $mod"
-  cd "$MISE_PROJECT_ROOT/$mod"
-  go build ./...
-  go vet -tags integration ./...
-  unformatted=$(gofmt -l .)
-  if [ -n "$unformatted" ]; then echo "gofmt: unformatted files:"; echo "$unformatted"; exit 1; fi
-  go fix -tags integration -diff ./...
-  go mod tidy -diff
-  go test -race ./...
-  golangci-lint run --build-tags integration ./...
-done
-echo "check: sqlint"
-cd "$MISE_PROJECT_ROOT"
-go tool sqlint
-root=$(pwd -P)
-top=$(git rev-parse --show-toplevel 2>/dev/null || echo "$root")
-fail=0
-for lint in lint-context lint-references; do
-  if ! command -v "$lint" >/dev/null; then
-    echo "FAIL: $lint is not on PATH; run mise install" >&2
-    fail=1
-    continue
-  fi
-  "$lint" || fail=1
-  [ "$top" = "$root" ] || (cd "$top" && "$lint") || fail=1
-done
-bash scripts/lint-secrets.sh || fail=1
-exit "$fail"
-'''
-
 [tasks.currency]
 description = "Report every mise tool, Go version, requirement, action pin, image tag, and Dockerfile source ARG behind its latest, a held one with its reason, running the script through bash since gonew drops its executable bit; writes nothing"
 run = "bash scripts/currency.sh report"
@@ -72,50 +35,8 @@ description = "Bump the mise tools, then each module's go directive (to the curr
 run = "bash scripts/currency.sh upgrade"
 
 [tasks.build]
-description = "Build the module"
-run = "go build ./..."
-
-[tasks.vet]
-description = "Run go vet, the integration suite included"
-run = "go vet -tags integration ./..."
-
-[tasks.serve]
-depends = ["client:build"]
-description = "Run the service locally, giving it AI_GATEWAY_TOKEN as MIKOSHI_EMBEDDING_TOKEN and MIKOSHI_AGENT_TOKEN, each when it is unset"
-secrets = ["AI_GATEWAY_TOKEN"]
-run = '''
-set -e
-if [ -z "${MIKOSHI_EMBEDDING_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
-  export MIKOSHI_EMBEDDING_TOKEN="$AI_GATEWAY_TOKEN"
-fi
-if [ -z "${MIKOSHI_AGENT_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
-  export MIKOSHI_AGENT_TOKEN="$AI_GATEWAY_TOKEN"
-fi
-exec go run ./cmd/server
-'''
-
-[tasks.test]
-depends = ["client:build"]
-description = "Run the unit tier"
-run = "go test -race ./..."
-
-[tasks.integration]
-depends = ["client:build"]
-description = "Start the isolated integration stack (PostgreSQL on tmpfs, on POSTGRES_PORT, default 5441, the SeaweedFS S3 gateway on tmpfs, on SEAWEEDFS_PORT, default 8337, and NATS with JetStream on tmpfs, on NATS_PORT, default 4229), run the integration tier against the built service as a subprocess, each test on its own throwaway database on the server MIKOSHI_INTEGRATION_DSN names, against the gateway MIKOSHI_INTEGRATION_STORAGE names, and on the NATS server MIKOSHI_INTEGRATION_NATS names, run the live embedding test against the endpoint MIKOSHI_INTEGRATION_EMBEDDING names when it is set, and the live agent test against the endpoint MIKOSHI_INTEGRATION_AGENT names when it is set, giving AI_GATEWAY_TOKEN to the suite as MIKOSHI_EMBEDDING_TOKEN and MIKOSHI_AGENT_TOKEN, each when it is unset, print the stack's logs on a failure, and tear the stack down"
-secrets = ["AI_GATEWAY_TOKEN"]
-run = '''
-set -e
-if [ -z "${MIKOSHI_EMBEDDING_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
-  export MIKOSHI_EMBEDDING_TOKEN="$AI_GATEWAY_TOKEN"
-fi
-if [ -z "${MIKOSHI_AGENT_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
-  export MIKOSHI_AGENT_TOKEN="$AI_GATEWAY_TOKEN"
-fi
-export COMPOSE_PROJECT_NAME=mikoshi-integration COMPOSE_PROFILES=integration
-trap 'rc=$?; [ $rc -eq 0 ] || docker compose logs; docker compose down; exit $rc' EXIT
-docker compose up -d --wait --build postgres-integration seaweedfs-integration nats-integration
-go test -race -count=1 -tags integration ./integration/
-'''
+description = "Build the module's commands into the git-ignored bin/"
+run = "go build -o bin/ ./..."
 
 [tasks.fmt]
 description = "Format all Go source"
@@ -124,10 +45,6 @@ run = "gofmt -w ."
 [tasks.tidy]
 description = "Run go mod tidy"
 run = "go mod tidy"
-
-[tasks.lint]
-description = "Run golangci-lint, the integration suite included, then sqlint over the SQL files"
-run = "golangci-lint run --build-tags integration ./... && go tool sqlint"
 
 [tasks."db:up"]
 description = "Build and start the development PostgreSQL (on POSTGRES_PORT, default 5440), SeaweedFS S3 gateway (on SEAWEEDFS_PORT, default 8336), and NATS with JetStream (on NATS_PORT, default 4228) and wait until all three are healthy"
@@ -149,21 +66,3 @@ run = "mise -C web run build"
 description = "Run the web client's own check in web, after its build"
 depends = ["client:build"]
 run = "mise -C web run check"
-
-[tasks.dev]
-description = "Run the dev loop: vite build --watch in web beside air, which rebuilds and restarts the server on each Go, JS, and CSS change (.air.toml), giving the server AI_GATEWAY_TOKEN as MIKOSHI_EMBEDDING_TOKEN and MIKOSHI_AGENT_TOKEN, each when it is unset"
-depends = ["client:build"]
-secrets = ["AI_GATEWAY_TOKEN"]
-run = """
-set -e
-if [ -z "${MIKOSHI_EMBEDDING_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
-  export MIKOSHI_EMBEDDING_TOKEN="$AI_GATEWAY_TOKEN"
-fi
-if [ -z "${MIKOSHI_AGENT_TOKEN-}" ] && [ -n "${AI_GATEWAY_TOKEN-}" ]; then
-  export MIKOSHI_AGENT_TOKEN="$AI_GATEWAY_TOKEN"
-fi
-trap 'kill 0' EXIT INT TERM
-(mise -C web exec -- pnpm exec vite build --watch) &
-air &
-wait
-"""

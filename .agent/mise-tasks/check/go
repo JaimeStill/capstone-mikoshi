@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's Go step, every gate in every module, after client:build; gate names as arguments run only those"
+#MISE depends=["client:build"]
+# Runs scripts/check/go.sh, one step of the check.
+set -euo pipefail
+exec scripts/check/go.sh "$@"
