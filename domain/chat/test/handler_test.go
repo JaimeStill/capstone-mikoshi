@@ -2,6 +2,7 @@ package chat_test
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,8 +22,25 @@ func serve(h http.Handler, method, path string) *httptest.ResponseRecorder {
 	return rec
 }
 
+func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
+	t.Helper()
+	return routesWith(t, chattest.Policy, responses...)
+}
+
+func routesWith(t *testing.T, opts chat.Options, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
+	t.Helper()
+	s, rec := chattest.ServiceWith(t, opts, responses...)
+	var cfg web.Config
+	if err := cfg.Finalize(""); err != nil {
+		t.Fatal(err)
+	}
+	r := web.NewRouter()
+	r.Mount(web.NewModule(chat.Routes(s, web.Limits{DefaultSize: 10, MaxSize: 100, Cursor: true}, cfg.EventStream(web.EventStreamOptions{}), "/api/items", slog.New(slog.DiscardHandler))))
+	return r, rec
+}
+
 func TestRoutes_CreateAnswersCreatedWithTheSession(t *testing.T) {
-	h, _ := chattest.Routes(t, chattest.SessionRows(chattest.SessionID))
+	h, _ := routes(t, chattest.SessionRows(chattest.SessionID))
 	res := serve(h, http.MethodPost, chattest.SessionsPath)
 	if res.Code != http.StatusCreated {
 		t.Fatalf("status = %d (body %s), want 201", res.Code, res.Body)
@@ -40,7 +58,7 @@ func TestRoutes_CreateAnswersCreatedWithTheSession(t *testing.T) {
 }
 
 func TestRoutes_ListAnswersAPageOfSessions(t *testing.T) {
-	h, _ := chattest.Routes(t, contextRow(), sqltest.WithTotal(chattest.SessionRows(chattest.SessionID), 1))
+	h, _ := routes(t, contextRow(), sqltest.WithTotal(chattest.SessionRows(chattest.SessionID), 1))
 	res := serve(h, http.MethodGet, chattest.SessionsPath+"?size=5")
 	if res.Code != http.StatusOK {
 		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
@@ -55,7 +73,7 @@ func TestRoutes_ListAnswersAPageOfSessions(t *testing.T) {
 }
 
 func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
-	h, _ := chattest.Routes(t, chattest.SessionRows(chattest.SessionID), chattest.TurnRows(`[{"type":"function_call_output","call_id":"c","output":"x"}]`), chattest.QueuedRows(chattest.Queued(chattest.QueuedID, "next")), chattest.PendingRows(chattest.Asked))
+	h, _ := routes(t, chattest.SessionRows(chattest.SessionID), chattest.TurnRows(`[{"type":"function_call_output","call_id":"c","output":"x"}]`), chattest.QueuedRows(chattest.Queued(chattest.QueuedID, "next")), chattest.PendingRows(chattest.Asked))
 	res := serve(h, http.MethodGet, chattest.SessionsPath+"/"+chattest.SessionID)
 	if res.Code != http.StatusOK {
 		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
@@ -84,7 +102,7 @@ func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
 func TestRoutes_SaveAndUnsaveAnswerNoContent(t *testing.T) {
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
-			h, rec := chattest.Routes(t, chattest.Affected(1))
+			h, rec := routes(t, chattest.Affected(1))
 			if res := serve(h, method, chattest.SessionsPath+"/"+chattest.SessionID+"/saved"); res.Code != http.StatusNoContent || res.Body.Len() != 0 {
 				t.Errorf("status = %d (body %s), want 204 with no body", res.Code, res.Body)
 			}
@@ -121,7 +139,7 @@ func TestRoutes_Refusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h, _ := chattest.Routes(t, c.responses...)
+			h, _ := routes(t, c.responses...)
 			res := serve(h, c.method, c.path)
 			if res.Code != c.status || res.Header().Get("Content-Type") != "application/problem+json" {
 				t.Fatalf("status = %d (%s), want a %d problem", res.Code, res.Header().Get("Content-Type"), c.status)
@@ -147,7 +165,7 @@ func serveJSON(h http.Handler, method, path, body string) *httptest.ResponseReco
 
 func TestRoutes_SaveAnswerAnswersCreatedWithTheItem(t *testing.T) {
 	answer := "Hello [h1]."
-	h, _ := chattest.RoutesWith(t, savedPolicy(), chattest.SessionRows(chattest.SessionID), answerTurnRows(storedTurn(1, "model-a", userTurn("hi", answer))),
+	h, _ := routesWith(t, savedPolicy(), chattest.SessionRows(chattest.SessionID), answerTurnRows(storedTurn(1, "model-a", userTurn("hi", answer))),
 		contextRow(), availableBlob(), analysisRow("answer-1.md", len(answer)), chattest.Affected(1), chattest.EventWritten(), chattest.Affected(1), chattest.EventWritten())
 	res := serveJSON(h, http.MethodPost, chattest.SessionsPath+"/"+chattest.SessionID+"/analyses", `{"seq":1}`)
 	if res.Code != http.StatusCreated {
@@ -184,7 +202,7 @@ func TestRoutes_SaveAnswerRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h, _ := chattest.RoutesWith(t, savedPolicy(), c.responses...)
+			h, _ := routesWith(t, savedPolicy(), c.responses...)
 			res := serveJSON(h, http.MethodPost, path, c.body)
 			if res.Code != c.status || res.Header().Get("Content-Type") != "application/problem+json" {
 				t.Fatalf("status = %d (%s, %s), want a %d problem", res.Code, res.Header().Get("Content-Type"), res.Body, c.status)

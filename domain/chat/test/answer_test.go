@@ -311,7 +311,7 @@ func post(h http.Handler, path, body string) *httptest.ResponseRecorder {
 const messagesPath = chattest.SessionsPath + "/" + chattest.SessionID + "/messages"
 
 func TestRoutes_MessageStreamsTheAnswer(t *testing.T) {
-	h, _ := chattest.RoutesWith(t, chattest.AgentPolicy(t, 2, chattest.TextReply(t, "hello")), chattest.Script(
+	h, _ := routesWith(t, chattest.AgentPolicy(t, 2, chattest.TextReply(t, "hello")), chattest.Script(
 		chattest.Begun(), chattest.Read(), chattest.Claimed(chattest.Queued(chattest.OwnID, "hi")), chattest.Committed(chattest.Queued(chattest.OwnID, "hi")), chattest.Released(),
 	)...)
 	res := post(h, messagesPath, `{"text":"hi"}`)
@@ -341,16 +341,16 @@ func TestRoutes_MessageStreamsTheAnswer(t *testing.T) {
 }
 
 func TestRoutes_MessageRefusals(t *testing.T) {
-	h, _ := chattest.Routes(t)
+	h, _ := routes(t)
 	if res := post(h, messagesPath, `{"text":"hi"}`); res.Code != http.StatusServiceUnavailable {
 		t.Errorf("no agent: status = %d, want 503", res.Code)
 	}
 	opts := chattest.AgentPolicy(t, 1, chattest.TextReply(t, "never"))
-	h, _ = chattest.RoutesWith(t, opts, chattest.Affected(0))
+	h, _ = routesWith(t, opts, chattest.Affected(0))
 	if res := post(h, messagesPath, `{"text":"hi"}`); res.Code != http.StatusNotFound {
 		t.Errorf("missing session: status = %d, want 404", res.Code)
 	}
-	h, rec := chattest.RoutesWith(t, opts)
+	h, rec := routesWith(t, opts)
 	for name, c := range map[string]struct{ path, body string }{
 		"empty message": {messagesPath, `{"text":""}`},
 		"no body":       {messagesPath, ``},
@@ -590,7 +590,7 @@ func TestAnswer_TakesADroppedStreamsMessageAheadOfItsOwn(t *testing.T) {
 }
 
 func TestRoutes_MessageToAHeldSessionIsAccepted(t *testing.T) {
-	h, _ := chattest.RoutesWith(t, chattest.AgentPolicy(t, 1, chattest.TextReply(t, "never")),
+	h, _ := routesWith(t, chattest.AgentPolicy(t, 1, chattest.TextReply(t, "never")),
 		chattest.Affected(1), chattest.Affected(0), chattest.QueuedRows(chattest.Queued(chattest.QueuedID, "hi")),
 	)
 	res := post(h, messagesPath, `{"text":"hi"}`)
@@ -604,7 +604,7 @@ func TestRoutes_MessageToAHeldSessionIsAccepted(t *testing.T) {
 }
 
 func TestRoutes_AnInterruptingMessageToAHeldSessionIsAcceptedFlagged(t *testing.T) {
-	h, rec := chattest.RoutesWith(t, chattest.AgentPolicy(t, 1, chattest.TextReply(t, "never")),
+	h, rec := routesWith(t, chattest.AgentPolicy(t, 1, chattest.TextReply(t, "never")),
 		chattest.Affected(1), chattest.Affected(0), chattest.PendingRows(), chattest.QueuedRows(chattest.Interrupting(chattest.QueuedID, "stop")),
 	)
 	res := post(h, messagesPath, `{"text":"stop","interrupt":true}`)

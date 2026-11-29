@@ -2,8 +2,6 @@ package chattest
 
 import (
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -34,7 +32,7 @@ const (
 	RequestID = "req-0190a5d1"
 )
 
-// SessionsPath is the sessions path of [ContextID] under [Routes].
+// SessionsPath is the path of [ContextID]'s sessions under the chat routes.
 const SessionsPath = "/contexts/" + ContextID + "/sessions"
 
 // Stamp is the time every scripted row carries.
@@ -72,36 +70,6 @@ func recorder(t *testing.T) *chat.Recorder {
 		t.Fatal(err)
 	}
 	return outboxtest.Stamped(ob.Sink())
-}
-
-// Routes is [RoutesWith] of [Policy].
-func Routes(t *testing.T, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
-	t.Helper()
-	return RoutesWith(t, Policy, responses...)
-}
-
-// RoutesWith returns a router with the chat routes of [ServiceWith] of
-// opts and responses mounted, and the driver's recorder.
-func RoutesWith(t *testing.T, opts chat.Options, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
-	t.Helper()
-	s, rec := ServiceWith(t, opts, responses...)
-	var cfg web.Config
-	if err := cfg.Finalize(""); err != nil {
-		t.Fatal(err)
-	}
-	r := web.NewRouter()
-	r.Mount(web.NewModule(chat.Routes(s, web.Limits{DefaultSize: 10, MaxSize: 100, Cursor: true}, cfg.EventStream(web.EventStreamOptions{}), "/api/items", slog.New(slog.DiscardHandler))))
-	return r, rec
-}
-
-// ServeBody serves h a request of method and path with a JSON body and
-// returns the recorded response.
-func ServeBody(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	h.ServeHTTP(rec, req)
-	return rec
 }
 
 // SameOps fails the test unless rec recorded exactly the operations want,

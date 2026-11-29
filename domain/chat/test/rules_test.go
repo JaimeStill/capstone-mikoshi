@@ -303,7 +303,7 @@ func TestAnswer_ADeniedToolReadsThePolicyError(t *testing.T) {
 const rulesPath = "/contexts/" + chattest.ContextID + "/rules"
 
 func TestRoutes_RulesReadAddAndRemove(t *testing.T) {
-	h, _ := chattest.Routes(t,
+	h, _ := routes(t,
 		chattest.PathRows(chattest.StepRule{Context: chattest.ContextID}, chattest.StepRule{Context: contexts.Root, Depth: 1, ID: ruleB, Tool: "search", Effect: agent.Allow}),
 		chattest.RuleRows(chattest.RuleA, "read", "item_id", `["x"]`, agent.Deny), chattest.EventWritten(),
 		chattest.RuleRows(chattest.RuleA, "read", "item_id", `["x"]`, agent.Deny), chattest.Affected(1), chattest.EventWritten(),
@@ -312,7 +312,7 @@ func TestRoutes_RulesReadAddAndRemove(t *testing.T) {
 	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"rules":[]`) || !strings.Contains(res.Body.String(), `"inherited":[{"id":"`+ruleB+`","context_id":"`+contexts.Root+`"`) {
 		t.Errorf("read = %d %s, want no own rules and the root's as inherited", res.Code, res.Body)
 	}
-	res = chattest.ServeBody(h, http.MethodPost, rulesPath, `{"tool":"read","argument":"item_id","values":["x"],"effect":"deny"}`)
+	res = serveJSON(h, http.MethodPost, rulesPath, `{"tool":"read","argument":"item_id","values":["x"],"effect":"deny"}`)
 	if res.Code != http.StatusCreated || res.Header().Get("Location") != rulesPath+"/"+chattest.RuleA || !strings.Contains(res.Body.String(), `"id":"`+chattest.RuleA+`"`) {
 		t.Errorf("add = %d %s at %q, want 201 with the rule at its Location", res.Code, res.Body, res.Header().Get("Location"))
 	}
@@ -340,8 +340,8 @@ func TestRoutes_RuleRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h, _ := chattest.Routes(t, c.responses...)
-			res := chattest.ServeBody(h, c.method, c.path, c.body)
+			h, _ := routes(t, c.responses...)
+			res := serveJSON(h, c.method, c.path, c.body)
 			if res.Code != c.status || !strings.Contains(res.Body.String(), c.detail) {
 				t.Errorf("status = %d (body %s), want %d with %q", res.Code, res.Body, c.status, c.detail)
 			}
