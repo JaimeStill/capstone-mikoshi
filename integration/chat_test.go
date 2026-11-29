@@ -35,7 +35,7 @@ func chatService(t *testing.T) (*chat.Service, *pgtest.Database, *webtest.Client
 	events := integration.Recorder(t)
 	tree := contexts.New(d, items.FilterFields(d), events)
 	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
-	s := chat.New(d, tree, its, search.New(d, its, nil, slog.New(slog.DiscardHandler), searchPolicy), events, chatPolicy)
+	s := chat.New(d, tree, its, search.New(d, its, nil, slog.New(slog.DiscardHandler), searchPolicy), events, integration.Broker(t), chatPolicy)
 	if err := d.Verify(t.Context()); err != nil {
 		t.Fatalf("verify the statements: %v", err)
 	}

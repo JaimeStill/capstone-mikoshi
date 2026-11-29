@@ -27,13 +27,17 @@
 // session's context and the session: search, the search service's search
 // of the context's covered items; list, a page of those items; read, one
 // covered item's metadata and its chunk texts in chunk order, capped at
-// the policy's ReadTextCap bytes; extract, [Service.Extract] over covered
-// items; start_subagent, an analysis over another context; and
-// relay_to_subagent and stop_subagent, which message, resume, or stop a
-// sub-agent. Each refuses an argument it does not take, a malformed or
-// missing one, and an item outside the context with an error the loop
-// sends the model; start_subagent defaults to ask, and the others to
-// allow. Each search hit
+// the policy's ReadTextCap bytes; history, a page of the events the
+// service's event stream holds about a context of the subtree or an item
+// the context covers, as they stand at the call, the decisions in those
+// contexts' sessions, and the deletions of the contexts and items that
+// entered the scope in the stream, newest first, from after the latest
+// database reset; extract, [Service.Extract] over covered items;
+// start_subagent, an analysis over another context; and relay_to_subagent
+// and stop_subagent, which message, resume, or stop a sub-agent. Each
+// refuses an argument it does not take, a malformed or missing one, and an
+// item outside the context with an error the loop sends the model;
+// start_subagent defaults to ask, and the others to allow. Each search hit
 // and read chunk in their outputs carries a handle, h1, h2, and on,
 // numbered past the highest handle the session's items hold, so a handle
 // is unique within the session; [Handles] resolves the handles in a
@@ -234,51 +238,49 @@
 // names from the root, an instruction, and a name. Its normalizing step
 // resolves the target to its id through the contexts service before the
 // policy check, so stored rules, which name context ids, match, and an
-// unknown target is an error output; its permission key is the target,
-// so allow and deny rules on it pre-authorize or refuse targets. An
-// allowed or approved call starts a sub-agent in a child session and
-// answers at once, {"subagent_id": "...", "target": "...", "name": "...",
-// "status": "running"}, the id the child session's, while the sub-agent
-// runs in the background, within the answer's request, through sdk/agent's
-// background tasks. A child session is a session under the target context
-// naming its parent session, the call, and the parent's turn holding it,
-// one per call, left out of the context's session list and of every
-// session route, never reclaimed of its own, and deleted with its parent
-// by cascade; its row also holds the analysis's name, its status, running,
-// paused, finished, stopped, or failed, the analysis item it saved, and
-// when it started and ended, and the parent's session read lists every
-// child in start order as children, each a [Child]. The answer's
-// sub-agents run at once, at most the policy's MaxSubagents running: a
-// start beyond them is refused with an error output naming the limit and
-// the running children's ids. A paused sub-agent holds no slot, and the
-// refusal leaves it out. The sub-agent runs under the same agent
-// settings and system prompt, the instruction its one message, with only
-// search, list, and read over the target, so it starts no sub-agent of its
-// own, its handles numbered within its own session, and each of its calls
-// decided by [Service.Policy] for the target. Its model calls append turns
-// to the child session in transactions that renew the parent's lease, and
-// emit no ChatTurnCommitted: the analysis's ItemCreated stands for them.
-// Once it answers, the answer is saved as a text/markdown analysis named
-// by the tool's name, placed in the target when the target is explicit,
-// its origin the session's context, the target, the parent session, the
-// served model, the instruction, the system prompt, the citations
-// resolved over the child session's items, the approval's decision id,
-// time, and request id, absent when a rule allowed the call, and the
-// child session's id as subagent_session_id, and the child is finished,
-// its row holding the analysis. A sub-agent that fails saves nothing, and
-// the child is failed. When a
-// sub-agent ends, the main agent receives, ahead of its next model call, a
-// user message from the service holding one JSON object, the child's
-// subagent_id, target, name, status, and item_id and content, or error
-// for a child that failed or was stopped; results that arrive together
-// come in one call. When the main agent answers with no tool calls while
-// sub-agents run, the
-// answer waits for their results, each wake counting toward the most model
-// calls, and ends only once none runs. A call whose target, resolved again
-// on resume, names another context than the one approved is refused with
-// an error output. The main agent's system prompt is the policy's
-// Instructions followed by a paragraph that tells it how sub-agents work
-// and how many run at once.
+// unknown target is an error output; its permission key is the target, so
+// allow and deny rules on it pre-authorize or refuse targets. An allowed
+// or approved call starts a sub-agent in a child session and answers at
+// once, {"subagent_id": "...", "target": "...", "name": "...", "status":
+// "running"}, the id the child session's, while the sub-agent runs in the
+// background, within the answer's request, through sdk/agent's background
+// tasks. A child session is a session under the target context naming its
+// parent session, the call, and the parent's turn holding it, one per
+// call, left out of the context's session list and of every session route,
+// never reclaimed of its own, and deleted with its parent by cascade; its
+// row also holds the analysis's name, its status, running, paused,
+// finished, stopped, or failed, the analysis item it saved, and when it
+// started and ended, and the parent's session read lists every child in
+// start order as children, each a [Child]. The answer's sub-agents run at
+// once, at most the policy's MaxSubagents running: a start beyond them is
+// refused with an error output naming the limit and the running children's
+// ids. A paused sub-agent holds no slot, and the refusal leaves it out.
+// The sub-agent runs under the same agent settings and system prompt, the
+// instruction its one message, with only search, list, read, and history
+// over the target, so it starts no sub-agent of its own, its handles
+// numbered within its own session, and each of its calls decided by
+// [Service.Policy] for the target. Its model calls append turns to the
+// child session in transactions that renew the parent's lease, and emit no
+// ChatTurnCommitted: the analysis's ItemCreated stands for them. Once it
+// answers, the answer is saved as a text/markdown analysis named by the
+// tool's name, placed in the target when the target is explicit, its
+// origin the session's context, the target, the parent session, the served
+// model, the instruction, the system prompt, the citations resolved over
+// the child session's items, the approval's decision id, time, and request
+// id, absent when a rule allowed the call, and the child session's id as
+// subagent_session_id, and the child is finished, its row holding the
+// analysis. A sub-agent that fails saves nothing, and the child is failed.
+// When a sub-agent ends, the main agent receives, ahead of its next model
+// call, a user message from the service holding one JSON object, the
+// child's subagent_id, target, name, status, and item_id and content, or
+// error for a child that failed or was stopped; results that arrive
+// together come in one call. When the main agent answers with no tool
+// calls while sub-agents run, the answer waits for their results, each
+// wake counting toward the most model calls, and ends only once none runs.
+// A call whose target, resolved again on resume, names another context
+// than the one approved is refused with an error output. The main agent's
+// system prompt is the policy's Instructions followed by a paragraph that
+// tells it how sub-agents work and how many run at once.
 //
 // A sub-agent whose call a policy asks a person to
 // decide pauses alone, its pending calls stored under its child session:
@@ -390,8 +392,9 @@
 // The package's API:
 //
 //   - [Service], built by [New] over the contexts, items, and search
-//     services and a [Recorder] under [Options]: the layer's operations,
-//     one per endpoint, the agent.Store's Items and Append,
+//     services, a [Recorder], and go-messaging's History under
+//     [Options]: the layer's operations, one per endpoint, the
+//     agent.Store's Items and Append,
 //     [Service.Tools], [Service.Policy], [Service.Begin],
 //     [Service.Resume], [Service.SaveAnswer], and [Service.Extract].
 //   - [Answer], from [Service.Begin] or [Service.Resume]: one answer to a

@@ -4,15 +4,24 @@ package integration_test
 
 import (
 	"encoding/json"
+	"log/slog"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-core/process/processtest"
+	"github.com/standards-lab/go-messaging/memory"
 	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/sqlate/postgres/pgtest"
+	"github.com/standards-lab/sqlate/query"
 
+	dbadmin "github.com/JaimeStill/capstone-mikoshi/admin/database"
+	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
+	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
@@ -33,7 +42,7 @@ func newToolsFixture(t *testing.T) toolsFixture {
 	t.Helper()
 	f := newSearchFixture(t, nil)
 	c := seedCorpus(t, f)
-	s := chat.New(f.sql, f.contexts, f.items, f.search, integration.Recorder(t), chatPolicy)
+	s := chat.New(f.sql, f.contexts, f.items, f.search, integration.Recorder(t), memory.New(), chatPolicy)
 	if err := f.sql.Verify(t.Context()); err != nil {
 		t.Fatalf("verify the statements: %v", err)
 	}
@@ -238,5 +247,246 @@ func TestTools_RefuseMalformedArgumentsAndAnUnknownContext(t *testing.T) {
 		if _, err := callTool(t, gone[name], args, 1); err == nil || !strings.Contains(err.Error(), "context does not exist") {
 			t.Errorf("%s in an unknown context = %v, want a refusal naming the context", name, err)
 		}
+	}
+}
+
+type historyEvent struct {
+	Sequence uint64          `json:"sequence"`
+	Type     string          `json:"type"`
+	Subject  string          `json:"subject"`
+	Data     json.RawMessage `json:"data"`
+}
+
+type historyPage struct {
+	Events []historyEvent `json:"events"`
+	Next   string         `json:"next"`
+}
+
+func readHistory(t *testing.T, tool agent.Tool, args string) historyPage {
+	t.Helper()
+	raw, err := tool.Run(t.Context(), []byte(args))
+	if err != nil {
+		t.Fatalf("history %s: %v", args, err)
+	}
+	var p historyPage
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		t.Fatalf("history output %s: %v", raw, err)
+	}
+	return p
+}
+
+func TestTools_HistoryReturnsOnlyTheContextsEvents(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	stream := integration.Subscribe(t, contexts.ContextCreated.Type(), items.ItemCreated.Type(), items.ContextItemAdded.Type())
+
+	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
+	child := createContext(t, c, explicit(shelf.ID, "child"))
+	inside := postRecord(t, c, "inside")
+	outside := postRecord(t, c, "outside")
+	c.Put(t, referencePath(shelf.ID, inside.ID), nil).Expect(t, http.StatusNoContent)
+	elsewhere := createContext(t, c, explicit(contexts.Root, "elsewhere"))
+	c.Put(t, referencePath(elsewhere.ID, outside.ID), nil).Expect(t, http.StatusNoContent)
+	stream.AwaitType(t, items.ContextItemAdded.Type(), elsewhere.ID)
+
+	tool := historyOf(t, db, shelf.ID)
+	want := []historyEvent{
+		{Type: items.ContextItemAdded.Type(), Subject: shelf.ID},
+		{Type: items.ItemCreated.Type(), Subject: inside.ID},
+		{Type: contexts.ContextCreated.Type(), Subject: child.ID},
+		{Type: contexts.ContextCreated.Type(), Subject: shelf.ID},
+	}
+	all := readHistory(t, tool, `{}`)
+	if len(all.Events) != len(want) || all.Next != "" {
+		t.Fatalf("history = %+v, want %v and no next", all, want)
+	}
+	for i, e := range all.Events {
+		if e.Type != want[i].Type || e.Subject != want[i].Subject {
+			t.Errorf("event %d = %s %s, want %s %s", i, e.Type, e.Subject, want[i].Type, want[i].Subject)
+		}
+		if i > 0 && e.Sequence >= all.Events[i-1].Sequence {
+			t.Errorf("event %d's sequence %d is not before %d", i, e.Sequence, all.Events[i-1].Sequence)
+		}
+	}
+
+	first := readHistory(t, tool, `{"size":2}`)
+	if len(first.Events) != 2 || first.Next != strconv.FormatUint(all.Events[1].Sequence, 10) {
+		t.Fatalf("first page = %+v, want two events and next %d", first, all.Events[1].Sequence)
+	}
+	rest := readHistory(t, tool, `{"size":2,"cursor":"`+first.Next+`"}`)
+	if len(rest.Events) != 2 || rest.Events[0].Sequence != all.Events[2].Sequence || rest.Events[1].Sequence != all.Events[3].Sequence || rest.Next != "" {
+		t.Errorf("second page = %+v, want the contexts' creations and no next", rest)
+	}
+	created := readHistory(t, tool, `{"types":["`+items.ItemCreated.Type()+`"]}`)
+	if len(created.Events) != 1 || created.Events[0].Subject != inside.ID {
+		t.Errorf("item creations = %+v, want the covered item's alone", created)
+	}
+}
+
+func historyOf(t *testing.T, db *pgtest.Database, contextID string) agent.Tool {
+	t.Helper()
+	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
+	events := integration.Recorder(t)
+	tree := contexts.New(d, items.FilterFields(d), events)
+	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
+	s := chat.New(d, tree, its, search.New(d, its, nil, slog.New(slog.DiscardHandler), searchPolicy), events, integration.Broker(t), chatPolicy)
+	for _, tool := range s.Tools(contextID, toolSession, nil) {
+		if tool.Name == "history" {
+			return tool
+		}
+	}
+	t.Fatal("no history tool")
+	return agent.Tool{}
+}
+
+func deniedSession(t *testing.T, s *integration.Service, contextID string) chat.Session {
+	t.Helper()
+	session := createSession(t, s.Client(), contextID)
+	events, err := openStream(t, t.Context(), s, messagesOf(contextID, session.ID), "list it").rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	required(t, events)
+	decide(t, s, decisionsOf(contextID, session.ID), chat.Decision{CallID: "call-1", Decision: chat.DecisionDeny})
+	return session
+}
+
+func TestTools_HistoryReturnsTheScopesDecisionsAndDeletions(t *testing.T) {
+	db := integration.Database(t)
+	endpoint := agentEndpoint(t,
+		toolReply(t, modelCall{"call-1", "list", `{}`}),
+		textReply(t, "denied"),
+		toolReply(t, modelCall{"call-1", "list", `{}`}),
+		textReply(t, "denied"),
+	)
+	opts := agentOptions(db, endpoint)
+	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+bucketName())
+	s := integration.Start(t, opts)
+	c := s.Client()
+	stream := integration.Subscribe(t, chat.ChatInteractionDecided.Type(), contexts.ContextDeleted.Type(), items.ItemDeleted.Type())
+
+	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
+	elsewhere := createContext(t, c, explicit(contexts.Root, "elsewhere"))
+	for _, id := range []string{shelf.ID, elsewhere.ID} {
+		addRule(t, c, id, `{"tool":"list","effect":"ask"}`)
+	}
+	mine := deniedSession(t, s, shelf.ID)
+	theirs := deniedSession(t, s, elsewhere.ID)
+
+	child := createContext(t, c, explicit(shelf.ID, "child"))
+	stranger := createContext(t, c, explicit(elsewhere.ID, "stranger"))
+	inside := postRecord(t, c, "inside")
+	outside := postRecord(t, c, "outside")
+	c.Put(t, referencePath(shelf.ID, inside.ID), nil).Expect(t, http.StatusNoContent)
+	c.Put(t, referencePath(elsewhere.ID, outside.ID), nil).Expect(t, http.StatusNoContent)
+	for _, path := range []string{"/api/contexts/" + child.ID, "/api/contexts/" + stranger.ID, "/api/items/" + inside.ID, "/api/items/" + outside.ID} {
+		c.Delete(t, path).Expect(t, http.StatusNoContent)
+	}
+	stream.AwaitType(t, chat.ChatInteractionDecided.Type(), theirs.ID)
+	stream.AwaitType(t, items.ItemDeleted.Type(), outside.ID)
+
+	want := []historyEvent{
+		{Type: items.ItemDeleted.Type(), Subject: inside.ID},
+		{Type: contexts.ContextDeleted.Type(), Subject: child.ID},
+		{Type: chat.ChatInteractionDecided.Type(), Subject: mine.ID},
+	}
+	got := readHistory(t, historyOf(t, db, shelf.ID), `{"types":["`+chat.ChatInteractionDecided.Type()+`","`+contexts.ContextDeleted.Type()+`","`+items.ItemDeleted.Type()+`"]}`)
+	if len(got.Events) != len(want) {
+		t.Fatalf("history = %+v, want %v", got.Events, want)
+	}
+	for i, e := range got.Events {
+		if e.Type != want[i].Type || e.Subject != want[i].Subject {
+			t.Errorf("event %d = %s %s, want %s %s", i, e.Type, e.Subject, want[i].Type, want[i].Subject)
+		}
+	}
+}
+
+func TestTools_HistoryReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	stream := integration.Subscribe(t, contexts.ContextDeleted.Type())
+
+	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
+	outer := createContext(t, c, explicit(contexts.Root, "outer"))
+	inner := createContext(t, c, explicit(outer.ID, "inner"))
+	departed := createContext(t, c, explicit(outer.ID, "departed"))
+	gone := createContext(t, c, explicit(outer.ID, "gone"))
+	record := postRecord(t, c, "record")
+	withdrawn := postRecord(t, c, "withdrawn")
+	goneRecord := postRecord(t, c, "gonerec")
+	for _, it := range []string{record.ID, withdrawn.ID, goneRecord.ID} {
+		c.Put(t, referencePath(outer.ID, it), nil).Expect(t, http.StatusNoContent)
+	}
+	move(t, c, departed.ID, moveTo(contexts.Root))
+	c.Delete(t, referencePath(outer.ID, withdrawn.ID)).Expect(t, http.StatusNoContent)
+	c.Delete(t, "/api/contexts/"+gone.ID).Expect(t, http.StatusNoContent)
+	c.Delete(t, "/api/items/"+goneRecord.ID).Expect(t, http.StatusNoContent)
+	move(t, c, outer.ID, moveTo(shelf.ID))
+	for _, path := range []string{"/api/items/" + record.ID, "/api/contexts/" + departed.ID, "/api/items/" + withdrawn.ID, "/api/contexts/" + inner.ID, "/api/contexts/" + outer.ID} {
+		c.Delete(t, path).Expect(t, http.StatusNoContent)
+	}
+	stream.AwaitType(t, contexts.ContextDeleted.Type(), outer.ID)
+
+	want := []historyEvent{
+		{Type: contexts.ContextDeleted.Type(), Subject: outer.ID},
+		{Type: contexts.ContextDeleted.Type(), Subject: inner.ID},
+		{Type: items.ItemDeleted.Type(), Subject: record.ID},
+	}
+	got := readHistory(t, historyOf(t, db, shelf.ID), `{"types":["`+contexts.ContextDeleted.Type()+`","`+items.ItemDeleted.Type()+`"]}`)
+	if len(got.Events) != len(want) {
+		t.Fatalf("history = %+v, want %v", got.Events, want)
+	}
+	for i, e := range got.Events {
+		if e.Type != want[i].Type || e.Subject != want[i].Subject {
+			t.Errorf("event %d = %s %s, want %s %s", i, e.Type, e.Subject, want[i].Type, want[i].Subject)
+		}
+	}
+}
+
+func placedInRoot(t *testing.T, p historyPage, itemID string) bool {
+	t.Helper()
+	for _, e := range p.Events {
+		var ref items.ReferenceData
+		if err := json.Unmarshal(e.Data, &ref); err != nil {
+			t.Fatalf("event %d's data %s: %v", e.Sequence, e.Data, err)
+		}
+		if ref.ItemID == itemID {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTools_HistoryBeginsAfterTheLatestReset(t *testing.T) {
+	db := integration.Database(t)
+	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	c := s.Client()
+	stream := integration.Subscribe(t, items.ContextItemAdded.Type(), dbadmin.StateReset.Type())
+	args := `{"types":["` + items.ContextItemAdded.Type() + `"],"size":100}`
+
+	before := postRecord(t, c, "before")
+	c.Put(t, referencePath(contexts.Root, before.ID), nil).Expect(t, http.StatusNoContent)
+	stream.AwaitType(t, items.ContextItemAdded.Type(), contexts.Root)
+	if p := readHistory(t, historyOf(t, db, contexts.Root), args); !placedInRoot(t, p, before.ID) {
+		t.Fatalf("history before the reset = %+v, want the placing of %s", p.Events, before.ID)
+	}
+
+	c.Post(t, "/admin/database/state", `{"state":"empty","confirm":true}`).Expect(t, http.StatusOK)
+	stream.AwaitType(t, dbadmin.StateReset.Type(), data.StateEmpty)
+	after := postRecord(t, c, "after")
+	c.Put(t, referencePath(contexts.Root, after.ID), nil).Expect(t, http.StatusNoContent)
+	processtest.WaitFor(t, "the placing after the reset", func() bool {
+		n := 0
+		for _, e := range stream.Received() {
+			if e.Type == items.ContextItemAdded.Type() && e.Subject == contexts.Root {
+				n++
+			}
+		}
+		return n == 2
+	})
+
+	p := readHistory(t, historyOf(t, db, contexts.Root), args)
+	if placedInRoot(t, p, before.ID) || !placedInRoot(t, p, after.ID) {
+		t.Errorf("history after the reset = %+v, want the placing of %s and not of %s", p.Events, after.ID, before.ID)
 	}
 }
