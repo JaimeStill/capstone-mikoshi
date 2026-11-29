@@ -73,6 +73,25 @@
 // the queued messages the answer holding the lease has not taken, and a
 // session's queued messages are deleted with it.
 //
+// A message's body may name a sub-agent of the session, {"text": "...",
+// "to": "..."}, by its child session's id; one that names no child of the
+// session is a 404. The message queues on the session, under its one
+// lease, naming the child. While the sub-agent runs, the route answers
+// 202 without taking the lease, and the sub-agent takes the message at
+// its next model call, announced by a message_started that carries its
+// id. While it is paused, the message is held for it: a plain one answers
+// 202, and an interrupting one denies every pending call as an
+// interrupting message to the main agent does, while the message stays
+// held. Once the sub-agent has finished, stopped, or failed, the message
+// is the main agent's, queued and taken as any other, and the model reads
+// it after a note from the service, "(service) This message was sent to
+// sub-agent <id>, which is <status>:", the stream sending
+// message_redirected before its message_started. While the main agent
+// waits only on its sub-agents, it takes plain messages as well as
+// interrupting ones at once: a message queued on the replica that runs the
+// answer wakes it, and the answer reads the queue every second while it
+// waits, for a message another replica queued.
+//
 // Each append emits one event, [ChatTurnCommitted],
 // mikoshi.chat.turn.committed, through the [Recorder] the composition
 // root injects, in the transaction that writes the turn, so a model call
@@ -90,9 +109,12 @@
 // The route answers 200 with a server-sent event stream, each event's
 // name its type and its data one JSON object, in this order:
 //
+//   - message_redirected, {"agent": "...", "status": "..."}: the next
+//     message_started's message was sent to the sub-agent named, which is
+//     finished, stopped, or failed, so the main agent takes it.
 //   - message_started, {"id": "...", "text": "..."}: a person's message
 //     the answer takes, ahead of the model call it is added to, once per
-//     message taken.
+//     message taken, with "agent" when a sub-agent takes it.
 //   - text_delta, {"delta": "..."}: text the model's answer appends.
 //   - tool_call, {"call_id": "...", "name": "...", "arguments": "..."}:
 //     a tool call, its arguments the JSON text the model wrote, before

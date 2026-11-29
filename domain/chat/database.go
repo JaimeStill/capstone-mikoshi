@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"uuid"
 
@@ -40,7 +41,7 @@ type store struct {
 	freeLease   query.Statement
 	lockSession query.Statement
 	queue       query.Returning[QueuedMessage]
-	queuedRows  query.Rows[QueuedMessage]
+	queuedRows  query.Rows[queuedRow]
 	waitingRows query.Rows[QueuedMessage]
 	markTaken   query.Statement
 	dequeue     query.Statement
@@ -56,6 +57,25 @@ type store struct {
 	endRun      query.Statement
 	childRows   query.Rows[Child]
 	callTurn    query.Rows[callTurn]
+	subagent    query.Rows[subagentRow]
+}
+
+type queuedRow struct {
+	QueuedMessage
+	Child  *string `json:"child_session_id"`
+	Status *string `json:"status"`
+}
+
+func (m queuedRow) held() bool {
+	return m.Child != nil && m.Status != nil && (ChildStatus(*m.Status) == ChildRunning || ChildStatus(*m.Status) == ChildPaused)
+}
+
+func (m queuedRow) to(child string) bool {
+	return m.Child != nil && *m.Child == child
+}
+
+type subagentRow struct {
+	Status ChildStatus `json:"status"`
 }
 
 type pendingCall struct {
@@ -152,7 +172,7 @@ func newStore(db *data.Database) *store {
 		freeLease:   stmts.Statement("release_lease"),
 		lockSession: stmts.Statement("lock_session"),
 		queue:       stmts.Statement("queue_message").Returning(query.Scanner[QueuedMessage]()),
-		queuedRows:  stmts.Statement("queued_messages").Scan(query.Scanner[QueuedMessage]()),
+		queuedRows:  stmts.Statement("queued_messages").Scan(query.Scanner[queuedRow]()),
 		waitingRows: stmts.Statement("waiting_messages").Scan(query.Scanner[QueuedMessage]()),
 		markTaken:   stmts.Statement("mark_taken"),
 		dequeue:     stmts.Statement("dequeue"),
@@ -168,6 +188,7 @@ func newStore(db *data.Database) *store {
 		endRun:      stmts.Statement("end_child"),
 		childRows:   stmts.Statement("children").Scan(query.Scanner[Child]()),
 		callTurn:    stmts.Statement("call_turn").Scan(query.Scanner[callTurn]()),
+		subagent:    stmts.Statement("subagent").Scan(query.Scanner[subagentRow]()),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -333,6 +354,7 @@ func (s *store) chunksOf(ctx context.Context, sha256 string) ([]chunkRow, error)
 
 type sent struct {
 	took    bool
+	main    bool
 	pending []pendingCall
 	message QueuedMessage
 }
@@ -346,13 +368,30 @@ func (s *store) send(ctx context.Context, contextID, id, holder string, in SendM
 		if n == 0 {
 			return sent{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
 		}
+		var (
+			child  any
+			status ChildStatus
+		)
+		if in.To != "" {
+			row, err := s.subagent.One(ctx, tx, query.Args{"id": in.To, "parent_session_id": id})
+			if errors.Is(err, sql.ErrNoRows) {
+				return sent{}, fmt.Errorf("%w: %s", ErrSubagentNotFound, in.To)
+			}
+			if err != nil {
+				return sent{}, err
+			}
+			child, status = in.To, row.Status
+		}
+		held := status == ChildRunning || status == ChildPaused
 		args := query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease}
-		took, err := s.takeLease.Exec(ctx, tx, args)
-		if err != nil {
-			return sent{}, err
+		var took int64
+		if !held {
+			if took, err = s.takeLease.Exec(ctx, tx, args); err != nil {
+				return sent{}, err
+			}
 		}
 		var pending []pendingCall
-		if took == 0 && in.Interrupt {
+		if took == 0 && in.Interrupt && status != ChildRunning {
 			if pending, err = s.pendingIn(ctx, tx, id); err != nil {
 				return sent{}, err
 			}
@@ -365,16 +404,16 @@ func (s *store) send(ctx context.Context, contextID, id, holder string, in SendM
 				pending = nil
 			}
 		}
-		message, _, err := s.queue.One(ctx, tx, query.Args{"id": uuid.NewV7().String(), "session_id": id, "text": in.Text, "interrupt": in.Interrupt})
+		message, _, err := s.queue.One(ctx, tx, query.Args{"id": uuid.NewV7().String(), "session_id": id, "text": in.Text, "interrupt": in.Interrupt, "child_session_id": child})
 		if err != nil {
 			return sent{}, err
 		}
-		return sent{took: took == 1, pending: pending, message: message}, nil
+		return sent{took: took == 1, main: !held, pending: pending, message: message}, nil
 	}, nil)
 }
 
-func (s *store) take(ctx context.Context, id, holder string, lease time.Duration, plain bool) ([]QueuedMessage, error) {
-	return s.db.Transact(ctx, func(tx *sqlate.Tx) ([]QueuedMessage, error) {
+func (s *store) take(ctx context.Context, id, holder string, lease time.Duration, pick func(queuedRow) bool) ([]queuedRow, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) ([]queuedRow, error) {
 		if err := s.holdIn(ctx, tx, id, holder, lease); err != nil {
 			return nil, err
 		}
@@ -383,11 +422,11 @@ func (s *store) take(ctx context.Context, id, holder string, lease time.Duration
 			return nil, err
 		}
 		var (
-			taken []QueuedMessage
+			taken []queuedRow
 			ids   []string
 		)
 		for _, m := range queued {
-			if plain || m.Interrupt {
+			if pick(m) {
 				taken = append(taken, m)
 				ids = append(ids, m.ID)
 			}
@@ -400,13 +439,21 @@ func (s *store) take(ctx context.Context, id, holder string, lease time.Duration
 	}, nil)
 }
 
+func (s *store) ready(ctx context.Context, id string) (bool, error) {
+	queued, err := s.queuedRows.All(ctx, s.db, query.Args{"session_id": id})
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(queued, func(m queuedRow) bool { return !m.held() }), nil
+}
+
 func (s *store) settle(ctx context.Context, id, holder string, lease time.Duration) (bool, error) {
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) (bool, error) {
 		if err := s.holdIn(ctx, tx, id, holder, lease); err != nil {
 			return false, err
 		}
 		queued, err := s.queuedRows.All(ctx, tx, query.Args{"session_id": id})
-		if err != nil || len(queued) > 0 {
+		if err != nil || slices.ContainsFunc(queued, func(m queuedRow) bool { return !m.held() }) {
 			return false, err
 		}
 		_, err = s.freeLease.Exec(ctx, tx, query.Args{"id": id, "holder": holder})
@@ -425,7 +472,7 @@ func (s *store) holdIn(ctx context.Context, tx *sqlate.Tx, id, holder string, le
 	return nil
 }
 
-func (s *store) takeIn(ctx context.Context, tx *sqlate.Tx, id, holder string, lease time.Duration, taken []QueuedMessage) error {
+func (s *store) takeIn(ctx context.Context, tx *sqlate.Tx, id, holder string, lease time.Duration, taken []queuedRow) error {
 	if err := s.holdIn(ctx, tx, id, holder, lease); err != nil {
 		return err
 	}

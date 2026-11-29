@@ -203,7 +203,10 @@ func (a *Answer) start(ctx context.Context, callID string, in subagentArgs) (str
 
 func (a *Answer) run(ctx context.Context, c *child, in subagentArgs, approval *items.Approval) (string, string, error) {
 	s := a.service
-	var session []protocol.Item
+	var (
+		session []protocol.Item
+		taken   []queuedRow
+	)
 	loop := agent.Loop{
 		Client:       s.policy.Agent,
 		Model:        s.policy.Model,
@@ -211,14 +214,21 @@ func (a *Answer) run(ctx context.Context, c *child, in subagentArgs, approval *i
 		Tools:        s.bind(in.Target, c.id, nil, nil).reading(),
 		Policy:       s.Policy(in.Target),
 		MaxCalls:     s.policy.MaxCalls,
-		Before: func(_ context.Context, call int) ([]protocol.Item, error) {
-			if call != 1 {
-				return nil, nil
+		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
+			if call == 1 {
+				return []protocol.Item{userText(in.Instruction)}, nil
 			}
-			return []protocol.Item{protocol.Message{
-				Role:    protocol.RoleUser,
-				Content: []protocol.ContentPart{protocol.InputText{Text: in.Instruction}},
-			}}, nil
+			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease, func(m queuedRow) bool { return m.to(c.id) })
+			if err != nil {
+				return nil, err
+			}
+			taken = queued
+			items := make([]protocol.Item, 0, len(taken))
+			for _, m := range taken {
+				a.emit(Event{Name: EventMessageStarted, Data: MessageStarted{ID: m.ID, Text: m.Text, Agent: c.id}})
+				items = append(items, userText(m.Text))
+			}
+			return items, nil
 		},
 		OnEvent: func(e protocol.Event) {
 			if d, ok := e.(protocol.OutputTextDelta); ok {
@@ -234,7 +244,7 @@ func (a *Answer) run(ctx context.Context, c *child, in subagentArgs, approval *i
 		OnTurn: func(ctx context.Context, turn agent.Turn) error {
 			next := append(session, turn.Items()...)
 			hold := func(ctx context.Context, tx *sqlate.Tx, _ *event.Queue) error {
-				return s.store.holdIn(ctx, tx, a.session, a.holder, s.policy.Lease)
+				return s.store.takeIn(ctx, tx, a.session, a.holder, s.policy.Lease, taken)
 			}
 			citations, err := s.commit(ctx, c.id, turn, interactions(turn), hold, func(context.Context, *sqlate.Tx) ([]protocol.Item, error) {
 				return next, nil

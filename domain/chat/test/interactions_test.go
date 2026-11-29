@@ -195,7 +195,7 @@ func TestAnswer_AnAskByAStoredRuleStopsTheAnswerWithItsPendingCall(t *testing.T)
 	if a := inserts[0].Args; a[0] != got.ID || a[1] != sessionID || fmt.Sprint(a[2]) != "0" || a[3] != "c1" || a[4] != "read" || a[5] != asked.Arguments {
 		t.Errorf("insert args = %v, want the event's interaction stored under the session", a)
 	}
-	if got := len(callsTo(rec, "SELECT id, text, interrupt, queued_at")); got != 1 {
+	if got := len(callsTo(rec, "SELECT q.id, q.text, q.interrupt, q.queued_at, q.child_session_id")); got != 1 {
 		t.Errorf("queue reads = %d, want only the call's take: the stop reads no queue", got)
 	}
 	if got := callsTo(rec, "UPDATE chat_session SET lease_holder = NULL"); len(got) != 1 {

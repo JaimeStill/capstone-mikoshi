@@ -67,6 +67,7 @@ type Service struct {
 	events *Recorder
 	policy Options
 	model  servedModel
+	live   sync.Map
 }
 
 type servedModel struct {

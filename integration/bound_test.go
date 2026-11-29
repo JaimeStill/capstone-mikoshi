@@ -698,3 +698,220 @@ func TestChat_TheStartSubagentMigrationRenamesTheToolInRulesInteractionsAndTurns
 	step(-steps)
 	stored("bound_analysis")
 }
+
+func gatedSubagentEndpoint(t *testing.T, gate *aitest.Gate, main func(last string) aitest.Reply, child []aitest.Reply) *aitest.Endpoint {
+	t.Helper()
+	var (
+		mu     sync.Mutex
+		served int
+	)
+	return aitest.Serve(t, aitest.Routes{
+		ChatCompletions: func(ctx context.Context, req aitest.ChatRequest) aitest.Reply {
+			if isMainRequest(req) {
+				return main(req.Messages[len(req.Messages)-1].Text)
+			}
+			mu.Lock()
+			n := served
+			served++
+			mu.Unlock()
+			if n == 0 {
+				_ = gate.Wait(ctx)
+			}
+			return child[min(n, len(child)-1)]
+		},
+	})
+}
+
+func until(t *testing.T, st stream, done func(sse.Event) bool) []sse.Event {
+	t.Helper()
+	var out []sse.Event
+	for {
+		e := st.next(t)
+		out = append(out, e)
+		if done(e) {
+			return out
+		}
+		if e.Type == chat.EventDone || e.Type == chat.EventError {
+			t.Fatalf("events = %v, ended before the one awaited", eventNames(out))
+		}
+	}
+}
+
+func mainTurnCommitted(t *testing.T, call int) func(sse.Event) bool {
+	return func(e sse.Event) bool {
+		if e.Type != chat.EventTurnCommitted {
+			return false
+		}
+		d := decodeData[chat.TurnCommitted](t, e)
+		return d.Agent == "" && d.Call == call
+	}
+}
+
+func TestChat_AMessageToARunningSubAgentReachesItsNextModelCallAndOneToAFinishedSubAgentIsRedirected(t *testing.T) {
+	db := integration.Database(t)
+	const (
+		relay = "Look at the lighthouse too."
+		later = "Add the tides."
+	)
+	gate := new(aitest.Gate)
+	endpoint := gatedSubagentEndpoint(t, gate,
+		func(last string) aitest.Reply {
+			if strings.Contains(last, "summarize the harbor files") {
+				return toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})
+			}
+			return textReply(t, "Done.")
+		},
+		[]aitest.Reply{toolReply(t, modelCall{"sub-1", "nope", `{}`}), textReply(t, boundFindings)},
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	session := createSession(t, c, source.ID)
+	path := messagesOf(source.ID, session.ID)
+
+	c.Post(t, path, chat.SendMessage{Text: "hi", To: uuid.NewV7().String()}).Expect(t, http.StatusNotFound)
+
+	st := openStream(t, t.Context(), s, path, "summarize the harbor files")
+	events := until(t, st, func(e sse.Event) bool { return e.Type == chat.EventSubagentStarted })
+	childID := decodeData[chat.SubagentStarted](t, events[len(events)-1]).Agent
+	q := queueTo(t, c, path, chat.SendMessage{Text: relay, To: childID})
+	gate.Open()
+	rest, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	events = append(events, rest...)
+	if names := eventNames(events); names[len(names)-1] != chat.EventDone {
+		t.Fatalf("events = %v, want done last", names)
+	}
+	took := slices.IndexFunc(events, func(e sse.Event) bool {
+		return e.Type == chat.EventMessageStarted && decodeData[chat.MessageStarted](t, e) == chat.MessageStarted{ID: q.ID, Text: relay, Agent: childID}
+	})
+	finished := slices.IndexFunc(events, func(e sse.Event) bool { return e.Type == chat.EventSubagentFinished })
+	if took < 0 || finished < 0 || took > finished {
+		t.Fatalf("events = %v, want the sub-agent's message_started before it finished", eventNames(events))
+	}
+	child := sentRequests(t, endpoint, false)
+	if len(child) != 2 {
+		t.Fatalf("sub-agent's model calls = %d, want 2", len(child))
+	}
+	var text string
+	if last := child[1][len(child[1])-1]; last.Role != "user" || json.Unmarshal(last.Content, &text) != nil || text != relay {
+		t.Errorf("sub-agent's second call ends with %+v, want the message", last)
+	}
+	for _, messages := range sentRequests(t, endpoint, true) {
+		for _, m := range messages {
+			if strings.Contains(string(m.Content), relay) {
+				t.Error("the main agent read the sub-agent's message")
+			}
+		}
+	}
+	if got := queuedCount(t, db, session.ID); got != 0 {
+		t.Errorf("queued after done = %d, want the message dequeued with the sub-agent's turn", got)
+	}
+	if got := countRows(t, db, `SELECT count(*) FROM chat_turn WHERE session_id = $1 AND items::text LIKE '%' || $2 || '%'`, childID, relay); got != 1 {
+		t.Errorf("sub-agent turns holding the message = %d, want 1", got)
+	}
+
+	redirected, err := openMessage(t, t.Context(), s, path, chat.SendMessage{Text: later, To: childID}).rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if names := eventNames(redirected); len(names) < 3 || names[0] != chat.EventMessageRedirected || names[1] != chat.EventMessageStarted || names[len(names)-1] != chat.EventDone {
+		t.Fatalf("events = %v, want message_redirected, message_started, and done last", names)
+	}
+	if got := decodeData[chat.MessageRedirected](t, redirected[0]); got != (chat.MessageRedirected{Agent: childID, Status: chat.ChildFinished}) {
+		t.Errorf("message_redirected = %+v, want the sub-agent finished", got)
+	}
+	if got := decodeData[chat.MessageStarted](t, redirected[1]); got.Text != later || got.Agent != "" {
+		t.Errorf("message_started = %+v, want the person's text, the main agent's", got)
+	}
+	main := sentRequests(t, endpoint, true)
+	last := main[len(main)-1]
+	note := "(service) This message was sent to sub-agent " + childID + ", which is finished:\n\n" + later
+	if err := json.Unmarshal(last[len(last)-1].Content, &text); err != nil || text != note {
+		t.Errorf("main agent's last message = %s, want the service's note and the text", last[len(last)-1].Content)
+	}
+}
+
+func TestChat_APlainMessageIsTakenAtOnceWhileTheMainAgentWaitsOnlyOnSubAgentsFromEitherReplica(t *testing.T) {
+	db := integration.Database(t)
+	gate := new(aitest.Gate)
+	endpoint := gatedSubagentEndpoint(t, gate,
+		func(last string) aitest.Reply {
+			if strings.Contains(last, "summarize the harbor files") {
+				return toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})
+			}
+			return textReply(t, "Waiting.")
+		},
+		[]aitest.Reply{textReply(t, boundFindings)},
+	)
+	s := integration.Start(t, boundOptions(db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	session := createSession(t, c, source.ID)
+	path := messagesOf(source.ID, session.ID)
+
+	st := openStream(t, t.Context(), s, path, "summarize the harbor files")
+	until(t, st, mainTurnCommitted(t, 2))
+	q := queueMessageTo(t, c, path, "and the meadow?")
+	events := until(t, st, mainTurnCommitted(t, 3))
+	if got := startedIDs(t, events); !slices.Equal(got, []string{q.ID}) {
+		t.Fatalf("events = %v, want the message taken while the sub-agent runs", eventNames(events))
+	}
+
+	queueMessage(t, db, session.ID, "and the river?")
+	events = until(t, st, mainTurnCommitted(t, 4))
+	var started []chat.MessageStarted
+	for _, e := range events {
+		if e.Type == chat.EventMessageStarted {
+			started = append(started, decodeData[chat.MessageStarted](t, e))
+		}
+	}
+	if len(started) != 1 || started[0].Text != "and the river?" {
+		t.Fatalf("events = %v, want the message another replica queued taken while the sub-agent runs", eventNames(events))
+	}
+	gate.Open()
+	rest, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if names := eventNames(rest); !slices.Contains(names, chat.EventSubagentFinished) || names[len(names)-1] != chat.EventDone {
+		t.Fatalf("events = %v, want the sub-agent finished after the messages, and done last", names)
+	}
+}
+
+func TestChat_TheQueuedMessageChildMigrationGoesDownAndUp(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db}).Client()
+	ms := data.Migrations().Migrations
+	at := slices.IndexFunc(ms, func(m migrate.Migration) bool { return m.Name == "chat_queued_message_child" })
+	if at < 0 {
+		t.Fatal("the migrations hold no chat_queued_message_child")
+	}
+	steps := len(ms) - at
+	step := func(n int) {
+		t.Helper()
+		c.Post(t, "/admin/database/schema/steps", fmt.Sprintf(`{"set":"app","steps":%d}`, n)).Expect(t, http.StatusOK)
+	}
+	column := `SELECT count(*) FROM information_schema.columns WHERE table_name = 'chat_queued_message' AND column_name = 'child_session_id'`
+	if n := countRows(t, db, column); n != 1 {
+		t.Fatalf("child_session_id columns = %d, want 1", n)
+	}
+	session := createSession(t, c, createContext(t, c, explicit(contexts.Root, "desk")).ID)
+	if _, err := db.Pool.ExecContext(t.Context(), `INSERT INTO chat_queued_message (id, session_id, text, child_session_id) VALUES ($1, $2, 'x', $2)`, uuid.NewV7().String(), session.ID); err == nil {
+		t.Error("a message sent to its own session as a child was accepted")
+	}
+	step(-steps)
+	if n := countRows(t, db, column); n != 0 {
+		t.Errorf("child_session_id columns after the down = %d, want none", n)
+	}
+	step(steps)
+	if n := countRows(t, db, column); n != 1 {
+		t.Errorf("child_session_id columns after the up = %d, want 1", n)
+	}
+}

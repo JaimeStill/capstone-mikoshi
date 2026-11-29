@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -265,6 +266,8 @@ func agentOf(e chat.Event) string {
 	case chat.SubagentStarted:
 		return d.Agent
 	case chat.SubagentFinished:
+		return d.Agent
+	case chat.MessageStarted:
 		return d.Agent
 	}
 	return ""
@@ -767,4 +770,283 @@ func TestAnswer_ATargetThatNamesAnotherContextSinceTheApprovalIsRefused(t *testi
 	if got := callsTo(rec, "INSERT INTO chat_session"); len(got) != 0 {
 		t.Errorf("child sessions = %+v, want none", got)
 	}
+}
+
+func subagentStatus(status chat.ChildStatus) sqltest.Response {
+	return sqltest.Response{Columns: []string{"status"}, Rows: [][]driver.Value{{string(status)}}}
+}
+
+type routed struct {
+	chat.QueuedMessage
+	to     string
+	status chat.ChildStatus
+}
+
+func routedRows(messages ...routed) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"id", "text", "interrupt", "queued_at", "child_session_id", "status"}}
+	for _, m := range messages {
+		var to, status driver.Value
+		if m.to != "" {
+			to, status = m.to, string(m.status)
+		}
+		r.Rows = append(r.Rows, []driver.Value{m.ID, m.Text, m.Interrupt, stamp, to, status})
+	}
+	return r
+}
+
+func targetedRows(child string, status chat.ChildStatus, messages ...chat.QueuedMessage) sqltest.Response {
+	var out []routed
+	for _, m := range messages {
+		out = append(out, routed{QueuedMessage: m, to: child, status: status})
+	}
+	return routedRows(out...)
+}
+
+func sendAfter(t *testing.T, s *chat.Service, call int, in chat.SendMessage, then func()) (func(chat.Event), chan *chat.QueuedMessage) {
+	t.Helper()
+	sent := make(chan *chat.QueuedMessage, 1)
+	return func(e chat.Event) {
+		if c, ok := e.Data.(chat.TurnCommitted); ok && c.Agent == "" && c.Call == call {
+			go func() {
+				a, msg, err := s.Begin(t.Context(), contextID, sessionID, in)
+				if err != nil || a != nil {
+					t.Errorf("Begin = %v, %v, want the message queued", a, err)
+				}
+				sent <- msg
+				if then != nil {
+					then()
+				}
+			}()
+		}
+	}, sent
+}
+
+func TestAnswer_APlainMessageIsTakenAtOnceWhileTheMainAgentWaitsOnlyOnSubAgents(t *testing.T) {
+	const next = "and the meadow?"
+	g := newAgents(
+		[]aitest.Reply{
+			toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}),
+			textReply(t, "Waiting."), textReply(t, "The meadow comes next."), textReply(t, "Done."),
+		},
+		map[string][]aitest.Reply{harborTask: {textReply(t, findings)}},
+	)
+	s, rec := serviceWith(t, g.policy(t, 6), script(
+		begun(), read(), claimed(queued(ownID, question)),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		committed(queued(ownID, question)),
+		claimed(), committed(),
+		[]sqltest.Response{affected(1), affected(0), queuedRows(queued(queuedID, next))},
+		claimed(queued(queuedID, next)), committed(queued(queuedID, next)),
+		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
+		claimed(), committed(), released(),
+	)...)
+	send, sent := sendAfter(t, s, 2, chat.SendMessage{Text: next}, nil)
+	opens := g.openAfter(map[int]string{3: harborTask})
+	events, err := answerWith(t.Context(), beginAnswer(t, s), func(e chat.Event) { send(e); opens(e) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := <-sent; msg == nil || *msg != queued(queuedID, next) {
+		t.Errorf("queued = %+v, want the message queued", msg)
+	}
+	at := slices.IndexFunc(events, func(e chat.Event) bool {
+		d, ok := e.Data.(chat.MessageStarted)
+		return ok && d == chat.MessageStarted{ID: queuedID, Text: next}
+	})
+	finished := slices.IndexFunc(events, func(e chat.Event) bool { return e.Name == chat.EventSubagentFinished })
+	if at < 0 || finished < 0 || at > finished {
+		t.Fatalf("events = %v, want the message started before the sub-agent finished", names(events))
+	}
+	main := g.requests(true)
+	if len(main) != 4 || main[2].Messages[len(main[2].Messages)-1].Text != next || len(results(main[2])) != 0 {
+		t.Errorf("main model calls = %d, want the third to take the message ahead of any result", len(main))
+	}
+	if got := callsTo(rec, "INSERT INTO chat_queued_message"); len(got) != 2 || got[1].Args[4] != nil {
+		t.Errorf("queuing = %+v, want the message queued for the main agent", got)
+	}
+}
+
+func TestAnswer_AMessageToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T) {
+	const relay = "Look at the lighthouse too."
+	g := newAgents(
+		[]aitest.Reply{toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}), textReply(t, "Waiting."), textReply(t, "Done.")},
+		map[string][]aitest.Reply{harborTask: {toolReply(t, modelCall{ID: "k1", Name: "nope", Args: `{}`}), textReply(t, findings)}},
+	)
+	targeted := queued(queuedID, relay)
+	s, rec := serviceWith(t, g.policy(t, 6), script(
+		begun(), read(), claimed(queued(ownID, question)),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		committed(queued(ownID, question)),
+		claimed(), committed(),
+		[]sqltest.Response{affected(1), subagentStatus(chat.ChildRunning), queuedRows(targeted)},
+		childCommitted(childID, false),
+		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildRunning, targeted), affected(1)},
+		[]sqltest.Response{affected(1), affected(1), childRow(childID), affected(1)},
+		analysisSaved("harbor.md"), childEnded(),
+		claimed(), committed(), released(),
+	)...)
+	send, sent := sendAfter(t, s, 2, chat.SendMessage{Text: relay, To: childID}, func() { g.open(harborTask) })
+	events, err := answerWith(t.Context(), beginAnswer(t, s), send)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := <-sent; msg == nil || *msg != targeted {
+		t.Errorf("queued = %+v, want the message queued for the sub-agent", msg)
+	}
+	want := []string{
+		chat.EventSubagentStarted, chat.EventToolCall, chat.EventToolResult, chat.EventTurnCommitted,
+		chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventSubagentFinished,
+	}
+	if got := agentEvents(events, childID); !reflect.DeepEqual(got, want) {
+		t.Fatalf("child's events = %v, want %v", got, want)
+	}
+	for _, e := range events {
+		if d, ok := e.Data.(chat.MessageStarted); ok && d.ID == queuedID && d != (chat.MessageStarted{ID: queuedID, Text: relay, Agent: childID}) {
+			t.Errorf("message_started = %+v, want the sub-agent's", d)
+		}
+	}
+	child := g.requests(false)
+	if len(child) != 2 || child[1].Messages[len(child[1].Messages)-1].Text != relay {
+		t.Fatalf("child model calls = %d, want the second to take the message", len(child))
+	}
+	for _, req := range g.requests(true) {
+		for _, m := range req.Messages {
+			if m.Text == relay {
+				t.Error("the main agent took the sub-agent's message")
+			}
+		}
+	}
+	if got := callsTo(rec, "INSERT INTO chat_queued_message"); len(got) != 2 || got[1].Args[4] != childID {
+		t.Errorf("queuing = %+v, want the message queued for the sub-agent", got)
+	}
+	if got := callsTo(rec, "UPDATE chat_session\nSET lease_holder"); len(got) != 1 {
+		t.Errorf("lease takes = %d, want only the answer's: a message to a running sub-agent takes none", len(got))
+	}
+	if got := callsTo(rec, "DELETE FROM chat_queued_message"); len(got) != 2 || got[1].Args[0] != sessionID || got[1].Args[1] != queuedID {
+		t.Errorf("dequeues = %+v, want the message dequeued with the sub-agent's turn", got)
+	}
+}
+
+func TestAnswer_AMessageToAFinishedSubAgentReachesTheMainAgentWithANote(t *testing.T) {
+	const text = "Add the tides."
+	seen := new(requests)
+	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "I will resume it.")), script(
+		[]sqltest.Response{affected(1), subagentStatus(chat.ChildFinished), affected(1), queuedRows(queued(ownID, text))},
+		read(),
+		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildFinished, queued(ownID, text)), affected(1)},
+		committed(queued(ownID, text)), released(),
+	)...)
+	a, msg, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: text, To: childID})
+	if err != nil || a == nil || msg != nil {
+		t.Fatalf("Begin = %v, %+v, %v, want an answer", a, msg, err)
+	}
+	events, err := answer(t.Context(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{chat.EventMessageRedirected, chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	if got := events[0].Data.(chat.MessageRedirected); got != (chat.MessageRedirected{Agent: childID, Status: chat.ChildFinished}) {
+		t.Errorf("message_redirected = %+v, want the sub-agent and its status", got)
+	}
+	if got := events[1].Data.(chat.MessageStarted); got != (chat.MessageStarted{ID: ownID, Text: text}) {
+		t.Errorf("message_started = %+v, want the person's text, the main agent's", got)
+	}
+	note := "(service) This message was sent to sub-agent " + childID + ", which is finished:\n\n" + text
+	if calls := seen.Messages(); len(calls) != 1 || calls[0][len(calls[0])-1].Text != note {
+		t.Errorf("model calls = %v, want the message with the service's note", calls)
+	}
+	if got := callsTo(rec, "INSERT INTO chat_queued_message"); len(got) != 1 || got[0].Args[4] != childID {
+		t.Errorf("queuing = %+v, want the message queued naming the sub-agent", got)
+	}
+}
+
+func TestAnswer_AMessageToAPausedSubAgentIsHeldForIt(t *testing.T) {
+	const text = "Read the second file first."
+	held := queued(queuedID, text)
+	s, rec := serviceWith(t, agentPolicy(t, 2, textReply(t, "Here.")), script(
+		[]sqltest.Response{affected(1), subagentStatus(chat.ChildPaused), queuedRows(held)},
+		begun(), read(),
+		[]sqltest.Response{affected(1), routedRows(routed{QueuedMessage: queued(ownID, question)}, routed{held, childID, chat.ChildPaused}), affected(1)},
+		committed(queued(ownID, question)),
+		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildPaused, held), affected(1)},
+	)...)
+	a, msg, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: text, To: childID})
+	if err != nil || a != nil || msg == nil || *msg != held {
+		t.Fatalf("Begin = %v, %+v, %v, want the message queued", a, msg, err)
+	}
+	sameOps(t, rec, begin, x, q, q, commit)
+	events, err := answer(t.Context(), beginAnswer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := started(t, events); len(got) != 1 || got[0].Text != question {
+		t.Errorf("messages started = %+v, want the main agent's alone", got)
+	}
+	if names(events)[len(events)-1] != chat.EventDone {
+		t.Errorf("events = %v, want done: the held message does not keep the answer", names(events))
+	}
+	if marks := callsTo(rec, "UPDATE chat_queued_message SET holder"); len(marks) != 1 || len(marks[0].Args) != 3 || marks[0].Args[2] != ownID {
+		t.Errorf("marks = %+v, want only the main agent's message taken", marks)
+	}
+}
+
+func TestAnswer_AnInterruptingMessageToAPausedSubAgentDeniesEveryPendingAsk(t *testing.T) {
+	parentTurn := turnJSON(t, userItem(question), callItem("c1", "start_subagent", boundCall(targetID)))
+	pending := chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b9", CallID: "c1/k1", Name: "read", Arguments: `{"item_id":"` + itemA + `"}`}
+	const text = "Skip that file."
+	held := interrupting(queuedID, text)
+	seen := new(requests)
+	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "Skipped.")), script(
+		[]sqltest.Response{affected(1), subagentStatus(chat.ChildPaused), childPending("c1", "k1", pending), affected(1), queuedRows(held)},
+		[]sqltest.Response{sessionRows(sessionID), turnRows(parentTurn)},
+		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildPaused, held)},
+		committed(),
+		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildPaused, held), affected(1)},
+	)...)
+	ctx := web.WithRequestID(t.Context(), requestID)
+	a, msg, err := s.Begin(ctx, contextID, sessionID, chat.SendMessage{Text: text, Interrupt: true, To: childID})
+	if err != nil || a == nil || msg != nil {
+		t.Fatalf("Begin = %v, %+v, %v, want an answer", a, msg, err)
+	}
+	events, err := answer(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := started(t, events); len(got) != 0 {
+		t.Errorf("messages started = %+v, want none: the message is held for the sub-agent", got)
+	}
+	decided := callsTo(rec, "UPDATE chat_interaction")
+	if len(decided) != 1 || decided[0].Args[0] != "deny" || decided[0].Args[1] != text || decided[0].Args[7] != childID {
+		t.Errorf("decisions = %+v, want the sub-agent's ask denied with the message's text", decided)
+	}
+	if got := callsTo(rec, "UPDATE chat_session\nSET lease_holder"); len(got) != 1 || strings.Contains(got[0].SQL, "NOT EXISTS") {
+		t.Errorf("lease takes = %+v, want only the take to decide", got)
+	}
+	if got := callsTo(rec, "DELETE FROM chat_queued_message"); len(got) != 0 {
+		t.Errorf("dequeues = %+v, want the message kept for the sub-agent", got)
+	}
+	if calls := seen.Messages(); len(calls) != 1 || !reflect.DeepEqual(roles(calls[0]), []string{"system", "user", "assistant", "tool"}) {
+		t.Errorf("model calls = %v, want the main agent's on the denial alone", calls)
+	}
+}
+
+func TestAnswer_AMessageToNoSubAgentOfTheSessionIsNotFound(t *testing.T) {
+	s, rec := serviceWith(t, agentPolicy(t, 1, textReply(t, "never")), affected(1), none())
+	_, _, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: "hi", To: childID})
+	if !errors.Is(err, chat.ErrSubagentNotFound) {
+		t.Errorf("Begin = %v, want ErrSubagentNotFound", err)
+	}
+	sameOps(t, rec, begin, x, q, rollback)
+	if got := rec.Calls()[2]; got.Args[0] != childID || got.Args[1] != sessionID {
+		t.Errorf("read = %+v, want the sub-agent read among the session's children", got)
+	}
+	s, rec = serviceWith(t, agentPolicy(t, 1, textReply(t, "never")))
+	if _, _, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: "hi", To: "x"}); !errors.Is(err, chat.ErrValidation) {
+		t.Errorf("Begin to a malformed id = %v, want ErrValidation", err)
+	}
+	sameOps(t, rec)
 }
