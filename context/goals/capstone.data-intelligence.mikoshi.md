@@ -167,7 +167,7 @@ that detach, `to`, and new events. The origin members enter the root's events no
 
 ## Progress
 
-slices 8/8 committed · standards done (555307f, 2b236c7, f9f4e37) · spec — · editor —
+slices 8/8 committed · standards done (555307f, 2b236c7, f9f4e37) · spec done (2 rounds) · editor —
 - plan: currency current in both repositories; the brief's two upgrade slices had already landed on main (922a3de, 11a658f), so they were dropped and the rest renumbered.
 - slice 1 (302e026), decided: `OnTaskEnd` hook for deterministic batching; a stop at an ask waits for running tasks and returns their items in `Result.Ended` for the caller to deliver after decisions (slice 6 confirms); a wake always makes a model call; `MaxTasks` 0 means no limit.
 - slice 2 (feaeb68): migration 0026 renames the tool in rules, interactions, and turns' function calls; integration passes. Decided: docs/secrets.md's pointer to the renamed live test updated now.
@@ -181,6 +181,7 @@ slices 8/8 committed · standards done (555307f, 2b236c7, f9f4e37) · spec — �
 - escalation, spec gap 3: does a paused sub-agent keep its `max_subagents` slot? no: free it; the limit counts and names only running sub-agents; decisions resume paused ones up to the free slots, the rest stay paused with decisions recorded and resume at a later answer with a free slot.
 - spec gaps 1, 2, 4 closed (0e79bb3): results in `chat_child_result` (amended 0030), one row per result, deleted in the turn that delivers it; a child takes its queue at its first call, at launch.
 - spec gap 3 closed (5f96d67): a paused sub-agent frees its slot; a decided child waiting for a slot stays paused with `decision_id` (amended 0030), listed in `pending` with its decision, resumed oldest first when a slot frees or at the next answer. Decided: the chat no longer sets `Loop.MaxTasks`; `stop_subagent` answers once the child has ended (fixes the flaky stop test).
+- spec round 2: no gaps; check, integration, and the live tier pass. A waiting decided sub-agent also resumes within the same answer once a slot frees.
 
 ## Decisions
 
