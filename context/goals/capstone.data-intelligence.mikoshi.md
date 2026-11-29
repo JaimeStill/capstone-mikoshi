@@ -23,21 +23,20 @@
 15. [x] bound-analyses
 16. [x] subagent-orchestration
 17. [x] context-history
-18. [ ] agent-prompt
-19. [ ] pgvector-types
-20. [ ] ingest
-21. [ ] space-switch
-22. [ ] standing-analyses
-23. [ ] lineage
-24. [ ] sse-event-sequence
-25. [ ] event-relay
-26. [ ] client-design
-27. [ ] items-client
-28. [ ] chat-client
+18. [ ] ingest
+19. [ ] client-design
+20. [ ] items-client
+21. [ ] chat-client
+22. [ ] event-relay
+23. [ ] signal-flow
+24. [ ] agent-prompt
+25. [ ] pgvector-types
+26. [ ] space-switch
+27. [ ] standing-analyses
+28. [ ] lineage
 29. [ ] admin-overlay
-30. [ ] signal-flow
-31. [ ] image
-32. [ ] foundation-notes
+30. [ ] image
+31. [ ] foundation-notes
 
 ## Decisions
 
@@ -78,12 +77,13 @@
 - items: `ingest` writes `source_occurrence` rows keyed by `input_sha256`, which the orphan
   reclaimer deletes by the blob's digest, with their sources and the chunks and embeddings only
   they lead to.
-- client: the web client's feature work holds until the services are mostly complete, so little
-  shifts beneath it. `client-design` (after `event-relay`) builds the layout skeleton, with the
-  context-tree browser as the side pane whose selection every view reads; `items-client`,
-  `chat-client`, `admin-overlay` (an overlay in `sl-settings`' Settings pattern), and
-  `signal-flow` follow. New elements live in `web/src/components`, shaped to graduate.
-  Rejected: `items-client` right after `items`; admin views as a backlog goal.
+- client: the web client's feature work follows `ingest`, so the presentation runs through it.
+  `client-design` builds the layout skeleton, with the context-tree browser as the side pane
+  whose selection every view reads; `items-client` and `chat-client` follow, then `signal-flow`
+  after `event-relay`; `admin-overlay` (an overlay in `sl-settings`' Settings pattern) waits until
+  after the offsite. New elements live in `web/src/components`, shaped to graduate. Rejected:
+  `items-client` right after `items`; admin views as a backlog goal; the client after
+  `event-relay` (it would miss the presentation).
 - event-extensions: go-core names no extension and derives none; `ingest` sets `causationid` from the batch in Mikoshi's own code, as the `correlation` package sets `correlationid`. Rejected: correlation constants and a causing-event helper in go-core.
 - event-extensions: go-core's envelope stays standard-library-only. Rejected: CloudEvents sdk-go v2.16.2 (no correlation helper; would replace the envelope every consumer reads).
 - context-events: `standing-analyses` resolves a deleted item's contexts itself, since `mikoshi.item.deleted` carries only `{"id"}` and the references it withdraws emit none.
@@ -171,9 +171,7 @@
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `sse-codec`: the summary's last sentence reads "Released as go-core v0.14.0." in place of "which carries its unreleased main" (v0.13.0 shipped that main).
 - coordinator · roadmap/capstone.data-intelligence.bunrei.toml, `event-stream`: its wait on `event-extensions` holds only if Bunrei raises through an outbox; it appends via `messaging.Journal`, which sets extensions today.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `context-events`: repos gain `go-messaging`; the summary reads go-messaging v0.6.0 (nats/v0.6.0, postgres/v0.5.0) with `Setup.Recorder` in place of v0.4.0.
-- coordinator · same file, `event-relay`: drop "a database reset" from what recreates the stream; a reset arrives as `mikoshi.database.reset` on a kept stream, and only the root's `stack:reset` recreates it.
 - coordinator · backlog: a Mikoshi reset leaves the bucket's objects with no blob rows, which the orphan reclaimer never finds; a candidate fix is an `OnReset` step that clears the bucket.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: goal `repos` gain `ai-hosting`.
 - coordinator · same file, `hybrid-search`: "metadata" reads "source kind"; the summary adds the
   active marker.
 - coordinator · same file, `space-switch`: drop "the active marker"; it keeps status, re-embed,
@@ -207,11 +205,5 @@
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: give the rules modal a client task (Admin/Settings/Help modal pattern, oriented to the selected context, rules defined from the tree's path over `/api/contexts/{id}/rules` and its `inherited`): in `chat-client`'s summary or its own task after `client-design`.
 - coordinator · same file, `bound-analyses`: the summary reads "origin" in place of "provenance".
 - coordinator · retro topic: the chat's session create, save, unsave, and queue are state-changing public commands that emit no event, despite messaging.md's one-event rule.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: goal `repos` gain `go-messaging`;
-  `context-history` gains `repos` capstone-mikoshi, capstone-data-intelligence, and go-messaging,
-  and proof "Through the agent alias, the history tool returns a reference placed in its subtree, not
-  one outside it"; `event-relay` adds go-messaging's follow across types, and a recreated stream
-  stales history cursors; `ingest`'s batch event needs a subject the history scope resolves;
-  `standing-analyses` needs history's covered-item rule for item events.
 - coordinator · backlog: a cap on one history call's scan, measured once `ingest` lands.
 - coordinator · retro topic: `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
