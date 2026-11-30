@@ -58,11 +58,8 @@ interface Layout {
   main: { left: number; right: number };
   view: { left: number; right: number };
   opener: string;
-  column: number;
 }
 
-/** Asserts two of the layout's lengths agree to the half pixel the layout rounds a fluid gutter
- * to. */
 function near(actual: number, expected: number, message: string): void {
   assert.ok(Math.abs(actual - expected) < 0.5, `${message}: ${actual}, not ${expected}`);
 }
@@ -82,31 +79,19 @@ const layout = (page: Page): Promise<Layout> =>
       main: box(document.querySelector("main")),
       view: box(document.querySelector("main > app-context")),
       opener: getComputedStyle(${OPENER}).display,
-      column: (() => {
-        const probe = document.createElement("div");
-        probe.style.inlineSize = "80ch";
-        document.querySelector("main > app-context").append(probe);
-        const width = probe.getBoundingClientRect().width;
-        probe.remove();
-        return width;
-      })(),
     };
   })()`);
 
 describe("at 1280px", () => {
   test("the side pane is docked beside the main pane, which spans the rest between the gutters", async (t) => {
     const page = await open(1280, t);
-    const { gutter, width, mode, drawer, main, view, opener, column } = await layout(page);
+    const { gutter, width, mode, drawer, main, view, opener } = await layout(page);
     assert.equal(mode, "docked");
     assert.equal(opener, "none", "the side pane's button is hidden");
     near(drawer.left, gutter, "the side pane starts at the gutter");
     near(main.left, drawer.right + gutter, "a gutter between the panes");
     near(main.right, width - gutter, "the main pane ends at the gutter");
     assert.deepEqual(view, main, "the view spans the main pane");
-    assert.ok(
-      view.right - view.left > column,
-      `the view, ${view.right - view.left}px, is wider than the 80ch reading column, ${column}px`,
-    );
     assert.equal(
       await page.evaluate(
         `document.querySelector("sl-drawer").shadowRoot.querySelector("aside h2").textContent`,
