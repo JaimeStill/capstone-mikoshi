@@ -3,9 +3,9 @@
 The client is the browser app in [`web/`](../web/README.md), which the service embeds and serves
 at `/`. This page is its design: the layout every view shares, the routes, how the selected
 context reaches each view, which client task fills each view, and how the presentation walks the
-demo dataset through them. `client-design` built the frame with a placeholder in every view and
-pane; each later client task replaces placeholders and keeps the [table of views](#the-views)
-current. How the client is built, served, and checked is in its [README](../web/README.md).
+demo dataset through them. Every view and pane holds a placeholder until its client task replaces
+it, and each client task keeps the [table of views](#the-views) current. The client's
+[README](../web/README.md) says how it is built, served, and checked.
 
 ## The layout
 
@@ -29,8 +29,8 @@ id for any other until `items-client` reads the context.
 
 ## Routes
 
-The router is web-app-sdk's, over `<main>`, its base the document's `<base href>`, so every link
-is relative to the base. Each view loads on its first visit.
+web-app-sdk's router mounts each view in `<main>`. Its base is the document's `<base href>`, and
+every link is relative to that base. Each view's module loads on its first visit.
 
 | Path | View | Attributes |
 |------|------|------------|
@@ -48,11 +48,14 @@ answers a last segment with an extension as an asset, never the shell.
 
 ## The selection
 
-The selected context flows one way, from the URL to the views:
+The URL sets the selected context, and the views read it:
 
-1. A route's params are the mounted view's attributes of the same name: `context`, `session`,
-   and `item`. The root context is the nil UUID, `00000000-0000-0000-0000-000000000000`, and its
-   view, at the base, takes it as its `context` attribute when it mounts.
+1. The router sets a route's params as the mounted view's attributes of the same name: `context`,
+   `session`, and `item`. The root context is the nil UUID,
+   `00000000-0000-0000-0000-000000000000`. The base route has no params, so the entry sets the
+   root's id as the root view's `context` attribute on the router's `change` event, after the
+   view mounts. A view that reads `context` when it connects finds none at the base: it falls
+   back to the root, as the context view does, or observes the attribute.
 2. On the router's `change` event, the entry selects the mounted view's context, the root at the
    base, in the selection store, [`web/src/selection.ts`](../web/src/selection.ts). The store
    lives outside the outlet, so it survives each navigation, and it dispatches `change` when the
@@ -71,9 +74,10 @@ Each placeholder ([`web/src/placeholder.ts`](../web/src/placeholder.ts)) names i
 client task that fills it, the tasks that add to it, and the elements each uses. The table maps
 every view the design page (standards-lab's `docs/data-intelligence.md`, "Data contexts",
 "Events", and "The presentation") and the roadmap promise to its task. A new element lives in
-`web/src/components`, shaped to graduate into web-components (`mikoshi-web-graduation`); a
-stateful client service lives in `web/src/sdk`, shaped to graduate into web-app-sdk. The
-client's lint holds the layers' imports to one direction ([README](../web/README.md#how-its-built)).
+`web/src/components`, shaped to graduate into web-components (the backlog goal
+`mikoshi-web-graduation`); a stateful client service lives in `web/src/sdk`, shaped to graduate
+into web-app-sdk. The client's lint holds the layers' imports to one direction
+([README](../web/README.md#how-its-built)).
 
 | View | Task | What the task builds | Elements | Gaps |
 |------|------|----------------------|----------|------|
@@ -81,9 +85,9 @@ client's lint holds the layers' imports to one direction ([README](../web/README
 | A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | An item reads `media_type` and `ingest` where `DocumentItem` names `content_type` and `status` ([Items](items.md#reads-references-and-covered-items)) |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its provenance. `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, the lineage walk | |
 | Search, `/contexts/{context}/search` | `chat-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
-| Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions | `sl-chat-thread`, `sl-composer`. New: the citations | No task names a home for a context's sessions activity, its saved and unsaved sessions ([Open](#open)) |
-| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The answer streamed through web-app-sdk's `Client.stream`, its tool calls and each sub-agent's tagged events; a message sent with `interrupt` or `to` a sub-agent; Escape cancelling it; `interaction_required` and the session's `pending` decided, "always allow" among them; saving an answer as an analysis; citations linked to items. `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, the lineage walk | The session read's `pending` lists the decided calls of sub-agents waiting for a slot, each with a `decision` field, which the client filters out before asking ([Chat](chat.md#the-stop)); no task names a home for the history tool's output ([Open](#open)) |
-| The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool, effect, and, where the tool declares one, an argument and its values, `start_subagent`'s target picked from the context tree. An "always allow" decided in `chat-client` shows as a rule | The context-tree browser, opened as `sl-settings` opens Settings | `rules-client` is added to the roadmap at `client-design`'s closeout, after `chat-client` |
+| Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions | `sl-chat-thread`, `sl-composer`. New: the citations | No task names a home for a context's sessions activity, its saved and unsaved sessions ([Open questions](#open-questions)) |
+| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The answer streamed through web-app-sdk's `Client.stream`, its tool calls and each sub-agent's tagged events; a message sent with `interrupt` or `to` a sub-agent; Escape cancelling it; `interaction_required` and the session's `pending` decided, "always allow" among them; saving an answer as an analysis; citations linked to items. `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, the lineage walk | The session read's `pending` lists the decided calls of sub-agents waiting for a slot, each with a `decision` field, which the client filters out before asking ([Chat](chat.md#the-stop)); no task names a home for the history tool's output ([Open questions](#open-questions)) |
+| The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool, effect, and, where the tool declares one, an argument and its values, `start_subagent`'s target picked from the context tree. An "always allow" decided in `chat-client` shows as a rule | The context-tree browser, opened as `sl-settings` opens Settings | |
 | The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | Each event crossing its layer live, the per-layer latency waterfall, and queue and retry pressure | `sl-event-log`, `sl-stage-timeline`. New: the latency waterfall | Its captures need live data ([The screenshot review](#the-screenshot-review)) |
 | The admin overlay, opened from the header | `admin-overlay` | Bunrei's prompt overrides per profile and stage; Mikoshi's agent prompt override (`agent-prompt`), each with its default and active override; the embedding spaces' status, activation, and rollback (`space-switch`) | Opened as `sl-settings` is, in the Settings and Help pattern | |
 | Not found | `client-design` | Says nothing lives at the path and links the root context | | |
@@ -91,7 +95,7 @@ client's lint holds the layers' imports to one direction ([README](../web/README
 `event-relay`, `agent-prompt`, and `space-switch` have no view of their own: `event-relay` is the
 stream the live views read, and the other two are edited in the admin overlay.
 
-### Open
+### Open questions
 
 Two homes are open, and this page decides neither:
 
@@ -106,8 +110,8 @@ Two homes are open, and this page decides neither:
 The presentation runs through the client over the demo dataset
 ([dataset](https://github.com/JaimeStill/capstone-data-intelligence/blob/main/context/dataset.md)):
 three top-level explicit contexts, `tour`, `share` with its five branches, and `views`, whose
-query contexts filter on `route` and `duration`. Its live steps and live files are made in the
-client, so each lands on a view above:
+query contexts filter on `route` and `duration`. The presenter performs its live steps and uploads
+its live files in the client, so each step lands on a view above:
 
 1. **The tree.** At `/`, the side pane shows `tour`, `share`, and `views`. Choosing a context
    navigates to its view, which selects it.
@@ -134,11 +138,10 @@ and mono type (the default), github, catppuccin, everforest, compact, and sans. 
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The browser tier's
 shell server serves them, so a run needs no service or stack.
 
-A review runs one setting or page at a time through the flags after `--`: `--palette`,
-`--space`, or `--type` for one profile, `--scheme` for one scheme, and `--page`, repeatable, for
-the pages named. The client's README lists them ([Screenshots](../web/README.md#screenshots)).
-The captures go to `web/screenshots/`, which git ignores; they are never committed, and the check
-never runs the review.
+A review runs one profile, scheme, or page at a time through the flags after `--`, which the
+client's README lists ([Screenshots](../web/README.md#screenshots)). The captures go to
+`web/screenshots/`, which git ignores, so they are never committed. The check never runs the
+review.
 
 Each later client task adds its pages to the description. A page that needs live data, as the
 signal-flow view or an item's stage timeline does, needs a screenshot server that starts the
