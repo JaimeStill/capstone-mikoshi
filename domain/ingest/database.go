@@ -13,6 +13,7 @@ import (
 
 	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
 
@@ -149,7 +150,7 @@ func (s *store) chunker(ctx context.Context, tx *sqlate.Tx, splitter string) (in
 		Model string `json:"model"`
 	}
 	if err := json.Unmarshal([]byte(splitter), &identity); err != nil || identity.Model == "" {
-		return 0, fmt.Errorf("ingest: chunker settings %q name no model", splitter)
+		return 0, event.Permanent(fmt.Errorf("ingest: chunker settings %q name no model", splitter))
 	}
 	args := query.Args{"model": identity.Model, "settings": splitter}
 	if _, err := s.register.Exec(ctx, tx, args); err != nil {

@@ -214,7 +214,7 @@ func (s *Service) started(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f 
 	}
 	chunker, err := s.store.chunker(ctx, tx, st.Profile.Chunker)
 	if err != nil {
-		return false, event.Permanent(err)
+		return false, err
 	}
 	return false, s.store.started(ctx, tx, f, space, chunker, entry.Sequence)
 }
