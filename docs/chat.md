@@ -130,16 +130,16 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `DELETE` | `/api/contexts/{id}/rules/{rule}` | Remove the rule; 204 |
 
 A session reads as `{"id", "context_id", "saved", "created_at", "active_at"}`; the read of one
-session adds `turns`, each `{"seq", "items", "created_at", "citations"}`, its citations those
-its `turn_committed` carried, resolved again from the session's turns through it, `[]` for a
-turn that cites nothing ([Citations](#citations)); `queued`, each queued message
+session adds `turns`, each `{"seq", "items", "created_at", "citations"}`, whose citations are
+those its `turn_committed` carried, resolved again from the session's turns up to and including
+it, and `[]` for a turn that cites nothing ([Citations](#citations)); `queued`, each queued message
 `{"id", "text", "interrupt", "queued_at"}`; and `pending`, the calls the session waits on a
 decision for, each `{"id", "call_id", "name", "arguments"}` ([The stop](#the-stop)); and
 `children`, its sub-agents ([Sub-agents](#statuses-and-the-session-read)). The page of
 sessions takes a cursor and a size as the other collection reads do, and no `sort` or `filter`.
-A child session is in no page, and every session route answers 404 for it; its transcript is
-read under its parent, at `/api/contexts/{id}/sessions/{session}/children/{child}`, `{id}` the
-parent's context.
+A child session is in no page, and every session route answers 404 for it. Its transcript is
+read under its parent, at `/api/contexts/{id}/sessions/{session}/children/{child}`, where `{id}`
+is the parent's context.
 
 The routes refuse with:
 
@@ -151,8 +151,8 @@ The routes refuse with:
   call exactly once, a decision other than `approve` or `deny`, `always` on a denial, or `always`
   on a call that names no value of its tool's permission key.
 - 404: an unknown context; an unknown session, or a session of another context; a message's
-  `to`, or a transcript read's `{child}`, that names no sub-agent of the session; a turn the session does not hold; an unknown rule,
-  or a rule of another context.
+  `to`, or a transcript read's `{child}`, that names no sub-agent of the session; a turn the
+  session does not hold; an unknown rule, or a rule of another context.
 - 409: decisions for a session with nothing pending, or whose lease another answer holds.
 - 503: no agent is configured (`agent.base_url` is empty), on the message and decisions routes
   only; the database is unreachable.
@@ -528,8 +528,9 @@ when its latest run started and ended, `ended_at` null while it runs or waits.
 The read of a sub-agent's transcript, a `GET` of
 `/api/contexts/{id}/sessions/{session}/children/{child}`, answers with the child in that same
 shape, adding its `turns`, each `{"seq", "items", "created_at", "citations"}` as the session
-read's are, its citations resolved from the child's own turns through it. It answers 404 for a
-`{child}` that is no child of the session, and for a session of another context than `{id}`.
+read's are, with each turn's citations resolved from the child's own turns up to and including
+it. It answers 404 for a `{child}` that is no child of the session, and for a session of another
+context than `{id}`.
 
 ### Results
 
