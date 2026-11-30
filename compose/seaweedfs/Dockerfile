@@ -1,7 +1,7 @@
 # SeaweedFS's S3 gateway, Mikoshi's object store, with the published development credentials
 # admin/secret and bucket auto-creation off.
 # See architecture/principles/development-secrets.md
-FROM chrislusf/seaweedfs:4.55
+FROM chrislusf/seaweedfs:4.56
 
 ENV AWS_ACCESS_KEY_ID=admin \
     AWS_SECRET_ACCESS_KEY=secret
