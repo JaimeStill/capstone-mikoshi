@@ -4,7 +4,8 @@
 // handles their answer text cites, which collect, each handle once, into the session's citations.
 // Each `[hN]` an answer's text writes, or `[hN, hM]` for several, becomes a link to the item of the
 // handle's first occurrence before the thread renders it; a handle the citations don't hold stays
-// plain text.
+// plain text. A session waits on a person's decision for its pending calls, those with no
+// `decision` yet: a sub-agent's call decided already waits for a slot, not for a person.
 // See ../../../docs/chat.md
 
 import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
@@ -12,7 +13,9 @@ import type { Service } from "@standards-lab/web-app-sdk/service.js";
 import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 
 import type { Citation } from "../components/origin-fields.ts";
+import type { Decision, PendingCall } from "../components/pending-calls.ts";
 import { mergeCitations } from "../sdk/answer.ts";
+import type { SubAgent } from "../sdk/answer.ts";
 
 /** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, and `saved`
  * whether expiry passes it over. */
@@ -42,11 +45,29 @@ export interface Queued {
   queued_at: string;
 }
 
-/** A session as its own read gives it, with its turns, oldest first, and its queued messages, in
- * the order they arrived. */
+/** A call the session waits on: a decision's call, and, on a sub-agent's call decided already and
+ * waiting for a slot, its decision. */
+export interface Pending extends PendingCall {
+  decision?: "approve" | "deny";
+}
+
+/** A sub-agent of the session as the read lists it: its child session's id, the id of the main
+ * agent's call that started it, its target, its name, and its status. */
+export interface Child {
+  id: string;
+  call_id: string;
+  target: string;
+  name: string;
+  status: string;
+}
+
+/** A session as its own read gives it, with its turns, oldest first, its queued messages, in the
+ * order they arrived, the calls it waits on, and its sub-agents. */
 export interface Transcript extends Session {
   turns: Turn[];
   queued: Queued[];
+  pending: Pending[];
+  children: Child[];
 }
 
 /** A message to send: its text, and whether it interrupts the answer in progress. */
@@ -69,9 +90,11 @@ const sessionPath = (id: string, session: string) =>
 
 /** The chat service over `client`: `sessions`, one page of the sessions of the context with id
  * `id`, newest first; `create`, a new session under it; `find`, session `session` with its turns
- * and queued messages; and `send`, a message to the session, resolving, once the response's
+ * and queued messages; `send`, a message to the session, resolving, once the response's
  * headers arrive, to the answer's event stream, or to the decode problem of status 202 when the
- * service queued the message, its body unread. */
+ * service queued the message, its body unread; and `decide`, the decisions on the session's
+ * pending calls, resolving, once the response's headers arrive, to the resumed answer's event
+ * stream or to the problem that refused them. */
 export const chat = (client: Client) =>
   ({
     sessions: (id: string, { cursor, size }: SessionsQuery = {}, signal?: AbortSignal) =>
@@ -82,7 +105,26 @@ export const chat = (client: Client) =>
       client.get<Transcript>(sessionPath(id, session), { signal }),
     send: (id: string, session: string, { text, interrupt }: Message, signal?: AbortSignal) =>
       client.stream(`${sessionPath(id, session)}/messages`, { text, interrupt }, { signal }),
+    decide: (id: string, session: string, decisions: readonly Decision[], signal?: AbortSignal) =>
+      client.stream(`${sessionPath(id, session)}/decisions`, { decisions }, { signal }),
   }) satisfies Service;
+
+/** The calls of `pending` a person decides: those with no decision yet, in order. */
+export function undecided(pending: readonly Pending[]): PendingCall[] {
+  return pending.flatMap(({ decision, id, call_id, name, arguments: args }) =>
+    decision === undefined ? [{ id, call_id, name, arguments: args }] : [],
+  );
+}
+
+/** The sub-agents the session read's `children` lists, each by its child session's id. */
+export function subagentsOf(children: readonly Child[]): SubAgent[] {
+  return children.map(({ id, call_id, target, name }) => ({ agent: id, call_id, target, name }));
+}
+
+/** Each sub-agent of `subagents`'s name, by the id of the main agent's call that started it. */
+export function agentNames(subagents: readonly SubAgent[]): Record<string, string> {
+  return Object.fromEntries(subagents.map(({ call_id, name }) => [call_id, name]));
+}
 
 /** The items a session's thread shows: each turn's, in order. */
 export function threadItems(turns: readonly Turn[]): ThreadItem[] {

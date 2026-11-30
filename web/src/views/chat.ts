@@ -19,8 +19,14 @@
 // the answer as it stands, and follows it, in place of reading the session. While the answer
 // streams, the status line says so and the composer is busy; its stop control, and Escape while no
 // modal dialog or drawer is open, cancel the answer, the thread keeping what was committed and the
-// messages the answer took back in the Queued list. An answer that fails shows its message in an
-// alert, as does a message the service refuses, its text given back to the composer. The
+// messages the answer took back in the Queued list. When the answer stops for a person's decisions
+// (`interaction_required`), or the session's read lists calls with no decision yet, sl-call-decisions
+// asks for a decision on each: its tool, its arguments, and whose call it is, the main agent's or a
+// sub-agent's, named from the sub-agents the answer started or the read lists. The decisions are
+// sent together, and their resumed answer streams through the page's answers as a message's does; a
+// refusal shows its problem in the alert, the calls left undecided as they were chosen. An answer
+// that fails shows its message in an alert, as does a message the service refuses, its text given
+// back to the composer. The
 // placeholder after the thread stands for what lineage adds. Their routes set the context's id as
 // the `context` attribute, and a session's route its id as `session`. They render into light DOM,
 // as the context view does. Loaded on the first visit to either.
@@ -33,15 +39,23 @@ import type { SendDetail } from "@standards-lab/web-components/composer.js";
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 import { register } from "@standards-lab/web-foundation/keys.js";
 
-import { answers, sendMessage } from "../answers.ts";
+import { answers, sendDecisions, sendMessage } from "../answers.ts";
 import { api, problemText } from "../api.ts";
+import "../components/call-decisions.ts";
 import "../components/citations.ts";
-import type { Citation } from "../components/citations.ts";
-import { chat, linkedItems, threadItems, turnCitations } from "../domains/chat.ts";
+import {
+  agentNames,
+  chat,
+  linkedItems,
+  subagentsOf,
+  threadItems,
+  turnCitations,
+  undecided,
+} from "../domains/chat.ts";
 import type { Message, Session } from "../domains/chat.ts";
 import { items } from "../domains/items.ts";
 import { placeholder } from "../placeholder.ts";
-import type { QueuedMessage } from "../sdk/answer.ts";
+import type { QueuedMessage, Thread } from "../sdk/answer.ts";
 import type { AnswerChangeDetail } from "../sdk/session-streams.ts";
 import { ROOT } from "../selection.ts";
 import { contextHref, contextTabs, itemHref } from "./context-tabs.ts";
@@ -60,6 +74,9 @@ export const ANSWERING = "Answering…";
 
 /** What a session's status line says once its answer has stopped before it ended. */
 export const STOPPED = "The answer stopped before it ended.";
+
+/** What a session's status line says while it waits on a person's decisions. */
+export const ASKING = "The answer waits for your decisions.";
 
 /** What the key binding that cancels a streaming answer is labelled. */
 export const STOP_LABEL = "Stop the answer";
@@ -203,19 +220,17 @@ function queuedEntry({ id, text, interrupt }: QueuedMessage): HTMLLIElement {
   return entry;
 }
 
-type Display = (
-  shown: readonly ThreadItem[],
-  cites: readonly Citation[],
-  queued: readonly QueuedMessage[],
-) => void;
+type Shown = Required<Thread<ThreadItem>>;
+
+type Display = (shown: Shown, streaming?: boolean) => void;
+
+const EMPTY: Shown = { items: [], citations: [], queued: [], pending: [], subagents: [] };
 
 class AppSession extends HTMLElement {
   #read?: AbortController;
   #listening?: AbortController;
   #unbind?: () => void;
-  #items: readonly ThreadItem[] = [];
-  #cited: readonly Citation[] = [];
-  #queued: readonly QueuedMessage[] = [];
+  #thread: Shown = EMPTY;
   #named = new Set<string>();
 
   connectedCallback() {
@@ -234,6 +249,13 @@ class AppSession extends HTMLElement {
     const queuedList = document.createElement("ol");
     queuedList.className = "queued-list";
     waiting.append(waitingHeading, queuedList);
+    const asking = document.createElement("section");
+    asking.className = "session-decisions";
+    asking.hidden = true;
+    const askingHeading = document.createElement("h2");
+    askingHeading.textContent = "Decisions";
+    const decisions = document.createElement("sl-call-decisions");
+    asking.append(askingHeading, decisions);
     const status = document.createElement("p");
     status.className = "session-status status-line";
     status.setAttribute("role", "status");
@@ -269,6 +291,7 @@ class AppSession extends HTMLElement {
       contextTabs(context, "chat"),
       heading,
       thread,
+      asking,
       waiting,
       status,
       alert,
@@ -284,9 +307,7 @@ class AppSession extends HTMLElement {
     );
     const listening = new AbortController();
     this.#listening = listening;
-    this.#items = [];
-    this.#cited = [];
-    this.#queued = [];
+    this.#thread = EMPTY;
     this.#named = new Set();
     const sendable = () => {
       const empty = composer.disabled || composer.value.trim() === "";
@@ -294,13 +315,15 @@ class AppSession extends HTMLElement {
       interrupt.disabled = empty;
     };
     sendable();
-    const display: Display = (shown, cites, queued) => {
-      this.#items = shown;
-      this.#cited = cites;
-      this.#queued = queued;
-      thread.items = linkedItems(shown, cites, (item) => itemHref(context, item));
+    const display: Display = (shown, streaming = false) => {
+      this.#thread = shown;
+      const { items, citations: cites, queued, pending, subagents } = shown;
+      thread.items = linkedItems(items, cites, (item) => itemHref(context, item));
       queuedList.replaceChildren(...queued.map(queuedEntry));
       waiting.hidden = queued.length === 0;
+      decisions.calls = pending;
+      decisions.agents = agentNames(subagents);
+      asking.hidden = streaming || pending.length === 0;
       citations.citations = cites;
       cited.hidden = cites.length === 0;
       this.#name(citations, listening.signal);
@@ -315,13 +338,19 @@ class AppSession extends HTMLElement {
       if (!following) return;
       this.#read?.abort();
       thread.removeAttribute("aria-busy");
-      display(answer.items, answer.citations, answer.queued);
       const streaming = answer.status === "streaming";
+      display(answer, streaming);
       composer.disabled = false;
       composer.busy = streaming;
       queue.hidden = !streaming;
       sendable();
-      status.textContent = streaming ? ANSWERING : answer.status === "stopped" ? STOPPED : "";
+      status.textContent = streaming
+        ? ANSWERING
+        : answer.status === "stopped"
+          ? STOPPED
+          : answer.pending.length > 0
+            ? ASKING
+            : "";
       alert.textContent = answer.error?.message ?? "";
       if (streaming) this.#unbind ??= register("Escape", STOP_LABEL, stop);
       else this.#release();
@@ -335,11 +364,7 @@ class AppSession extends HTMLElement {
     );
     const send = async (message: Message) => {
       alert.textContent = "";
-      const refused = await sendMessage(context, session, message, {
-        items: this.#items,
-        citations: this.#cited,
-        queued: this.#queued,
-      });
+      const refused = await sendMessage(context, session, message, this.#thread);
       if (refused === undefined || listening.signal.aborted) return;
       alert.textContent = refused;
       if (composer.value === "") composer.value = message.text;
@@ -368,6 +393,18 @@ class AppSession extends HTMLElement {
         if (event.key !== "Escape" || !shared.streaming(session)) return;
         event.preventDefault();
         stop();
+      },
+      { signal: listening.signal },
+    );
+    decisions.addEventListener(
+      "decide",
+      async (event) => {
+        alert.textContent = "";
+        decisions.busy = true;
+        const refused = await sendDecisions(context, session, event.detail.decisions, this.#thread);
+        if (listening.signal.aborted) return;
+        decisions.busy = false;
+        if (refused !== undefined) alert.textContent = refused;
       },
       { signal: listening.signal },
     );
@@ -410,18 +447,29 @@ class AppSession extends HTMLElement {
       alert.textContent = problemText(result.problem);
       return;
     }
+    const { turns, pending, children } = result.data;
     const queued = result.data.queued.map(({ id, text, interrupt }) => ({
       id,
       text,
       interrupt,
     }));
-    display(threadItems(result.data.turns), turnCitations(result.data.turns), queued);
+    const asked = undecided(pending);
+    display({
+      items: threadItems(turns),
+      citations: turnCitations(turns),
+      queued,
+      pending: asked,
+      subagents: subagentsOf(children),
+    });
+    if (asked.length > 0) status.textContent = ASKING;
     composer.disabled = false;
     sendable();
   }
 
   #name(citations: HTMLElementTagNameMap["sl-citations"], signal: AbortSignal): void {
-    const ids = this.#cited.flatMap(({ occurrences }) => occurrences.map(({ item_id }) => item_id));
+    const ids = this.#thread.citations.flatMap(({ occurrences }) =>
+      occurrences.map(({ item_id }) => item_id),
+    );
     for (const id of new Set(ids)) {
       if (this.#named.has(id)) continue;
       this.#named.add(id);

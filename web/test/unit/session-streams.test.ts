@@ -4,7 +4,9 @@
 // it with what the problem says, but a 202 queues the message. A message sent while the answer
 // streams joins its queue on a 202 until the stream announces it, resolves to the problem that
 // refused it otherwise, and starts the next answer from a stream the service opens for it once the
-// last answer ends. Each stream is the test's own, its events given one at a time.
+// last answer ends. Decisions' resumed answer starts only once its stream opens: a refusal resolves
+// to its problem and leaves the session's answer, and the calls it waits on, as they were. Each
+// stream is the test's own, its events given one at a time.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -148,7 +150,7 @@ test("a stream that ends with no event that ends it stops the answer", async () 
   const streams = new SessionStreams();
   const stream = scripted();
   streams.start(SESSION, { items: [] }, (signal) => stream.open(signal));
-  stream.push(event("interaction_required", { interactions: [] }));
+  stream.push(event("text_delta", { delta: "Part" }));
   stream.end();
   await settled();
   assert.equal(streams.answer(SESSION)?.status, "stopped");
@@ -166,6 +168,8 @@ test("a refused stream fails the answer with its problem", async () => {
     committed: 0,
     citations: [],
     queued: [],
+    pending: [],
+    subagents: [],
     taken: [],
     status: "failed",
     error: { reason: CLIENT_FAILURE, message: "Service Unavailable: no agent is configured" },
@@ -254,4 +258,35 @@ test("a stream opened for a message sent while the answer streams starts the nex
   assert.equal(answer?.sent, undefined);
   streams.abort(SESSION);
   assert.equal(second.signal?.aborted, true);
+});
+
+test("a resumed answer starts once its stream opens, and a refusal leaves the answer asking", async () => {
+  const streams = new SessionStreams();
+  const call = { id: "p1", call_id: "call-1", name: "history", arguments: "{}" };
+  const asking = scripted();
+  streams.start(SESSION, { items: [] }, (signal) => asking.open(signal));
+  asking.push(event("interaction_required", { interactions: [call] }));
+  await settled();
+  const before = streams.answer(SESSION);
+  assert.equal(before?.status, "asking");
+
+  const problem = { title: "Conflict", detail: "nothing pending", status: 409 };
+  assert.deepEqual(
+    await streams.resume(SESSION, { items: [] }, async () => ({ ok: false, problem })),
+    problem,
+  );
+  assert.equal(streams.answer(SESSION), before);
+
+  const resumed = scripted();
+  assert.equal(
+    await streams.resume(SESSION, { items: [] }, (signal) => resumed.open(signal)),
+    undefined,
+  );
+  assert.equal(streams.streaming(SESSION), true);
+  assert.deepEqual(streams.answer(SESSION)?.pending, []);
+  resumed.push(event("tool_result", { call_id: "call-1", name: "history", output: "{}" }));
+  resumed.push(event("done", {}));
+  await settled();
+  assert.equal(streams.answer(SESSION)?.status, "done");
+  assert.equal(streams.answer(SESSION)?.items.length, 1);
 });

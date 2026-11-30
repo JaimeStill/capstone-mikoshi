@@ -17,6 +17,10 @@
 // after it settles. The composer's stop control, and Escape while no modal dialog is open, cancel
 // the answer: the thread keeps what was committed, the messages it took show as queued, after a
 // reload too, and the next message's answer takes them ahead of its own.
+// An answer that stops for decisions asks for each call it lists, the main agent's and a named
+// sub-agent's, live and after a reload; the decisions, a denial with its note and an "always
+// allow" approval, go together and resume the answer, which writes the rule. A stored session asks
+// only its undecided calls, and a refusal shows its problem, the calls left as chosen.
 // Each case serves the build with fixtures of its own, the scripted answer held after its opening
 // text until the case releases it.
 
@@ -29,6 +33,9 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 import {
   API,
   ANSWER,
+  ASKING,
+  ASKING_AGENTS,
+  ASKING_MESSAGE,
   ANSWER_CITATIONS,
   ANSWER_ERROR,
   CHATS,
@@ -38,6 +45,7 @@ import {
   ITEMS,
   QUEUED_ANSWER,
   TAPE_CITATIONS,
+  deniedOutput,
 } from "./support/api.ts";
 import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
@@ -679,5 +687,194 @@ test("Escape cancels a streaming answer, but not while a modal dialog is open", 
     (await waiting(page)).map(({ text }) => text),
     [message, "Once more."],
     "Escape in the composer cancels too",
+  );
+});
+
+const DECISIONS = `${SESSION_VIEW}?.querySelector("sl-call-decisions")`;
+
+const callEntry = (call: string) =>
+  `${DECISIONS}.shadowRoot.querySelector(${JSON.stringify(`li[data-call="${call}"]`)})`;
+
+interface Asked {
+  call: string;
+  tool: string;
+  whose: string;
+  args: string;
+}
+
+const asked = (page: Page): Promise<Asked[]> =>
+  page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+    [...${DECISIONS}.shadowRoot.querySelectorAll("li[data-call]")].map((entry) => ({
+      call: entry.dataset.call,
+      tool: entry.querySelector(".tool").textContent,
+      whose: entry.querySelector(".whose").textContent,
+      args: entry.querySelector(".arguments").textContent,
+    })))`);
+
+const asking = (page: Page, count: number): Promise<unknown> =>
+  until(
+    page,
+    `${DECISIONS}?.shadowRoot && ${DECISIONS}.closest("section").hidden === false &&
+      ${DECISIONS}.shadowRoot.querySelectorAll("li[data-call]").length === ${count}`,
+  );
+
+async function choose(page: Page, element: string): Promise<void> {
+  await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+    (${element}).scrollIntoView({ block: "center" }))`);
+  await clickAt(page, element);
+}
+
+const sendButton = `${DECISIONS}.shadowRoot.querySelector("button.send")`;
+
+const pretty = (text: string) => JSON.stringify(JSON.parse(text), null, 2);
+
+test("an answer that stops for decisions asks for each call, and the decisions sent together resume it", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+  );
+  await send(page, SESSION_VIEW, ASKING_MESSAGE);
+  await asking(page, 2);
+  const [main, sub] = ASKING.asked;
+  const { survey } = ASKING_AGENTS;
+  const calls: Asked[] = [
+    {
+      call: main.call_id,
+      tool: "start_subagent",
+      whose: "The main agent",
+      args: pretty(main.arguments),
+    },
+    {
+      call: sub.call_id,
+      tool: "extract",
+      whose: `Sub-agent ${survey.name}, started by ${survey.call_id}`,
+      args: pretty(sub.arguments),
+    },
+  ];
+  assert.deepEqual(await asked(page), calls);
+  assert.equal(
+    await text(page, "main > app-session .session-status"),
+    "The answer waits for your decisions.",
+  );
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), false);
+
+  await reload(page);
+  await mounted(page, "app-session");
+  await asking(page, 2);
+  assert.deepEqual(await asked(page), calls, "read back, the sub-agent named from children");
+  assert.equal(await page.evaluate(`${sendButton}.disabled`), true, "nothing decided yet");
+
+  await choose(page, `${callEntry(main.call_id)}.querySelector("input.approve")`);
+  assert.equal(
+    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+      ${callEntry(main.call_id)}.querySelector("input.always").parentElement.textContent.trim())`),
+    `Always allow sub-agents on ${CONTEXTS.intelligence.id}`,
+  );
+  await choose(page, `${callEntry(main.call_id)}.querySelector("input.deny")`);
+  const note = "Not the signals yet.";
+  await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+    ${callEntry(main.call_id)}.querySelector("textarea").focus())`);
+  await page.cdp("Input.insertText", { text: note });
+  assert.equal(await page.evaluate(`${sendButton}.disabled`), true, "one call still undecided");
+
+  await choose(page, `${callEntry(sub.call_id)}.querySelector("input.approve")`);
+  assert.equal(
+    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+      ${callEntry(sub.call_id)}.querySelector("input.always").parentElement.textContent.trim())`),
+    "Always allow extract",
+  );
+  await choose(page, `${callEntry(sub.call_id)}.querySelector("input.always")`);
+  await until(page, `!${sendButton}.disabled`);
+  await choose(page, sendButton);
+
+  await until(
+    page,
+    `${composer(SESSION_VIEW)}.busy === false && ${THREAD}.items.length === 7 &&
+      ${SESSION_VIEW}.querySelector(".session-decisions").hidden`,
+  );
+  const items = await shown(page);
+  assert.deepEqual(
+    items.map(({ kind, type, name }) => [kind, type, name]),
+    [
+      ["user", "message", null],
+      ["assistant", "message", null],
+      ["verbose", "function_call", "start_subagent"],
+      ["verbose", "function_call", "start_subagent"],
+      ["verbose", "function_call_output", "start_subagent"],
+      ["verbose", "function_call_output", "start_subagent"],
+      ["assistant", "message", null],
+    ],
+  );
+  assert.equal(items.at(-1)?.text, ASKING.closing);
+  assert.equal(await text(page, "main > app-session .session-problem"), "");
+  assert.equal(await text(page, "main > app-session .session-status"), "");
+  const outputs: string[] = await page.evaluate(
+    `${THREAD}.items.filter((item) => item.type === "function_call_output").map((item) => item.output)`,
+  );
+  assert.deepEqual(outputs, [
+    deniedOutput(note),
+    JSON.stringify({ subagent_id: survey.id, status: "finished" }),
+  ]);
+
+  const rules = await page.evaluate(`fetch("${API}contexts/${survey.target}/rules")
+    .then((response) => response.json())
+    .then((body) => body.rules.map(({ tool, argument, values, effect }) => ({ tool, argument, values, effect })))`);
+  assert.deepEqual(
+    rules,
+    [{ tool: "extract", effect: "allow" }],
+    "the always rule, at the sub-agent's target",
+  );
+
+  await reload(page);
+  await mounted(page, "app-session");
+  await threadShows(page, `items.length === 7`);
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-decisions").hidden`),
+    true,
+    "nothing pending after a reload",
+  );
+});
+
+test("a stored session asks only its undecided calls, and a refused decision shows its problem", async (t) => {
+  const { app } = await serve(t);
+  const context = CONTEXTS.intelligence.id;
+  const session = CHATS.asking.session.id;
+  const page = await open(app, `contexts/${context}/chat/${session}`, "app-session", t);
+  await asking(page, 1);
+  const [waiting] = CHATS.asking.pending;
+  assert.deepEqual(await asked(page), [
+    {
+      call: waiting.call_id,
+      tool: "history",
+      whose: "The main agent",
+      args: pretty(waiting.arguments),
+    },
+  ]);
+
+  await page.evaluate(`fetch("${API}contexts/${context}/sessions/${session}/decisions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decisions: [{ call_id: ${JSON.stringify(waiting.call_id)}, decision: "approve" }] }),
+  }).then((response) => response.text())`);
+
+  await choose(page, `${callEntry(waiting.call_id)}.querySelector("input.approve")`);
+  await until(page, `!${sendButton}.disabled`);
+  await choose(page, sendButton);
+  await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
+  assert.equal(
+    await text(page, "main > app-session .session-problem"),
+    "Conflict: decisions: the session has no pending call",
+  );
+  assert.deepEqual(
+    await page.evaluate(`${DECISIONS}.updateComplete.then(() => ({
+      hidden: ${DECISIONS}.closest("section").hidden,
+      approved: ${callEntry(waiting.call_id)}.querySelector("input.approve").checked,
+      sendable: !${sendButton}.disabled,
+    }))`),
+    { hidden: false, approved: true, sendable: true },
+    "the calls stay as chosen",
   );
 });

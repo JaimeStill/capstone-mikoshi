@@ -51,6 +51,9 @@
  *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
  *   .session-thread a session view's sl-chat-thread, at most 60% of the viewport tall, so it
  *                   scrolls on its own and follows the newest item.
+ *   .session-decisions
+ *                   a session view's section of the calls waiting on decisions, spaced as
+ *                   .session-queued.
  *   .session-queued a session view's section of its queued messages, each a wrapping row: its
  *                   text, then, for an interrupting one, .queued-interrupt, a small label in the
  *                   accent hook.
@@ -299,6 +302,10 @@
 
   .session-thread {
     max-block-size: 60vh;
+  }
+
+  .session-decisions {
+    margin-block: var(--space-s);
   }
 
   .session-queued {

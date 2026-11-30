@@ -10,7 +10,10 @@
 // message sent while the session's answer streams is queued: a 202 adds it to the answer's queue,
 // where the answer's `message_started` finds it, and a stream the service opens for it instead,
 // the answer having ended meanwhile, starts the session's next answer once the last one has read
-// to its end. A session's last answer stays, ended, until the session's next answer starts.
+// to its end. A resumed answer, the stream that sending a session's decisions opens, starts the
+// session's answer only once its stream opens, so a refusal leaves the session's answer, and the
+// calls it waits on, as they were. A session's last answer stays, ended, until the session's next
+// answer starts.
 // See ../../../docs/chat.md
 
 import { applyEvent, endAnswer, queueMessage, startAnswer } from "./answer.ts";
@@ -61,7 +64,8 @@ const failure = (error: unknown): string =>
 
 /** The page's answers, each item of type `T` or an item the stream adds: `answer`, a session's
  * running or last answer; `start`, a session's answer; `queue`, a message sent while the session's
- * answer streams; and `abort`, a session's running answer. Dispatches `change`, a CustomEvent of
+ * answer streams; `resume`, a session's answer once its decisions are sent; and `abort`, a
+ * session's running answer. Dispatches `change`, a CustomEvent of
  * AnswerChangeDetail, each time an answer starts, takes an event, queues a message, or ends. */
 export class SessionStreams<T = never> extends EventTarget {
   readonly #runs = new Map<string, Run<T>>();
@@ -106,6 +110,22 @@ export class SessionStreams<T = never> extends EventTarget {
     }
     await this.#runs.get(session)?.ended;
     this.#begin(session, this.answer(session) ?? { items: [] }, abort, async () => opened, sent);
+    return undefined;
+  }
+
+  /** Opens session `session`'s resumed answer through `open` and resolves once the service
+   * answers: to undefined when it opened the stream, which starts the session's answer from
+   * `thread`, or to the problem that refused it, starting nothing. */
+  async resume(
+    session: string,
+    thread: Thread<T>,
+    open: OpenStream,
+  ): Promise<StreamProblem | undefined> {
+    const abort = new AbortController();
+    const opened = await open(abort.signal);
+    if (!opened.ok) return opened.problem;
+    await this.#runs.get(session)?.ended;
+    this.#begin(session, thread, abort, async () => opened);
     return undefined;
   }
 

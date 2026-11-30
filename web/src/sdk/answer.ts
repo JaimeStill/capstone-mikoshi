@@ -12,9 +12,13 @@
 // first, each handle once. `done` completes every item still in progress, and `error` marks them
 // incomplete and keeps its reason and message. A stopped answer keeps only its committed items, and
 // the messages it took that no committed turn holds go back to the head of its queue, as the
-// service keeps them queued. An event whose data names an `agent` is a sub-agent's, which an answer
-// doesn't hold yet, and an event of a type the answer doesn't know is skipped, as is one whose data
-// isn't a JSON object.
+// service keeps them queued. An answer that stops for a person's decision (`interaction_required`)
+// completes its items and holds the calls it waits on; the calls the thread waited on stand until
+// the stream's first event of the main agent, since a stream opened meanwhile decided them. A
+// sub-agent's start (`subagent_started`) adds the sub-agent, by its id, the call that started it,
+// its target, and its name, so the calls it asks a decision on can name it. Any other event whose
+// data names an `agent` is a sub-agent's, which an answer doesn't hold yet, and an event of a type
+// the answer doesn't know is skipped, as is one whose data isn't a JSON object.
 // See ../../../docs/chat.md
 
 /** An item's status: still being produced, finished, or stopped before finishing. */
@@ -49,9 +53,10 @@ export interface AnswerFunctionCallOutput {
 export type AnswerItem = AnswerMessage | AnswerFunctionCall | AnswerFunctionCallOutput;
 
 /** Whether an answer is still streaming, ended with `done`, ended with `error` or a failure to
- * read its stream, stopped: aborted, or its stream ended with no event that ends it, or queued: the
- * service queued the message sent to open it behind another answer. */
-export type AnswerStatus = "streaming" | "done" | "failed" | "stopped" | "queued";
+ * read its stream, stopped: aborted, or its stream ended with no event that ends it, queued: the
+ * service queued the message sent to open it behind another answer, or asking: it ended with
+ * `interaction_required`, waiting on a person's decisions. */
+export type AnswerStatus = "streaming" | "done" | "failed" | "stopped" | "queued" | "asking";
 
 /** Why an answer failed: the `error` event's reason and message, or the client's own. */
 export interface AnswerError {
@@ -82,22 +87,45 @@ export interface QueuedMessage {
   interrupt: boolean;
 }
 
-/** The thread an answer starts from: its items, the handles they cite, and the messages queued. */
+/** A call the answer waits on a person's decision for: its id, the call's id, a sub-agent's the
+ * start call's id, a `/`, and its own, the tool, and its arguments' JSON text. */
+export interface PendingInteraction {
+  id: string;
+  call_id: string;
+  name: string;
+  arguments: string;
+}
+
+/** A sub-agent of the session: its id, the id of the main agent's call that started it, its
+ * target, and its name. */
+export interface SubAgent {
+  agent: string;
+  call_id: string;
+  target: string;
+  name: string;
+}
+
+/** The thread an answer starts from: its items, the handles they cite, the messages queued, the
+ * calls waiting on a decision, and the session's sub-agents. */
 export interface Thread<T> {
   items: readonly T[];
   citations?: readonly AnswerCitation[];
   queued?: readonly QueuedMessage[];
+  pending?: readonly PendingInteraction[];
+  subagents?: readonly SubAgent[];
 }
 
 /** An answer: its items, those it started from then those its stream added, how many of them are
- * committed, the handles cited, the messages queued, the messages it took that no committed turn
- * holds yet, the message sent to open its stream until the stream announces it, its status, and,
- * once it has failed, why. */
+ * committed, the handles cited, the messages queued, the calls waiting on a decision, the
+ * session's sub-agents, the messages it took that no committed turn holds yet, the message sent to
+ * open its stream until the stream announces it, its status, and, once it has failed, why. */
 export interface Answer<T = AnswerItem> {
   items: readonly (T | AnswerItem)[];
   committed: number;
   citations: readonly AnswerCitation[];
   queued: readonly QueuedMessage[];
+  pending: readonly PendingInteraction[];
+  subagents: readonly SubAgent[];
   taken: readonly QueuedMessage[];
   sent?: QueuedMessage;
   status: AnswerStatus;
@@ -113,7 +141,7 @@ export interface StreamEvent {
 /** A streaming answer that starts from `thread`, every item it holds committed, its stream opened
  * by sending `sent`. */
 export function startAnswer<T>(
-  { items, citations = [], queued = [] }: Thread<T | AnswerItem>,
+  { items, citations = [], queued = [], pending = [], subagents = [] }: Thread<T | AnswerItem>,
   sent?: QueuedMessage,
 ): Answer<T> {
   return {
@@ -121,6 +149,8 @@ export function startAnswer<T>(
     committed: items.length,
     citations: [...citations],
     queued: [...queued],
+    pending: [...pending],
+    subagents: [...subagents],
     taken: [],
     ...(sent && { sent }),
     status: "streaming",
@@ -146,6 +176,8 @@ export function mergeCitations(
   return [...cited, ...added];
 }
 
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -162,6 +194,22 @@ const citationsOf = (value: unknown): AnswerCitation[] =>
                   (occurrence): occurrence is AnswerOccurrence =>
                     isObject(occurrence) && typeof occurrence.item_id === "string",
                 ),
+              },
+            ]
+          : [],
+      )
+    : [];
+
+const interactionsOf = (value: unknown): PendingInteraction[] =>
+  Array.isArray(value)
+    ? value.flatMap((interaction) =>
+        isObject(interaction) && typeof interaction.call_id === "string"
+          ? [
+              {
+                id: text(interaction.id),
+                call_id: interaction.call_id,
+                name: text(interaction.name),
+                arguments: text(interaction.arguments),
               },
             ]
           : [],
@@ -186,8 +234,6 @@ const inProgress = (item: unknown): item is AnswerMessage =>
   item.type === "message" &&
   item.role === "assistant" &&
   item.status === "in_progress";
-
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 const completed = <T>(items: readonly (T | AnswerItem)[]): (T | AnswerItem)[] =>
   items.map((item) => (inProgress(item) ? { ...item, status: "completed" as const } : item));
@@ -214,19 +260,42 @@ const take = <T>(answer: Answer<T>, id: string | undefined, said: string): Answe
   return { ...(own ? unsent(answer) : answer), taken: [...taken, message] };
 };
 
-/** The answer `answer` with the stream's `event` folded in. A streaming answer takes every event
+const KNOWN = new Set([
+  "message_started",
+  "text_delta",
+  "tool_call",
+  "tool_result",
+  "turn_committed",
+  "done",
+  "interaction_required",
+  "error",
+]);
+
+/** The answer `given` with the stream's `event` folded in. A streaming answer takes every event
  * it knows; an ended one is returned as it is. */
-export function applyEvent<T>(answer: Answer<T>, event: StreamEvent): Answer<T> {
-  if (answer.status !== "streaming") return answer;
+export function applyEvent<T>(given: Answer<T>, event: StreamEvent): Answer<T> {
+  if (given.status !== "streaming") return given;
   let data: unknown;
   try {
     data = JSON.parse(event.data);
   } catch {
-    return answer;
+    return given;
   }
-  if (!isObject(data)) return answer;
+  if (!isObject(data)) return given;
   const fields = data;
-  if (fields.agent !== undefined) return answer;
+  if (event.type === "subagent_started") {
+    if (typeof fields.agent !== "string") return given;
+    const started: SubAgent = {
+      agent: fields.agent,
+      call_id: text(fields.call_id),
+      target: text(fields.target),
+      name: text(fields.name),
+    };
+    const others = given.subagents.filter(({ agent }) => agent !== started.agent);
+    return { ...given, subagents: [...others, started] };
+  }
+  if (fields.agent !== undefined || !KNOWN.has(event.type)) return given;
+  const answer = given.pending.length > 0 ? { ...given, pending: [] } : given;
   const { items } = answer;
   switch (event.type) {
     case "message_started": {
@@ -292,13 +361,20 @@ export function applyEvent<T>(answer: Answer<T>, event: StreamEvent): Answer<T> 
       };
     case "done":
       return { ...answer, items: settled(items, "completed"), status: "done" };
+    case "interaction_required":
+      return {
+        ...answer,
+        items: settled(items, "completed"),
+        pending: interactionsOf(fields.interactions),
+        status: "asking",
+      };
     case "error":
       return endAnswer(answer, "failed", {
         reason: text(fields.reason),
         message: text(fields.message),
       });
     default:
-      return answer;
+      return given;
   }
 }
 

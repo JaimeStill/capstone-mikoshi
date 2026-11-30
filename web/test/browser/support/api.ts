@@ -42,8 +42,15 @@
 // once it settles, each later message starts a run of QUEUED_ANSWER on the same stream. A client
 // that disconnects ends the answer: it commits nothing more, and the messages it took that no
 // committed turn holds go back to the head of the queue, as an answer that fails leaves them.
-// Each later client
-// task adds the routes and fixtures its views read.
+// To ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call and a
+// main-agent call, listed by interaction_required and by the session read's pending, the
+// sub-agent in its children; CHATS.asking waits on a main-agent call and holds a sub-agent's call
+// decided already. The decisions route takes each undecided call decided exactly once, refusing
+// otherwise with 400, and with 409 while nothing is pending or an answer holds the session; it
+// streams a resumed answer: each main-agent call's tool_result, turn_committed of call 0, each
+// paused sub-agent resumed and finished, the closing text, and done. An `always` approval adds an
+// allow rule, at the session's context or a sub-agent's target, which the rules read lists. Each
+// later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -506,10 +513,35 @@ export interface Turn {
   citations: unknown[];
 }
 
-/** A fixture session and its turns. */
+/** A call a session waits on, in the session read's shape: `decision` only on a sub-agent's call
+ * decided already and waiting for a slot. */
+export interface Pending {
+  id: string;
+  call_id: string;
+  name: string;
+  arguments: string;
+  decision?: "approve" | "deny";
+}
+
+/** A sub-agent of a session, in the session read's `children` shape. */
+export interface Child {
+  id: string;
+  call_id: string;
+  turn: number;
+  target: string;
+  name: string;
+  status: "running" | "paused" | "finished" | "stopped" | "failed";
+  item_id: string | null;
+  started_at: string;
+  ended_at: string | null;
+}
+
+/** A fixture session, its turns, the calls it waits on, and its sub-agents. */
 export interface Chat {
   session: Session;
   turns: Turn[];
+  pending?: Pending[];
+  children?: Child[];
 }
 
 const userMessage = (text: string) => ({
@@ -559,10 +591,77 @@ const session = (id: string, context: Context, created: string, saved = false): 
   active_at: created,
 });
 
+/** The sub-agents the asking answers start, each by its id, the main agent's call that starts it,
+ * its target, and its name: the survey ASKING starts and pauses, and the paused one the stored
+ * asking session holds. */
+export const ASKING_AGENTS = {
+  survey: {
+    id: "c18d4f7a-6b8e-4f0a-8c3d-1e2f3a4b5c6d",
+    call_id: "call-x",
+    target: CONTEXTS.share.id,
+    name: "Tape survey",
+  },
+  stored: {
+    id: "d29e5a8b-7c9f-4a1b-9d4e-2f3a4b5c6d7e",
+    call_id: "call-s",
+    target: CONTEXTS.intelligence.id,
+    name: "Signal sweep",
+  },
+};
+
+const startSubagent = (target: string, name: string) =>
+  JSON.stringify({ target, instruction: `Survey ${name}.`, name });
+
+/** The answer the message route streams to ASKING_MESSAGE, which stops for decisions: the
+ * person's message, its text, the main agent's start of the survey sub-agent, whose extract call
+ * waits on a decision, and the main agent's own start_subagent call that waits on one, the turn
+ * committed, then interaction_required listing `asked`, the main agent's call first. Its decisions'
+ * resumed answer then ends with `closing`. */
+export const ASKING = {
+  text: "I'll survey the tapes and the signals.",
+  start: {
+    call_id: ASKING_AGENTS.survey.call_id,
+    name: "start_subagent",
+    arguments: startSubagent(ASKING_AGENTS.survey.target, ASKING_AGENTS.survey.name),
+  },
+  asked: [
+    {
+      id: "e3af6b9c-8d0a-4b2c-8e5f-3a4b5c6d7e8f",
+      call_id: "call-z",
+      name: "start_subagent",
+      arguments: startSubagent(CONTEXTS.intelligence.id, "Signal survey"),
+    },
+    {
+      id: "f4b07cad-9e1b-4c3d-9f6a-4b5c6d7e8f90",
+      call_id: `${ASKING_AGENTS.survey.call_id}/call-y`,
+      name: "extract",
+      arguments: JSON.stringify({
+        item_ids: [idOf(1)],
+        instruction: "Each tape's recording date.",
+        schema: { type: "object" },
+        name: "tape-dates.json",
+      }),
+    },
+  ],
+  closing: "Both surveys are in.",
+};
+
+/** The message whose answer stops for decisions, ASKING. */
+export const ASKING_MESSAGE = "Survey the tapes and the signals.";
+
+/** The output an approved call's tool_result carries in a resumed answer. */
+export const APPROVED_OUTPUT = JSON.stringify({ status: "finished" });
+
+/** The output a denied call's tool_result carries in a resumed answer, with the denial's note. */
+export const deniedOutput = (note?: string): string =>
+  JSON.stringify({ error: "the person denied the call", ...(note !== undefined && { note }) });
+
 /** The fixture sessions, by a name of their own: three in share/psyops, newest first the two
  * empty ones and then the saved session the saved answer's origin names, whose turns hold the
  * person's messages, a search and a history call with their outputs, and the answer, citing
- * TAPE_CITATIONS; and the session in share the bound analyses' origins name, with no turns. */
+ * TAPE_CITATIONS; the session in share the bound analyses' origins name, with no turns; and the
+ * session in share/intelligence that waits on decisions: its main agent's history call, waiting on
+ * a person, and its paused sub-agent's call, decided already and waiting for a slot. */
 export const CHATS = {
   psyops: {
     session: {
@@ -619,6 +718,57 @@ export const CHATS = {
   share: {
     session: session(SESSIONS.share, CONTEXTS.share, "2026-11-09T09:00:00Z"),
     turns: [],
+  },
+  asking: {
+    session: session(
+      "e5c18dbe-0f2c-4d4e-8a7b-5c6d7e8f9a01",
+      CONTEXTS.intelligence,
+      "2026-11-21T10:00:00Z",
+    ),
+    turns: [
+      {
+        seq: 1,
+        items: [
+          userMessage("Sweep the signals, then read their history."),
+          functionCall(
+            ASKING_AGENTS.stored.call_id,
+            "start_subagent",
+            startSubagent(ASKING_AGENTS.stored.target, ASKING_AGENTS.stored.name),
+          ),
+          functionCall("call-h", "history", JSON.stringify({ types: ["mikoshi.item.created"] })),
+        ],
+        created_at: "2026-11-21T10:01:00Z",
+        citations: [],
+      },
+    ],
+    pending: [
+      {
+        id: "a6d29ebf-1a3d-4e5f-9b8c-6d7e8f9a0b12",
+        call_id: "call-h",
+        name: "history",
+        arguments: JSON.stringify({ types: ["mikoshi.item.created"] }),
+      },
+      {
+        id: "b7e3afc0-2b4e-4f6a-8c9d-7e8f9a0b1c23",
+        call_id: `${ASKING_AGENTS.stored.call_id}/call-t`,
+        name: "search",
+        arguments: JSON.stringify({ query: "channel shift" }),
+        decision: "approve",
+      },
+    ],
+    children: [
+      {
+        id: ASKING_AGENTS.stored.id,
+        call_id: ASKING_AGENTS.stored.call_id,
+        turn: 1,
+        target: ASKING_AGENTS.stored.target,
+        name: ASKING_AGENTS.stored.name,
+        status: "paused",
+        item_id: null,
+        started_at: "2026-11-21T10:01:00Z",
+        ended_at: null,
+      },
+    ],
   },
 } satisfies Record<string, Chat>;
 
@@ -753,6 +903,56 @@ export interface Answer {
   bytes?: Buffer;
   events?: AsyncIterable<Streamed>;
   headers?: Record<string, string>;
+}
+
+/** A decision the decisions route took: the call, approve or deny, the denial's note, and whether
+ * the approval always allows. */
+export interface Decided {
+  call_id: string;
+  decision: "approve" | "deny";
+  note?: string;
+  always?: boolean;
+}
+
+/** A tool rule in the rules read's shape: `argument` and `values` only on a rule keyed by one. */
+export interface Rule {
+  id: string;
+  context_id: string;
+  tool: string;
+  argument?: string;
+  values?: string[];
+  effect: "allow" | "deny" | "ask";
+  created_at: string;
+}
+
+/** The decisions `value` makes on the calls `asked`, or the 400's detail when it doesn't decide
+ * each of them exactly once with `approve` or `deny`, or puts `always` on a denial. */
+export function decisionsRefusal(value: unknown, asked: readonly Pending[]): Decided[] | string {
+  if (!Array.isArray(value)) return "invalid decisions: decisions must be a list";
+  const ids = new Set(asked.map(({ call_id }) => call_id));
+  const seen = new Set<string>();
+  const decided: Decided[] = [];
+  for (const entry of value as Record<string, unknown>[]) {
+    const { call_id, decision, note, always } = entry ?? {};
+    if (typeof call_id !== "string" || !ids.has(call_id) || seen.has(call_id)) {
+      return `invalid decisions: ${JSON.stringify(call_id)} is not a pending call decided once`;
+    }
+    if (decision !== "approve" && decision !== "deny") {
+      return `invalid decisions: decision ${JSON.stringify(decision)} must be approve or deny`;
+    }
+    if (always === true && decision === "deny") {
+      return `invalid decisions: always on the denial of ${call_id}`;
+    }
+    seen.add(call_id);
+    decided.push({
+      call_id,
+      decision,
+      ...(typeof note === "string" && { note }),
+      ...(always === true && { always: true }),
+    });
+  }
+  if (seen.size !== ids.size) return "invalid decisions: every pending call must be decided";
+  return decided;
 }
 
 /** One route of the fixture API. */
@@ -978,6 +1178,10 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
 
   const queues = new Map<string, Queued[]>();
   const holding = new Set<string>();
+  const rules = new Map<string, Rule[]>();
+
+  const undecidedOf = (chat: Chat): Pending[] =>
+    (chat.pending ?? []).filter(({ decision }) => decision === undefined);
 
   const queueOf = (chat: Chat): Queued[] => {
     const id = chat.session.id;
@@ -1023,6 +1227,62 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
         yield { event: "error", data: ANSWER_ERROR };
         return;
       }
+      if (own.text === ASKING_MESSAGE) {
+        const { survey } = ASKING_AGENTS;
+        const [main, sub] = ASKING.asked;
+        yield { event: "text_delta", data: { delta: ASKING.text } };
+        yield { event: "tool_call", data: ASKING.start };
+        const at = new Date().toISOString();
+        yield {
+          event: "subagent_started",
+          data: {
+            agent: survey.id,
+            call_id: survey.call_id,
+            target: survey.target,
+            name: survey.name,
+          },
+        };
+        chat.children = [
+          ...(chat.children ?? []),
+          {
+            id: survey.id,
+            call_id: survey.call_id,
+            turn: chat.turns.length + 1,
+            target: survey.target,
+            name: survey.name,
+            status: "running",
+            item_id: null,
+            started_at: at,
+            ended_at: null,
+          },
+        ];
+        yield {
+          event: "tool_call",
+          data: { agent: survey.id, call_id: "call-y", name: sub.name, arguments: sub.arguments },
+        };
+        yield {
+          event: "subagent_paused",
+          data: { agent: survey.id, interactions: [{ ...sub, call_id: "call-y" }] },
+        };
+        chat.children = chat.children.map((child) =>
+          child.id === survey.id ? { ...child, status: "paused" as const } : child,
+        );
+        yield {
+          event: "tool_call",
+          data: { call_id: main.call_id, name: main.name, arguments: main.arguments },
+        };
+        commit(chat, [
+          ...takenMessages(),
+          assistantMessage(ASKING.text),
+          functionCall(ASKING.start.call_id, ASKING.start.name, ASKING.start.arguments),
+          functionCall(main.call_id, main.name, main.arguments),
+        ]);
+        yield { event: "turn_committed", data: { call: 1, citations: [] } };
+        chat.pending = ASKING.asked.map((call) => ({ ...call }));
+        settled = true;
+        yield { event: "interaction_required", data: { interactions: ASKING.asked } };
+        return;
+      }
       for (const delta of ANSWER.opening) yield { event: "text_delta", data: { delta } };
       yield { event: "text_delta", data: { delta: ANSWER.subagent, agent: SESSIONS.subagent } };
       if (await Promise.race([Promise.resolve(answerHold).then(() => false), gone])) return;
@@ -1064,6 +1324,84 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
       stop();
     }
   }
+
+  async function* resume(chat: Chat, decisions: Decided[]): AsyncGenerator<Streamed> {
+    try {
+      const byCall = new Map(decisions.map((decided) => [decided.call_id, decided]));
+      const outputOf = ({ decision, note }: Decided) =>
+        decision === "approve" ? APPROVED_OUTPUT : deniedOutput(note);
+      const pending = chat.pending ?? [];
+      const mains = pending.filter(({ call_id }) => !call_id.includes("/"));
+      const outputs = mains.flatMap(({ call_id, name }) => {
+        const decided = byCall.get(call_id);
+        return decided ? [{ call_id, name, output: outputOf(decided) }] : [];
+      });
+      for (const data of outputs) yield { event: "tool_result", data };
+      commit(
+        chat,
+        outputs.map(({ call_id, output }) => functionOutput(call_id, output)),
+      );
+      chat.pending = [];
+      yield { event: "turn_committed", data: { call: 0, citations: [] } };
+      const paused = (chat.children ?? []).filter(({ status }) => status === "paused");
+      const results: { call_id: string; name: string; output: string }[] = [];
+      for (const child of paused) {
+        yield {
+          event: "subagent_started",
+          data: { agent: child.id, call_id: child.call_id, target: child.target, name: child.name },
+        };
+        for (const call of pending.filter(({ call_id }) =>
+          call_id.startsWith(`${child.call_id}/`),
+        )) {
+          const decided = byCall.get(call.call_id);
+          const output = decided ? outputOf(decided) : APPROVED_OUTPUT;
+          yield {
+            event: "tool_result",
+            data: {
+              agent: child.id,
+              call_id: call.call_id.slice(child.call_id.length + 1),
+              name: call.name,
+              output,
+            },
+          };
+        }
+        child.status = "finished";
+        child.ended_at = new Date().toISOString();
+        yield {
+          event: "subagent_finished",
+          data: { agent: child.id, status: "finished", item_id: null },
+        };
+        results.push({
+          call_id: child.call_id,
+          name: "start_subagent",
+          output: JSON.stringify({ subagent_id: child.id, status: "finished" }),
+        });
+      }
+      for (const data of results) yield { event: "tool_result", data };
+      yield { event: "text_delta", data: { delta: ASKING.closing } };
+      commit(chat, [
+        ...results.map(({ call_id, output }) => functionOutput(call_id, output)),
+        assistantMessage(ASKING.closing),
+      ]);
+      yield { event: "turn_committed", data: { call: 1, citations: [] } };
+      yield { event: "done", data: {} };
+    } finally {
+      holding.delete(chat.session.id);
+    }
+  }
+
+  const ruleOf = (context: string, call: Pending): Rule => {
+    const target = (JSON.parse(call.arguments) as { target?: unknown }).target;
+    const keyed = call.name === "start_subagent" && typeof target === "string";
+    return {
+      id: crypto.randomUUID(),
+      context_id: context,
+      tool: call.name,
+      ...(keyed && { argument: "target", values: [target] }),
+      effect: "allow",
+      created_at: new Date().toISOString(),
+    };
+  };
 
   const read = ({ item, contexts }: Placed) => ({ ...item, contexts: [...contexts] });
 
@@ -1303,8 +1641,8 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
               ...chat.session,
               turns: chat.turns,
               queued: queueOf(chat),
-              pending: [],
-              children: [],
+              pending: chat.pending ?? [],
+              children: chat.children ?? [],
             },
           };
         }),
@@ -1331,6 +1669,49 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
           return { status: 200, events: answer(chat, message, gone, stop) };
         });
       },
+    },
+    {
+      method: "POST",
+      path: "contexts/:id/sessions/:session/decisions",
+      answer: async ({ id, session: sessionId }, request) => {
+        const body = await readJSON(request);
+        if (!body) return malformed;
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          const asked = undecidedOf(chat);
+          if (asked.length === 0) {
+            return problem(409, "decisions: the session has no pending call");
+          }
+          if (holding.has(chat.session.id)) {
+            return problem(409, "decisions: another answer holds the session");
+          }
+          const refused = decisionsRefusal(body.decisions, asked);
+          if (typeof refused === "string") return problem(400, refused);
+          for (const decided of refused) {
+            if (!decided.always) continue;
+            const call = asked.find(({ call_id }) => call_id === decided.call_id);
+            if (!call) continue;
+            const parent = call.call_id.split("/")[0];
+            const child = call.call_id.includes("/")
+              ? chat.children?.find(({ call_id }) => call_id === parent)
+              : undefined;
+            const at = child?.target ?? context.id;
+            rules.set(at, [...(rules.get(at) ?? []), ruleOf(at, call)]);
+          }
+          holding.add(chat.session.id);
+          return { status: 200, events: resume(chat, refused) };
+        });
+      },
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/rules",
+      answer: ({ id }) =>
+        found(id, (context) => ({
+          status: 200,
+          body: { rules: rules.get(context.id) ?? [], inherited: [] },
+        })),
     },
     {
       method: "POST",

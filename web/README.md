@@ -61,11 +61,24 @@ adds the routes and fixtures its views read.
   `queued`: the answer announces the interrupting ones with `message_started` ahead of its second
   model call, and once it settles each other one starts a short run of its own on the same stream.
   A client that disconnects ends the answer, and the messages it took that no committed turn holds
-  go back to the head of the queue, as they do when the answer fails.
-- **Isolation.** Each server holds its own copy of the tree, the items, the uploads, and the
-  sessions, so one test's changes never reach another's. A server may delay each append so a case
-  can reload mid-upload, and hold each scripted answer after its opening text until the case
-  releases it, so a case can navigate mid-answer.
+  go back to the head of the queue, as they do when the answer fails. The message `Survey the
+  tapes and the signals.` streams an answer that stops for decisions: a `start_subagent` call
+  whose sub-agent, Tape survey (`call-x`), pauses at an `extract` call, `call-x/call-y`, and the
+  main agent's own `start_subagent` call, `call-z`, then `interaction_required` listing the two,
+  which the session's read lists in `pending`, with the sub-agent in `children`. The stored
+  session in `share/intelligence` waits on a main-agent `history` call, and its read also lists a
+  paused sub-agent's search, already decided and waiting for a slot. The decisions route takes
+  each undecided call decided exactly once, refusing otherwise with 400, and with 409 when
+  nothing is pending or an answer holds the session; it streams a resumed answer: a
+  `tool_result` for each main-agent call, a denial's carrying its note, `turn_committed` of call
+  0, each paused sub-agent resumed and finished, its start call's result, closing text, and
+  `done`. An `always` approval adds an allow rule, keyed by `target` for `start_subagent`, at the
+  session's context, or at the sub-agent's target for a sub-agent's call, which the context's
+  rules read (`GET /api/contexts/{id}/rules`) lists.
+- **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
+  sessions, and the rules, so one test's changes never reach another's. A server may delay each
+  append so a case can reload mid-upload, and hold each scripted answer after its opening text
+  until the case releases it, so a case can navigate mid-answer.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
 `mise run serve` builds the client, then runs the service, and `mise run dev` builds the client,
@@ -235,7 +248,15 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   each `[hN]` its answers cite to the cited item's view, rewriting the text before
   `sl-chat-thread` renders it (`linkedItems` in `src/domains/chat.ts`, which the unit tier tests),
   and lists the citations in `sl-citations` (`src/components/citations.ts`), a lit element that
-  fetches nothing: it takes the citations, the items' names, and how to link them.
+  fetches nothing: it takes the citations, the items' names, and how to link them. When an answer
+  stops for decisions, or the session's read lists calls with no `decision`, the view asks for
+  them in `sl-call-decisions` (`src/components/call-decisions.ts`), a lit element that fetches
+  nothing: it takes the calls and the sub-agents' names, by their start call's id, and fires
+  `decide` with every decision once each call has one. Whose call each is, what "always allow"
+  allows, and the decisions the choices make are pure logic in `src/components/pending-calls.ts`,
+  which the unit tier tests. The view sends the decisions through `sendDecisions`
+  (`src/answers.ts`), whose `SessionStreams.resume` starts the resumed answer only once its stream
+  opens, so a refusal leaves the calls waiting.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn
