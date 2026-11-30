@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** items-client
+- **Branch:** items-client
 
 ## Tasks
 
@@ -27,16 +27,128 @@
 19. [x] client-design
 20. [ ] items-client
 21. [ ] chat-client
-22. [ ] event-relay
-23. [ ] signal-flow
-24. [ ] agent-prompt
-25. [ ] pgvector-types
-26. [ ] space-switch
-27. [ ] standing-analyses
-28. [ ] lineage
-29. [ ] admin-overlay
-30. [ ] image
-31. [ ] foundation-notes
+22. [ ] rules-client
+23. [ ] event-relay
+24. [ ] signal-flow
+25. [ ] agent-prompt
+26. [ ] pgvector-types
+27. [ ] space-switch
+28. [ ] standing-analyses
+29. [ ] lineage
+30. [ ] admin-overlay
+31. [ ] image
+32. [ ] foundation-notes
+
+## Task brief · items-client
+
+**Problem**
+
+The client's views and side pane are placeholders, so the presenter can't make the dataset's live
+context changes, upload its live files, or open an item. The service has no route for an item's
+bytes or a context's path of names, which the client needs. This task fills the context workspace:
+the tree, context editing, a context's items, the upload, and the item views.
+
+**Behaviors**
+
+1. `GET` and `HEAD /api/items/{id}/content` serve the item's bytes from its blob. The response has
+   the item's media type, its SHA-256 as a strong ETag, `nosniff`, an attachment disposition with
+   the item's name, and a write deadline widened for the size. A matching `If-None-Match` answers
+   304. An unknown item answers 404 and a malformed id 400, each as a problem response.
+2. `GET /api/contexts/{id}/path` answers with the context's ancestors, from the root down to the
+   context itself, each in the context read's shape. The root's path is the root alone. An unknown
+   context answers 404 and a malformed id 400.
+3. The client's new elements are lit elements in its components layer, using the same `lit`
+   release web-components pins. The client's currency holds `lit` to that pin.
+4. A context's tab row and the side pane show the context's path of names, such as
+   `share/psyops`, read through the path route. The root shows as "root".
+5. The side pane holds the context-tree browser, a components-layer element that fetches nothing.
+   It follows the WAI-ARIA tree pattern: each row shows a name and the context's kind, arrow keys
+   move between rows and expand or collapse them, and Enter selects. It sends expand and select
+   events. The app loads a node's children a page at a time when the node is expanded.
+6. Selecting a context in the tree navigates to that context's view, so the URL stays the one
+   source of the selection. On a deep link or a reload, the tree expands down to the selected
+   context and marks it.
+7. From the side pane, a person can create an explicit or a query context under the selected
+   explicit context. A query context gets a filter editor whose conditions offer `route` and
+   `kind` (text) and `duration` (number). Each field offers only the operators its type allows, so
+   `duration` has no `like`. A refused filter shows the server's problem and the index of the
+   failing condition.
+8. A person can rename the selected context, and move it by picking the new parent in a tree
+   browser opened in a dialog. The root offers neither. A name conflict, a move into the context's
+   own subtree, and a move under a query context each show the server's 409.
+9. A person can delete the selected context. When it has descendants, a confirmation gives their
+   count and repeats the delete with that count. If the count has changed, the confirmation shows
+   the new count. After a delete, the client navigates to the parent.
+10. A context's view lists the items it covers in `sl-document-list`, a page at a time. Each item
+    is mapped for the list, with its media type as the content type and its ingest state as the
+    status, toned by that state. Opening an item navigates to its item view under the context.
+11. An explicit context's view holds `sl-upload-dropzone`. Each dropped or picked file is created
+    and sent through web-app-sdk's uploader, showing its progress, with a working cancel. On
+    completion, the file is placed in the context and the list refreshes. A query context's
+    dropzone is disabled and says why.
+12. The client keeps each unfinished upload's location, name, size, and context in
+    `sessionStorage`. After a reload, the dropzone lists the upload as waiting for its file.
+    Dropping the same file resumes the upload from the server's offset. A different file fails
+    with the server's problem. An upload that completed but was not yet placed is placed when the
+    view mounts.
+13. An item view shows a file or record's bytes in `sl-artifact-viewer`, fetched through the
+    content route as text or a Blob, whichever `viewOf` asks for. A load failure shows the
+    viewer's error state.
+14. An analysis's item view also shows its origin in a new components-layer element: its kind
+    (saved answer, extraction, or bound analysis); its context and target context, linked; its
+    session and turn; the served model; the instruction and schema, or the messages; the approval;
+    the analysis it continues; and the citations, each linking to the cited item.
+15. The browser tier and the screenshot review answer `/api/` from fixtures, so the tree, the
+    editing, the item list, the upload, the viewer, and the origin are tested and captured without
+    a service. The screenshot pages include an analysis's item view.
+16. A `live` task in the client runs against the Mikoshi that `MIKOSHI_URL` names, by default
+    `http://localhost:8080`. It skips when the variable is unset, and the check never runs it.
+    Over a loaded dataset tree, it performs the three live steps through the side pane, then
+    uploads both live files on their contexts' views. The Ghost Tape upload uses a chunk size below
+    the file's size and is interrupted by a reload between appends. Dropping the file again
+    finishes it. The task then saves a chat answer through the API as an analysis and opens its
+    item view, which shows the origin.
+
+**Test seams**
+- The service's HTTP API in the integration tier, for the content and path routes.
+- The client's page in the browser tier, driven through the DevTools Protocol against the fixture
+  API. The same page against a running Mikoshi in the live tier.
+
+**Slices**
+1. **The content route.** Behavior 1, with its integration cases and the items documentation.
+2. **The path route.** Behavior 2, with its integration cases and the contexts documentation.
+3. **The client's base.** `lit` and its currency hold, the fixture API in the browser tier's
+   server, and the path of names in the tab row and side pane (behaviors 3, 4, and 15's server).
+4. **The context tree.** The tree browser element and the side pane's tree, with navigation and
+   expanding to the selected context on a reload (behaviors 5, 6).
+5. **Context editing.** Create with the filter editor, rename, move through the dialog's tree, and
+   delete with confirmation (behaviors 7–9).
+6. **A context's items.** The covered list and the item mapping (behavior 10).
+7. **The upload.** The dropzone, sending, placing, cancel, and resuming after a reload
+   (behaviors 11, 12).
+8. **The item view.** The viewer over the content route, and the origin element (behaviors 13,
+   14). The screenshot pages are updated (behavior 15).
+9. **The live tier.** The `live` task and its walk (behavior 16), the client's README and
+   documentation, and the view table with the gaps this task closes.
+
+**Out of scope**
+
+A context's activity, an item's stage timeline, and `/signals` (`signal-flow`). An analysis's
+versions (`standing-analyses`). The lineage walk. Search, chat, and the citations element in chat
+(`chat-client`). The tool-rules dialog (`rules-client`). Editing a query context's filter after
+creation. Placing or withdrawing existing items by hand. Deleting items from the client. Resuming
+an upload without the person dropping the file again.
+
+**Door**
+
+Two-way. The task releases nothing. The two routes are additions any later task can change.
+
+## Progress
+
+slices 1/9 committed · standards — · spec — · editor —
+- decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
+  write deadline widens for a file's real size; the content route sends `Cache-Control: private,
+  no-cache`, as go-web-service's does.
 
 ## Decisions
 
@@ -146,6 +258,27 @@
 - client-design: the closeout opens a `plan-capstone.data-intelligence.mikoshi` pull request on the
   coordinator adding `rules-client` after `chat-client`, at the architect's direction.
 
+- items-client: an item's bytes are served by `GET /api/items/{id}/content` through go-web-sdk's
+  `WriteObject`, with the SHA-256 as ETag; later views (citations, lineage) link to it. Rejected:
+  giving the route its own task.
+- items-client: a context's path of names comes from `GET /api/contexts/{id}/path`, root first.
+  Rejected: the client walking `parent_id` with one GET per level.
+- items-client: the client's new elements are lit, at web-components' `lit` pin, which the
+  client's currency holds. Rejected: plain `HTMLElement`s (they wouldn't graduate unchanged).
+- items-client: the context-tree browser renders its own WAI-ARIA tree items, and `rules-client`
+  reuses it for picking a target. Rejected: an `sl-entry` per node (a context has no `status` or
+  `updated_at`), and Shoelace `sl-tree` (ruled out by client-design).
+- items-client: the client keeps an unfinished upload's Location in `sessionStorage`, and after a
+  reload the person drops the same file again; the server's Repr-Digest check catches a different
+  file. Rejected: keeping the File in IndexedDB.
+- items-client: the app maps an API shape to a component's item shape (an item's `media_type` and
+  `ingest` to `DocumentItem`'s `content_type` and `status`). Rejected: renaming the API's fields.
+- items-client: the browser tier and the screenshots answer `/api/` from fixtures, and each later
+  client task adds the fixtures its views read. Rejected: views left in their error state there.
+- items-client: the client's live tier is a `live` task in the client that reads `MIKOSHI_URL`,
+  skips when it is unset, and never runs in the check. Rejected: a case in the Go integration tier
+  (it has no browser driver).
+
 ## Pending edits
 
 - coordinator · context/web-client.md (the backlog entry's summary is at its budget): add webappgen findings from web-shell's inject: when the base is `/`, `mountClient` emits both the `/` not-found branch and the `Mount` branch and a dead `strings` import; inject doesn't add `client.go` to the composition root's `doc.go` layer list; the `# Written by webappgen` header its integration test requires conflicts with comments.md; the browser tier's `ENTRY` and `RENDER_BLOCKING` constants aren't tied to the Go package's `Entry` and `RenderBlocking`; the service's check builds the client twice, and ci.yml's check job builds it again; the root `currency` doesn't run the client's (`mise -C web run currency`), so the client's pins fall behind unreported. Add a go-web-sdk-template finding too: the template ships the older 84-line `scripts/currency.sh`, without the Dockerfile scans or HOLDS; sqlate's and go-database's shared script is current; go-web-sdk also runs the older 80-line script.
@@ -209,3 +342,7 @@
 - go-messaging · next-minor list: a changed `ack_wait` or `max_deliver` refuses startup
   ("consumer already exists"); the outbox can't enqueue on a work queue, so `ingest` enqueues
   inside its transaction before commit.
+- capstone-data-intelligence · dataset/dataset.json: OPORD v2's (`opord-26-03-v2.docx`)
+  `contexts` names `share/operations-planning/exercise-quiet-harbor`, which the live move step
+  relocates under `share`, so `.showcase` `demo-load` resolving that path after the steps fails.
+  Name the path the context has after the move, or resolve the file's placement before the steps.
