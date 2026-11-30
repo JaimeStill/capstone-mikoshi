@@ -77,13 +77,11 @@ const shown = (page: Page): Promise<Shown> =>
     };
   })()`);
 
-/** The side pane's name for the selected context, once it has one. */
 async function selected(page: Page): Promise<string> {
   await until(page, `document.querySelector("sl-drawer .context-selected")?.textContent !== ""`);
   return page.evaluate(`document.querySelector("sl-drawer .context-selected").textContent`);
 }
 
-/** Navigates to `path`, under the base, as a link does, and waits for `tag` to mount. */
 async function go(page: Page, path: string, tag: string): Promise<void> {
   await page.evaluate(`void navigation.navigate(${JSON.stringify(`${app.base}${path}`)})`);
   await until(page, `location.pathname === ${JSON.stringify(`${app.base}${path}`)}`);
@@ -226,7 +224,11 @@ test("the signal-flow view mounts by a deep link and after a reload, with no tab
   for (const attempt of ["deep link", "reload"]) {
     if (attempt === "reload") await reload(page);
     await mounted(page, "app-signals");
-    assert.deepEqual(await route(page), { path: `${app.base}signals`, tag: "app-signals" });
+    assert.deepEqual(
+      await route(page),
+      { path: `${app.base}signals`, tag: "app-signals" },
+      attempt,
+    );
     const view = await shown(page);
     assert.deepEqual(view.attributes, {}, attempt);
     assert.equal(view.path, null, `${attempt}: no path`);

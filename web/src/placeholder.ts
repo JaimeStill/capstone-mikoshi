@@ -19,7 +19,7 @@ export interface Placeholder {
   fills: readonly [Fill, ...Fill[]];
 }
 
-function list(uses: readonly string[]): HTMLUListElement {
+function elementList(uses: readonly string[]): HTMLUListElement {
   const list = document.createElement("ul");
   list.append(
     ...uses.map((use) => {
@@ -54,7 +54,7 @@ export function placeholder({ view, fills }: Placeholder): HTMLElement {
       name,
       ` task ${index === 0 ? "fills it" : "adds to it"}, with these elements:`,
     );
-    block.append(who, list(uses));
+    block.append(who, elementList(uses));
   });
   return block;
 }

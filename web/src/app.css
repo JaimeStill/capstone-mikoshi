@@ -4,9 +4,9 @@
  * the foundation's tokens alone, so every profile and scheme draws it.
  *
  * The page is the foundation's application page, its header over two panes. At 48rem and wider,
- * the side pane's sl-drawer's dock, read the same way, the side pane, the drawer docked, sits
- * beside the main pane, a gutter between them; below 48rem the drawer is a modal dialog, the side
- * pane takes no room, and the main pane fills the row. The drawer is drawn by the page module,
+ * where sl-drawer docks, the side pane, the drawer docked, sits beside the main pane, a gutter
+ * between them; below 48rem the drawer is a modal dialog, the side pane takes no room, and the
+ * main pane fills the row. The drawer is drawn by the page module,
  * before its own module loads with the entry, and is kept out of sight until it is defined: its
  * track held wide, its children hidden narrow. The main pane, the router's outlet, places every
  * view on the layout's full line, the whole width between the gutters, not the 80ch reading

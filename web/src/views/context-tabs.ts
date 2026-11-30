@@ -1,7 +1,8 @@
-// The heading every context view opens with: the selected context's path, then a tab row linking
-// its views, context, search, and chat, the current view's link marked aria-current="page", and
-// none marked on a view that isn't one of the three, as an item's. The skeleton reads no names, so the path is a placeholder: "root" for the root context, the id for
-// any other. Each link is relative to the document's base, which the router takes.
+// The heading every context view opens with: the context's path, then a tab row linking its views,
+// context, search, and chat, the current view's link marked aria-current="page", and none marked on
+// a view that isn't one of the three, as an item's. The skeleton reads no names, so the path is
+// "root" for the root context and the id for any other. Each link is relative to the document's
+// base, which the router takes.
 
 /** The root context's id, the nil UUID, whose context view is at the base. */
 export const ROOT = "00000000-0000-0000-0000-000000000000";
