@@ -147,7 +147,7 @@ holding duplicate file items needs `db:reset` once.
 
 ## Progress
 
-slices 10/12 committed · standards — · spec — · editor —
+slices 11/12 committed · standards — · spec — · editor —
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
@@ -185,6 +185,10 @@ slices 10/12 committed · standards — · spec — · editor —
   completion's 200 and the PUT always answers 204; a repeated completion of one upload still
   answers 201. The "Already in this context" row borrows the dropzone's failed state (to be
   revisited in slice 12).
+- decided, slice 11: `contexts` is aggregated in each item read's own query (earliest placement
+  first), and creates return through a plain-column read since sqlate's returning form takes no
+  aggregate; the mark rides `DocumentItem.content_type`'s meta line (`audio/ogg · in
+  share/psyops`), since v0.2.0 has no note field; a query-only match gets no mark.
 
 ## Decisions
 
