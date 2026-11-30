@@ -174,6 +174,8 @@ slices 9/9 committed · standards done (3 fixes) · spec done (no gaps) · edito
   document loads, holds the third append through a reload with CDP Fetch interception, and refuses
   a tree that isn't freshly loaded; `MIKOSHI_URL` set but empty means `http://localhost:8080`.
   Proof run passed 6/6 twice against a local Mikoshi.
+- redirect, BRIEF: Verify's bring-up named no repository per step and `dataset tree load` for
+  `mise run dataset -- tree load`; the brief was corrected.
 
 ## Decisions
 
