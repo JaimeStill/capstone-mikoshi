@@ -145,10 +145,15 @@ Two-way. The task releases nothing. The two routes are additions any later task 
 
 ## Progress
 
-slices 1/9 committed · standards — · spec — · editor —
+slices 3/9 committed · standards — · spec — · editor —
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
+- decided, slice 2: the path statement keeps UNION (cycle-safe) and Go orders the rows by
+  following `parent_id`; still one query.
+- decided, slice 3: new elements carry the `sl-` prefix they'd keep in web-components
+  (`sl-context-path`); a failed path read shows the context's id; the element's styles use lit's
+  `css` (the client's Vite plugin rewrites CSS modules only in the stack's packages).
 
 ## Decisions
 
