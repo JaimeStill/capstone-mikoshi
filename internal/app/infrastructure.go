@@ -15,7 +15,10 @@ import (
 	"github.com/standards-lab/go-core/logging"
 	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-database/postgres"
+	"github.com/standards-lab/go-messaging"
+	"github.com/standards-lab/go-messaging/inbox"
 	"github.com/standards-lab/go-messaging/nats"
+	msgpg "github.com/standards-lab/go-messaging/postgres"
 	"github.com/standards-lab/go-storage"
 	"github.com/standards-lab/go-storage/s3"
 	"github.com/standards-lab/sqlate"
@@ -35,6 +38,9 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Embedding = g.Define("embedding", n.newEmbedding)
 	n.Agent = g.Define("agent", n.newAgent)
 	n.Bunrei = g.Define("bunrei", n.newBunrei)
+	n.BunreiJobs = g.Define("bunrei jobs", n.newBunreiJobs)
+	n.IngestQueue = g.Define("ingest queue", n.newIngestQueue)
+	n.Inbox = g.Define("inbox", n.newInbox)
 }
 
 func (n *Nodes) newLifecycleConfig(s *graph.Scope) (lifecycle.Config, error) {
@@ -83,6 +89,24 @@ func (n *Nodes) newBunrei(s *graph.Scope) (*client.Client, error) {
 		return nil, nil
 	}
 	return client.New(cfg.BaseURL, &http.Client{})
+}
+
+func (n *Nodes) newBunreiJobs(s *graph.Scope) (messaging.Journal, error) {
+	if s.Use(n.Bunrei) == nil {
+		return nil, nil
+	}
+	return nats.New(s.Use(n.Config).Bunrei.NATS)
+}
+
+func (n *Nodes) newIngestQueue(s *graph.Scope) (messaging.Queue, error) {
+	if s.Use(n.Bunrei) == nil {
+		return nil, nil
+	}
+	return nats.NewQueue(s.Use(n.Config).Ingest.NATSQueue)
+}
+
+func (n *Nodes) newInbox(*graph.Scope) (*inbox.Inbox, error) {
+	return inbox.New(msgpg.Inbox())
 }
 
 func modelClient(baseURL, token string, timeout time.Duration) (*ai.Client, error) {

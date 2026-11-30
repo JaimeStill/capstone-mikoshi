@@ -16,6 +16,7 @@ import (
 	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-database/sweep"
 	"github.com/standards-lab/go-messaging"
+	"github.com/standards-lab/go-messaging/inbox"
 	"github.com/standards-lab/go-messaging/nats"
 	"github.com/standards-lab/go-storage"
 	"github.com/standards-lab/go-web-sdk"
@@ -62,7 +63,13 @@ type Nodes struct {
 	// when none is configured and joining no readiness check; the bunrei
 	// node is the client of Bunrei's API that ingest submits content
 	// through, nil when the bunrei block names no base URL, which turns
-	// ingest off.
+	// ingest off; the bunrei jobs node is go-messaging's NATS broker bound
+	// to Bunrei's job stream as a consumer, never its owner, the journal
+	// ingest follows each job's subject on, and the ingest queue is
+	// go-messaging's NATS work queue of the follows, on a stream Mikoshi
+	// owns, each nil when ingest is off; the inbox is go-messaging's inbox
+	// over its Postgres statements, which the follows claim Bunrei's job
+	// events in.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
@@ -72,6 +79,9 @@ type Nodes struct {
 	Embedding       *graph.Node[*ai.Client]
 	Agent           *graph.Node[*ai.Client]
 	Bunrei          *graph.Node[*client.Client]
+	BunreiJobs      *graph.Node[messaging.Journal]
+	IngestQueue     *graph.Node[messaging.Queue]
+	Inbox           *graph.Node[*inbox.Inbox]
 
 	// Admin (admin.go): the gate is the process's quiesce gate, which the
 	// schema-changing admin verbs hold exclusively; the schema is
@@ -111,12 +121,20 @@ type Nodes struct {
 	// builds the relay, the reactor that publishes the committed outbox
 	// rows to the broker. The ingest submitter is the durable consumer of
 	// mikoshi.item.created that hands each created item's content to the
-	// ingest service's submission, with no member when ingest is off.
+	// ingest service's submission, with no member when ingest is off. The
+	// follow runtime is a second go-messaging Runtime over the broker that
+	// holds no gate, since a follow lasts as long as its job and the
+	// ingest service holds the gate for each job event's transaction
+	// instead; it builds the ingest followers, the ingest block's
+	// followers count of workers on the ingest queue, each running one
+	// job's follow at a time, with no member when ingest is off.
 	Reactors        *graph.Group
 	Sweeper         *graph.Node[*sweep.Sweeper]
 	Runtime         *graph.Node[*messaging.Runtime]
 	Relay           *graph.Node[*reactor.Reactor[event.Event]]
 	IngestSubmitter *graph.Node[Members]
+	FollowRuntime   *graph.Node[*messaging.Runtime]
+	IngestFollowers *graph.Node[Members]
 
 	// The request edge (server.go).
 	Readiness *graph.Node[*lifecycle.Readiness]

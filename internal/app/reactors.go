@@ -41,6 +41,8 @@ func defineReactors(g *graph.Graph, n *Nodes) {
 	n.Runtime = g.Define("runtime", n.newRuntime)
 	n.Relay = g.Define("relay", n.newRelay, graph.In(n.Reactors), graph.After(n.Schema))
 	n.IngestSubmitter = g.Define("ingest submitter", n.newIngestSubmitter, graph.In(n.Reactors), graph.After(n.Schema))
+	n.FollowRuntime = g.Define("follow runtime", n.newFollowRuntime)
+	n.IngestFollowers = g.Define("ingest followers", n.newIngestFollowers, graph.In(n.Reactors), graph.After(n.Schema))
 }
 
 func (n *Nodes) newSweeper(s *graph.Scope) (*sweep.Sweeper, error) {
@@ -128,6 +130,46 @@ func (n *Nodes) newIngestSubmitter(s *graph.Scope) (Members, error) {
 		return nil, err
 	}
 	return Members{submitter}, nil
+}
+
+func (n *Nodes) newFollowRuntime(s *graph.Scope) (*messaging.Runtime, error) {
+	cfg := s.Use(n.Config)
+	return messaging.Setup{
+		Config:   cfg.Messaging,
+		Broker:   s.Use(n.Broker),
+		Outbox:   msgpg.Outbox(),
+		Inbox:    msgpg.Inbox(),
+		Shutdown: cfg.ShutdownTimeout.Duration(),
+		Logger:   s.Use(n.Logger),
+	}.Build()
+}
+
+func (n *Nodes) newIngestFollowers(s *graph.Scope) (Members, error) {
+	svc := s.Use(n.Ingest)
+	if svc == nil {
+		return Members{}, nil
+	}
+	s.Use(n.Relay)
+	cfg := s.Use(n.Config).Ingest
+	w := messaging.Worker{
+		Name:       ingest.Follower,
+		MaxDeliver: *cfg.MaxDeliver,
+		AckWait:    cfg.AckWait.Duration(),
+		DeadLetter: cfg.NATSQueue.DeadLetter,
+	}
+	for _, d := range cfg.Backoff {
+		w.Backoff = append(w.Backoff, d.Duration())
+	}
+	rt, queue := s.Use(n.FollowRuntime), s.Use(n.IngestQueue)
+	followers := make(Members, *cfg.Followers)
+	for i := range followers {
+		r, err := rt.Work[ingest.Follow](queue, w, svc.Follow)
+		if err != nil {
+			return nil, err
+		}
+		followers[i] = r
+	}
+	return followers, nil
 }
 
 // Members is the value of a node that runs a set of go-core reactors as

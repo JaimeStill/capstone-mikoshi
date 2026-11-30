@@ -38,6 +38,27 @@ func TestIngest_FinalizeDefaults(t *testing.T) {
 	if i.Env != (config.IngestEnv{}) {
 		t.Errorf("Ingest.Env = %+v, want empty under the empty prefix", i.Env)
 	}
+	q := i.NATSQueue
+	if q.Stream != "MIKOSHI_WORK" || q.Subject != "mikoshi-work.ingest" || q.DeadLetter != "mikoshi-work.dead" ||
+		q.Owner == nil || !*q.Owner || q.URL == "" || q.MaxAge != 0 {
+		t.Errorf("Ingest.NATSQueue = %+v, want MIKOSHI_WORK's mikoshi-work.ingest and mikoshi-work.dead, owned, with a URL", q)
+	}
+}
+
+func TestIngest_FinalizeQueueEnvOverrides(t *testing.T) {
+	t.Setenv("MIKOSHI_INGEST_NATS_QUEUE_URL", "nats://queue.example:4222")
+	t.Setenv("MIKOSHI_INGEST_NATS_QUEUE_STREAM", "FOLLOWS")
+	t.Setenv("MIKOSHI_INGEST_NATS_QUEUE_OWNER", "false")
+
+	cfg := configtest.Minimal()
+	if err := cfg.Finalize("mikoshi"); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+
+	q := cfg.Ingest.NATSQueue
+	if q.URL != "nats://queue.example:4222" || q.Stream != "FOLLOWS" || q.Owner == nil || *q.Owner || q.Subject != "mikoshi-work.ingest" {
+		t.Errorf("Ingest.NATSQueue = %+v, want the environment's over the defaults", q)
+	}
 }
 
 func TestIngest_MergeOverlaysSetFields(t *testing.T) {
@@ -107,6 +128,8 @@ func TestIngest_FinalizeRejectsInvalidPolicy(t *testing.T) {
 		"ack_wait not a time":    {map[string]string{"ACK_WAIT": "soon"}, "MIKOSHI_INGEST_ACK_WAIT"},
 		"backoff negative":       {map[string]string{"BACKOFF": "1s,-1s"}, "backoff[1] must not be negative"},
 		"backoff not a time":     {map[string]string{"BACKOFF": "1s,later"}, "MIKOSHI_INGEST_BACKOFF"},
+		"queue under its dead":   {map[string]string{"NATS_QUEUE_SUBJECT": "mikoshi-work.dead.ingest"}, "must not be the dead-letter subject"},
+		"queue stream no name":   {map[string]string{"NATS_QUEUE_STREAM": "MIKOSHI.WORK"}, "stream"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

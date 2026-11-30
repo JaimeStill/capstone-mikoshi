@@ -54,7 +54,19 @@ func (n *Nodes) newIngest(s *graph.Scope) (*ingest.Service, error) {
 	if bunrei == nil {
 		return nil, nil
 	}
-	return ingest.New(s.Use(n.SQL), s.Use(n.Items), bunrei, s.Use(n.Config).Ingest.Profile), nil
+	cfg := s.Use(n.Config)
+	return ingest.New(s.Use(n.SQL), ingest.Dependencies{
+		Items:      s.Use(n.Items),
+		Bunrei:     bunrei,
+		Profile:    cfg.Ingest.Profile,
+		Jobs:       s.Use(n.BunreiJobs),
+		JobsPrefix: cfg.Bunrei.NATS.Prefix,
+		Queue:      s.Use(n.IngestQueue),
+		Source:     cfg.Messaging.Source,
+		Inbox:      s.Use(n.Inbox),
+		Events:     s.Use(n.Runtime).Recorder,
+		Gate:       s.Use(n.Gate),
+	}), nil
 }
 
 func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {

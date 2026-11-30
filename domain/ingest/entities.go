@@ -33,14 +33,58 @@ type Created struct {
 	MediaType string `json:"media_type"`
 }
 
+// Ended reports whether s is terminal: completed, incomplete, failed, or
+// cancelled. A record never leaves a terminal state.
+func (s State) Ended() bool {
+	return s == StateCompleted || s == StateIncomplete || s == StateFailed || s == StateCancelled
+}
+
 // Record is one content's ingest record under one processing profile, as
 // the store reads it: the content's SHA-256, the profile, the state, the
 // Bunrei job the content was submitted as, nil for a submission Bunrei
-// refused, and the refusal, nil for a job.
+// refused, and the refusal or the reason the ingest ended, nil for none.
+// Cursor is the stream sequence of the last job event the follow handled,
+// 0 before the first; Space and Chunker are the embedding space and the
+// chunker the job's latest attempt resolved to, nil until one starts.
 type Record struct {
 	SHA256  string  `json:"sha256"`
 	Profile string  `json:"profile"`
 	State   State   `json:"state"`
 	JobID   *string `json:"job_id"`
 	Error   *string `json:"error"`
+	Cursor  uint64  `json:"follow_cursor"`
+	Space   *int    `json:"space"`
+	Chunker *int    `json:"chunker"`
+}
+
+// Follow is the data of a follow job on the follow queue, [TypeFollow]:
+// the content's SHA-256, the processing profile it was submitted under,
+// and the Bunrei job whose events the follow reads.
+type Follow struct {
+	SHA256  string `json:"sha256"`
+	Profile string `json:"profile"`
+	Job     string `json:"job"`
+}
+
+// BatchCommittedData is the data of [BatchCommitted]: the content's
+// SHA-256 and processing profile, the Bunrei job, and the committed
+// bunrei.job.batch event's jobsequence, batchdigest, and batchchunks.
+type BatchCommittedData struct {
+	SHA256   string `json:"sha256"`
+	Profile  string `json:"profile"`
+	Job      string `json:"job"`
+	Sequence uint64 `json:"sequence"`
+	Digest   string `json:"digest"`
+	Chunks   int    `json:"chunks"`
+}
+
+// IngestEndedData is the data of [IngestEnded]: the content's SHA-256 and
+// processing profile, the Bunrei job, the outcome the ingest ended with,
+// a terminal [State] other than completed, and the reason it ended there.
+type IngestEndedData struct {
+	SHA256  string `json:"sha256"`
+	Profile string `json:"profile"`
+	Job     string `json:"job"`
+	Outcome State  `json:"outcome"`
+	Error   string `json:"error,omitempty"`
 }

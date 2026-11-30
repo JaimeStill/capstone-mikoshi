@@ -1,20 +1,31 @@
 package integration
 
 import (
+	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
+	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/go-core/event"
+	"github.com/standards-lab/go-core/process/processtest"
+	"github.com/standards-lab/go-messaging"
+	"github.com/standards-lab/go-messaging/nats"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/upload"
 )
@@ -22,6 +33,15 @@ import (
 // BunreiProfile is the one processing profile a [Bunrei] serves, the
 // ingest block's default.
 const BunreiProfile = "standard@v1"
+
+const (
+	// JobStream is the JetStream stream a [Bunrei] owns and appends its
+	// jobs' events to, the bunrei block's default.
+	JobStream = "BUNREI_JOBS"
+	// JobPrefix is the namespace of a job's subject, bunrei.job.<job>,
+	// the bunrei block's default.
+	JobPrefix = "bunrei.job"
+)
 
 const (
 	bunreiChunk    = 4 << 20
@@ -57,28 +77,41 @@ type uploaded struct {
 // server, for a service process to submit its content to through
 // MIKOSHI_BUNREI_BASE_URL: Submit, POST /api/jobs; the resumable upload,
 // POST /api/uploads and its appends, served by go-web-sdk's upload
-// handler over a memory store; and CompleteUpload, POST
-// /api/uploads/{upload}/complete. It records every request that would
-// queue a job, returns the first job for a Submit repeating an ID, and
-// refuses a profile other than [BunreiProfile] as Bunrei does, 422
-// unknown-profile.
+// handler over a memory store; CompleteUpload, POST
+// /api/uploads/{upload}/complete; and CancelJob, POST
+// /api/jobs/{job}/cancel. It records every request that would queue a
+// job, returns the first job for a Submit repeating an ID, refuses a
+// profile other than [BunreiProfile] as Bunrei does, 422 unknown-profile,
+// and records every cancellation. It owns [JobStream] on the NATS server
+// [NATSEnv] names, where [Bunrei.Append] appends a job's events as Bunrei
+// does, each job on its own subject.
 type Bunrei struct {
-	server *httptest.Server
+	server  *httptest.Server
+	journal *nats.Broker
 
 	mu          sync.Mutex
 	submissions []Submission
 	jobs        map[string]string
 	uploads     map[string]uploaded
+	cancelled   []string
+	sequences   map[string]int
+	last        map[string]uint64
 }
 
-// FakeBunrei starts a [Bunrei], closed when the test ends.
+// FakeBunrei starts a [Bunrei] and its job stream, both closed when the
+// test ends.
 func FakeBunrei(t testing.TB) *Bunrei {
 	t.Helper()
-	b := &Bunrei{jobs: map[string]string{}, uploads: map[string]uploaded{}}
+	b := &Bunrei{
+		jobs: map[string]string{}, uploads: map[string]uploaded{},
+		sequences: map[string]int{}, last: map[string]uint64{},
+		journal: jobStream(t),
+	}
 	logger := slog.New(slog.DiscardHandler)
 	api := web.NewGroup("/api")
 	api.SetErrorWriter(web.NewErrorWriter(logger))
 	api.HandleErr(http.MethodPost, "/jobs", b.submit)
+	api.HandleErr(http.MethodPost, "/jobs/{job}/cancel", b.cancel)
 	api.HandleErr(http.MethodPost, "/uploads/{upload}/complete", b.complete)
 	api.Mount(upload.Handler{
 		Store:    upload.NewMemoryStore(),
@@ -98,8 +131,132 @@ func FakeBunrei(t testing.TB) *Bunrei {
 // MIKOSHI_BUNREI_BASE_URL.
 func (b *Bunrei) URL() string { return b.server.URL + "/api" }
 
-// Env is the override that points a service process at the fake.
+// Env is the override that points a service process at the fake, which
+// turns its ingest on.
 func (b *Bunrei) Env() string { return "MIKOSHI_BUNREI_BASE_URL=" + b.URL() }
+
+// Cancelled is the jobs CancelJob was sent for so far, in their order.
+func (b *Bunrei) Cancelled() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.cancelled)
+}
+
+func (b *Bunrei) cancel(w http.ResponseWriter, r *http.Request) error {
+	b.mu.Lock()
+	b.cancelled = append(b.cancelled, r.PathValue("job"))
+	b.mu.Unlock()
+	w.WriteHeader(http.StatusAccepted)
+	return nil
+}
+
+func jobStream(t testing.TB) *nats.Broker {
+	t.Helper()
+	owner := true
+	cfg := nats.Config{URL: natsURL(t), Name: "integration-bunrei", Stream: JobStream, Prefix: JobPrefix, Owner: &owner}
+	if err := cfg.Finalize(""); err != nil {
+		t.Fatalf("job stream config: %v", err)
+	}
+	j, err := nats.New(cfg)
+	if err != nil {
+		t.Fatalf("job stream: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), processtest.Failsafe)
+	defer cancel()
+	if err := j.Start(ctx); err != nil {
+		t.Fatalf("start the fake's job stream on %s: %v", cfg.URL, err)
+	}
+	t.Cleanup(func() {
+		sctx, cancel := context.WithTimeout(context.Background(), processtest.Failsafe)
+		defer cancel()
+		_ = j.Shutdown(sctx)
+	})
+	return j
+}
+
+// Append appends an event of type typ, carrying data as its JSON, to job's
+// subject on [JobStream], as Bunrei appends a job's events: a fresh id,
+// the source bunrei, the job as its subject and its correlationid, the
+// next jobsequence on the job, and the extensions ext adds. It returns the
+// event with its stream sequence.
+func (b *Bunrei) Append(t testing.TB, job, typ string, data any, ext map[string]string) messaging.Entry {
+	t.Helper()
+	body, err := json.Marshal(data)
+	if err != nil {
+		t.Fatalf("marshal %s's data: %v", typ, err)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sequences[job]++
+	e := event.Event{
+		ID: uuid.NewV7().String(), Source: client.Source, Type: typ, Subject: job,
+		Time: time.Now().UTC(), DataContentType: "application/json", Data: body,
+		Extensions: map[string]string{client.ExtCorrelation: job, client.ExtSequence: strconv.Itoa(b.sequences[job])},
+	}
+	maps.Copy(e.Extensions, ext)
+	ctx, cancel := context.WithTimeout(context.Background(), processtest.Failsafe)
+	defer cancel()
+	seq, err := b.journal.Append(ctx, JobPrefix+"."+job, b.last[job], e)
+	if err != nil {
+		t.Fatalf("append %s to job %s: %v", typ, job, err)
+	}
+	b.last[job] = seq
+	return messaging.Entry{Event: e, Sequence: seq}
+}
+
+// Started appends job's bunrei.job.started for attempt, under profile.
+func (b *Bunrei) Started(t testing.TB, job string, attempt int, profile docinfer.Profile) messaging.Entry {
+	t.Helper()
+	return b.Append(t, job, client.TypeStarted, client.Started{Attempt: attempt, Replica: "integration", Profile: profile}, nil)
+}
+
+// Batch appends job's bunrei.job.batch carrying batch, with its
+// batchdigest and batchchunks.
+func (b *Bunrei) Batch(t testing.TB, job string, batch docinfer.Batch) messaging.Entry {
+	t.Helper()
+	return b.Append(t, job, client.TypeBatch, batch, map[string]string{
+		client.ExtBatchDigest: batch.Digest(),
+		client.ExtBatchChunks: strconv.Itoa(len(batch.Chunks)),
+	})
+}
+
+// Redeliver appends e to job's subject a second time, unchanged, under a
+// fresh Nats-Msg-Id, so the stream keeps it and a follow reads the event
+// again, as a redelivery hands it, and returns its stream sequence.
+func (b *Bunrei) Redeliver(t testing.TB, job string, e event.Event) uint64 {
+	t.Helper()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	seq := republish(t, JobPrefix+"."+job, e)
+	b.last[job] = seq
+	return seq
+}
+
+// StandardProfile is the docinfer Profile standard@v1 resolves to as its
+// embedding space and chunker go: set A's space, Mikoshi's space 1, and a
+// chunker over the same model.
+func StandardProfile() docinfer.Profile {
+	return docinfer.Profile{
+		Embeddings: docinfer.Identity{
+			Capability: docinfer.CapabilityEmbeddings,
+			Model:      "intfloat/multilingual-e5-large",
+			Settings:   `{"request":"1","input_type":"document","prefix":"passage: "}`,
+		},
+		Dimensions: 1024,
+		Chunker:    `{"version":"2","bound":510,"runes":2000,"model":"intfloat/multilingual-e5-large"}`,
+	}
+}
+
+// EncodeVector is docinfer's wire form of a vector, which
+// docinfer.DecodeVector reads: standard base64 of each float32's bits,
+// little-endian, in order.
+func EncodeVector(v []float32) string {
+	b := make([]byte, 4*len(v))
+	for i, f := range v {
+		binary.LittleEndian.PutUint32(b[4*i:], math.Float32bits(f))
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
 
 // Submissions is the requests that would queue a job so far, in their
 // order, a refused one included.

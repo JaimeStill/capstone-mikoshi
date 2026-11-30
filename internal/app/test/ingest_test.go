@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 
@@ -26,6 +27,13 @@ func TestGraph_IngestOffWithoutABunreiBaseURL(t *testing.T) {
 	if m := sys.Get(n.IngestSubmitter); len(m) != 0 {
 		t.Errorf("ingest submitter = %d members, want none", len(m))
 	}
+	fsys, err := a.Graph().Build(n.IngestFollowers)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if m := fsys.Get(n.IngestFollowers); len(m) != 0 {
+		t.Errorf("ingest followers = %d members, want none", len(m))
+	}
 	if !strings.Contains(log.String(), "ingest is off") {
 		t.Errorf("log = %q, want it to say ingest is off", log.String())
 	}
@@ -49,5 +57,23 @@ func TestGraph_IngestSubmitterConsumesWithABunreiBaseURL(t *testing.T) {
 	}
 	if strings.Contains(log.String(), "ingest is off") {
 		t.Errorf("log = %q, want no word that ingest is off", log.String())
+	}
+}
+
+func TestGraph_IngestFollowersRunTheConfiguredCountWithABunreiBaseURL(t *testing.T) {
+	cfg := configtest.Config(t)
+	cfg.Bunrei.BaseURL = "http://127.0.0.1:1/api"
+	cfg.Ingest.Followers = new(3)
+	a := app.New(cfg, io.Discard)
+	n := a.Nodes()
+	sys, err := a.Graph().Build(n.IngestFollowers)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if sys.Get(n.BunreiJobs) == nil || sys.Get(n.IngestQueue) == nil {
+		t.Fatalf("bunrei jobs = %v, ingest queue = %v, want both built", sys.Get(n.BunreiJobs), sys.Get(n.IngestQueue))
+	}
+	if m := sys.Get(n.IngestFollowers); len(m) != 3 {
+		t.Errorf("ingest followers = %d members, want the configured 3", len(m))
 	}
 }

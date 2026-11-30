@@ -103,7 +103,14 @@
     "followers": 8,
     "max_deliver": 5,
     "ack_wait": "30s",
-    "backoff": ["30s", "2m", "10m"]
+    "backoff": ["30s", "2m", "10m"],
+    "nats_queue": {
+      "name": "mikoshi",
+      "stream": "MIKOSHI_WORK",
+      "subject": "mikoshi-work.ingest",
+      "dead_letter": "mikoshi-work.dead",
+      "owner": true
+    }
   },
   "bunrei": {
     "base_url": "",

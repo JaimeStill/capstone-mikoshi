@@ -186,6 +186,11 @@ func (s *Stream) AwaitType(t testing.TB, typ, subject string) event.Event {
 // connects to the server [NATSEnv] names for the one publish.
 func Redeliver(t testing.TB, e event.Event) {
 	t.Helper()
+	republish(t, e.Type, e)
+}
+
+func republish(t testing.TB, subject string, e event.Event) uint64 {
+	t.Helper()
 	h, body, err := messaging.Encode(e)
 	if err != nil {
 		t.Fatalf("encode %s: %v", e.ID, err)
@@ -199,11 +204,13 @@ func Redeliver(t testing.TB, e event.Event) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg := &natsgo.Msg{Subject: e.Type, Header: natsgo.Header(h), Data: body}
+	msg := &natsgo.Msg{Subject: subject, Header: natsgo.Header(h), Data: body}
 	msg.Header.Set(jetstream.MsgIDHeader, "redelivery-"+uuid.NewV7().String())
 	ctx, cancel := context.WithTimeout(context.Background(), processtest.Failsafe)
 	defer cancel()
-	if _, err := js.PublishMsg(ctx, msg); err != nil {
+	ack, err := js.PublishMsg(ctx, msg)
+	if err != nil {
 		t.Fatalf("redeliver %s: %v", e.ID, err)
 	}
+	return ack.Sequence
 }

@@ -127,7 +127,9 @@ func Start(t testing.TB, opts Options) *Service {
 // overrides, to the gateway [StorageEnv] names through the
 // MIKOSHI_STORAGE_* overrides, in the configured bucket unless opts.Env
 // names another, and to the NATS server [NATSEnv] names through
-// MIKOSHI_NATS_URL, owning the configured stream.
+// MIKOSHI_NATS_URL, owning the configured stream, and, through
+// MIKOSHI_INGEST_NATS_QUEUE_URL and MIKOSHI_BUNREI_NATS_URL, for its
+// follow queue and Bunrei's job stream too.
 func Launch(t testing.TB, opts Options) *Service {
 	t.Helper()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
@@ -249,6 +251,8 @@ func environment(t testing.TB, opts Options, addr, dsn, storageEndpoint, natsURL
 		"MIKOSHI_STORAGE_ACCOUNT=" + storageAccount,
 		"MIKOSHI_STORAGE_KEY=" + storageKey,
 		"MIKOSHI_NATS_URL=" + natsURL,
+		"MIKOSHI_INGEST_NATS_QUEUE_URL=" + natsURL,
+		"MIKOSHI_BUNREI_NATS_URL=" + natsURL,
 	}
 	return append(env, opts.Env...)
 }

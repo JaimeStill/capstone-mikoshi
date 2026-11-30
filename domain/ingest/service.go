@@ -13,6 +13,8 @@ import (
 
 	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/standards-lab/go-core/event"
+	"github.com/standards-lab/go-messaging"
+	"github.com/standards-lab/go-messaging/inbox"
 	"github.com/standards-lab/sqlate"
 
 	"github.com/JaimeStill/capstone-mikoshi/data"
@@ -31,21 +33,43 @@ const (
 var hexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Service is the ingest domain service: the submission of each new
-// content to Bunrei under one processing profile, and the ingest records
-// that keep where each content's ingest stands.
+// content to Bunrei under one processing profile, the follow of each
+// submission's job, and the ingest records that keep where each content's
+// ingest stands.
 type Service struct {
-	store   *store
-	items   *items.Service
-	bunrei  *client.Client
-	profile string
+	store *store
+	deps  Dependencies
 }
 
-// New constructs the service over the database the domains share, the
-// items service whose blobs it submits, bunrei, the client of Bunrei's
-// API, and profile, the processing profile every submission names.
+// Dependencies is what [New] builds the service over besides the database.
+type Dependencies struct {
+	// Items is the items service whose blobs ingest submits and holds.
+	Items *items.Service
+	// Bunrei is the client of Bunrei's API.
+	Bunrei *client.Client
+	// Profile is the processing profile every submission names.
+	Profile string
+	// Jobs is Bunrei's job stream, which a follow reads each job's events
+	// from on its subject, JobsPrefix followed by the job's ID.
+	Jobs       messaging.Journal
+	JobsPrefix string
+	// Queue is the follow queue each submitted job's follow is enqueued on,
+	// as an event of Source.
+	Queue  messaging.Queue
+	Source string
+	// Inbox claims each job event a follow handles, under [Follower].
+	Inbox *inbox.Inbox
+	// Events is the recorder the follow emits its events through.
+	Events *Recorder
+	// Gate is the quiesce gate each job event's transaction holds shared;
+	// nil holds none.
+	Gate messaging.Gate
+}
+
+// New constructs the service over the database the domains share and d.
 // Construction compiles and binds the statements and performs no I/O.
-func New(db *data.Database, content *items.Service, bunrei *client.Client, profile string) *Service {
-	return &Service{store: newStore(db), items: content, bunrei: bunrei, profile: profile}
+func New(db *data.Database, d Dependencies) *Service {
+	return &Service{store: newStore(db), deps: d}
 }
 
 // SubmissionID returns the idempotency ID of the submission of the
@@ -67,12 +91,15 @@ func SubmissionID(sha256, profile string) string {
 // extraction, under [SubmissionID]: content within [SubmitLimit] as one
 // Submit, larger content spooled to a temporary file and sent as Bunrei's
 // resumable upload, then queued by CompleteUpload. The job Bunrei queues
-// is recorded pending; a submission Bunrei refuses as invalid, too large,
-// conflicting, or of an unknown profile is recorded failed with the
-// refusal, and never resubmitted. Any other error rolls everything back,
-// the claim included, for the event's redelivery to submit again. Created
-// data whose SHA-256 is not 64 lowercase hex digits is refused with
-// event.Permanent.
+// is recorded pending, and its follow enqueued on the follow queue before
+// the transaction commits, under the job's ID as its event ID, so the
+// queue stores a resubmission's follow once; a follow that starts before
+// the commit waits on the blob row's hold. A submission Bunrei refuses as
+// invalid, too large, conflicting, or of an unknown profile is recorded
+// failed with the refusal, and never resubmitted. Any other error rolls
+// everything back, the claim included, for the event's redelivery to
+// submit again. Created data whose SHA-256 is not 64 lowercase hex digits
+// is refused with event.Permanent.
 func (s *Service) Submit(ctx context.Context, c Created, claim Claim) error {
 	if !hexSHA256.MatchString(c.SHA256) {
 		return event.Permanent(fmt.Errorf("ingest: item %s: sha256 %q is not 64 lowercase hex digits", c.ID, c.SHA256))
@@ -82,11 +109,11 @@ func (s *Service) Submit(ctx context.Context, c Created, claim Claim) error {
 		if err != nil || !first {
 			return struct{}{}, err
 		}
-		held, err := s.items.Hold(ctx, tx, c.SHA256)
+		held, err := s.deps.Items.Hold(ctx, tx, c.SHA256)
 		if err != nil || !held {
 			return struct{}{}, err
 		}
-		_, err = s.store.find(ctx, tx, c.SHA256, s.profile)
+		_, err = s.store.find(ctx, tx, c.SHA256, s.deps.Profile)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return struct{}{}, err
 		}
@@ -94,13 +121,27 @@ func (s *Service) Submit(ctx context.Context, c Created, claim Claim) error {
 		if err != nil {
 			return struct{}{}, err
 		}
-		return struct{}{}, s.store.record(ctx, tx, r)
+		if err := s.store.record(ctx, tx, r); err != nil || r.JobID == nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, s.enqueue(ctx, Follow{SHA256: r.SHA256, Profile: r.Profile, Job: *r.JobID})
 	}, nil)
 	return err
 }
 
+func (s *Service) enqueue(ctx context.Context, f Follow) error {
+	e, err := followJob(s.deps.Source, f, time.Now())
+	if err == nil {
+		err = s.deps.Queue.Enqueue(ctx, e)
+	}
+	if err != nil {
+		return fmt.Errorf("ingest: enqueue the follow of job %s: %w", f.Job, err)
+	}
+	return nil
+}
+
 func (s *Service) submit(ctx context.Context, c Created) (Record, error) {
-	r := Record{SHA256: c.SHA256, Profile: s.profile}
+	r := Record{SHA256: c.SHA256, Profile: s.deps.Profile}
 	job, err := s.send(ctx, c)
 	if refused(err) {
 		r.State, r.Error = StateFailed, new(err.Error())
@@ -123,7 +164,7 @@ func refused(err error) bool {
 }
 
 func (s *Service) send(ctx context.Context, c Created) (client.Job, error) {
-	body, err := s.items.Open(ctx, c.SHA256)
+	body, err := s.deps.Items.Open(ctx, c.SHA256)
 	if err != nil {
 		return client.Job{}, fmt.Errorf("ingest: open content %s: %w", c.SHA256, err)
 	}
@@ -133,9 +174,9 @@ func (s *Service) send(ctx context.Context, c Created) (client.Job, error) {
 		return client.Job{}, fmt.Errorf("ingest: read content %s: %w", c.SHA256, err)
 	}
 	if len(head) <= SubmitLimit {
-		return s.bunrei.Submit(ctx, client.Submit{
-			ID:        SubmissionID(c.SHA256, s.profile),
-			Profile:   s.profile,
+		return s.deps.Bunrei.Submit(ctx, client.Submit{
+			ID:        SubmissionID(c.SHA256, s.deps.Profile),
+			Profile:   s.deps.Profile,
 			Name:      c.Name,
 			MediaType: c.MediaType,
 			Content:   head,
@@ -156,9 +197,9 @@ func (s *Service) send(ctx context.Context, c Created) (client.Job, error) {
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return client.Job{}, fmt.Errorf("ingest: spool content %s: %w", c.SHA256, err)
 	}
-	upload, err := s.bunrei.Upload(ctx, c.Name, c.MediaType, tmp, client.UploadOptions{Attempts: uploadAttempts, Delay: uploadDelay})
+	upload, err := s.deps.Bunrei.Upload(ctx, c.Name, c.MediaType, tmp, client.UploadOptions{Attempts: uploadAttempts, Delay: uploadDelay})
 	if err != nil {
 		return client.Job{}, err
 	}
-	return s.bunrei.CompleteUpload(ctx, client.CompleteUpload{Upload: upload, Profile: s.profile})
+	return s.deps.Bunrei.CompleteUpload(ctx, client.CompleteUpload{Upload: upload, Profile: s.deps.Profile})
 }
