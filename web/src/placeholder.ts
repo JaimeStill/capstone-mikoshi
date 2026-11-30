@@ -1,7 +1,7 @@
 // A placeholder for what later client tasks build: it says which view or pane it stands in for,
 // which task fills it and which elements that task will use, then each task that adds to it after
-// and the elements each will use. The skeleton's views and the side pane each show one; none calls
-// the API.
+// and the elements each will use. Each view the client hasn't filled yet shows one; none calls the
+// API.
 
 /** A later client task and what it builds with. */
 export interface Fill {

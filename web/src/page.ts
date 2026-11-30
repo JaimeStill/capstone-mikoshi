@@ -3,8 +3,8 @@
 // writes the foundation's application page into the shell's empty <body>, its header with the
 // side pane's button, the title, and the Help and Settings buttons; the side pane, web-components'
 // sl-drawer labelled Contexts, holding the selected context's path of names, an sl-context-path the
-// entry fills, a link to the root context, and the context tree's placeholder; <main>, the main
-// pane, where the router mounts each view; and the Help and Settings dialogs. The drawer's module loads
+// entry fills, a link to the root context, and the context tree, an sl-context-tree the entry
+// defines and fills; <main>, the main pane, where the router mounts each view; and the Help and Settings dialogs. The drawer's module loads
 // with the entry, so app.css keeps the drawer out of sight until it is defined. The entry opens the
 // drawer on the side pane's button's --show command; the button shows only below the drawer's dock,
 // 48rem. The glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders
@@ -14,8 +14,6 @@ import gear from "@standards-lab/web-icons/octicon/gear-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
 import sidebar from "@standards-lab/web-icons/octicon/sidebar-expand-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
-
-import { placeholder } from "./placeholder.ts";
 
 const title = "Mikoshi";
 
@@ -72,6 +70,7 @@ document.body.innerHTML = `
       <p>Selected: <strong class="context-selected"><sl-context-path></sl-context-path></strong></p>
       <p><a href=".">Root context</a></p>
     </div>
+    <sl-context-tree label="Context tree"></sl-context-tree>
   </sl-drawer>
   <main></main>
   <dialog id="help" class="dialog-fit" aria-labelledby="help-title">
@@ -112,15 +111,3 @@ document.body.innerHTML = `
     </header>
     <sl-settings></sl-settings>
   </dialog>`;
-
-document.querySelector("#contexts")?.append(
-  placeholder({
-    view: "the context tree",
-    fills: [
-      {
-        task: "items-client",
-        uses: ["the context-tree browser, a new element in web/src/components"],
-      },
-    ],
-  }),
-);

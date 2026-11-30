@@ -14,7 +14,8 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 - **The header** holds the side pane's button, the title, and the Help (?) and Settings (S)
   buttons, which open their dialogs.
 - **The side pane** is web-components' `sl-drawer`, labelled Contexts. It names the selected
-  context, links the root context, and holds the context tree. At 48rem and wider it is docked
+  context, links the root context, and holds the context tree
+  ([The context tree](#the-context-tree)). At 48rem and wider it is docked
   beside the main pane. Below 48rem it is a modal drawer: the header's side pane button opens it,
   by the invoker command `--show`, which [`web/src/main.ts`](../web/src/main.ts) answers, and
   Escape closes it.
@@ -66,8 +67,36 @@ The URL sets the selected context, and the views read it:
    root when none was.
 4. Each navigation closes an open modal drawer, so following a link in it closes it.
 
-Nothing else sets the selection. The context tree that `items-client` builds changes it by
-navigating to the chosen context's view, so the URL stays the one source of the selected context.
+Nothing else sets the selection. The context tree changes it by navigating to the chosen
+context's view, so the URL stays the one source of the selected context.
+
+## The context tree
+
+The side pane's tree is `sl-context-tree`
+([`web/src/components/context-tree.ts`](../web/src/components/context-tree.ts)), an element in
+the components layer that fetches nothing: it takes nodes, each a context's id, name, and kind,
+whether it may have children, is expanded, and has more children than it holds, and the selected
+id, and it sends `expand`, `collapse`, `select`, and `more` events, each carrying a node's id. It
+renders its own rows, not `sl-entry` or Shoelace's `sl-tree`, so a move dialog and a target
+picker can reuse it with nodes of their own.
+
+- **The pattern.** It follows the WAI-ARIA tree pattern: a `tree` of `treeitem`s, each expanded
+  node's children in a `group`, `aria-expanded` on each explicit context, `aria-selected` on the
+  selected one, and a roving tabindex, one row in the Tab order. Each row shows the context's
+  name and kind, explicit or query; a query context has no children, so it doesn't expand.
+- **The keys.** Up and Down move between the rows shown, Home and End to the first and last; Right
+  expands a closed context or moves to an open one's first child; Left collapses an open context
+  or moves to its parent; Enter or Space selects a context, or reads more on a "more" row. A click
+  on a row's chevron expands or collapses it, and on the rest of the row selects it.
+- **The reads.** The app ([`web/src/context-tree.ts`](../web/src/context-tree.ts)) starts the tree
+  at the root context, expanded. Expanding a context reads the first page of its children,
+  `GET /api/contexts/{id}/children`, once; when more follow, a "more" row closes them, and
+  choosing it reads the next page from the last page's cursor.
+- **The selection.** Selecting a context navigates to its view, and the tree marks the selected
+  context on each selection, expanding down to it along the path the side pane read,
+  `GET /api/contexts/{id}/path`, reading further pages of an ancestor's children until the next
+  context down shows. So a deep link or a reload opens the tree at the selected context. A docked
+  tree keeps the focus on the chosen row; the modal drawer closes, as on any navigation.
 
 ## The views
 
@@ -82,7 +111,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 
 | View | Task | What the task builds | Elements | Gaps |
 |------|------|----------------------|----------|------|
-| The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser | `sl-entry`'s `DirectoryItem` needs `status` and `updated_at`, which a context lacks ([Contexts](contexts.md#the-http-api)) |
+| The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | `sl-entry`'s `DirectoryItem` needs `status` and `updated_at`, which a context lacks ([Contexts](contexts.md#the-http-api)) |
 | A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | An item reads `media_type` and `ingest` where `DocumentItem` names `content_type` and `status` ([Items](items.md#reads-references-and-covered-items)) |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its provenance. `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, the lineage walk | |
 | Search, `/contexts/{context}/search` | `chat-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |

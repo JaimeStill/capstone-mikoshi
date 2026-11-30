@@ -1,0 +1,366 @@
+// The context-tree browser, Lit with a shadow root: a WAI-ARIA tree of the nodes a host hands it,
+// each row a node's name and kind, which sends what a person asks for, to expand, collapse, or
+// select a node, or to read more of its children, as events. It fetches nothing; the host reads
+// the children, sets the nodes, and sets the selected node.
+// See https://www.w3.org/WAI/ARIA/apg/patterns/treeview/
+
+import {
+  css,
+  html,
+  LitElement,
+  nothing,
+  type PropertyDeclarations,
+  type TemplateResult,
+} from "lit";
+import { repeat } from "lit/directives/repeat.js";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
+
+import { define, emit } from "@standards-lab/web-foundation/dom.js";
+import chevron from "@standards-lab/web-icons/octicon/chevron-right-12";
+
+import { keyAction, visibleRows } from "./tree-rows.ts";
+import type { Row, TreeNode } from "./tree-rows.ts";
+
+export type { TreeNode } from "./tree-rows.ts";
+
+/** The tag the element defines. */
+export const tagName = "sl-context-tree";
+
+/** What the "more" row closing a node's children says. */
+export const MORE_LABEL = "More";
+
+/** The detail of each event the element sends: the id of the node it is about. */
+export interface TreeEventDetail {
+  id: string;
+}
+
+const KEYS = new Set([
+  "ArrowDown",
+  "ArrowUp",
+  "ArrowRight",
+  "ArrowLeft",
+  "Home",
+  "End",
+  "Enter",
+  " ",
+]);
+
+/**
+ * A tree browser over `nodes`, following the WAI-ARIA tree pattern: a `tree`, labelled `label`
+ * ("Contexts" by default), of `treeitem`s, each node's children in a `group` under it while it is
+ * expanded, `aria-expanded` on each node that may have children, `aria-selected` true on the node
+ * whose id is `selected` and false on the rest, and `aria-busy` on a node while its children are
+ * loading. A node that has more children than it holds closes them with a "more" row. One row at a
+ * time is in the Tab order, the roving tabindex: the last focused, else the selected, else the
+ * first.
+ *
+ * Up and Down move between the rows shown, Home and End to the first and last; Right expands a
+ * closed node or moves to an open one's first child, Left collapses an open node or moves to its
+ * parent; Enter or Space selects a node, or reads more on a "more" row. A click on a row's chevron
+ * expands or collapses it, and on the rest of the row selects it or reads more.
+ *
+ * It changes neither its nodes nor `selected` itself: it sends `expand`, `collapse`, `select`, and
+ * `more`, each a bubbling, composed `CustomEvent` whose detail, a `TreeEventDetail`, names the
+ * node, and the host answers by setting `nodes` and `selected`. Focus stays on a row the host
+ * redraws, and moves from a "more" row to the first child it read once the row is gone. The custom
+ * state `loading` is set while any row shown is loading.
+ */
+export class ContextTree extends LitElement {
+  static styles = css`
+    :host {
+      display: block;
+    }
+
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    [role="group"] {
+      padding-inline-start: var(--space-s);
+    }
+
+    li {
+      margin: 0;
+      outline: none;
+    }
+
+    .row {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-3xs);
+      padding: var(--space-3xs) var(--space-2xs);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+    }
+
+    .row:hover {
+      background: var(--bg-2);
+    }
+
+    li:focus-visible > .row {
+      outline: var(--line-m) solid var(--color-primary, var(--blue));
+      outline-offset: calc(-1 * var(--line-m));
+    }
+
+    li[aria-selected="true"] > .row {
+      background: var(--bg-2);
+      box-shadow: inset var(--line-m) 0 0 var(--color-accent, var(--magenta));
+      color: var(--fg);
+      font-weight: 600;
+    }
+
+    .toggle {
+      display: inline-flex;
+      flex: none;
+      align-self: center;
+      justify-content: center;
+      inline-size: 1em;
+      color: var(--fg-2);
+    }
+
+    .toggle svg {
+      transition: rotate 0.1s;
+    }
+
+    [aria-expanded="true"] > .row .toggle svg {
+      rotate: 90deg;
+    }
+
+    :host(:dir(rtl)) .toggle svg {
+      scale: -1 1;
+    }
+
+    .name {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .kind,
+    .status {
+      color: var(--fg-2);
+      font-size: var(--text-s);
+      font-weight: 400;
+    }
+
+    .more .name {
+      color: var(--color-primary, var(--blue));
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .toggle svg {
+        transition: none;
+      }
+    }
+  `;
+
+  static properties = {
+    nodes: { attribute: false },
+    selected: { type: String },
+    label: { type: String },
+  } satisfies PropertyDeclarations;
+
+  declare nodes: readonly TreeNode[];
+  declare selected: string | undefined;
+  declare label: string;
+
+  #internals = this.attachInternals();
+  #active: string | undefined;
+  #focusActive = false;
+  #moreFrom: { parent: string; index: number } | undefined;
+  #rows: Row[] = [];
+
+  constructor() {
+    super();
+    this.nodes = [];
+    this.selected = undefined;
+    this.label = "Contexts";
+  }
+
+  get #current(): string | undefined {
+    const shown = (key: string | undefined) =>
+      key !== undefined && this.#rows.some((row) => row.key === key);
+    if (shown(this.#active)) return this.#active;
+    if (shown(this.selected)) return this.selected;
+    return this.#rows[0]?.key;
+  }
+
+  /** Focuses the row in the Tab order: the last focused, else the selected, else the first. */
+  focus(options?: FocusOptions): void {
+    this.#rowElement(this.#current)?.focus(options);
+  }
+
+  protected willUpdate(): void {
+    this.#rows = visibleRows(this.nodes);
+    const from = this.#moreFrom;
+    if (from && this.#active === `more:${from.parent}`) {
+      const parent = this.#rows.find((row) => row.key === from.parent && !row.more)?.node;
+      const read = parent?.children?.[from.index];
+      if (read) {
+        this.#active = read.id;
+        this.#moreFrom = undefined;
+        this.#focusActive ||= this.#hasFocus;
+      }
+    }
+  }
+
+  render() {
+    const byKey = new Map(this.#rows.map((row) => [row.key, row]));
+    const current = this.#current;
+    const item = (row: Row | undefined): TemplateResult | typeof nothing => {
+      if (!row) return nothing;
+      const { node } = row;
+      const children = node.expanded && node.children ? node.children : undefined;
+      const more = children && node.more ? byKey.get(`more:${node.id}`) : undefined;
+      return html`<li
+        role="treeitem"
+        data-key=${row.key}
+        tabindex=${row.key === current ? 0 : -1}
+        aria-labelledby=${`row-${row.key}`}
+        aria-level=${row.level}
+        aria-posinset=${row.position}
+        aria-setsize=${row.size}
+        aria-selected=${row.key === this.selected ? "true" : "false"}
+        aria-expanded=${node.expandable ? (node.expanded ? "true" : "false") : nothing}
+        aria-busy=${node.loading ? "true" : nothing}
+      >
+        <span class="row" id=${`row-${row.key}`}>
+          <span class="toggle" aria-hidden="true"
+            >${node.expandable ? unsafeHTML(chevron) : nothing}</span
+          >
+          <span class="name">${node.name}</span>
+          <span class="kind">${node.kind}</span>
+          ${node.loading ? html`<span class="status">loading</span>` : nothing}
+        </span>
+        ${
+          children
+            ? html`<ul role="group">
+              ${repeat(
+                children,
+                (child) => child.id,
+                (child) => item(byKey.get(child.id)),
+              )}
+              ${more ? this.#moreItem(more, current) : nothing}
+            </ul>`
+            : nothing
+        }
+      </li>`;
+    };
+    return html`<ul
+      role="tree"
+      aria-label=${this.label}
+      @keydown=${this.#keydown}
+      @click=${this.#click}
+      @focusin=${this.#focusin}
+    >
+      ${repeat(
+        this.nodes,
+        (node) => node.id,
+        (node) => item(byKey.get(node.id)),
+      )}
+    </ul>`;
+  }
+
+  #moreItem(row: Row, current: string | undefined) {
+    return html`<li
+      role="treeitem"
+      class="more"
+      data-key=${row.key}
+      tabindex=${row.key === current ? 0 : -1}
+      aria-labelledby=${`row-${row.key}`}
+      aria-level=${row.level}
+      aria-posinset=${row.position}
+      aria-setsize=${row.size}
+    >
+      <span class="row" id=${`row-${row.key}`}>
+        <span class="toggle" aria-hidden="true"></span>
+        <span class="name">${MORE_LABEL}</span>
+      </span>
+    </li>`;
+  }
+
+  protected updated(): void {
+    if (this.#rows.some((row) => row.node.loading && !row.more)) {
+      this.#internals.states.add("loading");
+    } else {
+      this.#internals.states.delete("loading");
+    }
+    if (this.#focusActive) {
+      this.#focusActive = false;
+      this.#rowElement(this.#current)?.focus();
+    }
+  }
+
+  get #hasFocus(): boolean {
+    return this.shadowRoot?.activeElement != null;
+  }
+
+  #rowElement(key: string | undefined): HTMLElement | null | undefined {
+    if (key === undefined) return undefined;
+    return this.shadowRoot?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+  }
+
+  #rowOf(event: Event): Row | undefined {
+    const element = (event.target as Element).closest<HTMLElement>("[role=treeitem]");
+    return this.#rows.find((row) => row.key === element?.dataset.key);
+  }
+
+  #focusin = (event: FocusEvent): void => {
+    const row = this.#rowOf(event);
+    if (row && row.key !== this.#active) {
+      this.#active = row.key;
+      this.requestUpdate();
+    }
+  };
+
+  #keydown = (event: KeyboardEvent): void => {
+    if (!KEYS.has(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+    const row = this.#rowOf(event);
+    if (!row) return;
+    event.preventDefault();
+    this.#act(keyAction(this.#rows, row.key, event.key), row);
+  };
+
+  #click = (event: MouseEvent): void => {
+    const row = this.#rowOf(event);
+    if (!row) return;
+    this.#active = row.key;
+    const toggle = (event.target as Element).closest(".toggle") !== null;
+    if (row.more) this.#act({ more: row.id }, row);
+    else if (toggle && row.node.expandable) {
+      this.#act(row.node.expanded ? { collapse: row.id } : { expand: row.id }, row);
+    } else this.#act({ select: row.id }, row);
+  };
+
+  #act(action: ReturnType<typeof keyAction>, row: Row): void {
+    if (!action) return;
+    if ("focus" in action) {
+      this.#active = action.focus;
+      this.#focusActive = true;
+      this.requestUpdate();
+      return;
+    }
+    if ("more" in action) {
+      this.#moreFrom = { parent: action.more, index: row.node.children?.length ?? 0 };
+      emit<TreeEventDetail>(this, "more", { id: action.more });
+      return;
+    }
+    if ("expand" in action) emit<TreeEventDetail>(this, "expand", { id: action.expand });
+    else if ("collapse" in action) emit<TreeEventDetail>(this, "collapse", { id: action.collapse });
+    else emit<TreeEventDetail>(this, "select", { id: action.select });
+  }
+}
+
+define(tagName, ContextTree);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "sl-context-tree": ContextTree;
+  }
+  interface HTMLElementEventMap {
+    expand: CustomEvent<TreeEventDetail>;
+    collapse: CustomEvent<TreeEventDetail>;
+    more: CustomEvent<TreeEventDetail>;
+  }
+}

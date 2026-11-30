@@ -2,7 +2,9 @@
 // context tree in the dataset's names, each answer in the real API's JSON shape, so the browser
 // tier and the screenshot review render the views filled with no service. A route is a method, a
 // URLPattern pathname under the API's base, and an answer from its params; a param named id must
-// be a UUID, as go-web-sdk's PathUUID requires, or the route answers its 400. Every refusal is a
+// be a UUID, as go-web-sdk's PathUUID requires, or the route answers its 400. The children read
+// answers pages of CHILDREN_PAGE contexts, ordered by name, continued by the cursor each page with
+// more after it returns, so the root's three children take two pages. Every refusal is a
 // problem document, as go-web-sdk writes one. Each later client task adds the routes and
 // fixtures its views read.
 // See ../../../../docs/contexts.md
@@ -74,6 +76,14 @@ export const CONTEXTS = {
 
 const byId = new Map<string, Context>(Object.values(CONTEXTS).map((c) => [c.id, c]));
 
+/** How many contexts a page of the children read holds. */
+export const CHILDREN_PAGE = 2;
+
+const childrenOf = (id: string): Context[] =>
+  [...byId.values()]
+    .filter((context) => context.parent_id === id)
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
 /** A response: its status and JSON body, sent as a problem document when the status is 400 or
  * above. */
 export interface Answer {
@@ -117,6 +127,29 @@ export const ROUTES: Route[] = [
           path.unshift(at);
         }
         return { status: 200, body: path };
+      }),
+  },
+  {
+    method: "GET",
+    path: "contexts/:id/children",
+    answer: ({ id }, request) =>
+      found(id, (context) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const cursor = query.get("cursor");
+        const from = cursor === null ? 0 : Number(/^after-(\d+)$/.exec(cursor)?.[1] ?? NaN);
+        if (Number.isNaN(from)) return problem(400, "cursor: not one the read issued");
+        const all = context.kind === "query" ? [] : childrenOf(context.id);
+        const items = all.slice(from, from + CHILDREN_PAGE);
+        const more = from + CHILDREN_PAGE < all.length;
+        return {
+          status: 200,
+          body: {
+            items,
+            size: CHILDREN_PAGE,
+            more,
+            ...(more && { next: `after-${from + CHILDREN_PAGE}` }),
+          },
+        };
       }),
   },
 ];

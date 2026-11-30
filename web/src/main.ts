@@ -14,8 +14,13 @@
 // each mount, the selected context (selection.ts) takes the view's context, the root at the base,
 // and keeps the last one at a view with none; the side pane shows its path of names, read through
 // the API, the client made over the config's apiBase (api.ts); and an open modal drawer
-// closes, so following a link in it closes it. A config the reader refuses shows, in place of a
-// view, as an alert naming the element or the file.
+// closes, so following a link in it closes it. The side pane's context tree, the tree browser
+// sl-context-tree over the app's ContextTreeModel (context-tree.ts), starts with the root context
+// expanded, reads a context's children a page at a time as it is expanded or asked for more, and
+// marks the selected context, expanding down to it along the path the side pane read; selecting a
+// context in it navigates to that context's view, so the URL stays the one source of the
+// selection, and a docked tree that held the focus keeps it. A config the reader refuses shows, in place of a view, as an alert naming the element
+// or the file.
 
 import "@standards-lab/web-foundation/page-full.css";
 import "@standards-lab/web-foundation/glyph-button.css";
@@ -26,13 +31,18 @@ import "@standards-lab/web-foundation/keys.js";
 import "@standards-lab/web-components/settings.js";
 import "@standards-lab/web-components/shortcuts.js";
 import "@standards-lab/web-components/drawer.js";
+import "./components/context-tree.ts";
 
 import { createRouter } from "@standards-lab/web-app-sdk/router.js";
 
 import type { ContextPath } from "./components/context-path.ts";
+import type { TreeEventDetail } from "./components/context-tree.ts";
+import { api } from "./api.ts";
 import { readConfig, useConfig } from "./config.ts";
+import { ContextTreeModel } from "./context-tree.ts";
+import { contexts } from "./domains/contexts.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
-import { showContextPath } from "./views/context-tabs.ts";
+import { contextHref, showContextPath } from "./views/context-tabs.ts";
 
 const outlet = document.querySelector("main");
 if (!outlet) throw new Error("the page has no <main> for the router's views");
@@ -56,8 +66,22 @@ try {
 const selected = side.querySelector<ContextPath>(".context-selected sl-context-path");
 if (!selected) throw new Error("the side pane has no .context-selected for the selected context");
 
+const tree = side.querySelector("sl-context-tree");
+if (!tree) throw new Error("the side pane has no <sl-context-tree> for the context tree");
+const model = new ContextTreeModel(contexts(api()), (nodes) => {
+  tree.nodes = nodes;
+});
+tree.addEventListener("expand", (event) => void model.expand(event.detail.id));
+tree.addEventListener("collapse", (event) => model.collapse(event.detail.id));
+tree.addEventListener("more", (event) => void model.more(event.detail.id));
+
 const selection = new ContextSelection();
-const name = () => showContextPath(selected, selection.context);
+const name = () => {
+  tree.selected = selection.context;
+  void showContextPath(selected, selection.context).then((path) => {
+    if (path) void model.reveal(path);
+  });
+};
 selection.addEventListener("change", name);
 
 const router = createRouter(
@@ -79,5 +103,13 @@ router.addEventListener("change", () => {
   if (context !== undefined) selection.select(context);
   if (side.open) side.close();
 });
+tree.addEventListener("select", (event) => {
+  const { id } = (event as CustomEvent<TreeEventDetail>).detail;
+  const focused = !side.open && document.activeElement === tree;
+  void router.navigate(contextHref(id, "context")).then(() => {
+    if (focused) tree.focus();
+  });
+});
+void model.expand(ROOT);
 await router.start();
 name();

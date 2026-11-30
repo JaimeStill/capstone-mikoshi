@@ -3,7 +3,7 @@
 // drawer is a modal dialog the header's button opens and Escape closes, focus back on the button,
 // and the main pane fills the row. At either width the main pane, the router's outlet, holds the
 // view across its whole width between the gutters, not the 80ch reading column, and Help and
-// Settings still open on ? and S. The side pane holds the context tree's placeholder, and the root
+// Settings still open on ? and S. The side pane holds the context tree, and the root
 // context's view at the base shows the path "root", read from the fixture API, a tab row linking the root's context, search,
 // and chat views with the context link current, and the context view's placeholder.
 
@@ -100,14 +100,20 @@ describe("at 1280px", () => {
     );
   });
 
-  test("the side pane holds the context tree's placeholder", async (t) => {
+  test("the side pane holds the context tree, under the selection, and no placeholder", async (t) => {
     const page = await open(1280, t);
-    const text: string = await page.evaluate(
-      `document.querySelector("sl-drawer > .placeholder").innerText`,
-    );
-    assert.match(text, /the context tree, a placeholder/);
-    assert.match(text, /items-client task fills it/);
-    assert.match(text, /the context-tree browser, a new element in web\/src\/components/);
+    const side: { order: string[]; tree: string | null; placeholder: boolean } =
+      await page.evaluate(`(() => {
+        const drawer = document.querySelector("sl-drawer");
+        return {
+          order: [...drawer.children].map((child) => child.localName),
+          tree: drawer.querySelector("sl-context-tree").shadowRoot.querySelector('[role="tree"]')?.getAttribute("aria-label") ?? null,
+          placeholder: drawer.querySelector(".placeholder") !== null,
+        };
+      })()`);
+    assert.deepEqual(side.order, ["div", "sl-context-tree"]);
+    assert.equal(side.tree, "Context tree");
+    assert.equal(side.placeholder, false);
   });
 });
 
@@ -131,14 +137,14 @@ describe("at 390px", () => {
       page,
       `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,
     );
-    const shown: { open: boolean; heading: string; placeholder: number } = await page.evaluate(`({
+    const shown: { open: boolean; heading: string; tree: number } = await page.evaluate(`({
       open: document.querySelector("sl-drawer").open,
       heading: document.querySelector("sl-drawer").shadowRoot.querySelector("dialog h2").textContent,
-      placeholder: document.querySelector("sl-drawer > .placeholder").getBoundingClientRect().width,
+      tree: document.querySelector("sl-drawer > sl-context-tree").getBoundingClientRect().width,
     })`);
     assert.equal(shown.open, true);
     assert.equal(shown.heading, "Contexts");
-    assert.ok(shown.placeholder > 0, "the placeholder shows in the drawer");
+    assert.ok(shown.tree > 0, "the context tree shows in the drawer");
     await press(page, "Escape");
     await until(page, `!document.querySelector("sl-drawer").open`);
     assert.equal(await page.evaluate(`document.activeElement === ${OPENER}`), true);

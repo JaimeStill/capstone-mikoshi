@@ -8,6 +8,7 @@ import "../components/context-path.ts";
 import type { ContextPath } from "../components/context-path.ts";
 import { api } from "../api.ts";
 import { contexts, pathNames } from "../domains/contexts.ts";
+import type { Context } from "../domains/contexts.ts";
 import { ROOT } from "../selection.ts";
 
 /** A context's views, in the tab row's order. */
@@ -28,19 +29,24 @@ export function contextHref(id: string, view: ContextView): string {
 const reads = new WeakMap<ContextPath, AbortController>();
 
 /** Shows context `id`'s path of names in `element`: clears it, then reads the path and shows its
- * names, or the id when the read fails. A later call on the same element abandons an earlier read. */
-export function showContextPath(element: ContextPath, id: string): void {
+ * names, or the id when the read fails. A later call on the same element abandons an earlier read.
+ * Resolves to the path read, or undefined when the read fails or is abandoned. */
+export function showContextPath(element: ContextPath, id: string): Promise<Context[] | undefined> {
   reads.get(element)?.abort();
   const read = new AbortController();
   reads.set(element, read);
   element.names = undefined;
   element.fallback = "";
-  void contexts(api())
+  return contexts(api())
     .path(id, read.signal)
     .then((result) => {
-      if (read.signal.aborted) return;
-      if (result.ok) element.names = pathNames(result.data);
-      else element.fallback = id;
+      if (read.signal.aborted) return undefined;
+      if (!result.ok) {
+        element.fallback = id;
+        return undefined;
+      }
+      element.names = pathNames(result.data);
+      return result.data;
     });
 }
 
@@ -52,7 +58,7 @@ export function contextTabs(id: string, current?: ContextView): HTMLElement {
   const path = document.createElement("p");
   path.className = "context-path";
   const names = document.createElement("sl-context-path");
-  showContextPath(names, id);
+  void showContextPath(names, id);
   path.append(names);
   const nav = document.createElement("nav");
   nav.setAttribute("aria-label", "Context views");

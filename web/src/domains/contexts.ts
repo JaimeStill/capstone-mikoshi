@@ -2,7 +2,7 @@
 // pattern writes one: each route a method returning the call's Result, holding no state.
 // See ../../../docs/contexts.md
 
-import type { Client } from "@standards-lab/web-app-sdk/api.js";
+import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
 import type { Service } from "@standards-lab/web-app-sdk/service.js";
 
 /** A context's kind, fixed at its creation. */
@@ -27,11 +27,17 @@ export interface Context {
 }
 
 /** The contexts service over `client`: `path`, a context's ancestors from the root down to the
- * context itself. */
+ * context itself; `children`, one page of a context's direct children, ordered by name, the first
+ * page without `cursor` and each later one from the `next` cursor of the page before it. */
 export const contexts = (client: Client) =>
   ({
     path: (id: string, signal?: AbortSignal) =>
       client.get<Context[]>(`contexts/${encodeURIComponent(id)}/path`, { signal }),
+    children: (id: string, cursor?: string, signal?: AbortSignal) =>
+      client.get<Page<Context>>(`contexts/${encodeURIComponent(id)}/children`, {
+        query: { cursor },
+        signal,
+      }),
   }) satisfies Service;
 
 /** The path of names a path read gives: each context's name after the root's, root first, so the

@@ -38,7 +38,8 @@ captures each route's page at 390px with text at 200% and at 1280px, light and d
 profiles of web-foundation's `--all`: zen with regular space and mono type (the default), github,
 catppuccin, everforest, compact, and sans. The browser tier's shell server,
 `test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
-service, or stack, and each capture waits for the page's context paths to show. The
+service, or stack, and each capture waits for the page's context paths to show and the side
+pane's context tree to finish reading, expanded down to the selected context. The
 captures go to `screenshots/`, which git ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
@@ -89,7 +90,18 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
   context, search, and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
-  context's path too. Each reads `GET /api/contexts/{id}/path` through the contexts service,
+  context's path too.
+- The side pane's context tree is `sl-context-tree` (`src/components/context-tree.ts`), a lit
+  element that follows the WAI-ARIA tree pattern and fetches nothing: it takes nodes and the
+  selected id, and sends `expand`, `collapse`, `select`, and `more` events carrying a node's id. Its
+  rows and keys are pure logic in `src/components/tree-rows.ts`, which the unit tier tests. The
+  app's `ContextTreeModel` (`src/context-tree.ts`) holds the contexts read so far and reads a
+  context's children a page at a time through the contexts service's `children`, from the last
+  page's cursor, when it is expanded or its "more" row is chosen. The entry starts the tree with
+  the root expanded, navigates to a context's view on `select`, and, on each selection, expands the
+  tree down to the selected context along the path the side pane read, reading further pages to
+  reach it, and marks it. The fixture API's children read pages two contexts at a time, so the
+  root's three children take two pages. Each reads `GET /api/contexts/{id}/path` through the contexts service,
   `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the config's
   `apiBase`. The path shows in `sl-context-path`, a lit element in `src/components`, "root" for
   the root context and the id for a context whose path can't be read. Each placeholder, `src/placeholder.ts`, names

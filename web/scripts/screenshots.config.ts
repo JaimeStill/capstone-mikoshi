@@ -3,7 +3,8 @@
 // fixed example session and item, a context's view, its search, its chat sessions, one session,
 // and an item, then the signal-flow view, each at 390px with 200% text and at 1280px, served by
 // the browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/
-// from fixtures, with no service. Each capture waits for every context path on the page to show.
+// from fixtures, with no service. Each capture waits for every context path on the page to show
+// and for the side pane's context tree to finish reading, expanded down to the selected context.
 // The facets are the foundation's, palette, space, and type, at zen, regular, and mono by default;
 // --all takes the four palettes, compact space, and sans type. The bin's flags choose the
 // profiles, pages, schemes, and output.
@@ -22,6 +23,8 @@ const REGISTERED_PROFILES = `(() => {
 
 const PATHS_SHOWN = `[...document.querySelectorAll("sl-context-path")].every((path) =>
   path.matches(":state(named)"),
+) && [...document.querySelectorAll("sl-context-tree")].every((tree) =>
+  tree.shadowRoot?.querySelector('[aria-selected="true"]') && !tree.matches(":state(loading)"),
 )`;
 
 const textScale =
