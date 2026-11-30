@@ -135,8 +135,12 @@ An item reads as its `id`, `type`, `name`, `media_type`, `sha256`, `size`, `rout
 when no signature names one), `duration` (in seconds, null until the content's ingest completes with one;
 [Ingest](ingest.md#duration)), `created_at`, and `ingest`, the content's ingest state under the
 configured profile: `pending`, `running`, `completed`, `incomplete`, `failed`, or `cancelled`
-([Ingest](ingest.md#the-ingest-record)). The creates' responses carry `ingest` too; content with
-no ingest record, or a service with ingest off, reads `pending`.
+([Ingest](ingest.md#the-ingest-record)), and `contexts`, the ids of the explicit contexts the item
+is placed in by reference, the earliest reference first, two placed together by their ids, and
+`[]` for an item placed in none. The creates' responses carry `ingest` and `contexts` too; content
+with no ingest record, or a service with ingest off, reads `pending`, and a created item's
+`contexts` are empty but an analysis's, which name the context the create placed it in. Each read
+aggregates `contexts` over `context_item` in the item's own query.
 `GET /api/items/{id}` adds an analysis's `origin`; the paged reads leave it out. The paged reads,
 of every item and of the items a context covers, return items in creation order, take `page` and
 `size` or the `cursor` the previous page returned, and refuse `sort` and `filter`.

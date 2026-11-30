@@ -1,7 +1,9 @@
 // A context's view lists the items it covers in sl-document-list, over the fixture API's covered
 // read, which pages three items at a time by default: each entry is the item mapped, its media type
 // the content type and its ingest state the status, in its state's tone, and the list pages
-// forward and back and by a page size chosen. Opening an item navigates to its item view under the
+// forward and back and by a page size chosen. An item covered from below is marked, after its media
+// type, with its placement's path, and its own context's list doesn't mark it. Opening an item
+// navigates to its item view under the
 // context. A query context lists the items its filter selects, a context that covers none shows
 // the list's empty state, and a context the API doesn't know shows the list's error.
 
@@ -84,6 +86,8 @@ const names = (shown: readonly { name: string }[]) => shown.map(({ name }) => na
 
 const ORDER = Object.values(ITEMS).map(({ item }) => item);
 
+const MARKS = ["in share/psyops", "in share", "in share/intelligence"];
+
 test("the root context's view lists the first page of its items, each mapped and toned by its ingest state", async (t) => {
   const page = await open("", t);
   const first = await shown(page);
@@ -93,7 +97,7 @@ test("the root context's view lists the first page of its items, each mapped and
     ORDER.slice(0, ITEMS_PAGE).map((item, index) => ({
       id: item.id,
       name: item.name,
-      content_type: item.media_type,
+      content_type: `${item.media_type} · ${MARKS[index]}`,
       status: item.ingest,
       tone: ["complete", "active", "failed"][index],
     })),
@@ -103,6 +107,35 @@ test("the root context's view lists the first page of its items, each mapped and
     assert.ok(text.includes(content_type), `the entry shows its type, ${content_type}: ${text}`);
   }
   assert.equal(await summary(page), `Showing 1–${ITEMS_PAGE} of ${ORDER.length}`);
+});
+
+test("the root's list marks a nested item with its placement's path, and its own context's list doesn't", async (t) => {
+  const page = await open("", t);
+  const [tape] = await shown(page);
+  assert.equal(tape.id, ITEMS.tape1.item.id);
+  assert.ok(tape.text.includes("in share/psyops"), `the entry shows its placement: ${tape.text}`);
+  const psyops = await open(`contexts/${CONTEXTS.psyops.id}`, t);
+  const [own] = await shown(psyops);
+  assert.equal(own.id, ITEMS.tape1.item.id);
+  assert.equal(own.content_type, ITEMS.tape1.item.media_type);
+  assert.ok(!own.text.includes(" in "), `the entry shows no placement: ${own.text}`);
+  const share = await open(`contexts/${CONTEXTS.share.id}`, t);
+  assert.deepEqual(
+    (await shown(share)).map(({ content_type }) => content_type),
+    [
+      `${ITEMS.tape1.item.media_type} · in share/psyops`,
+      ITEMS.opord.item.media_type,
+      `${ITEMS.plan.item.media_type} · in share/intelligence`,
+    ],
+  );
+});
+
+test("a query context's match outside the context's placements is not marked", async (t) => {
+  const page = await open(`contexts/${CONTEXTS.views.id}`, t);
+  assert.deepEqual(
+    (await shown(page)).map(({ content_type }) => content_type),
+    [ITEMS.tape1.item.media_type, ITEMS.tape2.item.media_type],
+  );
 });
 
 test("every ingest state shows in its tone", async (t) => {

@@ -1,8 +1,10 @@
 // The items domain's service over the API's items reads, content, and references, as web-app-sdk's
 // domain-service pattern writes one: each route a method returning the call's Result, holding no
 // state. It also maps an item to the document list's item: the app reads the API's shape and hands
-// the component its own, renaming nothing in the API. An analysis's origin is in the shape the
-// analysis origin element takes, which is the API's.
+// the component its own, renaming nothing in the API. An item covered from below the context a list
+// shows is marked with its placement's path, which the list's item carries after its content type,
+// on the entry's quiet meta line, since the list's item has no field of its own for a note. An
+// analysis's origin is in the shape the analysis origin element takes, which is the API's.
 // See ../../../docs/items.md
 
 import type { Client, Page, Result } from "@standards-lab/web-app-sdk/api.js";
@@ -12,6 +14,8 @@ import type { DocumentItem } from "@standards-lab/web-components/document-list.j
 import type { StatusTone } from "@standards-lab/web-components/entry.js";
 
 import type { Origin } from "../components/origin-fields.ts";
+import type { Context } from "./contexts.ts";
+import { pathNames } from "./contexts.ts";
 
 export type { Origin } from "../components/origin-fields.ts";
 
@@ -23,7 +27,9 @@ export type IngestState =
   "pending" | "running" | "completed" | "incomplete" | "failed" | "cancelled";
 
 /** An item as the paged reads give it: `kind` null when no signature names one, `duration` in
- * seconds, null until ingest fills it, and `created_at` an RFC 3339 string. */
+ * seconds, null until ingest fills it, `created_at` an RFC 3339 string, and `contexts` the ids of
+ * the explicit contexts it is placed in, the earliest placement first, empty when it is placed in
+ * none. */
 export interface Item {
   id: string;
   type: ItemType;
@@ -35,6 +41,7 @@ export interface Item {
   kind: string | null;
   duration: number | null;
   created_at: string;
+  contexts: string[];
   ingest: IngestState;
 }
 
@@ -106,15 +113,33 @@ export function ingestTone(state: string): StatusTone | null {
 }
 
 /** The document list's item for `item`: its media type as the content type and its ingest state as
- * the status, toned by the state. */
-export function documentItem(item: Item): DocumentItem {
+ * the status, toned by the state. A `mark`, when given, follows the media type, after a middle dot,
+ * so the entry's meta line shows it. */
+export function documentItem(item: Item, mark?: string): DocumentItem {
   return {
     id: item.id,
     name: item.name,
-    content_type: item.media_type,
+    content_type: mark ? `${item.media_type} · ${mark}` : item.media_type,
     size: item.size,
     created_at: item.created_at,
     status: item.ingest,
     status_tone: ingestTone(item.ingest),
   };
+}
+
+/** The mark of `item` in the list of the context with id `context`: when the item is placed in the
+ * context itself, none; otherwise "in" and the path of names, from the root's child down, of the
+ * first of its placements, in the read's order, under the context, as "in share/psyops". An item
+ * that no placement under the context covers, one a query context's filter selects, has no mark.
+ * `pathOf` reads a placement's path, the context's ancestors from the root down to the placement,
+ * undefined when it can't be read, and a placement whose path can't be read marks nothing. */
+export async function coveredMark(
+  item: Item,
+  context: string,
+  pathOf: (id: string) => Promise<Context[] | undefined>,
+): Promise<string | undefined> {
+  if (item.contexts.includes(context)) return undefined;
+  const paths = await Promise.all(item.contexts.map(pathOf));
+  const below = paths.find((path) => path?.some(({ id }) => id === context));
+  return below && `in ${pathNames(below).join("/")}`;
 }

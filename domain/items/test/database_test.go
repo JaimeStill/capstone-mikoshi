@@ -311,7 +311,9 @@ func TestService_CreateFileOfAnotherUploadsContentAndNameReturnsItsItem(t *testi
 			if n := len(outboxtest.Writes(f.rec)); n != 0 {
 				t.Errorf("events written = %d, want none", n)
 			}
-			lookups := callsTo(f.rec, "SELECT id, type, name, media_type, sha256, size, route, kind, duration, created_at FROM item\nWHERE type = 'file'")
+			lookups := slices.DeleteFunc(callsTo(f.rec, "SELECT id, type, name, media_type, sha256, size, route, kind, duration, created_at,"), func(c sqltest.Call) bool {
+				return !strings.Contains(c.SQL, "FROM item\nWHERE type = 'file'")
+			})
 			if len(lookups) == 0 || !slices.Equal(lookups[0].Args, []any{digest(pdf), "report.pdf", uploadID}) {
 				t.Errorf("lookups = %+v, want the file item read by digest and name, past this upload's", lookups)
 			}

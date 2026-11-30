@@ -143,6 +143,14 @@ a query context's view lists what its filter selects.
   API: its `media_type` is the content type and its `ingest` the status. The status's tone follows
   the state: `running` shows as `active`, `completed` as `complete`, `incomplete` and `failed` as
   themselves, and `pending` and `cancelled` muted.
+- **The mark.** An item covered from below, placed not in the viewed context but in one under it,
+  is marked with the path of that placement, as "in share/psyops": the names from the root's child
+  down to the first of its `contexts` whose path passes through the viewed context. The item's own
+  context's list marks nothing, and neither does a list whose only hold on the item is a query
+  context's filter. `DocumentItem` has no field for a note, so the mark follows the media type on
+  the entry's meta line, `audio/ogg · in share/psyops`. Each placement's path is read through
+  `GET /api/contexts/{id}/path` once a view, and a page shows when its marks are read; a path that
+  can't be read marks nothing.
 - **The pages.** The first page is read at the service's default size, in creation order. The
   list's step buttons, page number, and page size each read the page asked for. The list offers
   the service's default size and 10, 20, 50, and 100.

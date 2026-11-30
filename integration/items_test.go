@@ -177,7 +177,7 @@ func TestItems_UploadInAppendsCreatesAFileItem(t *testing.T) {
 	want := items.Item{
 		ID: item.ID, Type: items.TypeFile, Name: "report.pdf", MediaType: "application/pdf",
 		SHA256: hexDigest(content), Size: int64(len(content)), Route: "document", Kind: &kind, CreatedAt: item.CreatedAt,
-		Ingest: "pending",
+		Contexts: items.Placements{}, Ingest: "pending",
 	}
 	if !sameItem(t, item, want) {
 		t.Errorf("item = %+v, want %+v", item, want)
@@ -317,7 +317,7 @@ func TestItems_PostRecordCreatesARecordItem(t *testing.T) {
 	want := items.Item{
 		ID: item.ID, Type: items.TypeRecord, Name: "notes.json", MediaType: "application/json",
 		SHA256: hexDigest(content), Size: int64(len(content)), Route: "text", CreatedAt: item.CreatedAt,
-		Ingest: "pending",
+		Contexts: items.Placements{}, Ingest: "pending",
 	}
 	if !sameItem(t, item, want) {
 		t.Errorf("item = %+v, want %+v", item, want)
@@ -672,6 +672,90 @@ func TestItems_ReferenceReadAnswersWhetherTheItemIsPlaced(t *testing.T) {
 	c.Get(t, path).Expect(t, http.StatusNotFound)
 	c.Get(t, referencePath(uuid.NewV7().String(), item.ID)).Expect(t, http.StatusNotFound)
 	c.Get(t, "/api/contexts/x/items/"+item.ID).Expect(t, http.StatusBadRequest)
+}
+
+func TestItems_ReadsCarryTheContextsTheItemIsPlacedIn(t *testing.T) {
+	name := integration.BucketName(t)
+	db := integration.Database(t)
+	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}})
+	c := s.Client()
+	content := []byte("placed twice\n")
+	file := uploadFile(t, s, nil, 0, "placed.txt", "text/plain", content)
+	record := postRecord(t, c, "placed")
+	loose := postRecord(t, c, "loose")
+	for _, created := range []items.Item{file, record, loose} {
+		if created.Contexts == nil || len(created.Contexts) != 0 {
+			t.Errorf("created %s with contexts %#v, want an empty list", created.Name, created.Contexts)
+		}
+	}
+	first := createContext(t, c, explicit(contexts.Root, "first"))
+	second := createContext(t, c, explicit(first.ID, "second"))
+	for _, ref := range []struct{ context, item string }{
+		{first.ID, file.ID}, {second.ID, file.ID}, {second.ID, record.ID},
+	} {
+		c.Put(t, referencePath(ref.context, ref.item), nil).Expect(t, http.StatusNoContent)
+	}
+	want := map[string][]string{
+		file.ID:   {first.ID, second.ID},
+		record.ID: {second.ID},
+		loose.ID:  {},
+	}
+
+	for id, places := range want {
+		res := c.Get(t, "/api/items/"+id).Expect(t, http.StatusOK)
+		var read struct {
+			Contexts []string `json:"contexts"`
+		}
+		if err := json.Unmarshal(res.Body, &read); err != nil {
+			t.Fatal(err)
+		}
+		if read.Contexts == nil || !slices.Equal(read.Contexts, places) {
+			t.Errorf("find %s: contexts = %#v in %s, want %v", id, read.Contexts, res.Body, places)
+		}
+	}
+	listed := webtest.Decode[web.Page[items.Item]](t, c.Get(t, "/api/items?size=10"), http.StatusOK)
+	coveredPage := webtest.Decode[web.Page[items.Item]](t, c.Get(t, coveredPath(contexts.Root)+"?size=10"), http.StatusOK)
+	for read, tc := range map[string]struct {
+		list []items.Item
+		want []string
+	}{
+		"list":    {listed.Items, []string{file.ID, record.ID, loose.ID}},
+		"covered": {coveredPage.Items, []string{file.ID, record.ID}},
+	} {
+		if got := itemIDs(tc.list); !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %v, want %v", read, got, tc.want)
+		}
+		for _, item := range tc.list {
+			if places, ok := want[item.ID]; !ok || !slices.Equal(item.Contexts, places) {
+				t.Errorf("%s %s: contexts = %v, want %v", read, item.ID, item.Contexts, places)
+			}
+		}
+	}
+	again, _ := completeUploadAs(t, s, nil, 0, "placed.txt", "text/plain", content, http.StatusOK)
+	if again.ID != file.ID || !slices.Equal(again.Contexts, want[file.ID]) {
+		t.Errorf("matched completion = %s with contexts %v, want %s with %v", again.ID, again.Contexts, file.ID, want[file.ID])
+	}
+
+	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
+	svc := items.New(d, integration.Objects(t, name), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t), "")
+	analysis, err := svc.CreateAnalysis(t.Context(), items.CreateAnalysis{
+		Name: "answer.md", MediaType: "text/markdown; charset=utf-8",
+		Origin: items.Origin{
+			ContextID: second.ID, SessionID: uuid.NewV7().String(), TurnSeq: new(1), Model: "model-a",
+			SystemPrompt: new("Answer."), Messages: []string{"Where?"},
+		},
+	}, []byte("# Here\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(analysis.Contexts, []string{second.ID}) {
+		t.Errorf("created analysis's contexts = %v, want its home %s", analysis.Contexts, second.ID)
+	}
+	c.Put(t, referencePath(first.ID, analysis.ID), nil).Expect(t, http.StatusNoContent)
+	read := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+analysis.ID), http.StatusOK)
+	if !slices.Equal(read.Contexts, []string{second.ID, first.ID}) || read.Origin == nil {
+		t.Errorf("analysis read = contexts %v origin %+v, want %s then %s, with its origin", read.Contexts, read.Origin, second.ID, first.ID)
+	}
 }
 
 func postRecord(t *testing.T, c *webtest.Client, name string) items.Item {
@@ -1036,6 +1120,7 @@ func TestItems_DeleteRemovesTheItemAndItsReferences(t *testing.T) {
 		t.Errorf("references of the other item = %d, want its one", n)
 	}
 	read := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+kept.ID), http.StatusOK)
+	kept.Contexts = items.Placements{folder.ID}
 	if !sameItem(t, read, kept) {
 		t.Errorf("other item = %+v, want %+v", read, kept)
 	}

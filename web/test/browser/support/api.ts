@@ -13,7 +13,8 @@
 // subtree, and a delete whose confirm isn't the count of the context's descendants, carrying the
 // count. The covered-items read answers from ITEMS, placed by reference in explicit contexts and
 // selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a page by
-// default, by page number or by the cursor each page with more after it returns. Each item has
+// default, by page number or by the cursor each page with more after it returns. Every item read
+// carries the item's contexts, the explicit contexts it is placed in. Each item has
 // content of its own, its size and SHA-256 that content's: a short Opus recording for the audio
 // (ghost-tape.ogg), an empty zip for the Word document, a one-page PDF, and text for the Markdown
 // and the JSON. The item read answers an item with an analysis's origin, which the paged reads
@@ -106,7 +107,7 @@ export const CONTEXTS = {
 /** How many contexts a page of the children read holds. */
 export const CHILDREN_PAGE = 2;
 
-/** An item in the paged reads' shape. */
+/** An item in the paged reads' shape but its contexts, which its Placed entry holds. */
 export interface Item {
   id: string;
   type: "file" | "record" | "analysis";
@@ -727,7 +728,9 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
 
   const uploads = new Map<string, Upload>();
 
-  const covered = (context: Context): Item[] => {
+  const read = ({ item, contexts }: Placed) => ({ ...item, contexts: [...contexts] });
+
+  const covered = (context: Context) => {
     const subtree = [context, ...descendantsOf(context.id)];
     const explicit = new Set(subtree.filter((c) => c.kind === "explicit").map(({ id }) => id));
     const filters = subtree.flatMap(({ filter }) => (filter ? [filter] : []));
@@ -736,7 +739,7 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
         ({ item, contexts }) =>
           contexts.some((id) => explicit.has(id)) || filters.some((f) => selects(f, item)),
       )
-      .map(({ item }) => item);
+      .map(read);
   };
 
   return [
@@ -845,7 +848,7 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
         if (!entry) return problem(404);
         return {
           status: 200,
-          body: { ...entry.item, ...(entry.origin && { origin: entry.origin }) },
+          body: { ...read(entry), ...(entry.origin && { origin: entry.origin }) },
         };
       },
     },
@@ -1035,7 +1038,7 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
         if (match) {
           return {
             status: 200,
-            body: match.item,
+            body: read(match),
             headers: { "upload-complete": "?1", location: location(match.item.id) },
           };
         }
@@ -1053,10 +1056,11 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
           created_at: new Date().toISOString(),
           ingest: "pending",
         };
-        placed.push({ item: created, contexts: [], content: whole });
+        const entry: Placed = { item: created, contexts: [], content: whole };
+        placed.push(entry);
         return {
           status: 201,
-          body: created,
+          body: read(entry),
           headers: { "upload-complete": "?1", location: location(created.id) },
         };
       },

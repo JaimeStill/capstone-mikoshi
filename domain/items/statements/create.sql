@@ -1,5 +1,5 @@
 --| tier: standard
---| returning: find
+--| returning: find_created
 -- Inserts one item over the blob its SHA-256 names, its id minted by the
 -- service, its duration the one the content's completed ingest record
 -- under the processing profile holds, NULL for none, and its creation

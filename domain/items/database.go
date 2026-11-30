@@ -405,6 +405,7 @@ func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n new
 	if err != nil {
 		return Item{}, false, err
 	}
+	created.Contexts = Placements{}
 	if n.origin == nil {
 		raiseCreated(ctx, q, created)
 		return created, false, nil
@@ -426,6 +427,7 @@ func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n new
 		return Item{}, false, err
 	}
 	raiseReference(ctx, q, ContextItemAdded, home, created.ID)
+	created.Contexts = Placements{home}
 	return created, false, nil
 }
 

@@ -1,6 +1,7 @@
 // The context view: a context's path and tab row, then the items the context covers in
-// sl-document-list, a page at a time, each mapped from the API's item (domains/items.ts), then the
-// upload, sl-upload-dropzone over the page's uploads (uploads.ts), and the placeholder for the
+// sl-document-list, a page at a time, each mapped from the API's item (domains/items.ts), an item
+// covered from below marked with its placement's path, each placement's path read once a view; then
+// the upload, sl-upload-dropzone over the page's uploads (uploads.ts), and the placeholder for the
 // activity signal-flow adds. The first page is read at the service's default size; a page or page
 // size the list asks for is read in its place, abandoning a read still running, and opening an
 // item navigates to its item view under the context. The dropzone is disabled until the context's
@@ -25,8 +26,9 @@ import type {
 } from "@standards-lab/web-components/upload-dropzone.js";
 
 import { api, problemText } from "../api.ts";
+import { contexts } from "../domains/contexts.ts";
 import type { Context } from "../domains/contexts.ts";
-import { documentItem, items } from "../domains/items.ts";
+import { coveredMark, documentItem, items } from "../domains/items.ts";
 import type { PageQuery } from "../domains/items.ts";
 import { placeholder } from "../placeholder.ts";
 import { ROOT } from "../selection.ts";
@@ -52,6 +54,7 @@ class AppContext extends HTMLElement {
   #read?: AbortController;
   #query: PageQuery = {};
   #listening?: AbortController;
+  #paths = new Map<string, Promise<Context[] | undefined>>();
 
   connectedCallback() {
     const id = this.getAttribute("context") ?? ROOT;
@@ -139,6 +142,17 @@ class AppContext extends HTMLElement {
     this.#listening?.abort();
   }
 
+  #pathOf = (id: string): Promise<Context[] | undefined> => {
+    let path = this.#paths.get(id);
+    if (!path) {
+      path = contexts(api())
+        .path(id)
+        .then((result) => (result.ok ? result.data : undefined));
+      this.#paths.set(id, path);
+    }
+    return path;
+  };
+
   async #show(id: string, query: PageQuery): Promise<void> {
     this.#query = query;
     this.#read?.abort();
@@ -154,7 +168,9 @@ class AppContext extends HTMLElement {
       return;
     }
     const { items: page, page: number, size, total, more } = result.data;
-    list.items = page.map(documentItem);
+    const marks = await Promise.all(page.map((item) => coveredMark(item, id, this.#pathOf)));
+    if (read.signal.aborted) return;
+    list.items = page.map((item, index) => documentItem(item, marks[index]));
     list.page = number ?? null;
     list.size = size;
     list.total = total ?? null;
