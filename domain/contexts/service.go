@@ -58,6 +58,17 @@ func (s *Service) Resolve(ctx context.Context, path string) (Context, error) {
 	return s.store.resolve(ctx, names)
 }
 
+// Path returns the context with the given id and its ancestors, from the
+// root down to the context, each as the read presents it, read in one
+// statement by the ancestor walk; the root's path is the root alone. A
+// malformed id is ErrValidation and an unknown context sql.ErrNoRows.
+func (s *Service) Path(ctx context.Context, id string) ([]Context, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, fmt.Errorf("%w: id must be a UUID", ErrValidation)
+	}
+	return s.store.path(ctx, id)
+}
+
 // Children returns one page of the direct children of the context with
 // the given id, ordered by name, and the read's paging, honoring the
 // parsed query's page or cursor and size. The read takes no sort or

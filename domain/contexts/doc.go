@@ -1,8 +1,9 @@
 // Package contexts is the contexts domain layer: the context tree, a
 // hierarchy under one root at the nil UUID, each context's name unique
 // among its siblings, served under /api/contexts as a create, a read by
-// id, a paged read of a context's children by name, a rename, a move, and
-// a delete of a context's subtree.
+// id, a paged read of a context's children by name, a read of a
+// context's path, its ancestors from the root down to it, a rename, a
+// move, and a delete of a context's subtree.
 // The service also resolves a context to its subtree, each context with
 // its kind and filter, and a path of names from the root to the context it
 // names, for the domains that build on the tree.

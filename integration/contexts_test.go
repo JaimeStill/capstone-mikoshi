@@ -324,6 +324,49 @@ func TestContexts_ChildrenRefusesMalformedAndUnknownParents(t *testing.T) {
 	}
 }
 
+func TestContexts_PathFromTheRootDown(t *testing.T) {
+	c := integration.Start(t, integration.Options{}).Client()
+
+	root := webtest.Decode[contexts.Context](t, c.Get(t, "/api/contexts/"+contexts.Root), http.StatusOK)
+	top := createContext(t, c, explicit(contexts.Root, "projects"))
+	mid := createContext(t, c, explicit(top.ID, "harbor"))
+	leaf := createContext(t, c, queryContext(mid.ID, "pdfs", `[{"field":"kind","op":"eq","value":"pdf"}]`))
+	createContext(t, c, explicit(top.ID, "sibling"))
+
+	cases := []struct {
+		id   string
+		want []contexts.Context
+	}{
+		{contexts.Root, []contexts.Context{root}},
+		{top.ID, []contexts.Context{root, top}},
+		{leaf.ID, []contexts.Context{root, top, mid, leaf}},
+	}
+	for _, w := range cases {
+		got := webtest.Decode[[]contexts.Context](t, c.Get(t, "/api/contexts/"+w.id+"/path"), http.StatusOK)
+		if len(got) != len(w.want) {
+			t.Errorf("path of %s = %+v, want %+v", w.id, got, w.want)
+			continue
+		}
+		for i := range got {
+			if !sameContext(t, got[i], w.want[i]) {
+				t.Errorf("path of %s [%d] = %+v, want %+v", w.id, i, got[i], w.want[i])
+			}
+		}
+	}
+}
+
+func TestContexts_PathRefusesMalformedAndUnknownIDs(t *testing.T) {
+	c := integration.Start(t, integration.Options{}).Client()
+
+	if p := c.Get(t, "/api/contexts/not-a-uuid/path").Problem(t, http.StatusBadRequest); !strings.Contains(p.Detail, "not-a-uuid") {
+		t.Errorf("detail = %q, want the malformed id named", p.Detail)
+	}
+	unknown := "/api/contexts/" + uuid.NewV7().String() + "/path"
+	if p := c.Get(t, unknown).Problem(t, http.StatusNotFound); p.Instance != unknown {
+		t.Errorf("instance = %q, want %s", p.Instance, unknown)
+	}
+}
+
 func TestContexts_RenameReadsBack(t *testing.T) {
 	c := integration.Start(t, integration.Options{}).Client()
 
