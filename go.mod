@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/nats-io/nats.go v1.56.0
-	github.com/standards-lab/docproc v0.11.0
+	github.com/standards-lab/docproc v0.12.0
 	github.com/standards-lab/go-ai v0.6.0
 	github.com/standards-lab/go-core v0.14.0
 	github.com/standards-lab/go-database v0.13.0
