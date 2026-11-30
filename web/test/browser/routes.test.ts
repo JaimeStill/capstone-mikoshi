@@ -122,7 +122,7 @@ const routes: {
     tag: "app-context",
     attributes: { context: ROOT },
     current: "context",
-    says: ["the context view's upload and activity, a placeholder"],
+    says: ["the context view's activity, a placeholder"],
   },
   {
     name: "a context's view",
@@ -131,10 +131,8 @@ const routes: {
     attributes: { context: CONTEXT },
     current: "context",
     says: [
-      "the context view's upload and activity, a placeholder",
-      "items-client task fills it",
-      "sl-upload-dropzone",
-      "signal-flow task adds to it",
+      "the context view's activity, a placeholder",
+      "signal-flow task fills it",
       "sl-event-log",
     ],
   },
@@ -144,7 +142,7 @@ const routes: {
     tag: "app-context",
     attributes: { context: ROOT },
     current: "context",
-    says: ["the context view's upload and activity, a placeholder"],
+    says: ["the context view's activity, a placeholder"],
   },
   {
     name: "a context's search",

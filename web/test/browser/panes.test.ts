@@ -6,8 +6,8 @@
 // Settings still open on ? and S. The side pane holds the selection, its actions, and the context
 // tree, and the root
 // context's view at the base shows the path "root", read from the fixture API, a tab row linking the root's context, search,
-// and chat views with the context link current, and the placeholder for the context view's upload
-// and activity.
+// and chat views with the context link current, the upload's dropzone, and the placeholder for the
+// context view's activity.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -175,7 +175,7 @@ describe("at 390px", () => {
   });
 });
 
-test("the root context's view shows its path, its tab row with the context link current, and its placeholder", async (t) => {
+test("the root context's view shows its path, its tab row with the context link current, its dropzone, and its placeholder", async (t) => {
   const page = await open(1280, t);
   const path = await shownPath(
     page,
@@ -185,6 +185,7 @@ test("the root context's view shows its path, its tab row with the context link 
     label: string;
     links: { text: string; href: string; current: string | null }[];
     text: string;
+    dropzone: boolean;
   } = await page.evaluate(`(() => {
     const view = document.querySelector("main > app-context");
     return {
@@ -195,6 +196,7 @@ test("the root context's view shows its path, its tab row with the context link 
         current: link.getAttribute("aria-current"),
       })),
       text: view.querySelector(".placeholder").innerText,
+      dropzone: view.querySelector("sl-upload-dropzone") !== null,
     };
   })()`);
   const base = `${app.origin}${app.base}`;
@@ -205,10 +207,8 @@ test("the root context's view shows its path, its tab row with the context link 
     { text: "Search", href: `${base}contexts/${ROOT}/search`, current: null },
     { text: "Chat", href: `${base}contexts/${ROOT}/chat`, current: null },
   ]);
-  assert.match(view.text, /the context view's upload and activity, a placeholder/);
-  assert.match(view.text, /items-client task fills it/);
-  assert.match(view.text, /signal-flow task adds to it/);
-  for (const use of ["sl-upload-dropzone", "sl-event-log"]) {
-    assert.ok(view.text.includes(use), `the placeholder names ${use}`);
-  }
+  assert.ok(view.dropzone, "the view holds the upload's dropzone");
+  assert.match(view.text, /the context view's activity, a placeholder/);
+  assert.match(view.text, /signal-flow task fills it/);
+  assert.ok(view.text.includes("sl-event-log"), "the placeholder names sl-event-log");
 });

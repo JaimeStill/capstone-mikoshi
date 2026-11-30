@@ -1,6 +1,6 @@
 // The config reader: #app-config's JSON when the page has the element, otherwise config.json's,
-// fetched relative to the page's base; and each failure, naming the element or the file. The page
-// and the fetch are the test's own, on node.
+// fetched relative to the page's base, with its upload chunk size when it gives one; and each
+// failure, naming the element or the file. The page and the fetch are the test's own, on node.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -93,6 +93,15 @@ test("each failure names the element or the file", async () => {
       `${FILE} isn't an app config: its apiBase isn't a string`,
     ],
     [
+      "an upload chunk size that isn't a positive integer",
+      () =>
+        readConfig(
+          page({ type: "application/json", text: '{"apiBase": "/api/", "uploadChunkSize": 0}' }),
+          unreachable,
+        ),
+      "#app-config isn't an app config: its uploadChunkSize isn't a positive integer",
+    ],
+    [
       "a file holding null",
       () => readConfig(page(), answering(200, "null")),
       `${FILE} isn't an app config: its apiBase isn't a string`,
@@ -100,6 +109,14 @@ test("each failure names the element or the file", async () => {
   ] as const) {
     await assert.rejects(read(), { message }, name);
   }
+});
+
+test("reads an upload chunk size when the config gives one", async () => {
+  const config = await readConfig(
+    page({ type: "application/json", text: '{"apiBase": "/api/", "uploadChunkSize": 1024}' }),
+    unreachable,
+  );
+  assert.deepEqual(config, { apiBase: "/api/", uploadChunkSize: 1024 });
 });
 
 test("appConfig returns the config useConfig set", () => {

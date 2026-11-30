@@ -1,7 +1,7 @@
-// The items domain's service over the API's items reads, as web-app-sdk's domain-service pattern
-// writes one: each route a method returning the call's Result, holding no state. It also maps an
-// item to the document list's item: the app reads the API's shape and hands the component its
-// own, renaming nothing in the API.
+// The items domain's service over the API's items reads and references, as web-app-sdk's
+// domain-service pattern writes one: each route a method returning the call's Result, holding no
+// state. It also maps an item to the document list's item: the app reads the API's shape and hands
+// the component its own, renaming nothing in the API.
 // See ../../../docs/items.md
 
 import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
@@ -40,7 +40,8 @@ export interface PageQuery {
 }
 
 /** The items service over `client`: `covered`, one page of the items the context with id `id`
- * covers, in creation order. */
+ * covers, in creation order; and `place`, the reference that places item `item` in the explicit
+ * context with id `id`, which a query context refuses with a 409. */
 export const items = (client: Client) =>
   ({
     covered: (id: string, { page, size }: PageQuery = {}, signal?: AbortSignal) =>
@@ -48,6 +49,12 @@ export const items = (client: Client) =>
         query: { page, size },
         signal,
       }),
+    place: (id: string, item: string, signal?: AbortSignal) =>
+      client.put<undefined>(
+        `contexts/${encodeURIComponent(id)}/items/${encodeURIComponent(item)}`,
+        undefined,
+        { signal },
+      ),
   }) satisfies Service;
 
 const TONES: Record<IngestState, StatusTone | null> = {

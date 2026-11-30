@@ -18,6 +18,8 @@
  *                   links, the current one, aria-current="page", underlined in the accent hook,
  *                   var(--color-accent, var(--magenta)).
  *   .context-items  a context view's sl-document-list of the items it covers, a space below it.
+ *   .context-upload a context view's sl-upload-dropzone, a space below it.
+ *   .upload-note    why a context view's dropzone takes no files, in the muted text color.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color.
  *   .context-selection
  *                   the side pane's head: the selected context's path of names, .context-selected,
@@ -121,8 +123,13 @@
     }
   }
 
-  .context-items {
+  .context-items,
+  .context-upload {
     margin-block-end: var(--space-m);
+  }
+
+  .upload-note {
+    color: var(--fg-2);
   }
 
   .placeholder {

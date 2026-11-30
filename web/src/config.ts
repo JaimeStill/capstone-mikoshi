@@ -1,7 +1,8 @@
 // The app's config, which it reads once, at start: from the page's #app-config, an inline JSON
 // script element, when the page has one, and otherwise from config.json, fetched relative to the
-// document's base. A config that is missing, isn't JSON, or isn't an AppConfig fails, naming the
-// element or the file.
+// document's base. A config that is missing, isn't JSON, or isn't an AppConfig, its apiBase a
+// string and its uploadChunkSize, when given, a positive integer, fails, naming the element or the
+// file.
 
 /** The id of the `<script type="application/json">` element a page may write the config into. */
 export const configId = "app-config";
@@ -14,6 +15,9 @@ export const configFile = "config.json";
 export interface AppConfig {
   /** The API the app calls, a URL or a path; the app resolves it against the document's base. */
   apiBase: string;
+  /** The most bytes one append of an upload carries, a positive integer; absent, an append carries
+   * as much as the server's max-append-size allows. */
+  uploadChunkSize?: number;
 }
 
 /** What readConfig reads of the page: an element by its id, and the base URL. A Document is
@@ -63,6 +67,10 @@ function parse(name: string, text: string): AppConfig {
     throw new Error(`${name} isn't JSON: ${(error as Error).message}`, { cause: error });
   }
   if (!isConfig(config)) throw new Error(`${name} isn't an app config: its apiBase isn't a string`);
+  const { uploadChunkSize: chunk } = config;
+  if (chunk !== undefined && !(Number.isSafeInteger(chunk) && chunk > 0)) {
+    throw new Error(`${name} isn't an app config: its uploadChunkSize isn't a positive integer`);
+  }
   return config;
 }
 

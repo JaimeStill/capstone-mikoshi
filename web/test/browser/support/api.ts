@@ -13,11 +13,20 @@
 // subtree, and a delete whose confirm isn't the count of the context's descendants, carrying the
 // count. The covered-items read answers from ITEMS, placed by reference in explicit contexts and
 // selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a page by
-// default, by page number or by the cursor each page with more after it returns. Each later client
-// task adds the routes and fixtures its views read.
+// default, by page number or by the cursor each page with more after it returns. The uploads are
+// draft-16 resumable uploads as go-web-sdk's upload handler serves them, enough of the protocol for
+// web-app-sdk's uploader: a creation, its Repr-Digest required, answers 201 with the upload's
+// Location, offset 0, and an Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an append
+// at the offset, its Content-Digest checked, moves it, after the routes' appendDelay, and one at
+// another offset is the mismatching-offset 409; a DELETE cancels; and the completing append checks
+// the whole file against the creation's Repr-Digest, a mismatch the handler's 400 that fails the
+// upload, and otherwise answers 201 with the new file item, in no context, and its Location. A
+// reference places an item in an explicit context, a query context refusing it with a 409. Each
+// later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 
+import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 /** The base the fixture API answers under unless a case names its own: the config's apiBase. */
@@ -284,7 +293,13 @@ export interface Route {
   answer(params: Record<string, string>, request: IncomingMessage): Answer | Promise<Answer>;
 }
 
-const TITLES: Record<number, string> = { 400: "Bad Request", 404: "Not Found", 409: "Conflict" };
+const TITLES: Record<number, string> = {
+  400: "Bad Request",
+  404: "Not Found",
+  409: "Conflict",
+  413: "Request Entity Too Large",
+  415: "Unsupported Media Type",
+};
 
 /** A problem document's answer, as go-web-sdk writes one, with `extras` merged in at its top
  * level. */
@@ -399,8 +414,59 @@ async function readJSON(request: IncomingMessage): Promise<Record<string, unknow
 
 const malformed = problem(400, "request body: malformed JSON");
 
-/** The fixture API's routes over a copy of CONTEXTS of their own, which their writes change. */
-export function fixtureRoutes(): Route[] {
+async function readBytes(request: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
+/** The most bytes one creation or append carries, the uploads configuration's default. */
+export const MAX_APPEND_SIZE = 4 * 1024 * 1024;
+
+/** The detail of the 400 a completion answers when the whole file doesn't match the creation's
+ * Repr-Digest, as go-web-sdk's upload handler words it. */
+export const DIGEST_MISMATCH =
+  "the whole file does not match the creation's Repr-Digest; the upload is failed";
+
+/** The detail of the 409 a reference to a query context answers, the items domain's. */
+export const QUERY_PLACE =
+  "a query context's contents are what its filter selects; no item is placed in one";
+
+const LIMIT = `max-append-size=${MAX_APPEND_SIZE}, max-age=86400`;
+
+const MISMATCHING_OFFSET =
+  "https://iana.org/assignments/http-problem-types#mismatching-upload-offset";
+
+const INCONSISTENT_LENGTH =
+  "https://iana.org/assignments/http-problem-types#inconsistent-upload-length";
+
+const digestOf = (field: string | string[] | undefined): string | undefined => {
+  const match = /(?:^|,)\s*sha-256=:([A-Za-z0-9+/]+=*):/.exec([field ?? []].flat().join(", "));
+  return match ? Buffer.from(match[1], "base64").toString("hex") : undefined;
+};
+
+const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
+
+const ROUTES_BY_TYPE: Record<string, string> = { text: "text", audio: "audio", video: "video" };
+
+interface Upload {
+  length: number;
+  type: string;
+  name: string;
+  digest: string;
+  chunks: Buffer[];
+  offset: number;
+}
+
+/** How the fixture routes behave beyond their data: `appendDelay`, the milliseconds an append
+ * waits after its content arrives before it commits, 0 by default. */
+export interface FixtureOptions {
+  appendDelay?: number;
+}
+
+/** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
+ * change, and uploads of their own. */
+export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     Object.values(CONTEXTS).map((c) => [c.id, structuredClone(c) as Context]),
   );
@@ -422,6 +488,8 @@ export function fixtureRoutes(): Route[] {
     childrenOf(parent).some((sibling) => sibling.name === name && sibling.id !== self);
 
   const placed: Placed[] = Object.values(ITEMS).map((entry) => structuredClone(entry));
+
+  const uploads = new Map<string, Upload>();
 
   const covered = (context: Context): Item[] => {
     const subtree = [context, ...descendantsOf(context.id)];
@@ -532,6 +600,178 @@ export function fixtureRoutes(): Route[] {
           };
         });
       },
+    },
+    {
+      method: "PUT",
+      path: "contexts/:id/items/:item",
+      answer: ({ id, item }) =>
+        found(id, (context) => {
+          const entry = placed.find((entry) => entry.item.id === item);
+          if (!entry) return problem(404);
+          if (context.kind === "query") return problem(409, QUERY_PLACE);
+          if (!entry.contexts.includes(context.id)) entry.contexts.push(context.id);
+          return { status: 204 };
+        }),
+    },
+    {
+      method: "POST",
+      path: "uploads",
+      answer: async (_, request) => {
+        const body = await readBytes(request);
+        const incomplete = { "upload-complete": "?0" };
+        const digest = digestOf(request.headers["repr-digest"]);
+        if (!digest) {
+          return {
+            ...problem(400, "the creation requires a Repr-Digest with a sha-256 member"),
+            headers: incomplete,
+          };
+        }
+        const type = request.headers["content-type"];
+        if (!type) {
+          return {
+            ...problem(415, "the creation requires the file's Content-Type"),
+            headers: incomplete,
+          };
+        }
+        const length = Number(request.headers["upload-length"]);
+        if (!Number.isSafeInteger(length) || length < 0 || body.length > 0) {
+          return {
+            ...problem(400, "the fixture takes a creation with an Upload-Length and no content"),
+            headers: incomplete,
+          };
+        }
+        const name =
+          /filename="((?:[^"\\]|\\.)*)"/.exec(request.headers["content-disposition"] ?? "")?.[1] ??
+          "";
+        const id = crypto.randomUUID();
+        uploads.set(id, { length, type, name, digest, chunks: [], offset: 0 });
+        const path = new URL(request.url ?? "/", "http://host").pathname;
+        return {
+          status: 201,
+          headers: {
+            ...incomplete,
+            location: `${path}/${id}`,
+            "upload-offset": "0",
+            "upload-limit": LIMIT,
+          },
+        };
+      },
+    },
+    {
+      method: "HEAD",
+      path: "uploads/:id",
+      answer: ({ id }) => {
+        const upload = uploads.get(id);
+        if (!upload) return problem(404);
+        return {
+          status: 204,
+          headers: {
+            "upload-offset": String(upload.offset),
+            "upload-length": String(upload.length),
+            "upload-limit": LIMIT,
+          },
+        };
+      },
+    },
+    {
+      method: "PATCH",
+      path: "uploads/:id",
+      answer: async ({ id }, request) => {
+        const body = await readBytes(request);
+        const incomplete = { "upload-complete": "?0" };
+        const refuse = (answer: Answer): Answer => ({
+          ...answer,
+          headers: { ...incomplete, ...answer.headers },
+        });
+        if (request.headers["content-type"] !== "application/partial-upload") {
+          return refuse(problem(415, "an append's Content-Type is application/partial-upload"));
+        }
+        const at = Number(request.headers["upload-offset"]);
+        const complete = request.headers["upload-complete"];
+        if (complete !== "?1" && complete !== "?0") {
+          return refuse(problem(400, "an append requires a valid Upload-Complete"));
+        }
+        if (body.length > MAX_APPEND_SIZE) {
+          return refuse({
+            ...problem(413, `the content exceeds max-append-size, ${MAX_APPEND_SIZE}`),
+            headers: { "upload-limit": LIMIT },
+          });
+        }
+        const upload = uploads.get(id);
+        if (!upload) return refuse(problem(404));
+        if (at !== upload.offset) {
+          return refuse({
+            ...problem(409, `the upload's offset is ${upload.offset}, not ${at}`, {
+              type: MISMATCHING_OFFSET,
+              title: "offset from request does not match offset of resource",
+              "expected-offset": upload.offset,
+              "provided-offset": at,
+            }),
+            headers: { "upload-offset": String(upload.offset) },
+          });
+        }
+        const end = at + body.length;
+        if (end > upload.length || (complete === "?1" && end !== upload.length)) {
+          return refuse(
+            problem(
+              400,
+              `the content runs to ${end}, not to the upload's length, ${upload.length}`,
+              {
+                type: INCONSISTENT_LENGTH,
+                title: "inconsistent length values for upload",
+              },
+            ),
+          );
+        }
+        if (body.length > 0 && digestOf(request.headers["content-digest"]) !== sha256(body)) {
+          return refuse(
+            problem(400, "the content does not match its Content-Digest; nothing was appended"),
+          );
+        }
+        if (appendDelay > 0) await new Promise((resolve) => setTimeout(resolve, appendDelay));
+        if (uploads.get(id) !== upload || upload.offset !== at) {
+          return refuse(problem(409, `the upload's offset is ${upload.offset}, not ${at}`));
+        }
+        upload.chunks.push(body);
+        upload.offset = end;
+        if (complete === "?0") {
+          return { status: 204, headers: { ...incomplete, "upload-offset": String(end) } };
+        }
+        uploads.delete(id);
+        const whole = Buffer.concat(upload.chunks);
+        if (sha256(whole) !== upload.digest) {
+          return { ...problem(400, DIGEST_MISMATCH), headers: { "upload-complete": "?1" } };
+        }
+        const media = upload.type.split(";")[0].trim();
+        const created: Item = {
+          id: crypto.randomUUID(),
+          type: "file",
+          name: upload.name,
+          media_type: media,
+          sha256: upload.digest,
+          size: whole.length,
+          route: ROUTES_BY_TYPE[media.split("/")[0]] ?? "binary",
+          kind: null,
+          duration: null,
+          created_at: new Date().toISOString(),
+          ingest: "pending",
+        };
+        placed.push({ item: created, contexts: [] });
+        const path = new URL(request.url ?? "/", "http://host").pathname;
+        return {
+          status: 201,
+          body: created,
+          headers: {
+            "upload-complete": "?1",
+            location: path.replace(/uploads\/[^/]+$/, `items/${created.id}`),
+          },
+        };
+      },
+    },
+    {
+      method: "DELETE",
+      path: "uploads/:id",
+      answer: ({ id }) => (uploads.delete(id) ? { status: 204 } : problem(404)),
     },
     {
       method: "POST",

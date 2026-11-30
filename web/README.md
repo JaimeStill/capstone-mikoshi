@@ -24,8 +24,13 @@ report, with no budget. The check needs no Go: its browser tier serves the build
 the routes the views read and the side pane's actions write over a small context tree in the
 dataset's names, each answer in the service's JSON shape and each refusal the service's problem
 document. Its covered-items read pages a handful of items, files of a few media types, a record,
-and an analysis, in every ingest state, three a page by default. Each server holds its own copy of
-the tree and the items, so one test's changes never reach another's. Each later client task adds the routes and fixtures its views read. An agent (`MISE_ENV=agent`) also has a `check:<step>` task for each step script
+and an analysis, in every ingest state, three a page by default. Its uploads are enough of
+go-web-sdk's draft-16 resumable upload handler for web-app-sdk's uploader: a creation, a HEAD of
+the offset, appends at it, a cancel, and a completion that checks the whole file against the
+creation's Repr-Digest, failing a different file with the handler's 400, and otherwise creates a
+file item in no context; a reference places an item in an explicit context and answers a query
+context's 409. Each server holds its own copy of the tree, the items, and the uploads, so one
+test's changes never reach another's, and may delay each append so a case can reload mid-upload. Each later client task adds the routes and fixtures its views read. An agent (`MISE_ENV=agent`) also has a `check:<step>` task for each step script
 in `scripts/check/`.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
@@ -68,7 +73,9 @@ The service writes the app's config, `{"apiBase": "<URL>"}`, into the shell as i
 element, a `<script type="application/json">`: the API the app calls, a URL or a path resolved
 against the page's base. The app reads it once, at start. The service takes it from the
 `clientAPIBase` constant in its `internal/app/client.go`, which webappgen wrote from `--api-base`
-as `/api/`.
+as `/api/`. The config may also give `uploadChunkSize`, a positive integer, the most bytes one
+append of an upload carries; without it an append carries as much as the server's
+`max_append_size` allows.
 
 ## Deploy
 
@@ -103,7 +110,21 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   and its `ingest` the status, toned `active` while running, `complete` once completed,
   `incomplete`, and `failed`, and muted while pending or once cancelled. Opening an item navigates
   to its item view under the context. A context that covers none shows the list's empty state.
-  Below the list, a placeholder stands for the upload and the context's activity.
+  Below the list, web-components' `sl-upload-dropzone` uploads the files dropped or picked on it
+  through the page's uploads, `src/uploads.ts`: each file is created and sent with web-app-sdk's
+  `./upload.js` uploader under `/api/uploads`, its progress and a cancel in the dropzone's row,
+  and once the completing response names the file item it created, placed in the context through
+  the items service's `place`, `PUT /api/contexts/{id}/items/{item}`, and the list reads its page
+  again. The uploads live as long as the page, so one goes on while another view shows. Each
+  unfinished upload is kept in `sessionStorage` by `UploadQueue` (`src/sdk/upload-queue.ts`): its
+  location, its file's name and size, its context, and, once completed, its item, never its
+  bytes, and every read and write is guarded, so a storage that throws leaves uploads working,
+  unresumable. On mounting, the view lists each of its context's stored uploads as waiting for its
+  file, the dropzone's failed state with a message, as it has no waiting state, and places each
+  completed one. A file picked again with a waiting upload's name and size resumes it with the
+  uploader's `open`, from the server's offset; a different file fails with the server's problem.
+  The dropzone is disabled until the context's path is read, and a query context's stays disabled,
+  saying why. Below it, a placeholder stands for the context's activity.
 - The side pane's context tree is `sl-context-tree` (`src/components/context-tree.ts`), a lit
   element that follows the WAI-ARIA tree pattern and fetches nothing: it takes nodes and the
   selected id, and sends `expand`, `collapse`, `select`, and `more` events carrying a node's id. Its
@@ -162,7 +183,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one
   direction. `src/components/` holds elements bound for web-components and imports only itself,
   lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
-  web-app-sdk and imports only itself. The app, the rest of `src/`, imports itself, both layers,
+  web-app-sdk, the stored queue of unfinished uploads among them, and imports only itself. The app, the rest of `src/`, imports itself, both layers,
   and the dependencies `package.json` declares. The `layers` table in `eslint.config.js` defines
   the rule, and `test/unit/layers.test.ts` proves it by linting a tree of allowed and forbidden
   imports.

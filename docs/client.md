@@ -149,8 +149,31 @@ a query context's view lists what its filter selects.
 - **The states.** While a page is read the list says so; a context that covers no items shows the
   list's empty state, and a refused read its problem.
 
-Below the list, a placeholder stands for the upload, which `items-client` adds, and the context's
+Below the list, web-components' `sl-upload-dropzone` uploads files into the context
+([`web/src/uploads.ts`](../web/src/uploads.ts)), and a placeholder stands for the context's
 activity, which `signal-flow` adds.
+
+- **Uploading.** Each file dropped or picked is created and sent through web-app-sdk's
+  `./upload.js` uploader as a resumable upload under `/api/uploads`
+  ([Items](items.md#uploads-and-files)), its row showing the bytes sent and a cancel, which aborts
+  the upload's request and deletes it on the server. The completing response names the file item
+  the upload created; the app places it in the context with
+  `PUT /api/contexts/{id}/items/{item}`, and the list reads its page again. The config's
+  `uploadChunkSize`, when given, caps each append below the server's `max_append_size`. The
+  uploads belong to the page, not the view, so an upload goes on while another view shows.
+- **Resuming.** Each unfinished upload is kept in `sessionStorage`, by the stored queue
+  ([`web/src/sdk/upload-queue.ts`](../web/src/sdk/upload-queue.ts)): its location, its file's
+  name and size, its context, and, once completed, its item, and never the file's bytes. Every
+  read and write is guarded, so a storage that throws leaves uploads working, though not
+  resumable. When a context's view mounts, it lists each of the context's stored uploads as
+  waiting for its file and places each that completed before it was placed. A file given again
+  with a waiting upload's name and size resumes it with the uploader's `open`, from the server's
+  offset; the server checks the whole file against the creation's `Repr-Digest`, so a different
+  file fails with the server's problem. A refusal with a 4xx drops the upload from the queue; a
+  failure with no response or a 5xx keeps it, to resume.
+- **A query context.** Its dropzone is disabled, and says that a query context's items are what
+  its filter selects. Every dropzone is disabled until the context's path is read, and one whose
+  path can't be read says so.
 
 ## The views
 
@@ -166,7 +189,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | View | Task | What the task builds | Elements | Gaps |
 |------|------|----------------------|----------|------|
 | The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | `sl-entry`'s `DirectoryItem` needs `status` and `updated_at`, which a context lacks ([Contexts](contexts.md#the-http-api)) |
-| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | An item reads `media_type` and `ingest` where `DocumentItem` names `content_type` and `status`, which the app maps ([The context view](#the-context-view)) |
+| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | An item reads `media_type` and `ingest` where `DocumentItem` names `content_type` and `status`, which the app maps ([The context view](#the-context-view)); `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its provenance. `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, the lineage walk | |
 | Search, `/contexts/{context}/search` | `chat-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions | `sl-chat-thread`, `sl-composer`. New: the citations | No task names a home for a context's sessions activity, its saved and unsaved sessions ([Open questions](#open-questions)) |

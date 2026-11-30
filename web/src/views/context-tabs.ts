@@ -57,14 +57,19 @@ export function showContextPath(element: ContextPath, id: string): Promise<Conte
 }
 
 /** The `.context-tabs` block for context `id` with `current` the view shown, if it is one of the
- * three: the path, then a navigation landmark of the views' links. */
-export function contextTabs(id: string, current?: ContextView): HTMLElement {
+ * three: the path, then a navigation landmark of the views' links. `read`, when given, is called
+ * with the path once its read settles, undefined when it fails or is abandoned. */
+export function contextTabs(
+  id: string,
+  current?: ContextView,
+  read?: (path: Context[] | undefined) => void,
+): HTMLElement {
   const block = document.createElement("div");
   block.className = "context-tabs";
   const path = document.createElement("p");
   path.className = "context-path";
   const names = document.createElement("sl-context-path");
-  void showContextPath(names, id);
+  void showContextPath(names, id).then((path) => read?.(path));
   path.append(names);
   const nav = document.createElement("nav");
   nav.setAttribute("aria-label", "Context views");

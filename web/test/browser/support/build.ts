@@ -15,6 +15,7 @@ import { extname, join, posix } from "node:path";
 import { serve } from "@standards-lab/web-tooling/server.js";
 
 import { API, answerAPI, fixtureRoutes } from "./api.ts";
+import type { FixtureOptions } from "./api.ts";
 
 import type { AppConfig } from "../../../src/config.ts";
 
@@ -143,7 +144,8 @@ export interface Served {
 }
 
 /** Serves the build under `base`, behind the shell rendered with `title` and `config`, and the
- * fixture API under `api`, the default config's apiBase; `page` rewrites the shell. A request's path under the base is normalized as an absolute path, so no
+ * fixture API under `api`, the default config's apiBase, its routes made with `fixture`; `page`
+ * rewrites the shell. A request's path under the base is normalized as an absolute path, so no
  * request reaches outside dist/, and a path with a dot element is never a file. */
 export async function serveBuild(
   options: {
@@ -152,6 +154,7 @@ export async function serveBuild(
     title?: string;
     config?: unknown;
     api?: string;
+    fixture?: FixtureOptions;
     page?: (html: string) => string;
   } = {},
 ): Promise<Served> {
@@ -161,10 +164,11 @@ export async function serveBuild(
     title = "app",
     config = CONFIG,
     api = API,
+    fixture = {},
     page = (html: string) => html,
   } = options;
   const manifest = manifestOf(dist);
-  const routes = fixtureRoutes();
+  const routes = fixtureRoutes(fixture);
   const shell = page(renderShell(manifest, { base, title, config }));
   const hashed = new Set(
     Object.values(manifest).flatMap(({ file, css = [] }) =>

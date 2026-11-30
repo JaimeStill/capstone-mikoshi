@@ -8,8 +8,14 @@ import { appConfig } from "./config.ts";
 
 let client: Client | undefined;
 
+/** The API's base, the config's apiBase resolved against the document's base, as an absolute
+ * URL. */
+export function apiBase(): string {
+  return new URL(appConfig().apiBase, document.baseURI).href;
+}
+
 /** The client every domain service calls through, made on the first call. */
 export function api(): Client {
-  client ??= createClient({ base: new URL(appConfig().apiBase, document.baseURI).href });
+  client ??= createClient({ base: apiBase() });
   return client;
 }
