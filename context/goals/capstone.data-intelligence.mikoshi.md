@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
+- **State:** brief ready
 - **Task:** items-client
 - **Branch:** items-client
 
