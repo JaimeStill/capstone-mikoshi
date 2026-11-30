@@ -1,11 +1,11 @@
 // A context's view lists the items it covers in sl-document-list, over the fixture API's covered
 // read, which pages three items at a time by default: each entry is the item mapped, its media type
-// the content type and its ingest state the status, in its state's tone, and the list pages
-// forward and back and by a page size chosen. An item covered from below is marked, after its media
-// type, with its placement's path, and its own context's list doesn't mark it. Opening an item
-// navigates to its item view under the
-// context. A query context lists the items its filter selects, a context that covers none shows
-// the list's empty state, and a context the API doesn't know shows the list's error.
+// the content type and its ingest state the status, in its state's tone, and the list pages forward
+// and back and by a page size chosen. An item covered from below is marked, after its media type,
+// with its placement's path, and its own context's list doesn't mark it. Opening an item navigates
+// to its item view under the context. A query context lists the items its filter selects, a context
+// that covers none shows the list's empty state, and a context the API doesn't know shows the
+// list's error.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

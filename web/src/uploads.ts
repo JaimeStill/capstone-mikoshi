@@ -56,9 +56,10 @@ interface Run {
 const refused = (problem: Problem) => problem.status >= 400 && problem.status < 500;
 
 /** The page's uploads over `uploader`, kept in `queue`: `rows`, a context's uploads as the dropzone
- * lists them; `notes`, what its uploads say beside the dropzone; `add`, files given on a context's view; `cancel`, an upload by its id; and `attach`,
- * a context's stored uploads, on its view mounting. Dispatches `change` each time a row changes and
- * `placed`, a CustomEvent of PlacedDetail, each time an item is placed in its context. */
+ * lists them; `notes`, what its uploads say beside the dropzone; `add`, files given on a context's
+ * view; `cancel`, an upload by its id; and `attach`, a context's stored uploads, on its view
+ * mounting. Dispatches `change` each time a row changes and `placed`, a CustomEvent of
+ * PlacedDetail, each time an item is placed in its context. */
 export class Uploads extends EventTarget {
   readonly #uploader: Uploader;
   readonly #queue: UploadQueue;

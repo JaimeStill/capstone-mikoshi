@@ -3,8 +3,8 @@
 // state. It also maps an item to the document list's item: the app reads the API's shape and hands
 // the component its own, renaming nothing in the API. An item covered from below the context a list
 // shows is marked with its placement's path, which the list's item carries after its content type,
-// on the entry's quiet meta line, since the list's item has no field of its own for a note. An
-// analysis's origin is in the shape the analysis origin element takes, which is the API's.
+// on the entry's quiet meta line. An analysis's origin is in the shape the analysis origin element
+// takes, which is the API's.
 // See ../../../docs/items.md
 
 import type { Client, Page, Result } from "@standards-lab/web-app-sdk/api.js";

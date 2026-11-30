@@ -4,26 +4,27 @@
 // the foundation's keys.js, which binds the header's Contexts, Help, and Settings buttons to C, ?,
 // and S by their data-keys; the components' sl-settings and sl-shortcuts, which the page's dialogs
 // hold, and sl-drawer, the side pane, whose Contexts button's --toggle command collapses it when
-// docked and opens it below its dock (side-pane.ts); then the config, read once; then the router, over the page's <main>, the main pane. The
-// router mounts the root context's view at the base and, under contexts/{context}, a context's
-// view, its search, its chat sessions at chat, one session at chat/{session}, and an item seen from
-// it at items/{item}; the signal-flow view at signals; and the not-found view at any other path.
-// Each path param is the view's attribute of the same name, and the root context's view at the base
-// takes the root's id as its `context` attribute. The router's base is the document's <base href>;
-// links are relative to it. Each view loads on its first visit. After each mount, the selected
-// context (selection.ts) takes the view's context, the root at the base, and keeps the last one at
-// a view with none; the side pane shows its path of names, read through the API, the client made
-// over the config's apiBase (api.ts); and an open modal drawer closes, so following a link in it
-// closes it. The side pane's context tree, the tree browser sl-context-tree over the app's
-// ContextTreeModel (context-tree.ts), starts with the root context expanded, reads a context's
-// children a page at a time as it is expanded or asked for more, and marks the selected context,
-// expanding down to it along the path the side pane read; selecting a context in it navigates to
-// that context's view, so the URL stays the one source of the selection, and a docked tree that
-// held the focus keeps it. The side pane's actions (context-actions.ts) act on the selected context
-// once its path is read: a context created takes its place in the tree and its view opens; one
-// renamed or moved takes its new place, and the side pane's and the view's paths are read again;
-// and once one is deleted, its subtree leaves the tree and its parent's view opens. A config the
-// reader refuses shows, in place of a view, as an alert naming the element or the file.
+// docked and opens it below its dock (side-pane.ts); then the config, read once; then the router,
+// over the page's <main>, the main pane. The router mounts the root context's view at the base and,
+// under contexts/{context}, a context's view, its search, its chat sessions at chat, one session at
+// chat/{session}, and an item seen from it at items/{item}; the signal-flow view at signals; and
+// the not-found view at any other path. Each path param is the view's attribute of the same name,
+// and the root context's view at the base takes the root's id as its `context` attribute. The
+// router's base is the document's <base href>; links are relative to it. Each view loads on its
+// first visit. After each mount, the selected context (selection.ts) takes the view's context, the
+// root at the base, and keeps the last one at a view with none; the side pane shows its path of
+// names, read through the API, the client made over the config's apiBase (api.ts); and an open
+// modal drawer closes, so following a link in it closes it. The side pane's context tree, the tree
+// browser sl-context-tree over the app's ContextTreeModel (context-tree.ts), starts with the root
+// context expanded, reads a context's children a page at a time as it is expanded or asked for
+// more, and marks the selected context, expanding down to it along the path the side pane read;
+// selecting a context in it navigates to that context's view, so the URL stays the one source of
+// the selection, and a docked tree that held the focus keeps it. The side pane's actions
+// (context-actions.ts) act on the selected context once its path is read: a context created takes
+// its place in the tree and its view opens; one renamed or moved takes its new place, and the side
+// pane's and the view's paths are read again; and once one is deleted, its subtree leaves the tree
+// and its parent's view opens. A config the reader refuses shows, in place of a view, as an alert
+// naming the element or the file.
 
 import "@standards-lab/web-foundation/page-full.css";
 import "@standards-lab/web-foundation/glyph-button.css";

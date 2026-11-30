@@ -1,16 +1,15 @@
-// A context's view holds sl-upload-dropzone. A file picked on an explicit context's view is
-// created and sent through web-app-sdk's uploader against the fixture API's uploads, in appends of
-// the config's uploadChunkSize, its progress showing, then placed in the context, and the list
-// reads it; a cancel aborts it and deletes it on the server. A query context's dropzone is
-// disabled and says why. Each unfinished upload is kept in sessionStorage: after a reload the
-// dropzone lists it as waiting for its file, the same file picked again resumes it from the
-// server's offset, and a different file of the same name and size fails with the server's
-// problem; an upload stored as completed but not placed is placed when the view mounts. A file
-// whose content and name match a file item already placed in the context is done, not failed, and
-// the status line under the dropzone says "<name> is already in this context"; the same file in
-// another context is placed there. Each case
-// serves the build with fixtures of its own and picks small temp files through the DevTools
-// Protocol's DOM.setFileInputFiles on the dropzone's input.
+// A context's view holds sl-upload-dropzone. A file picked on an explicit context's view is created
+// and sent through web-app-sdk's uploader against the fixture API's uploads, in appends of the
+// config's uploadChunkSize, its progress showing, then placed in the context, and the list reads
+// it; a cancel aborts it and deletes it on the server. A query context's dropzone is disabled and
+// says why. Each unfinished upload is kept in sessionStorage: after a reload the dropzone lists it
+// as waiting for its file, the same file picked again resumes it from the server's offset, and a
+// different file of the same name and size fails with the server's problem; an upload stored as
+// completed but not placed is placed when the view mounts. A file whose content and name match a
+// file item already placed in the context is done, not failed, and the status line under the
+// dropzone says "<name> is already in this context"; the same file in another context is placed
+// there. Each case serves the build with fixtures of its own and picks small temp files through the
+// DevTools Protocol's DOM.setFileInputFiles on the dropzone's input.
 
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
