@@ -20,24 +20,30 @@
 // streams, the status line says so and the composer is busy; its stop control, and Escape while no
 // modal dialog or drawer is open, cancel the answer, the thread keeping what was committed and the
 // messages the answer took back in the Queued list. When the answer stops for a person's decisions
-// (`interaction_required`), or the session's read lists calls with no decision yet, sl-call-decisions
-// asks for a decision on each: its tool, its arguments, and whose call it is, the main agent's or a
-// sub-agent's, named from the sub-agents the answer started or the read lists. The decisions are
-// sent together, and their resumed answer streams through the page's answers as a message's does; a
-// refusal shows its problem in the alert, the calls left undecided as they were chosen. An answer
-// that fails shows its message in an alert, as does a message the service refuses, its text given
-// back to the composer. Once the session has sub-agents, sl-agent-switch names the main agent, then
-// each sub-agent with its name, its target's path, and its status, as the answer's events or the
-// session's read give them, and the view shows one agent's thread at a time, the one chosen kept
-// in the `agent` query parameter so a reload shows it again. A sub-agent's thread is built from its
-// tagged events while the session's answer streams and, otherwise, from its transcript, read again
-// once the answer ends; its `[hN]` links and its citations point at items under its target, and
-// its saved analysis links to its item view under the target. The composer sends to the agent
-// shown, a sub-agent's id as the message's `to`; while the sub-agent shown has ended, the composer
-// is disabled and a note says so. A queued message sent to a sub-agent names it. The
-// placeholder after the thread stands for what lineage adds. Their routes set the context's id as
-// the `context` attribute, and a session's route its id as `session`. They render into light DOM,
-// as the context view does. Loaded on the first visit to either.
+// (`interaction_required`), or the session's read lists calls with no decision yet,
+// sl-call-decisions asks for a decision on each: its tool, its arguments, and whose call it is, the
+// main agent's or a sub-agent's, named from the sub-agents the answer started or the read lists.
+// The decisions are sent together, and their resumed answer streams through the page's answers as a
+// message's does; a refusal shows its problem in the alert, the calls left undecided as they were
+// chosen. An answer that fails shows its message in an alert, as does a message the service
+// refuses, its text given back to the composer. Once the session has sub-agents, sl-agent-switch
+// names the main agent, then each sub-agent with its name, its target's path, and its status, as
+// the answer's events or the session's read give them, and the view shows one agent's thread at a
+// time, the one chosen kept in the `agent` query parameter so a reload shows it again. A
+// sub-agent's thread is built from its tagged events while the session's answer streams and,
+// otherwise, from its transcript, read again once the answer ends; its `[hN]` links and its
+// citations point at items under its target, and its saved analysis links to its item view under
+// the target. The composer sends to the agent shown, a sub-agent's id as the message's `to`; while
+// the sub-agent shown has ended, the composer is disabled and a note says so. A queued message sent
+// to a sub-agent names it. Under its heading, the view says whether the session is saved, as its
+// read gives it, and its button saves or unsaves it. While the main agent shows, sl-answer-saves
+// lists each turn the main agent committed with answer text, the turns numbered from the session's
+// read and from each committed turn the answer streams, and saves one as an analysis under the name
+// given or the service's default, then links to the analysis's item view under the session's
+// context. A refusal, of a save or an unsave, shows its problem in the alert. The placeholder after the thread stands
+// for what lineage adds. Their routes set the context's id as the `context` attribute, and a
+// session's route its id as `session`. They render into light DOM, as the context view does. Loaded
+// on the first visit to either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";
@@ -51,6 +57,8 @@ import { answers, sendDecisions, sendMessage } from "../answers.ts";
 import { api, problemText } from "../api.ts";
 import { hasEnded } from "../components/agent-switch.ts";
 import type { AgentSelectDetail } from "../components/agent-switch.ts";
+import "../components/answer-saves.ts";
+import type { SavedAnalysis } from "../components/answer-saves.ts";
 import "../components/call-decisions.ts";
 import "../components/citations.ts";
 import type { Citation } from "../components/origin-fields.ts";
@@ -58,9 +66,11 @@ import {
   agentNames,
   chat,
   linkedItems,
+  savableAnswers,
   subagentsOf,
   threadItems,
   turnCitations,
+  turnMarks,
   undecided,
 } from "../domains/chat.ts";
 import type { Message, Session } from "../domains/chat.ts";
@@ -94,6 +104,12 @@ export const ASKING = "The answer waits for your decisions.";
 /** What a session's view says while it shows a sub-agent that has ended. */
 export const AGENT_ENDED =
   "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one.";
+
+/** What a session's view says of a saved session. */
+export const SESSION_SAVED = "Saved: expiry passes this session over.";
+
+/** What a session's view says of a session that isn't saved. */
+export const SESSION_UNSAVED = "Not saved: this session expires once it has been idle a while.";
 
 /** The query parameter that names the sub-agent a session's view shows, absent for the main
  * agent. */
@@ -258,6 +274,7 @@ type Transcript = AgentThread<ThreadItem>;
 
 const EMPTY: Shown = {
   items: [],
+  turns: [],
   citations: [],
   queued: [],
   pending: [],
@@ -276,12 +293,22 @@ class AppSession extends HTMLElement {
   #agent = "";
   #transcripts = new Map<string, Transcript | undefined>();
   #targets = new Set<string>();
+  #analyses: Record<number, SavedAnalysis> = {};
 
   connectedCallback() {
     const context = this.getAttribute("context") ?? ROOT;
     const session = this.getAttribute("session") ?? "";
     const heading = document.createElement("h2");
     heading.textContent = "Chat session";
+    const keeping = document.createElement("div");
+    keeping.className = "session-keep";
+    keeping.hidden = true;
+    const kept = document.createElement("span");
+    kept.className = "session-kept";
+    const keep = document.createElement("button");
+    keep.type = "button";
+    keep.className = "session-keep-toggle";
+    keeping.append(kept, keep);
     const switcher = document.createElement("sl-agent-switch");
     switcher.className = "session-agents";
     const analysis = document.createElement("p");
@@ -334,6 +361,13 @@ class AppSession extends HTMLElement {
     interrupt.className = "session-interrupt";
     interrupt.textContent = "Send as interrupt";
     actions.append(queue, interrupt);
+    const answered = document.createElement("section");
+    answered.className = "session-answers";
+    answered.hidden = true;
+    const answeredHeading = document.createElement("h2");
+    answeredHeading.textContent = "Answers";
+    const saves = document.createElement("sl-answer-saves");
+    answered.append(answeredHeading, saves);
     const cited = document.createElement("section");
     cited.className = "session-citations";
     cited.hidden = true;
@@ -345,6 +379,7 @@ class AppSession extends HTMLElement {
     this.replaceChildren(
       contextTabs(context, "chat"),
       heading,
+      keeping,
       switcher,
       analysis,
       thread,
@@ -355,6 +390,7 @@ class AppSession extends HTMLElement {
       ended,
       composer,
       actions,
+      answered,
       cited,
       placeholder({
         view: "a chat session's lineage walk",
@@ -370,6 +406,7 @@ class AppSession extends HTMLElement {
     this.#agent = queryParam(AGENT_PARAM) ?? "";
     this.#transcripts = new Map();
     this.#targets = new Set();
+    this.#analyses = {};
     let ready = false;
     let streaming = false;
     let generation = 0;
@@ -424,8 +461,14 @@ class AppSession extends HTMLElement {
           });
       }
     };
+    const showKept = (saved: boolean) => {
+      keeping.hidden = false;
+      keeping.dataset.saved = String(saved);
+      kept.textContent = saved ? SESSION_SAVED : SESSION_UNSAVED;
+      keep.textContent = saved ? "Unsave session" : "Save session";
+    };
     const render = () => {
-      const { items, citations: cites, queued, pending, subagents, threads } = this.#thread;
+      const { items, turns, citations: cites, queued, pending, subagents, threads } = this.#thread;
       const agent = shownAgent();
       switcher.agents = subagents;
       switcher.selected = agent?.agent ?? "";
@@ -443,6 +486,9 @@ class AppSession extends HTMLElement {
       const at = agent?.target ?? context;
       const href = (item: string) => itemHref(at, item);
       thread.items = linkedItems(own.items, own.citations, href);
+      saves.answers = agent === undefined ? savableAnswers(items, turns) : [];
+      saves.saved = this.#analyses;
+      answered.hidden = saves.answers.length === 0;
       analysis.hidden = agent?.item_id === undefined;
       if (agent?.item_id !== undefined) {
         analysisLink.href = itemHref(agent.target, agent.item_id);
@@ -572,13 +618,58 @@ class AppSession extends HTMLElement {
       },
       { signal: listening.signal },
     );
+    saves.addEventListener(
+      "save",
+      async (event) => {
+        alert.textContent = "";
+        saves.busy = true;
+        const { seq } = event.detail;
+        const result = await chat(api()).saveAnswer(context, session, event.detail);
+        if (listening.signal.aborted) return;
+        saves.busy = false;
+        if (!result.ok) {
+          alert.textContent = problemText(result.problem);
+          return;
+        }
+        const { id, name } = result.data;
+        this.#analyses = { ...this.#analyses, [seq]: { name, href: itemHref(context, id) } };
+        render();
+      },
+      { signal: listening.signal },
+    );
+    keep.addEventListener(
+      "click",
+      async () => {
+        const saved = keeping.dataset.saved !== "true";
+        alert.textContent = "";
+        keep.disabled = true;
+        const result = await chat(api()).keep(context, session, saved);
+        if (listening.signal.aborted) return;
+        keep.disabled = false;
+        if (!result.ok) {
+          alert.textContent = problemText(result.problem);
+          return;
+        }
+        showKept(saved);
+      },
+      { signal: listening.signal },
+    );
     queue.addEventListener("click", () => sendDraft(false), { signal: listening.signal });
     interrupt.addEventListener("click", () => sendDraft(true), { signal: listening.signal });
     sendable();
-    if (shared.streaming(session)) show();
-    else
-      void this.#show(context, session, thread, status, alert, display, () => {
+    if (shared.streaming(session)) {
+      show();
+      void chat(api())
+        .find(context, session, listening.signal)
+        .then((result) => {
+          if (listening.signal.aborted) return;
+          if (result.ok) showKept(result.data.saved);
+          else alert.textContent = problemText(result.problem);
+        });
+    } else
+      void this.#show(context, session, thread, status, alert, display, (saved) => {
         ready = true;
+        showKept(saved);
         sendable();
       });
   }
@@ -601,7 +692,7 @@ class AppSession extends HTMLElement {
     status: HTMLElement,
     alert: HTMLElement,
     display: Display,
-    opened: () => void,
+    opened: (saved: boolean) => void,
   ): Promise<void> {
     const read = new AbortController();
     this.#read = read;
@@ -615,7 +706,7 @@ class AppSession extends HTMLElement {
       alert.textContent = problemText(result.problem);
       return;
     }
-    const { turns, pending, children } = result.data;
+    const { turns, pending, children, saved } = result.data;
     const queued = result.data.queued.map(({ id, text, interrupt }) => ({
       id,
       text,
@@ -624,6 +715,7 @@ class AppSession extends HTMLElement {
     const asked = undecided(pending);
     display({
       items: threadItems(turns),
+      turns: turnMarks(turns),
       citations: turnCitations(turns),
       queued,
       pending: asked,
@@ -631,7 +723,7 @@ class AppSession extends HTMLElement {
       threads: {},
     });
     if (asked.length > 0) status.textContent = ASKING;
-    opened();
+    opened(saved);
   }
 
   #name(

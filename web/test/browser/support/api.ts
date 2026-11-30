@@ -33,30 +33,38 @@
 // answers 204 when the item is placed in the context and 404 when it is not. The sessions read
 // answers a context's sessions from CHATS, newest first, SESSIONS_PAGE a page by default, continued
 // by the cursor each page with more after it returns; a create answers 201 with a new session and
-// its Location; and a session's read answers it with its turns and its queued messages. A message to
-// a session answers 200 with a text/event-stream of a scripted answer, ANSWER, which takes the
+// its Location; and a session's read answers it with its turns and its queued messages. A message
+// to a session answers 200 with a text/event-stream of a scripted answer, ANSWER, which takes the
 // session's queued messages ahead of its own, commits its two turns to the session as it streams,
 // the second citing ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR.
 // While an answer holds the session, a message is queued and answers 202 with the queued message:
 // the answer takes the interrupting ones, announced with message_started, into its second turn, and
 // once it settles, each later message starts a run of QUEUED_ANSWER on the same stream. A client
 // that disconnects ends the answer: it commits nothing more, and the messages it took that no
-// committed turn holds go back to the head of the queue, as an answer that fails leaves them.
-// To ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call and a
-// main-agent call, listed by interaction_required and by the session read's pending, the
-// sub-agent in its children; CHATS.asking waits on a main-agent call and holds a sub-agent's call
-// decided already. The decisions route takes each undecided call decided exactly once, refusing
-// otherwise with 400, and with 409 while nothing is pending or an answer holds the session; it
-// streams a resumed answer: each main-agent call's tool_result, turn_committed of call 0, each
-// paused sub-agent resumed and finished, the closing text, and done. An `always` approval adds an
-// allow rule, at the session's context or a sub-agent's target, which the rules read lists. To
+// committed turn holds go back to the head of the queue, as an answer that fails leaves them. To
+// ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call and a
+// main-agent call, listed by interaction_required and by the session read's pending, the sub-agent
+// in its children; CHATS.asking waits on a main-agent call and holds a sub-agent's call decided
+// already. The decisions route takes each undecided call decided exactly once, refusing otherwise
+// with 400, and with 409 while nothing is pending or an answer holds the session; it streams a
+// resumed answer: each main-agent call's tool_result, turn_committed of call 0, each paused
+// sub-agent resumed and finished, the closing text, and done. An `always` approval adds an allow
+// rule, at the session's context or a sub-agent's target, which the rules read lists. To
 // DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
 // then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
 // and its end, finished with the brief analysis saved; the child read answers a sub-agent with its
 // transcript's turns, 404 for one that is no child of the session. A message's `to` names a child
-// of the session, else 404: queued while a sub-agent runs, the sub-agent takes it, and a message
-// to one that has ended goes to the main agent after message_redirected; the 202 and the read
-// leave `to` out. Each later client task adds the routes and fixtures its views read.
+// of the session, else 404: queued while a sub-agent runs, the sub-agent takes it, and a message to
+// one that has ended goes to the main agent after message_redirected; the 202 and the read leave
+// `to` out. A session's saved route saves it (PUT) or unsaves it (DELETE), 204, which its reads
+// then show. Saving a turn's answer (POST .../analyses, `{seq, name}`) answers 201 with a new
+// analysis item, its Location under /api/items/, holding the turn's assistant text as
+// text/markdown; charset=utf-8, named `name` or `answer-<seq>.md`, placed in the session's explicit
+// context, and its origin a saved answer's, as ITEMS.summary's is: the context, the session, the
+// turn, AGENT's model and system prompt, the person's messages since the last earlier turn that
+// called no tools, and the turn's citations. It refuses a `seq` below 1 or a turn with no answer
+// text with 400, and an unknown context, session, or turn with 404. Each later client task adds the
+// routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -65,7 +73,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Origin } from "../../../src/components/origin-fields.ts";
+import type { Citation, Origin } from "../../../src/components/origin-fields.ts";
 
 /** The base the fixture API answers under unless a case names its own: the config's apiBase. */
 export const API = "/api/";
@@ -258,6 +266,12 @@ export const TAPE_CITATIONS = [
   },
 ];
 
+/** The session agent's served model and system prompt, which a saved answer's origin keeps. */
+export const AGENT = {
+  model: "claude-sonnet-4-5",
+  system_prompt: "You answer from the context's items and cite each passage by its handle.",
+};
+
 /** The fixture items, by a name of their own, in creation order: files of a few media types, a
  * record, and an analysis, in every ingest state, placed in share and its branches. tour covers
  * none, and views' audio query context selects the audio. */
@@ -363,8 +377,7 @@ export const ITEMS = {
       context_id: CONTEXTS.psyops.id,
       session_id: SESSIONS.psyops,
       turn_seq: 3,
-      model: "claude-sonnet-4-5",
-      system_prompt: "You answer from the context's items and cite each passage by its handle.",
+      ...AGENT,
       messages: ["What do the ghost tapes say?", "Compare the two tapes."],
       citations: TAPE_CITATIONS,
     },
@@ -578,6 +591,20 @@ const functionOutput = (call_id: string, output: string) => ({
   call_id,
   output,
 });
+
+const messageText = (item: Record<string, unknown>, type: string): string =>
+  ((item.content ?? []) as { type: string; text: string }[])
+    .flatMap((part) => (part.type === type ? [part.text] : []))
+    .join("");
+
+const answerText = (items: readonly Record<string, unknown>[]): string =>
+  items
+    .flatMap((item) =>
+      item.type === "message" && item.role === "assistant"
+        ? [messageText(item, "output_text")]
+        : [],
+    )
+    .join("");
 
 const HISTORY_OUTPUT = JSON.stringify({
   events: [
@@ -1598,6 +1625,60 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
 
   const read = ({ item, contexts }: Placed) => ({ ...item, contexts: [...contexts] });
 
+  const keep = (id: string, sessionId: string, saved: boolean) =>
+    found(id, (context) => {
+      const chat = chatOf(context, sessionId);
+      if (!chat) return problem(404);
+      chat.session.saved = saved;
+      return { status: 204 };
+    });
+
+  const saveAnswer = (chat: Chat, seq: number, name: string): Placed | number | string => {
+    const at = chat.turns.findIndex((turn) => turn.seq === seq);
+    if (at === -1) return 404;
+    const turn = chat.turns[at];
+    const text = answerText(turn.items);
+    if (text === "") return `invalid answer save: turn ${seq} has no answer text`;
+    const plain = chat.turns.findLastIndex(
+      (earlier, index) => index < at && !earlier.items.some(({ type }) => type === "function_call"),
+    );
+    const messages = chat.turns
+      .slice(plain + 1, at + 1)
+      .flatMap(({ items }) => items)
+      .flatMap((entry) =>
+        entry.type === "message" && entry.role === "user" ? [messageText(entry, "input_text")] : [],
+      );
+    const content = Buffer.from(text);
+    const context = byId.get(chat.session.context_id);
+    const entry: Placed = {
+      item: {
+        id: crypto.randomUUID(),
+        type: "analysis",
+        name: name === "" ? `answer-${seq}.md` : name,
+        media_type: "text/markdown; charset=utf-8",
+        sha256: sha256(content),
+        size: content.length,
+        route: "text",
+        kind: null,
+        duration: null,
+        created_at: new Date().toISOString(),
+        ingest: "pending",
+      },
+      contexts: context?.kind === "explicit" ? [context.id] : [],
+      content,
+      origin: {
+        context_id: chat.session.context_id,
+        session_id: chat.session.id,
+        turn_seq: seq,
+        ...AGENT,
+        messages,
+        citations: turn.citations as Citation[],
+      },
+    };
+    placed.push(entry);
+    return entry;
+  };
+
   const covered = (context: Context) => {
     const subtree = [context, ...descendantsOf(context.id)];
     const explicit = new Set(subtree.filter((c) => c.kind === "explicit").map(({ id }) => id));
@@ -1850,6 +1931,43 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
           if (!chat || !child) return problem(404);
           return { status: 200, body: { ...child, turns: chat.transcripts?.[child.id] ?? [] } };
         }),
+    },
+    {
+      method: "PUT",
+      path: "contexts/:id/sessions/:session/saved",
+      answer: ({ id, session: sessionId }) => keep(id, sessionId, true),
+    },
+    {
+      method: "DELETE",
+      path: "contexts/:id/sessions/:session/saved",
+      answer: ({ id, session: sessionId }) => keep(id, sessionId, false),
+    },
+    {
+      method: "POST",
+      path: "contexts/:id/sessions/:session/analyses",
+      answer: async ({ id, session: sessionId }, request) => {
+        const body = await readJSON(request);
+        if (!body) return malformed;
+        const { seq, name = "" } = body;
+        if (!Number.isSafeInteger(seq) || (seq as number) < 1) {
+          return problem(400, "invalid answer save: seq must be at least 1");
+        }
+        if (typeof name !== "string") {
+          return problem(400, "invalid answer save: name must be a string");
+        }
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          const saved = saveAnswer(chat, seq as number, name);
+          if (typeof saved === "number") return problem(saved);
+          if (typeof saved === "string") return problem(400, saved);
+          return {
+            status: 201,
+            body: read(saved),
+            headers: { location: `${API}items/${saved.item.id}` },
+          };
+        });
+      },
     },
     {
       method: "POST",

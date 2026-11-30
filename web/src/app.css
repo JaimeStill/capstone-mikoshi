@@ -49,6 +49,11 @@
  *   .session-list   a chat sessions view's list of sessions, unmarked, each entry a wrapping row:
  *                   its link, then when it was last active, .session-active, in the muted text
  *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
+ *   .session-keep   a session view's row under its heading: whether the session is saved,
+ *                   .session-kept, in the muted text color, then the button that saves or unsaves
+ *                   it, a space between them.
+ *   .session-answers
+ *                   a session view's section of the answers it can save, spaced as .session-queued.
  *   .session-thread a session view's sl-chat-thread, at most 60% of the viewport tall, so it
  *                   scrolls on its own and follows the newest item.
  *   .session-decisions
@@ -304,7 +309,23 @@
     max-block-size: 60vh;
   }
 
-  .session-decisions {
+  .session-keep {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2xs) var(--space-s);
+    align-items: baseline;
+    margin-block-end: var(--space-xs);
+  }
+
+  .session-keep[hidden] {
+    display: none;
+  }
+
+  .session-kept {
+    color: var(--fg-2);
+  }
+
+  :is(.session-decisions, .session-answers) {
     margin-block: var(--space-s);
   }
 

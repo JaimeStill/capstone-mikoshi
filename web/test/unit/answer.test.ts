@@ -1,19 +1,21 @@
 // An answer folds its stream's events into items: a person's message, text growing one assistant
-// message in progress, a tool call completed by its output, a committed turn completing the message,
-// and `done` ending it, each event returning a new answer and leaving the old one as it was. An
-// `error` ends it failed with its reason and message, and ending it stopped or failed marks what is
-// in progress incomplete. Each committed turn adds the handles it cites to those the answer started
-// from, each handle once, and a malformed citation is skipped. An unknown type, data that isn't a
-// JSON object, and an `agent` that isn't an id are skipped, and an ended answer takes no event. A
-// person's message the stream announces leaves the queue, matched by its id, else by its text, else
-// as the message sent to open the stream; a stop keeps the committed items and queues the messages
-// taken since ahead of the rest; and an answer the service queued queues the message sent to open
-// it. An answer that stops for decisions ends asking, its items completed and the calls listed
-// held; the calls the thread waited on stand until the stream's first event of the main agent. A
-// sub-agent's start adds the sub-agent, once by its id, running, a restart keeping its place, and
-// its thread begins with the start call's instruction. Its tagged events build its own thread and
-// citations, its pause and end mark its status, its end holding its analysis, and a message it
-// takes leaves the queue for its thread, never going back on a stop.
+// message in progress, a tool call completed by its output, a committed turn completing the
+// message, and `done` ending it, each event returning a new answer and leaving the old one as it
+// was. An `error` ends it failed with its reason and message, and ending it stopped or failed marks
+// what is in progress incomplete. Each main-agent turn committed marks the session's next turn,
+// numbered after the last the answer holds, and a sub-agent's marks none. Each committed turn adds
+// the handles it cites to those the answer started from, each handle once, and a malformed citation
+// is skipped. An unknown type, data that isn't a JSON object, and an `agent` that isn't an id are
+// skipped, and an ended answer takes no event. A person's message the stream announces leaves the
+// queue, matched by its id, else by its text, else as the message sent to open the stream; a stop
+// keeps the committed items and queues the messages taken since ahead of the rest; and an answer
+// the service queued queues the message sent to open it. An answer that stops for decisions ends
+// asking, its items completed and the calls listed held; the calls the thread waited on stand until
+// the stream's first event of the main agent. A sub-agent's start adds the sub-agent, once by its
+// id, running, a restart keeping its place, and its thread begins with the start call's
+// instruction. Its tagged events build its own thread and citations, its pause and end mark its
+// status, its end holding its analysis, and a message it takes leaves the queue for its thread,
+// never going back on a stop.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -52,6 +54,7 @@ test("an answer starts streaming from the thread's items", () => {
   assert.deepEqual(startAnswer({ items: BEFORE }), {
     items: BEFORE,
     committed: 1,
+    turns: [],
     citations: [],
     queued: [],
     pending: [],
@@ -152,6 +155,28 @@ test("a committed turn completes the message in progress", () => {
   assert.equal(answer.status, "streaming");
 });
 
+test("each main-agent turn committed marks the session's next turn, a sub-agent's none", () => {
+  const answer = fold(startAnswer({ items: BEFORE, turns: [{ seq: 4, end: 1 }] }), [
+    event("message_started", { text: "Go on." }),
+    event("text_delta", { delta: "First." }),
+    event("text_delta", { delta: "Aside.", agent: "agent-1" }),
+    event("turn_committed", { call: 1, citations: [], agent: "agent-1" }),
+    event("turn_committed", { call: 1, citations: [] }),
+    event("tool_result", { call_id: "call-1", name: "read", output: "{}" }),
+    event("turn_committed", { call: 0, citations: [] }),
+  ]);
+  assert.deepEqual(answer.turns, [
+    { seq: 4, end: 1 },
+    { seq: 5, end: 3 },
+    { seq: 6, end: 4 },
+  ]);
+  const fresh = fold(startAnswer({ items: [] }), [
+    event("text_delta", { delta: "Done." }),
+    event("turn_committed", { call: 1, citations: [] }),
+  ]);
+  assert.deepEqual(fresh.turns, [{ seq: 1, end: 1 }]);
+});
+
 test("each event returns a new answer and leaves the one it was given as it was", () => {
   const started = fold(startAnswer({ items: [] }), [event("text_delta", { delta: "One" })]);
   const items = started.items;
@@ -171,6 +196,7 @@ test("an error ends the answer failed, with its reason and message, what was in 
   assert.deepEqual(answer, {
     items: [user("Go", "m1"), assistant("Start", "incomplete")],
     committed: 0,
+    turns: [],
     citations: [],
     queued: [],
     pending: [],
@@ -190,6 +216,7 @@ test("ending a streaming answer stops or fails it, and an ended answer stays as 
   assert.deepEqual(stopped, {
     items: [],
     committed: 0,
+    turns: [],
     citations: [],
     queued: [],
     pending: [],

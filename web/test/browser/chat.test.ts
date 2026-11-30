@@ -7,27 +7,31 @@
 // stays out of the thread, the tool call and its output join, and `done` ends it quietly, the
 // committed turns read back after a reload. The answer belongs to the page: navigating to an item
 // and back mid-answer finds it still streaming, with what it streamed so far. A message sent from a
-// session's view streams the same way, and an answer that ends with `error` shows its message.
-// A streamed answer cites items in the selected context: each `[hN]` links to the view of its first
+// session's view streams the same way, and an answer that ends with `error` shows its message. A
+// streamed answer cites items in the selected context: each `[hN]` links to the view of its first
 // occurrence's item under the session's context, and sl-citations lists each handle with every
-// occurrence, the item by its name and linked, its source kind and span, the same after a reload
-// as live, and a stored session's the same from its turns' citations.
-// While an answer streams, a message queued, plain or as an interrupt, shows in the Queued list until
-// the stream announces it, the interrupt joining the answer's second turn and the plain one the run
-// after it settles. The composer's stop control, and Escape while no modal dialog is open, cancel
-// the answer: the thread keeps what was committed, the messages it took show as queued, after a
-// reload too, and the next message's answer takes them ahead of its own.
-// An answer that stops for decisions asks for each call it lists, the main agent's and a named
-// sub-agent's, live and after a reload; the decisions, a denial with its note and an "always
-// allow" approval, go together and resume the answer, which writes the rule. A stored session asks
-// only its undecided calls, and a refusal shows its problem, the calls left as chosen.
-// A session with sub-agents names each in the agent switch with its target and status, and shows
-// one agent's thread at a time: a running sub-agent's live from its tagged events, a message to it
-// queued with `to` and taken into its thread, and an ended one's from its transcript, after a
-// reload kept by the query, its marks and citations linked under its target and its saved analysis
-// linked, the composer disabled with a note until the main agent shows again.
-// Each case serves the build with fixtures of its own, the scripted answer held after its opening
-// text until the case releases it.
+// occurrence, the item by its name and linked, its source kind and span, the same after a reload as
+// live, and a stored session's the same from its turns' citations. While an answer streams, a
+// message queued, plain or as an interrupt, shows in the Queued list until the stream announces it,
+// the interrupt joining the answer's second turn and the plain one the run after it settles. The
+// composer's stop control, and Escape while no modal dialog is open, cancel the answer: the thread
+// keeps what was committed, the messages it took show as queued, after a reload too, and the next
+// message's answer takes them ahead of its own. An answer that stops for decisions asks for each
+// call it lists, the main agent's and a named sub-agent's, live and after a reload; the decisions,
+// a denial with its note and an "always allow" approval, go together and resume the answer, which
+// writes the rule. A stored session asks only its undecided calls, and a refusal shows its problem,
+// the calls left as chosen. A session with sub-agents names each in the agent switch with its
+// target and status, and shows one agent's thread at a time: a running sub-agent's live from its
+// tagged events, a message to it queued with `to` and taken into its thread, and an ended one's
+// from its transcript, after a reload kept by the query, its marks and citations linked under its
+// target and its saved analysis linked, the composer disabled with a note until the main agent
+// shows again. Each answer the main agent commits with text, not one still streaming nor a
+// sub-agent's, saves as an analysis under the name given, by Enter or the button, or under the
+// default, then links to the analysis's item view, which shows its origin; a stored session's
+// answers come from its read, and a refused save shows its problem, the name kept. A session's view
+// saves and unsaves the session, by click or keyboard, the state read back after a reload and
+// marked in the sessions list. Each case serves the build with fixtures of its own, the scripted
+// answer held after its opening text until the case releases it.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -1084,11 +1088,13 @@ test("an ended sub-agent reads from its transcript, links under its target, and 
       note: ${SESSION_VIEW}.querySelector(".agent-ended").hidden ? "" :
         ${SESSION_VIEW}.querySelector(".agent-ended").textContent,
       queue: ${SESSION_VIEW}.querySelector(".session-interrupt").disabled,
+      answers: ${SESSION_VIEW}.querySelector(".session-answers").hidden,
     })`),
     {
       disabled: true,
       note: "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one.",
       queue: true,
+      answers: true,
     },
   );
 
@@ -1100,4 +1106,197 @@ test("an ended sub-agent reads from its transcript, links under its target, and 
     await page.evaluate(`${SESSION_VIEW}.querySelector(".agent-analysis").hidden`),
     true,
   );
+  assert.deepEqual(
+    (await savable(page)).map(({ seq, text }) => [seq, text]),
+    [
+      [1, `Turn 1 ${DELEGATING.opening}`],
+      [2, `Turn 2 ${DELEGATING.closing}`],
+    ],
+    "the main agent's answers save, a sub-agent's never",
+  );
+});
+
+const SAVES = `${SESSION_VIEW}?.querySelector("sl-answer-saves")`;
+
+const answerEntry = (seq: number) =>
+  `${SAVES}.shadowRoot.querySelector(${JSON.stringify(`li[data-seq="${seq}"]`)})`;
+
+interface Savable {
+  seq: number;
+  text: string;
+  placeholder: string | null;
+  saved: { text: string; href: string } | null;
+}
+
+const savable = (page: Page): Promise<Savable[]> =>
+  page.evaluate(`${SAVES}.updateComplete.then(() =>
+    [...${SAVES}.shadowRoot.querySelectorAll("li[data-seq]")].map((entry) => {
+      const link = entry.querySelector(".saved a");
+      return {
+        seq: Number(entry.dataset.seq),
+        text: entry.querySelector(".text").textContent.replace(/\\s+/g, " ").trim(),
+        placeholder: entry.querySelector("input.name")?.placeholder ?? null,
+        saved: link && { text: link.textContent, href: link.getAttribute("href") },
+      };
+    }))`);
+
+async function nameAnswer(page: Page, seq: number, name: string): Promise<void> {
+  await page.evaluate(`${answerEntry(seq)}.querySelector("input.name").focus()`);
+  await page.cdp("Input.insertText", { text: name });
+  await until(
+    page,
+    `${answerEntry(seq)}.querySelector("input.name").value === ${JSON.stringify(name)}`,
+  );
+}
+
+const savedLink = (seq: number) => `${answerEntry(seq)}?.querySelector(".saved a")`;
+
+test("each answer the main agent commits saves as an analysis, by name or by default, linked to its item view", async (t) => {
+  const { app, release } = await serve(t);
+  const page = await open(app, `contexts/${CONTEXT}/chat`, "app-chat", t);
+  const message = "What was added to psyops?";
+  await send(page, SESSIONS_VIEW, message);
+  await mounted(page, "app-session");
+  await threadShows(page, `items.length === 2`);
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-answers").hidden`),
+    true,
+    "no answer saves while its turn streams",
+  );
+  release();
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  await until(page, `!${SESSION_VIEW}.querySelector(".session-answers").hidden`);
+  assert.deepEqual(await savable(page), [
+    { seq: 1, text: `Turn 1 ${opening}`, placeholder: "answer-1.md", saved: null },
+    {
+      seq: 2,
+      text: `Turn 2 ${ANSWER.closing.join("")}`,
+      placeholder: "answer-2.md",
+      saved: null,
+    },
+  ]);
+
+  await nameAnswer(page, 1, "history-note.md");
+  await press(page, "Enter");
+  await until(page, `${SAVES}.shadowRoot && ${savedLink(1)}`);
+  await clickAt(page, `${answerEntry(2)}.querySelector("button.save")`);
+  await until(page, `${SAVES}.shadowRoot && ${savedLink(2)}`);
+  const saved = await savable(page);
+  assert.deepEqual(
+    saved.map(({ saved }) => saved?.text),
+    ["history-note.md", "answer-2.md"],
+  );
+  for (const { saved: link } of saved) {
+    assert.match(link!.href, new RegExp(`^contexts/${CONTEXT}/items/[0-9a-f-]{36}$`));
+  }
+  assert.equal(await text(page, "main > app-session .session-problem"), "");
+
+  await clickAt(page, savedLink(2));
+  await mounted(page, "app-item");
+  assert.equal(await page.evaluate("location.pathname"), `${app.base}${saved[1].saved!.href}`);
+  const ORIGIN = `document.querySelector("main > app-item sl-analysis-origin")`;
+  await until(page, `${ORIGIN}?.shadowRoot?.querySelector('[data-field="turn"]')`);
+  const origin: Record<string, string> = await page.evaluate(`Object.fromEntries(
+    [...${ORIGIN}.shadowRoot.querySelectorAll(".field")].map((field) =>
+      [field.dataset.field, field.querySelector("dd").textContent.replace(/\\s+/g, " ").trim()]))`);
+  assert.equal(origin.kind, "Saved answer");
+  assert.equal(origin.turn, "2");
+  assert.ok(origin.messages.includes(message), "the person's message the answer answered");
+  assert.ok(origin.citations.includes("h3") && origin.citations.includes("h4"));
+  assert.equal(await text(page, "main > app-item .item-name"), "answer-2.md");
+});
+
+test("a stored session's answers to save come from its read, a turn with no answer text left out", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+    "app-session",
+    t,
+  );
+  await until(page, `!${SESSION_VIEW}.querySelector(".session-answers").hidden`);
+  assert.deepEqual(await savable(page), [
+    {
+      seq: 3,
+      text: "Turn 3 Both tapes play the same message in a different voice [h1] [h2].",
+      placeholder: "answer-3.md",
+      saved: null,
+    },
+  ]);
+});
+
+test("a refused save shows its problem, the name given kept", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+    "app-session",
+    t,
+  );
+  await until(page, `!${SESSION_VIEW}.querySelector(".session-answers").hidden`);
+  await page.evaluate(`fetch("${API}contexts/${CONTEXT}?confirm=0", { method: "DELETE" })
+    .then((response) => response.status)`);
+  await nameAnswer(page, 3, "tapes.md");
+  await clickAt(page, `${answerEntry(3)}.querySelector("button.save")`);
+  await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
+  assert.equal(await text(page, "main > app-session .session-problem"), "Not Found");
+  assert.deepEqual(
+    await page.evaluate(`${SAVES}.updateComplete.then(() => ({
+      name: ${answerEntry(3)}.querySelector("input.name").value,
+      saved: ${savedLink(3)} !== null,
+      sendable: !${answerEntry(3)}.querySelector("button.save").disabled,
+    }))`),
+    { name: "tapes.md", saved: false, sendable: true },
+  );
+});
+
+const kept = (page: Page): Promise<{ saved: string | undefined; text: string; button: string }> =>
+  page.evaluate(`(() => {
+    const row = ${SESSION_VIEW}.querySelector(".session-keep");
+    return {
+      saved: row.hidden ? undefined : row.dataset.saved,
+      text: row.querySelector(".session-kept").textContent,
+      button: row.querySelector("button").textContent,
+    };
+  })()`);
+
+test("a session's view saves and unsaves the session, the state read back and listed", async (t) => {
+  const { app } = await serve(t);
+  const session = CHATS.quiet.session.id;
+  const path = `contexts/${CONTEXT}/chat/${session}`;
+  const page = await open(app, path, "app-session", t);
+  const keep = `${SESSION_VIEW}.querySelector(".session-keep-toggle")`;
+  await until(page, `!${SESSION_VIEW}.querySelector(".session-keep").hidden`);
+  assert.deepEqual(await kept(page), {
+    saved: "false",
+    text: "Not saved: this session expires once it has been idle a while.",
+    button: "Save session",
+  });
+  await clickAt(page, keep);
+  await until(page, `${SESSION_VIEW}.querySelector(".session-keep").dataset.saved === "true"`);
+  assert.deepEqual(await kept(page), {
+    saved: "true",
+    text: "Saved: expiry passes this session over.",
+    button: "Unsave session",
+  });
+
+  await reload(page);
+  await mounted(page, "app-session");
+  await until(page, `${SESSION_VIEW}.querySelector(".session-keep")?.dataset.saved === "true"`);
+  await go(page, app, `contexts/${CONTEXT}/chat`, "app-chat");
+  await until(page, `${SESSIONS_VIEW}.querySelectorAll(".session-list li").length === 2`);
+  assert.deepEqual(
+    (await entries(page)).map(({ saved }) => saved),
+    [false, true],
+    "the quiet session listed saved",
+  );
+
+  await go(page, app, path, "app-session");
+  await until(page, `${SESSION_VIEW}.querySelector(".session-keep")?.dataset.saved === "true"`);
+  await page.evaluate(`${keep}.focus()`);
+  await press(page, "Enter");
+  await until(page, `${SESSION_VIEW}.querySelector(".session-keep").dataset.saved === "false"`);
+  await reload(page);
+  await mounted(page, "app-session");
+  await until(page, `${SESSION_VIEW}.querySelector(".session-keep")?.dataset.saved === "false"`);
 });

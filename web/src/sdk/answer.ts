@@ -8,8 +8,9 @@
 // (`text_delta`) grows the assistant message in progress, or starts one; a tool call and its result
 // (`tool_call`, `tool_result`) add a function call and its output, the call completed once its
 // output arrives; and a committed turn (`turn_committed`) completes the message in progress, commits
-// every item so far, and adds the handles it cites to the answer's citations, those it started from
-// first, each handle once. `done` completes every item still in progress, and `error` marks them
+// every item so far, marks the end of the session's next turn, numbered after the last turn the
+// answer holds, and adds the handles it cites to the answer's citations, those it started from first,
+// each handle once. `done` completes every item still in progress, and `error` marks them
 // incomplete and keeps its reason and message. A stopped answer keeps only its committed items, and
 // the messages it took that no committed turn holds go back to the head of its queue, as the
 // service keeps them queued. An answer that stops for a person's decision (`interaction_required`)
@@ -125,11 +126,19 @@ export interface AgentThread<T> {
   citations: readonly AnswerCitation[];
 }
 
-/** The thread an answer starts from: its items, the handles they cite, the messages queued, the
- * calls waiting on a decision, the session's sub-agents, and the threads of those it holds one
- * for, by the sub-agent's id. */
+/** One of the session's committed turns: its number, from 1, and where its items end, the index
+ * after its last item in the thread's items, its items starting where the turn before it ends. */
+export interface TurnMark {
+  seq: number;
+  end: number;
+}
+
+/** The thread an answer starts from: its items, its committed turns, the handles they cite, the
+ * messages queued, the calls waiting on a decision, the session's sub-agents, and the threads of
+ * those it holds one for, by the sub-agent's id. */
 export interface Thread<T> {
   items: readonly T[];
+  turns?: readonly TurnMark[];
   citations?: readonly AnswerCitation[];
   queued?: readonly QueuedMessage[];
   pending?: readonly PendingInteraction[];
@@ -138,13 +147,15 @@ export interface Thread<T> {
 }
 
 /** An answer: its items, those it started from then those its stream added, how many of them are
- * committed, the handles cited, the messages queued, the calls waiting on a decision, the
+ * committed, the session's committed turns, those it started from then those its stream committed,
+ * the handles cited, the messages queued, the calls waiting on a decision, the
  * session's sub-agents and their threads, by id, those it started from then those its stream
  * added to, the messages it took that no committed turn holds yet, the message sent to open its
  * stream until the stream announces it, its status, and, once it has failed, why. */
 export interface Answer<T = AnswerItem> {
   items: readonly (T | AnswerItem)[];
   committed: number;
+  turns: readonly TurnMark[];
   citations: readonly AnswerCitation[];
   queued: readonly QueuedMessage[];
   pending: readonly PendingInteraction[];
@@ -167,6 +178,7 @@ export interface StreamEvent {
 export function startAnswer<T>(
   {
     items,
+    turns = [],
     citations = [],
     queued = [],
     pending = [],
@@ -178,6 +190,7 @@ export function startAnswer<T>(
   return {
     items: [...items],
     committed: items.length,
+    turns: [...turns],
     citations: [...citations],
     queued: [...queued],
     pending: [...pending],
@@ -501,6 +514,7 @@ export function applyEvent<T>(given: Answer<T>, event: StreamEvent): Answer<T> {
         ...answer,
         items: completed(items),
         committed: items.length,
+        turns: [...answer.turns, { seq: (answer.turns.at(-1)?.seq ?? 0) + 1, end: items.length }],
         taken: [],
         citations: mergeCitations(answer.citations, citationsOf(fields.citations)),
       };

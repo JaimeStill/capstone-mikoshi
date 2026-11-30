@@ -166,6 +166,7 @@ test("a refused stream fails the answer with its problem", async () => {
   assert.deepEqual(streams.answer(SESSION), {
     items: [],
     committed: 0,
+    turns: [],
     citations: [],
     queued: [],
     pending: [],

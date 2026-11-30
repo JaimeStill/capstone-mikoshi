@@ -7,7 +7,9 @@
 // plain text. A session waits on a person's decision for its pending calls, those with no
 // `decision` yet: a sub-agent's call decided already waits for a slot, not for a person. A
 // sub-agent's transcript reads as its child, with its turns, and a message names the sub-agent it
-// is sent to, absent for the main agent.
+// is sent to, absent for the main agent. A session is saved, or unsaved, by its own route, and a
+// committed turn's answer, the text of its assistant messages, is saved as an analysis item; a turn
+// with no answer text has none to save.
 // See ../../../docs/chat.md
 
 import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
@@ -17,7 +19,8 @@ import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 import type { Citation } from "../components/origin-fields.ts";
 import type { Decision, PendingCall } from "../components/pending-calls.ts";
 import { mergeCitations } from "../sdk/answer.ts";
-import type { SubAgent, SubAgentStatus } from "../sdk/answer.ts";
+import type { SubAgent, SubAgentStatus, TurnMark } from "../sdk/answer.ts";
+import type { Item } from "./items.ts";
 
 /** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, and `saved`
  * whether expiry passes it over. */
@@ -87,6 +90,13 @@ export interface Message {
   to?: string;
 }
 
+/** An answer to save as an analysis: the number of its turn and its name, the service's default
+ * when absent. */
+export interface AnswerSave {
+  seq: number;
+  name?: string;
+}
+
 /** Which page of sessions a read asks for: the cursor the last page returned, and the size, the
  * service's default when absent. */
 export interface SessionsQuery {
@@ -105,7 +115,8 @@ const sessionPath = (id: string, session: string) =>
  * headers arrive, to the answer's event stream, or to the decode problem of status 202 when the
  * service queued the message, its body unread; and `decide`, the decisions on the session's
  * pending calls, resolving, once the response's headers arrive, to the resumed answer's event
- * stream or to the problem that refused them. */
+ * stream or to the problem that refused them; `keep`, the session saved, or unsaved when `saved` is
+ * false; and `saveAnswer`, the answer of a turn of the session saved as an analysis item. */
 export const chat = (client: Client) =>
   ({
     sessions: (id: string, { cursor, size }: SessionsQuery = {}, signal?: AbortSignal) =>
@@ -127,6 +138,16 @@ export const chat = (client: Client) =>
       ),
     decide: (id: string, session: string, decisions: readonly Decision[], signal?: AbortSignal) =>
       client.stream(`${sessionPath(id, session)}/decisions`, { decisions }, { signal }),
+    keep: (id: string, session: string, saved: boolean, signal?: AbortSignal) =>
+      saved
+        ? client.put<undefined>(`${sessionPath(id, session)}/saved`, undefined, { signal })
+        : client.delete<undefined>(`${sessionPath(id, session)}/saved`, { signal }),
+    saveAnswer: (id: string, session: string, { seq, name }: AnswerSave, signal?: AbortSignal) =>
+      client.post<Item>(
+        `${sessionPath(id, session)}/analyses`,
+        { seq, ...(name !== undefined && { name }) },
+        { signal },
+      ),
   }) satisfies Service;
 
 /** The calls of `pending` a person decides: those with no decision yet, in order. */
@@ -156,6 +177,42 @@ export function agentNames(subagents: readonly SubAgent[]): Record<string, strin
 /** The items a session's thread shows: each turn's, in order. */
 export function threadItems(turns: readonly Turn[]): ThreadItem[] {
   return turns.flatMap(({ items }) => items);
+}
+
+/** Where each of a session's turns `turns` ends in the items `threadItems` gives them. */
+export function turnMarks(turns: readonly Turn[]): TurnMark[] {
+  let end = 0;
+  return turns.map(({ seq, items }) => {
+    end += items.length;
+    return { seq, end };
+  });
+}
+
+/** A committed turn's answer: the turn's number and its text. */
+export interface TurnAnswer {
+  seq: number;
+  text: string;
+}
+
+/** The answers of the turns `turns` marks in the thread's items `items`, in order: each turn's
+ * assistant messages' text, a turn with none left out. */
+export function savableAnswers(
+  items: readonly ThreadItem[],
+  turns: readonly TurnMark[],
+): TurnAnswer[] {
+  let start = 0;
+  return turns.flatMap(({ seq, end }) => {
+    const text = items
+      .slice(start, end)
+      .flatMap((item) =>
+        item.type === "message" && item.role === "assistant"
+          ? item.content.flatMap((part) => (part.type === "output_text" ? [part.text] : []))
+          : [],
+      )
+      .join("");
+    start = end;
+    return text === "" ? [] : [{ seq, text }];
+  });
 }
 
 /** The handles a session's turns cite: each turn's citations in order, each handle once. */

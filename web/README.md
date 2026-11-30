@@ -84,7 +84,14 @@ adds the routes and fixtures its views read.
   .../sessions/{session}/children/{child}`) answers, 404 for no child of the session. A message's
   `to` names a child of the session, else 404: a message queued to a running sub-agent is its, and
   one to an ended sub-agent goes to the main agent after `message_redirected`. The 202 and the
-  session's read leave `to` out.
+  session's read leave `to` out. A session's saved route saves it (`PUT`) or unsaves it
+  (`DELETE`), 204, which its read and the sessions read then show. Saving a turn's answer
+  (`POST .../sessions/{session}/analyses`, `{seq, name}`) answers 201 with a new analysis item and
+  its `Location`, `/api/items/{id}`: the turn's assistant text as `text/markdown; charset=utf-8`,
+  named `name` or `answer-<seq>.md`, placed in the session's explicit context, its origin a saved
+  answer's, as the stored saved answer's is, which the item read answers. It refuses a `seq`
+  below 1 or a turn with no answer text with 400, and an unknown context, session, or turn with
+  404.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text
@@ -273,7 +280,14 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   own and its status; the view reads an ended sub-agent's transcript through the chat service's
   `child`, keeps the agent shown in the `agent` query parameter through the router's `query`
   (`src/route-query.ts`, which `src/main.ts` hands the router's), and sends the composer's text to
-  the agent shown, a sub-agent's id as `to`.
+  the agent shown, a sub-agent's id as `to`. `applyEvent` also marks where each main-agent turn
+  committed ends, numbered on from the turns the answer started from (`turnMarks` in
+  `src/domains/chat.ts` marks a read's), and `savableAnswers` takes each marked turn's answer text,
+  both pure logic the unit tier tests. The view lists those answers in `sl-answer-saves`
+  (`src/components/answer-saves.ts`), a lit element that fetches nothing: it takes the answers and
+  the analyses saved from them, and fires `save` with a turn and the name given. The view saves the
+  answer through the chat service's `saveAnswer`, and saves or unsaves the session through its
+  `keep`.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn
