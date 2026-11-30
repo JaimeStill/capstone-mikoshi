@@ -147,7 +147,7 @@ holding duplicate file items needs `db:reset` once.
 
 ## Progress
 
-slices 11/12 committed · standards — · spec — · editor —
+slices 12/12 committed · standards — · spec — · editor —
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
@@ -189,6 +189,10 @@ slices 11/12 committed · standards — · spec — · editor —
   first), and creates return through a plain-column read since sqlate's returning form takes no
   aggregate; the mark rides `DocumentItem.content_type`'s meta line (`audio/ogg · in
   share/psyops`), since v0.2.0 has no note field; a query-only match gets no mark.
+- decided, slice 12: "already in this context" is a done row plus a status line; Move, Delete,
+  and Settings open focused on their heading (no first field to take it); the live walk accepts an
+  existing item with the file's SHA-256 and name. Live runs passed 6/6 twice, the second reusing
+  the Ghost Tape item.
 
 ## Decisions
 
