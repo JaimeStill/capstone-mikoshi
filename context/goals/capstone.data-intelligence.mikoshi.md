@@ -145,7 +145,7 @@ Two-way. The task releases nothing. The two routes are additions any later task 
 
 ## Progress
 
-slices 9/9 committed · standards running · spec — · editor —
+slices 9/9 committed · standards done (3 fixes) · spec done (no gaps) · editor running
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
