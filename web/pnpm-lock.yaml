@@ -31,8 +31,8 @@ importers:
         specifier: 10.0.1
         version: 10.0.1(eslint@10.16.0(supports-color@7.2.0))
       '@standards-lab/web-tooling':
-        specifier: github:standards-lab/web-tooling#v0.2.0
-        version: https://codeload.github.com/standards-lab/web-tooling/tar.gz/8dd6c26270a47779e713a0bba382e561461a9659
+        specifier: github:standards-lab/web-tooling#v0.2.1
+        version: https://codeload.github.com/standards-lab/web-tooling/tar.gz/b763406d5699d87557dd1614c0902c6031ed13b5
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
@@ -430,9 +430,9 @@ packages:
     resolution: {gitHosted: true, integrity: sha512-oiiC6Qi9kuhp3arxvQt3zi4Y98DhRmIYGP2cA/W3TF4MyHYTWlFCGZ0wWIvmaK4NDTqsLdc5xfemPZin+ZP+dg==, tarball: https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a}
     version: 0.1.0
 
-  '@standards-lab/web-tooling@https://codeload.github.com/standards-lab/web-tooling/tar.gz/8dd6c26270a47779e713a0bba382e561461a9659':
-    resolution: {gitHosted: true, integrity: sha512-S1H+y1tcWl/t/dPr1mAJje6a1Lk1WY4EfgQw5Vleq3DxEvoGiS2KWXjeRgmBPgWf3SgoncE3jb33C9X5UaLXfQ==, tarball: https://codeload.github.com/standards-lab/web-tooling/tar.gz/8dd6c26270a47779e713a0bba382e561461a9659}
-    version: 0.2.0
+  '@standards-lab/web-tooling@https://codeload.github.com/standards-lab/web-tooling/tar.gz/b763406d5699d87557dd1614c0902c6031ed13b5':
+    resolution: {gitHosted: true, integrity: sha512-h7ZJ9RfRmIjeQZgoSCQIGiCAtRrcPHo7pXzWLABwCee6DQTFRNn2Y2Tky+TTBPbxeG+qJUNIdVLFwHwi4uTz1Q==, tarball: https://codeload.github.com/standards-lab/web-tooling/tar.gz/b763406d5699d87557dd1614c0902c6031ed13b5}
+    version: 0.2.1
     hasBin: true
 
   '@tybys/wasm-util@0.10.5':
@@ -1595,7 +1595,7 @@ snapshots:
       - tsx
       - yaml
 
-  '@standards-lab/web-tooling@https://codeload.github.com/standards-lab/web-tooling/tar.gz/8dd6c26270a47779e713a0bba382e561461a9659': {}
+  '@standards-lab/web-tooling@https://codeload.github.com/standards-lab/web-tooling/tar.gz/b763406d5699d87557dd1614c0902c6031ed13b5': {}
 
   '@tybys/wasm-util@0.10.5':
     dependencies:
