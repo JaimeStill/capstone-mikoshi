@@ -8,8 +8,8 @@
 // context's path of names: "root" at the base and when the first view has no context, the route's
 // context's at a context-scoped view, and the last one's at the signal-flow view. A nested explicit
 // context and a query context show their paths of names, and a context the API doesn't know shows
-// its id, in the tab row and the side pane. In the modal drawer, at 390px, following the side
-// pane's link to the root context closes the drawer.
+// its id, in the tab row and the side pane. In the modal drawer, at 390px, selecting the tree's root
+// row opens the root context's view and closes the drawer.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -18,7 +18,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { CONTEXTS } from "./support/api.ts";
-import { click, mounted, openWith, reload, route, shownPath } from "./support/app.ts";
+import { click, clickAt, mounted, openWith, reload, route, shownPath } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -296,7 +296,7 @@ describe("the side pane's selection", () => {
     assert.equal(await selected(page), "root");
   });
 
-  test("in the modal drawer, following its link to the root context closes the drawer", async (t) => {
+  test("in the modal drawer, selecting the tree's root row opens the root and closes the drawer", async (t) => {
     const page = await open(`contexts/${CONTEXT}`, t, 390);
     await mounted(page, "app-context");
     await page.evaluate(`customElements.whenDefined("sl-drawer")`);
@@ -306,15 +306,16 @@ describe("the side pane's selection", () => {
       page,
       `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,
     );
+    const rootRow = `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[role="treeitem"] > .row .name')`;
+    await until(page, `${rootRow}?.textContent === "root"`);
     await until(
       page,
       `(() => {
-        const link = document.querySelector("sl-drawer .context-selection a");
-        const { x, y, width, height } = link.getBoundingClientRect();
-        return document.elementFromPoint(x + width / 2, y + height / 2) === link;
+        const { x, y, width, height } = ${rootRow}.getBoundingClientRect();
+        return width > 0 && document.elementFromPoint(x + width / 2, y + height / 2) === document.querySelector("sl-drawer .side-tree");
       })()`,
     );
-    await click(page, `sl-drawer .context-selection a`);
+    await clickAt(page, rootRow);
     await until(page, `location.pathname === ${JSON.stringify(app.base)}`);
     await mounted(page, "app-context");
     await until(page, `!document.querySelector("sl-drawer").open`);

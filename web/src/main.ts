@@ -1,10 +1,10 @@
 // The app's entry, the module the page loads after the render-blocking theme module (theme.ts): the
 // foundation's full page stylesheet, page-full.css, whose profiles theme.ts registers, then its
 // glyph-button, dialog, and layout sheets, and the app's own, app.css, which Vite bundles as CSS;
-// the foundation's keys.js, which binds the header's Help and Settings buttons to ? and S by their
-// data-keys; the components' sl-settings and sl-shortcuts, which the page's dialogs hold, and
-// sl-drawer, the side pane, which the side pane's button opens below its dock by the --show
-// command; then the config, read once; then the router, over the page's <main>, the main pane. The
+// the foundation's keys.js, which binds the header's Contexts, Help, and Settings buttons to C, ?,
+// and S by their data-keys; the components' sl-settings and sl-shortcuts, which the page's dialogs
+// hold, and sl-drawer, the side pane, whose Contexts button's --toggle command collapses it when
+// docked and opens it below its dock (side-pane.ts); then the config, read once; then the router, over the page's <main>, the main pane. The
 // router mounts the root context's view at the base and, under contexts/{context}, a context's
 // view, its search, its chat sessions at chat, one session at chat/{session}, and an item seen from
 // it at items/{item}; the signal-flow view at signals; and the not-found view at any other path.
@@ -46,6 +46,7 @@ import { ContextActions } from "./context-actions.ts";
 import { ContextTreeModel } from "./context-tree.ts";
 import { contexts } from "./domains/contexts.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
+import { answerToggle } from "./side-pane.ts";
 import { contextHref, showContextPath } from "./views/context-tabs.ts";
 
 const outlet = document.querySelector("main");
@@ -53,9 +54,9 @@ if (!outlet) throw new Error("the page has no <main> for the router's views");
 
 const side = document.querySelector("sl-drawer");
 if (!side) throw new Error("the page has no <sl-drawer> for the side pane");
-side.addEventListener("command", (event) => {
-  if ((event as CommandEvent).command === "--show") side.show();
-});
+const toggle = document.querySelector<HTMLButtonElement>('body > header [commandfor="contexts"]');
+if (!toggle) throw new Error("the page has no Contexts button for the side pane");
+answerToggle(side, toggle);
 
 try {
   useConfig(await readConfig(document));

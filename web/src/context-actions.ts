@@ -1,11 +1,12 @@
-// The side pane's actions on the selected context, and the dialog each opens, as the page draws them
-// (page.ts): New context creates an explicit or a query context under the selected explicit
-// context, a query context's filter written in the filter editor; Rename renames the selected
-// context; Move moves it under a parent picked in a tree browser of its own; and Delete deletes it,
-// asking again with the count of its descendants when it has any. The root offers neither Rename,
-// Move, nor Delete, and a query context, a leaf, offers no New context, saying why. Each dialog's
-// form calls the contexts service, shows the problem of a refusal, the conditions a refused filter
-// names among it, and, on success, closes and tells the host what changed.
+// The side pane's actions on the selected context, glyph buttons in its head, and the dialog each
+// opens, as the page draws them (page.ts): New context creates an explicit or a query context under
+// the selected explicit context, a query context's filter written in the filter editor; Rename
+// renames the selected context; Move moves it under a parent picked in a tree browser of its own;
+// and Delete deletes it, asking again with the count of its descendants when it has any. The root
+// offers neither Rename, Move, nor Delete, and a query context, a leaf, offers no New context,
+// saying why in a note under the actions that describes the button. Each dialog's form calls the
+// contexts service, shows the problem of a refusal, the conditions a refused filter names among it,
+// and, on success, closes and tells the host what changed.
 // See ../../docs/contexts.md
 
 import "./components/context-path.ts";
@@ -94,8 +95,11 @@ export class ContextActions {
     this.#path = path;
     const context = path?.at(-1);
     const root = context?.id === ROOT;
-    this.#buttons.create.disabled = !context || context.kind === "query";
-    this.#note.hidden = context?.kind !== "query";
+    const query = context?.kind === "query";
+    this.#buttons.create.disabled = !context || query;
+    this.#note.hidden = !query;
+    if (query) this.#buttons.create.setAttribute("aria-describedby", this.#note.id);
+    else this.#buttons.create.removeAttribute("aria-describedby");
     for (const action of ["rename", "move", "delete"] as const) {
       this.#buttons[action].hidden = root;
       this.#buttons[action].disabled = !context || root;

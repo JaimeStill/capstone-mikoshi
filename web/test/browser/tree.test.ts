@@ -47,7 +47,7 @@ async function open(path: string, t: { after(fn: () => Promise<void>): void }): 
   return page;
 }
 
-const TREE = `document.querySelector("sl-drawer > sl-context-tree").shadowRoot`;
+const TREE = `document.querySelector("sl-drawer .side-tree").shadowRoot`;
 
 const ROWS = `[...${TREE}.querySelectorAll('[role="treeitem"]')]`;
 

@@ -11,23 +11,39 @@ it, and each client task keeps the [table of views](#the-views) current. The cli
 
 The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 
-- **The header** holds the side pane's button, the title, and the Help (?) and Settings (S)
-  buttons, which open their dialogs.
-- **The side pane** is web-components' `sl-drawer`, labelled Contexts. It names the selected
-  context, links the root context, offers the actions on the selected context
-  ([The context actions](#the-context-actions)), and holds the context tree
-  ([The context tree](#the-context-tree)). At 48rem and wider it is docked beside the main pane.
-  Below 48rem it is a modal drawer: the header's side pane button opens it, by the invoker command
-  `--show`, which [`web/src/main.ts`](../web/src/main.ts) answers, and Escape closes it.
+- **The header** holds the Contexts (C) button, the title, and the Help (?) and Settings (S)
+  buttons, which open their dialogs. Help lists the three keys.
+- **The side pane** is web-components' `sl-drawer`, labelled Contexts. Its head is a row: the
+  selected context's path beside the actions on it, glyph buttons named New context, Rename,
+  Move, and Delete, each with a hint ([The context actions](#the-context-actions)). Under the head
+  is the context tree ([The context tree](#the-context-tree)), whose root row selects the root
+  context. At 48rem and wider it is docked beside the main pane. Below 48rem it is a modal
+  drawer, which Escape closes.
+- **The Contexts button**, or C, sends the invoker command `--toggle`, which
+  [`web/src/side-pane.ts`](../web/src/side-pane.ts) answers. Docked, it collapses the side pane,
+  and the main pane takes its width, or shows it again; below 48rem it opens the drawer. The
+  collapse holds per browser in `localStorage`, through a stored flag
+  ([`web/src/sdk/stored-flag.ts`](../web/src/sdk/stored-flag.ts)) whose every access is guarded:
+  a storage that throws leaves the button working, though the choice isn't kept. The page module
+  applies the stored choice before first paint. The button's `aria-expanded` says whether the
+  side pane shows, docked or as the open drawer, and its `aria-haspopup` names the dialog below
+  48rem alone.
 - **The main pane** is `<main>`, the router's outlet. It spans the full width between the
   gutters, not the 80ch reading column, so a tree, a thread, or a timeline has the room.
+
+The app fills the viewport, and the page itself never scrolls: the side pane's tree and the main
+pane are each a scroll container of their own, and the header and a view's tab row stay in place
+as they scroll. The gutters are small, `--space-xs` below 48rem and `--space-s` at 48rem and
+wider, as are the header and the side pane's head, so the panes take the room. Each dialog opens
+with focus on its first field, or on its heading when it has none, never on its Close button,
+whose hint would show.
 
 A context's views open with the context's path, then a tab row linking its three views: context,
 search, and chat ([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The
 current view's link is marked `aria-current="page"`; an item's view marks none, as an item is none
 of the three. The path is the context's path of names, such as `share/psyops`, read through
 `GET /api/contexts/{id}/path` ([Contexts](contexts.md#the-http-api)); the root context's is
-"root". The side pane shows the selected context's path the same way.
+"root". The side pane's head shows the selected context's path the same way.
 
 ## Routes
 
@@ -101,9 +117,12 @@ and a target picker can reuse it with nodes of their own.
 
 ## The context actions
 
-Under the selection, the side pane offers New context, Rename, Move, and Delete on the selected
-context ([`web/src/context-actions.ts`](../web/src/context-actions.ts)). Each opens a native
+Beside the selected context's path, the side pane's head offers New context, Rename, Move, and
+Delete on the selected context ([`web/src/context-actions.ts`](../web/src/context-actions.ts)):
+glyph buttons showing web-icons' plus, pencil, file-moved, and trash, each named by its
+`aria-label` and showing its name in a hint on hover and keyboard focus. Each opens a native
 modal dialog built as Help and Settings are, a `.dialog-header` with its Close button over a form.
+New context and Rename open on their Name field, Move and Delete on their heading.
 The actions call the contexts service's create, rename, move, and delete
 ([Contexts](contexts.md#the-http-api)), and a refusal shows its problem in the dialog, which stays
 open.
@@ -115,7 +134,8 @@ open.
   offers only the operators its type allows, so `duration` has no `like`. A refused filter shows
   the server's problem and marks as refused each condition the problem's detail names as
   `filter[<index>]`. The created context's view opens. A query context is a leaf: with one
-  selected, New context is disabled and the side pane says why.
+  selected, New context is disabled and a note under the head says why, which the button names as
+  its description (`aria-describedby`).
 - **Rename** renames the selected context.
 - **Move** moves it under a parent picked in a second `sl-context-tree`, over a
   `ContextTreeModel` of the dialog's own, read afresh each time it opens.
@@ -173,9 +193,10 @@ activity, which `signal-flow` adds.
   config's `uploadChunkSize`, when given, caps each append below the server's `max_append_size`.
   The uploads belong to the page, not the view, so an upload goes on while another view shows.
 - **Already in this context.** A file whose item the read finds placed in the context already
-  isn't placed again, and its row reads "Already in this context". The dropzone shows a message
-  only on a failed row, so the row is failed, as a waiting one is. The same file dropped on
-  another context's view is placed there and reads done.
+  isn't placed again. Its row is done, as nothing failed, and the status line under the dropzone,
+  `role="status"`, says "<name> is already in this context": the dropzone shows a message only on
+  a failed row, so the note is the view's. The same file dropped on another context's view is
+  placed there and reads done.
 - **Resuming.** The stored queue
   ([`web/src/sdk/upload-queue.ts`](../web/src/sdk/upload-queue.ts)) keeps each unfinished upload
   in `sessionStorage`: its location, its file's name and size, its context, and, once completed,

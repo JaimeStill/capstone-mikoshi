@@ -6,8 +6,9 @@
 // dropzone lists it as waiting for its file, the same file picked again resumes it from the
 // server's offset, and a different file of the same name and size fails with the server's
 // problem; an upload stored as completed but not placed is placed when the view mounts. A file
-// whose content and name match a file item already placed in the context reads "Already in this
-// context", and the same file in another context is placed there. Each case
+// whose content and name match a file item already placed in the context is done, not failed, and
+// the status line under the dropzone says "<name> is already in this context"; the same file in
+// another context is placed there. Each case
 // serves the build with fixtures of its own and picks small temp files through the DevTools
 // Protocol's DOM.setFileInputFiles on the dropzone's input.
 
@@ -79,6 +80,7 @@ async function file(name: string, size: number, fill: string): Promise<string> {
 
 const VIEW = `document.querySelector("main > app-context")`;
 const DROPZONE = `${VIEW}?.querySelector("sl-upload-dropzone")`;
+const STATUS = `${VIEW}?.querySelector(".upload-status")`;
 const LIST = `${VIEW}?.querySelector("sl-document-list")`;
 
 interface Row {
@@ -278,16 +280,19 @@ test("an upload that completed but wasn't placed is placed when the view mounts"
   assert.deepEqual(await stored(page), []);
 });
 
-test("the same file uploaded twice into one context is listed once and its second row reads already in this context", async (t) => {
+test("the same file uploaded twice into one context is listed once, its second row done and the status line saying it is already there", async (t) => {
   const app = await serve(0, t);
   const page = await open(app, `contexts/${TOUR}`, t);
   await pick(page, await file("twice.txt", 2 * CHUNK, "the same notes "));
   await until(page, `${DROPZONE}.uploads[0]?.state === "done"`);
   await listShows(page, "twice.txt");
   await pick(page, await file("twice.txt", 2 * CHUNK, "the same notes "));
-  await until(page, `${DROPZONE}.uploads[1]?.message === "Already in this context"`);
+  await until(page, `${STATUS}?.textContent === "twice.txt is already in this context"`);
+  assert.equal(await page.evaluate(`${STATUS}.getAttribute("role")`), "status");
+  assert.equal(await page.evaluate(`${DROPZONE}.uploads[1].state`), "done");
   assert.match(await rowText(page, 0), /twice\.txt.*Done/);
-  assert.match(await rowText(page, 1), /twice\.txt.*Already in this context/);
+  assert.match(await rowText(page, 1), /twice\.txt.*Done/);
+  assert.doesNotMatch(await rowText(page, 1), /Failed/);
   assert.deepEqual(await stored(page), []);
   await until(page, `${LIST}?.getAttribute("state") === "ready"`);
   assert.deepEqual(await listed(page), ["twice.txt"]);

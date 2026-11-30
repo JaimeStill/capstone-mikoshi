@@ -1,13 +1,18 @@
 // The page's glyphs: the page module draws each from web-icons' module, the very svg it exports, so
-// the page shows sidebar-expand-16 on the side pane's button, question-16 on Help, gear-16 on
-// Settings, and x-16 on each dialog's Close, and writes no data-icon marker.
+// the page shows sidebar-expand-16 on the Contexts button, question-16 on Help, gear-16 on
+// Settings, plus-16, pencil-16, file-moved-16, and trash-16 on the side pane's New context, Rename,
+// Move, and Delete, and x-16 on each dialog's Close, and writes no data-icon marker.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
+import moved from "@standards-lab/web-icons/octicon/file-moved-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
+import pencil from "@standards-lab/web-icons/octicon/pencil-16";
+import plus from "@standards-lab/web-icons/octicon/plus-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
 import sidebar from "@standards-lab/web-icons/octicon/sidebar-expand-16";
+import trash from "@standards-lab/web-icons/octicon/trash-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 import { launch } from "@standards-lab/web-tooling/browser.js";
 import type { Browser } from "@standards-lab/web-tooling/browser.js";
@@ -17,9 +22,13 @@ import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
 const GLYPHS: Record<string, string> = {
-  '[commandfor="contexts"][command="--show"]': sidebar,
+  '[commandfor="contexts"][command="--toggle"]': sidebar,
   '[commandfor="help"][command="show-modal"]': question,
   '[commandfor="settings"][command="show-modal"]': gear,
+  '[data-action="create"]': plus,
+  '[data-action="rename"]': pencil,
+  '[data-action="move"]': moved,
+  '[data-action="delete"]': trash,
   '#help [command="close"]': x,
   '#settings [command="close"]': x,
 };

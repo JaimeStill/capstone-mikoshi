@@ -26,7 +26,7 @@ const REGISTERED_PROFILES = `(() => {
 
 const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-context-path")].every((path) =>
   path.matches(":state(named)"),
-) && [...document.querySelectorAll("sl-drawer > sl-context-tree")].every((tree) =>
+) && [...document.querySelectorAll("sl-drawer .side-tree")].every((tree) =>
   tree.shadowRoot?.querySelector('[aria-selected="true"]') && !tree.matches(":state(loading)"),
 ) && [...document.querySelectorAll("main sl-document-list")].every((list) =>
   list.getAttribute("state") === "ready",

@@ -1,8 +1,9 @@
 // The live tier: the demo walk through the client a running Mikoshi serves, at the address
 // MIKOSHI_URL names (support/mikoshi.ts), over the dataset's tree as `dataset tree load` leaves it.
-// It skips when MIKOSHI_URL is unset. Through the side pane it performs the dataset's live steps,
-// each in its dialog; then it uploads each live file on the view of its context, at the path the
-// context has after the steps. The page's #app-config is given an uploadChunkSize below the Ghost
+// It skips when MIKOSHI_URL is unset. Through the side pane's actions, each found by its accessible
+// name, it performs the dataset's live steps, each in its dialog; then it uploads each live file on
+// the view of its context, at the path the context has after the steps, and checks the context
+// covers an item of the file's SHA-256 and name, the one an earlier run created or a new one. The page's #app-config is given an uploadChunkSize below the Ghost
 // Tape's size by a script the DevTools Protocol adds to each new document, which rewrites the
 // element once the document is parsed, before the app's modules run. The Ghost Tape's third append
 // is held by the protocol's request interception while the page reloads, so the server holds its
@@ -30,7 +31,16 @@ const CHUNK = 1024 * 1024;
 
 const INTERRUPTED = "ghost-tape-no-10";
 
-const ACTION = (action: string) => `document.querySelector('sl-drawer [data-action="${action}"]')`;
+const NAMES: Record<string, string> = {
+  create: "New context",
+  rename: "Rename",
+  move: "Move",
+  delete: "Delete",
+};
+const ACTION_BUTTON = (action: string) =>
+  `sl-drawer .context-actions button[aria-label="${NAMES[action] ?? action}"]`;
+const ACTION = (action: string) =>
+  `document.querySelector(${JSON.stringify(ACTION_BUTTON(action))})`;
 const SIDE_PATH = "sl-drawer .context-selected sl-context-path";
 const MOVE_TREE = `document.querySelector("#context-move sl-context-tree").shadowRoot`;
 const ROWS = (tree: string) => `[...${tree}.querySelectorAll('[role="treeitem"]')]`;
@@ -92,7 +102,6 @@ function walk(url: string): void {
   const dataset = readDataset(definitionPath());
   const steps = dataset.live_steps;
   const live = dataset.files.filter((file) => file.live);
-  const started = new Date().toISOString();
 
   describe(`the demo walk against the Mikoshi at ${url}`, () => {
     let browser: Browser;
@@ -141,7 +150,7 @@ function walk(url: string): void {
     }
 
     async function dialog(action: string): Promise<void> {
-      await click(page, `sl-drawer [data-action="${action}"]`);
+      await click(page, ACTION_BUTTON(action));
       await until(page, `document.querySelector("#context-${action}").open`);
     }
 
@@ -246,10 +255,9 @@ function walk(url: string): void {
         [],
       );
       const item = (await covered(url, context)).find(
-        (item) => item.sha256 === file.sha256 && item.created_at >= started,
+        (item) => item.sha256 === file.sha256 && item.name === file.name,
       );
-      assert.ok(item, `the context covers a new item with ${file.name}'s SHA-256`);
-      assert.equal(item.name, file.name);
+      assert.ok(item, `the context covers an item with ${file.name}'s SHA-256 and name`);
       return item;
     }
 

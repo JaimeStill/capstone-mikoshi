@@ -103,13 +103,15 @@ It reads capstone-data-intelligence's dataset definition and the live files:
 
 Over the tree `dataset tree load` leaves, it:
 
-1. Performs the definition's live steps in the side pane's dialogs: creates
+1. Performs the definition's live steps in the side pane's dialogs, each opened by its action's
+   accessible name: creates
    `share/intelligence/vlf-channel-shift`, renames `share/information-operations` to
    `information-advantage`, and moves `share/operations-planning/exercise-quiet-harbor` under
    `share`.
 2. Uploads each live file on the view of its context, at the path the context has after the
-   steps, so OPORD v2 goes to `share/exercise-quiet-harbor`, and checks the context covers a new
-   item with the file's SHA-256. A script the DevTools Protocol adds to each new document rewrites
+   steps, so OPORD v2 goes to `share/exercise-quiet-harbor`, and checks the context covers an
+   item with the file's SHA-256 and name: a new one, or the one an earlier run created, which the
+   upload's completion names. A script the DevTools Protocol adds to each new document rewrites
    `#app-config` once the document is parsed, before the app's modules run, to set an
    `uploadChunkSize` of 1 MiB, below the Ghost Tape's 3,228,201 bytes; the service's configuration
    is unchanged. The protocol's request interception holds the Ghost Tape's third append while the
@@ -130,7 +132,8 @@ MIKOSHI_URL=http://localhost:8080 mise -C web run live
 ```
 
 Before a second run, `mise run dataset -- tree reset`, then `tree load`, in
-capstone-data-intelligence. The uploaded items and the saved analysis stay in the service.
+capstone-data-intelligence. The uploaded items and the saved analysis stay in the service, so a
+second run's uploads resolve to the items the first created and place them in the reloaded tree.
 
 ## Config
 
@@ -154,16 +157,24 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - `NewClient` renders the shell from the build's manifest, `dist/.vite/manifest.json`, with an
   empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
   first paints: its header's buttons open the Help and Settings dialogs through invoker commands
-  (`commandfor` and `command`), their `data-keys` bind ? and S through the foundation's `keys.js`,
-  and each glyph is the markup of web-icons' module for its icon, as no build fills a page the
-  service renders.
-- The page is two panes under the header ([Client](../docs/client.md#the-layout)). The side pane
-  is web-components' `sl-drawer`, labelled Contexts. It is docked at 48rem and wider; below that
-  it is a modal drawer, which the header's side pane button opens by the custom invoker command
-  `--show`, answered in `src/main.ts`, and Escape closes. The drawer's module loads with the
-  entry, so `src/app.css` hides the drawer until it is defined. The main pane is `<main>`, where
-  the router mounts each view. It spans the whole width between the gutters, not the 80ch
-  reading column.
+  (`commandfor` and `command`), the Contexts button shows and hides the side pane, their
+  `data-keys` bind C, ?, and S through the foundation's `keys.js`, which Help's `sl-shortcuts`
+  lists, and each glyph is the markup of web-icons' module for its icon, as no build fills a page
+  the service renders. Each dialog opens with focus on its first field, or on its heading when it
+  has none, so its Close button's hint doesn't show on open.
+- The page is two panes under the header ([Client](../docs/client.md#the-layout)), held to the
+  viewport: the page never scrolls, the side pane's tree and the main pane scroll on their own,
+  and the header and a view's tab row stay in place. The side pane is web-components'
+  `sl-drawer`, labelled Contexts. It is docked at 48rem and wider; below that it is a modal
+  drawer. The header's Contexts button, or C, sends the custom invoker command `--toggle`, which
+  `src/side-pane.ts` answers: docked, it collapses the side pane, the main pane taking its width,
+  or shows it again; below 48rem it opens the drawer, which Escape closes. The collapse is a
+  stored flag over `localStorage` (`src/sdk/stored-flag.ts`), every access guarded, so it holds
+  per browser, and a storage that throws leaves the button working for the page's life; the page
+  module applies it before first paint. The button's `aria-expanded` says whether the side pane
+  shows. The drawer's module loads with the entry, so `src/app.css` hides the drawer until it is
+  defined. The main pane is `<main>`, where the router mounts each view. It spans the whole width
+  between the gutters, not the 80ch reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
   context, search, and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
   context's path too. The tab row and the side pane each read `GET /api/contexts/{id}/path`
@@ -183,7 +194,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   expanded, navigates to a context's view on `select`, and on each selection expands the tree
   down to the selected context and marks it.
 - The side pane's actions ([Client](../docs/client.md#the-context-actions)),
-  `src/context-actions.ts`, act on the selected context through the contexts service's create,
+  `src/context-actions.ts`, a row of glyph buttons, each named and hinted, beside the selected
+  context's path in the side pane's head, act on the selected context through the contexts service's create,
   rename, move, and delete, each in a native dialog that `src/page.ts` draws. New context writes a
   query context's filter in `sl-filter-editor` (`src/components/filter-editor.ts`), whose fields
   and each field type's operators are pure logic in `src/components/filter-conditions.ts`. Move
@@ -195,7 +207,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   web-app-sdk's `./upload.js` uploader and place the file item it creates through the items
   service's `place`. `UploadQueue` (`src/sdk/upload-queue.ts`) keeps each unfinished upload in
   `sessionStorage`. The dropzone has no waiting state, so an upload waiting for its file shows in
-  the dropzone's failed state with a message.
+  the dropzone's failed state with a message. A file whose item is placed in the context already
+  is done, and the status line under the dropzone, `role="status"`, says "<name> is already in
+  this context".
 - An item's view ([Client](../docs/client.md#the-item-view)), `src/views/item.ts`, reads the item
   through the items service's `find` and its content through the service's `content`, and shows
   them in web-components' `sl-artifact-viewer`. An analysis's view also shows its origin in
@@ -237,7 +251,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one
   direction. `src/components/` holds elements bound for web-components and imports only itself,
   lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
-  web-app-sdk, among them the stored queue of unfinished uploads, and imports only itself. The
+  web-app-sdk, among them the stored queue of unfinished uploads and the stored flag the side
+  pane's collapse is kept in, and imports only itself. The
   app, the rest of `src/`, imports itself, both layers, and the dependencies `package.json`
   declares. The `layers` table in `eslint.config.js` defines
   the rule, and `test/unit/layers.test.ts` proves it by linting a tree of allowed and forbidden

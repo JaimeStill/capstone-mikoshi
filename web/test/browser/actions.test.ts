@@ -1,14 +1,15 @@
 // The side pane's actions on the selected context, over a fixture API of each case's own, so one
-// case's changes never reach another's. New context creates an explicit or a query context under
-// the selected explicit context, and the created context's view opens, its node under its parent;
-// the filter editor offers each field the operators its type allows, duration no like, and a
-// refused filter shows the server's problem and marks the failing condition by its index. A query
-// context offers no New context and says why; the root offers no Rename, Move, or Delete. Rename
-// and Move show the server's 409 for a sibling's name, a move into the context's own subtree, and a
-// move under a query context, the new parent picked in a tree browser of the dialog's own; once one
-// lands, the node shows in its new place and the side pane's and the view's paths update. Delete
-// asks again with the count of the descendants, shows the new count when it changed, and opens the
-// parent's view once the context and its subtree are gone.
+// case's changes never reach another's. Each dialog opens with focus on its first field, Name, or
+// on its heading when it has none, never on its Close, whose hint stays hidden. New context creates
+// an explicit or a query context under the selected explicit context, and the created context's
+// view opens, its node under its parent; the filter editor offers each field the operators its type
+// allows, duration no like, and a refused filter shows the server's problem and marks the failing
+// condition by its index. A query context offers no New context and says why; the root offers no
+// Rename, Move, or Delete. Rename and Move show the server's 409 for a sibling's name, a move into
+// the context's own subtree, and a move under a query context, the new parent picked in a tree
+// browser of the dialog's own; once one lands, the node shows in its new place and the side pane's
+// and the view's paths update. Delete asks again with the count of the descendants, shows the new
+// count when it changed, and opens the parent's view once the context and its subtree are gone.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -17,7 +18,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { API, CONTEXTS } from "./support/api.ts";
-import { click, clickAt, mounted, openWith, shownPath } from "./support/app.ts";
+import { click, clickAt, mounted, openWith, press, shownPath } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -63,7 +64,7 @@ async function ready(page: Page): Promise<void> {
 const SIDE_PATH = "sl-drawer .context-selected sl-context-path";
 const VIEW_PATH = "main > app-context .context-tabs .context-path sl-context-path";
 
-const TREE = `document.querySelector("sl-drawer > sl-context-tree").shadowRoot`;
+const TREE = `document.querySelector("sl-drawer .side-tree").shadowRoot`;
 const MOVE_TREE = `document.querySelector("#context-move sl-context-tree").shadowRoot`;
 
 const ROWS = (tree: string) => `[...${tree}.querySelectorAll('[role="treeitem"]')]`;
@@ -152,6 +153,7 @@ test("the root offers New context alone, and a query context every action but Ne
     ["delete", "hidden"],
   ]);
   assert.equal(await note(), null);
+  assert.equal(await page.evaluate(`${ACTION("create")}.hasAttribute("aria-describedby")`), false);
 
   await page.goto(`${app.origin}${app.base}contexts/${CONTEXTS.audio.id}`);
   await mounted(page, "app-context");
@@ -169,6 +171,25 @@ test("the root offers New context alone, and a query context every action but Ne
     ),
     "A query context is a leaf: no context is created under it.",
   );
+});
+
+test("each action's dialog opens with focus on its first field, or its heading when it has none, never on its Close", async (t) => {
+  const { page } = await open(`contexts/${CONTEXTS.intelligence.id}`, t);
+  for (const [action, focus] of [
+    ["create", "context-create-name"],
+    ["rename", "context-rename-name"],
+    ["move", "context-move-title"],
+    ["delete", "context-delete-title"],
+  ]) {
+    await openDialog(page, action);
+    const opened: { focus: string; hint: boolean } = await page.evaluate(`({
+      focus: document.activeElement.id,
+      hint: document.querySelector("#context-${action}-close-hint").matches(":popover-open"),
+    })`);
+    assert.deepEqual(opened, { focus, hint: false }, action);
+    await press(page, "Escape");
+    await closed(page, action);
+  }
 });
 
 test("New context creates an explicit context under the selected one, which opens and shows under its parent", async (t) => {

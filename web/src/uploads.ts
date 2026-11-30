@@ -2,7 +2,7 @@
 // web-app-sdk's uploader under the API's uploads route, then, once the completing response names
 // its file item, the one it created or the existing one of the same content and name, placed in the
 // context through the items service, unless the reference's read finds the item placed there
-// already, which the row says, its state failed, as the dropzone shows a message on no other state.
+// already: that row is done, and its note says so, for the view to show beside the dropzone.
 // One Uploads lives as long as the page, so an upload goes on while another view shows. Each
 // unfinished upload is kept in the stored queue (sdk/upload-queue.ts) over sessionStorage from its
 // creation until it is placed: its location, its file's name and size, its context, and, once
@@ -31,9 +31,10 @@ import type { PendingUpload } from "./sdk/upload-queue.ts";
  * state. */
 export const WAITING = "Waiting for its file: drop or choose it again to resume.";
 
-/** What an upload whose item was already placed in its context says, its state failed, as the
- * dropzone shows a message on no other state. */
-export const ALREADY = "Already in this context";
+/** The note of an upload of file `name` whose item was already placed in its context. */
+export function alreadyNote(name: string): string {
+  return `${name} is already in this context`;
+}
 
 /** The route, under the API's base, the uploader creates uploads at. */
 export const UPLOADS_PATH = "uploads";
@@ -47,6 +48,7 @@ export interface PlacedDetail {
 interface Run {
   row: UploadItem;
   context: string;
+  note?: string;
   abort?: AbortController;
   upload?: Upload;
 }
@@ -54,7 +56,7 @@ interface Run {
 const refused = (problem: Problem) => problem.status >= 400 && problem.status < 500;
 
 /** The page's uploads over `uploader`, kept in `queue`: `rows`, a context's uploads as the dropzone
- * lists them; `add`, files given on a context's view; `cancel`, an upload by its id; and `attach`,
+ * lists them; `notes`, what its uploads say beside the dropzone; `add`, files given on a context's view; `cancel`, an upload by its id; and `attach`,
  * a context's stored uploads, on its view mounting. Dispatches `change` each time a row changes and
  * `placed`, a CustomEvent of PlacedDetail, each time an item is placed in its context. */
 export class Uploads extends EventTarget {
@@ -71,6 +73,14 @@ export class Uploads extends EventTarget {
   /** Context `context`'s uploads, in the order each was first listed. */
   rows(context: string): UploadItem[] {
     return [...this.#runs.values()].filter((run) => run.context === context).map(({ row }) => row);
+  }
+
+  /** The notes of context `context`'s uploads, in the order each upload was first listed: one for
+   * each whose item was already placed in the context. */
+  notes(context: string): string[] {
+    return [...this.#runs.values()].flatMap((run) =>
+      run.context === context && run.note !== undefined ? [run.note] : [],
+    );
   }
 
   /** Lists each upload stored for context `context` that isn't listed yet: as waiting for its file,
@@ -194,7 +204,8 @@ export class Uploads extends EventTarget {
     if (signal?.aborted) return;
     if (already.ok) {
       this.#queue.remove(stored.id);
-      this.#set(run, { state: "failed", sent: run.row.size, message: ALREADY });
+      run.note = alreadyNote(run.row.name);
+      this.#set(run, { state: "done", sent: run.row.size });
       return;
     }
     const placed = await items(api()).place(stored.context, item, signal);
