@@ -35,7 +35,7 @@ document.body.innerHTML = `
   <header>
     <button
       type="button"
-      class="glyph-button panes-toggle"
+      class="glyph-button"
       commandfor="contexts"
       command="--toggle"
       aria-label="Contexts"

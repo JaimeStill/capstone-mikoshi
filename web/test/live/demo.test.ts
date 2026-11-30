@@ -3,13 +3,14 @@
 // It skips when MIKOSHI_URL is unset. Through the side pane's actions, each found by its accessible
 // name, it performs the dataset's live steps, each in its dialog; then it uploads each live file on
 // the view of its context, at the path the context has after the steps, and checks the context
-// covers an item of the file's SHA-256 and name, the one an earlier run created or a new one. The page's #app-config is given an uploadChunkSize below the Ghost
-// Tape's size by a script the DevTools Protocol adds to each new document, which rewrites the
-// element once the document is parsed, before the app's modules run. The Ghost Tape's third append
-// is held by the protocol's request interception while the page reloads, so the server holds its
-// first two; the view then lists it as waiting for its file, and the same file picked again
-// finishes it. Last, it saves a chat answer in the context covering the uploads as an analysis
-// through the API and opens the analysis's item view, which shows its origin.
+// covers an item of the file's SHA-256 and name, the one an earlier run created or a new one. The
+// page's #app-config is given an uploadChunkSize below the Ghost Tape's size by a script the
+// DevTools Protocol adds to each new document, which rewrites the element once the document is
+// parsed, before the app's modules run. The Ghost Tape's third append is held by the protocol's
+// request interception while the page reloads, so the server holds its first two; the view then
+// lists it as waiting for its file, and the same file picked again finishes it. Last, it saves a
+// chat answer in the context covering the uploads as an analysis through the API and opens the
+// analysis's item view, which shows its origin.
 
 import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
@@ -38,7 +39,7 @@ const NAMES: Record<string, string> = {
   delete: "Delete",
 };
 const ACTION_BUTTON = (action: string) =>
-  `sl-drawer .context-actions button[aria-label="${NAMES[action] ?? action}"]`;
+  `sl-drawer .context-actions button[aria-label="${NAMES[action]}"]`;
 const ACTION = (action: string) =>
   `document.querySelector(${JSON.stringify(ACTION_BUTTON(action))})`;
 const SIDE_PATH = "sl-drawer .context-selected sl-context-path";
