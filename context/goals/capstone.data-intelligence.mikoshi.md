@@ -24,7 +24,7 @@
 16. [x] subagent-orchestration
 17. [x] context-history
 18. [x] ingest
-19. [ ] client-design
+19. [x] client-design
 20. [ ] items-client
 21. [ ] chat-client
 22. [ ] event-relay
@@ -49,7 +49,6 @@
   the job subjects of the jobs Mikoshi submitted from Bunrei's job stream, so the live views see
   Bunrei's stages through Mikoshi; `ingest` re-raises none of them. Rejected: re-raising each
   stage event into Mikoshi's stream (an outbox row per `inference`).
-- client routes (contexts, items): address by id, or keep the last segment free of dots; go-web-sdk's `NewClient` answers a last segment with an extension as an asset (a 404 problem), never the shell.
 - store: each embedding space is registered by its own migration, so adding a space means a Mikoshi release. Rejected: runtime registration issuing DDL outside the migration history.
 - store: currency is sqlate's shared script, verbatim.
 - store: the schema check caches its readiness for a few seconds, so `/readyz` trails an out-of-band schema change by that long.
@@ -67,13 +66,6 @@
 - items: the covered read collects each query context's matches in Go on every request, paging
   the item projection 500 at a time, because sqlate ANDs filters only; its cost grows with the
   matches, and search's scope reads the same set. `retrieval` may revisit it.
-- client: the web client's feature work follows `ingest`, so the presentation runs through it.
-  `client-design` builds the layout skeleton, with the context-tree browser as the side pane
-  whose selection every view reads; `items-client` and `chat-client` follow, then `signal-flow`
-  after `event-relay`; `admin-overlay` (an overlay in `sl-settings`' Settings pattern) waits until
-  after the offsite. New elements live in `web/src/components`, shaped to graduate. Rejected:
-  `items-client` right after `items`; admin views as a backlog goal; the client after
-  `event-relay` (it would miss the presentation).
 - event-extensions: go-core's envelope stays standard-library-only. Rejected: CloudEvents sdk-go v2.16.2 (no correlation helper; would replace the envelope every consumer reads).
 - context-events: `standing-analyses` resolves a deleted item's contexts itself, since `mikoshi.item.deleted` carries only `{"id"}` and the references it withdraws emit none.
 - sse-writer: a handler on `EventStream.Serve` must return once its context ends, or the drain outlasts `ShutdownTimeout` and `Service.Run` exits 1. Rejected: a run context the caller passes to `Serve`.
@@ -129,7 +121,6 @@
 - subagent-orchestration: the sub-agent paragraph (`subagentPrompt`, domain/chat/bound.go) is appended to the main agent's instructions outside `agent.system_prompt` and any `agent-prompt` override, and stays out of an origin's recorded system prompt.
 - subagent-orchestration: the model starts sub-agents one call at a time, never in parallel tool calls, and tells the person an analysis is saved before its result arrives, as the live tier saw.
 - subagent-orchestration: a `to` message to a sub-agent cut off but not yet swept answers 202 and waits for the session's next answer.
-- chat-client: the session read's `pending` also lists the decided calls of sub-agents waiting for a slot, each with a `decision` field; the client filters them out before asking the person to decide.
 - context-history: Mikoshi reads its events through go-messaging's `History`. Rejected: methods
   on `Journal` (they break its implementers), the outbox table, and a Mikoshi events table.
 - context-history: a follow across types is `event-relay`'s, in a later go-messaging minor.
@@ -146,6 +137,14 @@
 - ingest: content events carry the SHA-256 as subject; the history scope and `standing-analyses`
   resolve it through covered items. Rejected: an event per item, the triggering item.
 - ingest: re-chunking and which chunker search reads are `space-switch`'s.
+
+- client-design: the context-tree browser, a `web/src/components` element `items-client`
+  builds, takes nodes, sends expand and select events, and fetches nothing.
+- rules-client: the tool-rules dialog is its own task after `chat-client` and before
+  `event-relay`, with the architect's summary and proof. The roadmap takes the task at
+  client-design's closeout. Rejected: folding the dialog into chat-client.
+- client-design: the closeout opens a `plan-capstone.data-intelligence.mikoshi` pull request on the
+  coordinator adding `rules-client` after `chat-client`, at the architect's direction.
 
 ## Pending edits
 
@@ -198,7 +197,6 @@
   final-event hook on `EventStream` would carry it.
 - capstone-bunrei · goal record: override-library sharing is decided at whichever of `.bunrei`
   `prompts` and `.mikoshi` `agent-prompt` is planned first.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: give the rules modal a client task (Admin/Settings/Help modal pattern, oriented to the selected context, rules defined from the tree's path over `/api/contexts/{id}/rules` and its `inherited`): in `chat-client`'s summary or its own task after `client-design`.
 - coordinator · same file, `bound-analyses`: the summary reads "origin" in place of "provenance".
 - coordinator · retro topic: the chat's session create, save, unsave, and queue are state-changing public commands that emit no event, despite messaging.md's one-event rule.
 - coordinator · backlog: a cap on one history call's scan; the live tier measured one call

@@ -1,0 +1,135 @@
+/*
+ * The app's own sheet, in the layer app, which main.ts imports after the foundation's sheets, so
+ * the layer orders after every foundation layer and a rule here wins at any specificity. It reads
+ * the foundation's tokens alone, so every profile and scheme draws it.
+ *
+ * The page is the foundation's application page, its header over two panes. At 48rem and wider,
+ * where sl-drawer docks, the side pane, the drawer docked, sits beside the main pane, a gutter
+ * between them; below 48rem the drawer is a modal dialog, the side pane takes no room, and the
+ * main pane fills the row. The drawer is drawn by the page module,
+ * before its own module loads with the entry, and is kept out of sight until it is defined: its
+ * track held wide, its children hidden narrow. The main pane, the router's outlet, places every
+ * view on the layout's full line, the whole width between the gutters, not the 80ch reading
+ * column.
+ *
+ * Classes:
+ *   .panes-opener   the header's button that opens the side pane's drawer; shown below 48rem only.
+ *   .context-tabs   a context view's head: its path, .context-path, over the tab row, a nav of
+ *                   links, the current one, aria-current="page", underlined in the accent hook,
+ *                   var(--color-accent, var(--magenta)).
+ *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color.
+ *   .context-selection
+ *                   the side pane's head: the selected context's name, .context-selected, which
+ *                   the entry fills, kept out of sight, its room held, until it is filled, and a
+ *                   link to the root context.
+ */
+
+@layer app {
+  body.page-app {
+    grid-template:
+      "header" auto
+      "main" 1fr
+      / minmax(0, 1fr);
+  }
+
+  body.page-app > header {
+    grid-area: header;
+  }
+
+  body.page-app > main {
+    grid-area: main;
+  }
+
+  body.page-app > main > * {
+    grid-column: full;
+  }
+
+  body.page-app > sl-drawer {
+    display: contents;
+  }
+
+  body.page-app > sl-drawer:not(:defined) {
+    display: none;
+  }
+
+  @media (width >= 48rem) {
+    body.page-app {
+      grid-template:
+        "header header" auto
+        "side main" 1fr
+        / clamp(14rem, 25%, 20rem) minmax(0, 1fr);
+      column-gap: var(--page-gutter);
+    }
+
+    body.page-app > sl-drawer {
+      display: block;
+      grid-area: side;
+    }
+
+    body.page-app > sl-drawer:not(:defined) {
+      display: block;
+      visibility: hidden;
+    }
+
+    .panes-opener {
+      display: none;
+    }
+  }
+
+  .context-tabs {
+    margin-block-end: var(--space-m);
+
+    & .context-path {
+      margin-block: 0 var(--space-2xs);
+      color: var(--fg-2);
+      overflow-wrap: anywhere;
+    }
+
+    & ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-s);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      border-block-end: var(--line-s) solid var(--border);
+    }
+
+    & li {
+      margin: 0;
+    }
+
+    & a {
+      display: inline-block;
+      padding-block: var(--space-2xs);
+      border-block-end: var(--line-m) solid transparent;
+      margin-block-end: calc(-1 * var(--line-s));
+      text-decoration: none;
+    }
+
+    & a[aria-current="page"] {
+      color: var(--fg);
+      border-block-end-color: var(--color-accent, var(--magenta));
+    }
+  }
+
+  .placeholder {
+    color: var(--fg-2);
+  }
+
+  .context-selection {
+    margin-block-end: var(--space-m);
+
+    & p {
+      margin-block: 0 var(--space-2xs);
+    }
+
+    & .context-selected {
+      overflow-wrap: anywhere;
+    }
+
+    &:has(.context-selected:empty) {
+      visibility: hidden;
+    }
+  }
+}
