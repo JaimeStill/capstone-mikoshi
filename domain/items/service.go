@@ -37,8 +37,9 @@ type Service struct {
 // object store its blobs are kept in, the contexts service it resolves a
 // reference's context through, events, the recorder its commands emit
 // their events through, and ingestProfile, the processing profile whose
-// ingest state each read carries; an empty profile, ingest off, reads
-// every item pending. Construction compiles and binds the statements and
+// ingest state each read carries and whose completed ingest record gives
+// a created item its duration; an empty profile, ingest off, reads every
+// item pending. Construction compiles and binds the statements and
 // performs no I/O.
 func New(db *data.Database, objects *storage.Store, tree *contexts.Service, events *Recorder, ingestProfile string) *Service {
 	return &Service{store: newStore(db, objects, events, ingestProfile), tree: tree}
@@ -314,6 +315,13 @@ func (s *Service) createContent(ctx context.Context, n newItem, content []byte) 
 // writes nothing.
 func (s *Service) Hold(ctx context.Context, tx *sqlate.Tx, sha256 string) (bool, error) {
 	return s.store.hold(ctx, tx, sha256)
+}
+
+// FillDuration sets the duration, in seconds, of every item over the
+// content sha256 names in tx, the transaction that holds the content's
+// blob row.
+func (s *Service) FillDuration(ctx context.Context, tx *sqlate.Tx, sha256 string, seconds float64) error {
+	return s.store.fillDuration(ctx, tx, sha256, seconds)
 }
 
 // Open returns the content of the blob sha256 names, as it streams from

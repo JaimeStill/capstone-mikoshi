@@ -33,34 +33,48 @@
 // chunker, and moves the record running, or, matching no registered
 // space, ends it failed and cancels the job; a batch writes its source
 // occurrences, sources, chunks, embeddings, and header, keyed by content
-// so a replay adds no row, and raises [BatchCommitted]; and content whose
-// blob is gone ends the ingest cancelled and cancels the job. An ingest
-// that ends other than completed raises [IngestEnded]. Each event the
-// follow raises has the content's SHA-256 as its subject and the job
-// event that caused it as its causationid.
+// so a replay adds no row, and raises [BatchCommitted]; an output of
+// docproc's media metadata on the input part records the content's
+// duration, its record fetched from Bunrei; completed tallies the job's
+// committed batch headers with Bunrei's client.Tally against the
+// manifest it carries, and ends the ingest completed, filling the
+// duration on every item over the content and raising [Ingested], or, on
+// a mismatch, incomplete, keeping the committed rows; failed and
+// cancelled end it failed, with Bunrei's error, and cancelled; and content
+// whose blob is gone ends the ingest cancelled and cancels the job. A
+// follow that fails its final attempt is dead-lettered, and the follow
+// queue's dead-letter workers, under [Exhauster], hand it to
+// [Service.Exhausted], which ends the ingest failed. An ingest that ends
+// other than completed raises [IngestEnded]. Each event the follow raises
+// has the content's SHA-256 as its subject and the job event that caused
+// it as its causationid, or, for an exhausted follow, the follow job's
+// event.
 //
 // An ingest record is one row per content and profile: its [State], the
 // Bunrei job, the refusal of a submission Bunrei refused or the reason an
-// ingest ended, the follow's cursor, and the space and chunker the job's
-// latest attempt resolved to; beside it, one batch header per committed
+// ingest ended, the follow's cursor, the space and chunker the job's
+// latest attempt resolved to, and the content's duration; beside it, one batch header per committed
 // batch. A job's record starts pending; a refused submission's is failed,
 // and a failed ingest is never resubmitted. A record never leaves a
 // terminal state. Content with no record reads as pending. The items
-// domain reads each item's state from the records, and its orphaned
+// domain reads each item's state from the records, gives an item created
+// over completed content its record's duration, and its orphaned
 // blobs' reclaimer deletes a content's records, and their batch headers,
 // with its chunks.
 //
 // The package's API:
 //
 //   - [Service], built by [New] over its [Dependencies]:
-//     [Service.Submit], the consumer's handler, and [Service.Follow], the
-//     follow queue's.
+//     [Service.Submit], the consumer's handler, [Service.Follow], the
+//     follow queue's, and [Service.Exhausted], its dead letters'.
 //   - [Created]: what the submission reads of mikoshi.item.created's data.
 //   - [Claim]: the inbox claim the consumer hands the submission.
 //   - [Follow] and [TypeFollow]: a follow job and its event's type;
-//     [Follower]: the follow queue's worker group and inbox consumer.
-//   - [BatchCommitted] and [IngestEnded], with [BatchCommittedData] and
-//     [IngestEndedData]: the events a follow raises, through a [Recorder].
+//     [Follower]: the follow queue's worker group and inbox consumer;
+//     [Exhauster]: its dead-letter worker group.
+//   - [BatchCommitted], [Ingested], and [IngestEnded], with
+//     [BatchCommittedData], [IngestedData], and [IngestEndedData]: the
+//     events a follow raises, through a [Recorder].
 //   - [Record] and [State], with [StatePending], [StateRunning],
 //     [StateCompleted], [StateIncomplete], [StateFailed], and
 //     [StateCancelled]: an ingest record and where it stands;

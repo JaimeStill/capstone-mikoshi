@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
@@ -28,6 +29,7 @@ type store struct {
 	lockRows     query.Rows[Record]
 	spaceRows    query.Rows[spaceRow]
 	chunkerRows  query.Rows[int]
+	headerRows   query.Rows[headerRow]
 	create       query.Statement
 	register     query.Statement
 	start        query.Statement
@@ -38,6 +40,12 @@ type store struct {
 	chunks       query.Statement
 	embeddings   query.Statement
 	recordHeader query.Statement
+	measured     query.Statement
+}
+
+type headerRow struct {
+	Digest string `json:"digest"`
+	Chunks int    `json:"chunks"`
 }
 
 type spaceRow struct {
@@ -57,6 +65,7 @@ func newStore(db *data.Database) *store {
 		lockRows:     stmts.Statement("lock").Scan(query.Scanner[Record]()),
 		spaceRows:    stmts.Statement("spaces").Scan(query.Scanner[spaceRow]()),
 		chunkerRows:  stmts.Statement("find_chunker").Scan(query.Scalar[int]),
+		headerRows:   stmts.Statement("list_batches").Scan(query.Scanner[headerRow]()),
 		create:       stmts.Statement("create"),
 		register:     stmts.Statement("register_chunker"),
 		start:        stmts.Statement("start"),
@@ -67,6 +76,7 @@ func newStore(db *data.Database) *store {
 		chunks:       stmts.Statement("write_chunks"),
 		embeddings:   stmts.Statement("write_embeddings"),
 		recordHeader: stmts.Statement("record_batch"),
+		measured:     stmts.Statement("measure"),
 	}
 	db.Register("ingest", stmts, s)
 	return s
@@ -200,6 +210,23 @@ func (s *store) writeBatch(ctx context.Context, tx *sqlate.Tx, f Follow, space, 
 func (s *store) header(ctx context.Context, tx *sqlate.Tx, f Follow, seq uint64, digest string, chunks int) error {
 	_, err := s.recordHeader.Exec(ctx, tx, f.args().With("job_id", f.Job).With("sequence", int64(seq)).
 		With("digest", digest).With("chunks", chunks))
+	return err
+}
+
+func (s *store) tally(ctx context.Context, tx *sqlate.Tx, f Follow) (client.Manifest, error) {
+	rows, err := s.headerRows.All(ctx, tx, f.args().With("job_id", f.Job))
+	if err != nil {
+		return client.Manifest{}, err
+	}
+	var t client.Tally
+	for _, r := range rows {
+		t.Add(r.Digest, r.Chunks)
+	}
+	return t.Manifest(), nil
+}
+
+func (s *store) measure(ctx context.Context, tx *sqlate.Tx, f Follow, seconds float64, seq uint64) error {
+	_, err := s.measured.Exec(ctx, tx, f.args().With("duration", seconds).With("cursor", int64(seq)))
 	return err
 }
 

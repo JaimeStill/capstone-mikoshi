@@ -16,13 +16,17 @@ import (
 const TypeFollow = "mikoshi-work.ingest"
 
 // The events a follow emits, each committed in the transaction of the job
-// event that caused it, with that event's id as its causationid and the
+// event that caused it, with that event's id as its causationid, or of a
+// follow that failed its final attempt, with the follow job's, and the
 // content's SHA-256 as its subject. Their types and their data are public
 // API: a consumer in another service binds both.
 var (
 	// BatchCommitted is the event a committed bunrei.job.batch emits, in
 	// the batch's transaction.
 	BatchCommitted = event.Define[BatchCommittedData]("mikoshi.content.batch.committed")
+	// Ingested is the event an ingest that ends completed emits, at a
+	// bunrei.job.completed whose manifest the committed batches match.
+	Ingested = event.Define[IngestedData]("mikoshi.content.ingested")
 	// IngestEnded is the event an ingest that ends other than completed
 	// emits, with its outcome.
 	IngestEnded = event.Define[IngestEndedData]("mikoshi.content.ingest.ended")
@@ -59,6 +63,11 @@ func followJob(source string, f Follow, now time.Time) (event.Event, error) {
 func raiseCommitted(ctx context.Context, q *event.Queue, f Follow, cause event.Event, seq uint64, digest string, chunks int) {
 	data := BatchCommittedData{SHA256: f.SHA256, Profile: f.Profile, Job: f.Job, Sequence: seq, Digest: digest, Chunks: chunks}
 	BatchCommitted.Raise(q, f.SHA256, data, correlation.CausedBy(ctx, cause))
+}
+
+func raiseIngested(ctx context.Context, q *event.Queue, f Follow, cause event.Event, duration *float64) {
+	data := IngestedData{SHA256: f.SHA256, Profile: f.Profile, Job: f.Job, Duration: duration}
+	Ingested.Raise(q, f.SHA256, data, correlation.CausedBy(ctx, cause))
 }
 
 func raiseEnded(ctx context.Context, q *event.Queue, f Follow, cause event.Event, outcome State, reason string) {

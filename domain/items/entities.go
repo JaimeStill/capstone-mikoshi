@@ -27,7 +27,8 @@ const (
 // Item is one item as the read presents it: a named entry over the blob
 // its SHA-256 names. Route and Kind are docproc's route package's output
 // for the item's whole content, verbatim; Kind is nil when no signature
-// names one. Duration, in seconds, is nil until ingest fills it. Ingest
+// names one. Duration, in seconds, is nil until the content's ingest
+// completes with one, or for content without one. Ingest
 // is the state of the content's ingest under the configured processing
 // profile: pending, running, completed, incomplete, failed, or cancelled,
 // pending when ingest has recorded none or is off; the reads, the creates,

@@ -41,7 +41,7 @@ func startFollowing(t *testing.T, env ...string) followFixture {
 	opts := integration.Options{Database: integration.Database(t), Env: env}
 	f := followFixture{ingestFixture: startIngesting(t, opts), opts: opts}
 	f.opts.Env = append(f.opts.Env, f.bunrei.Env())
-	f.content = integration.Subscribe(t, ingest.BatchCommitted.Type(), ingest.IngestEnded.Type())
+	f.content = integration.Subscribe(t, ingest.BatchCommitted.Type(), ingest.Ingested.Type(), ingest.IngestEnded.Type())
 	f.item = f.postRecord(t, "followed.json", `{"followed":"`+t.Name()+`"}`)
 	f.handled(t, f.item)
 	f.job = f.submissions(t, 1)[0].Job
@@ -294,7 +294,7 @@ func TestFollow_AnUnregisteredSpaceFailsTheIngestAndCancelsTheJob(t *testing.T) 
 	if data.Outcome != ingest.StateFailed || data.Job != f.job || data.Error == "" || ended.Extensions["causationid"] != started.Event.ID {
 		t.Errorf("ingest.ended = %+v, causationid %q, want failed with its reason, caused by the started %s", data, ended.Extensions["causationid"], started.Event.ID)
 	}
-	if got := f.bunrei.Cancelled(); !slices.Equal(got, []string{f.job}) {
+	if got := f.bunrei.CancelRequests(); !slices.Equal(got, []string{f.job}) {
 		t.Errorf("cancelled = %v, want the job", got)
 	}
 	if n := countRows(t, f.db, "SELECT COUNT(*) FROM ingest WHERE sha256 = $1 AND state = 'failed' AND error LIKE '%unregistered-model%' AND space IS NULL",
@@ -329,7 +329,7 @@ func TestFollow_ContentDeletedMidJobCancelsTheIngest(t *testing.T) {
 	if data.Outcome != ingest.StateCancelled || ended.Extensions["causationid"] != gone.Event.ID {
 		t.Errorf("ingest.ended = %+v, causationid %q, want cancelled, caused by the batch %s", data, ended.Extensions["causationid"], gone.Event.ID)
 	}
-	if got := f.bunrei.Cancelled(); !slices.Equal(got, []string{f.job}) {
+	if got := f.bunrei.CancelRequests(); !slices.Equal(got, []string{f.job}) {
 		t.Errorf("cancelled = %v, want the job", got)
 	}
 	f.events(t, ingest.BatchCommitted.Type(), 1)

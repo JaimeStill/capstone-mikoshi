@@ -22,6 +22,7 @@ import (
 
 	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-messaging"
@@ -78,9 +79,11 @@ type uploaded struct {
 // MIKOSHI_BUNREI_BASE_URL: Submit, POST /api/jobs; the resumable upload,
 // POST /api/uploads and its appends, served by go-web-sdk's upload
 // handler over a memory store; CompleteUpload, POST
-// /api/uploads/{upload}/complete; and CancelJob, POST
-// /api/jobs/{job}/cancel. It records every request that would queue a
-// job, returns the first job for a Submit repeating an ID, refuses a
+// /api/uploads/{upload}/complete; CancelJob, POST
+// /api/jobs/{job}/cancel; and GetOutput, GET /api/outputs/{sha256}, of
+// the outputs [Bunrei.Output] stored, or 500 for each once
+// [Bunrei.FailOutputs] is called. It records every request that would
+// queue a job, returns the first job for a Submit repeating an ID, refuses a
 // profile other than [BunreiProfile] as Bunrei does, 422 unknown-profile,
 // and records every cancellation. It owns [JobStream] on the NATS server
 // [NATSEnv] names, where [Bunrei.Append] appends a job's events as Bunrei
@@ -96,6 +99,8 @@ type Bunrei struct {
 	cancelled   []string
 	sequences   map[string]int
 	last        map[string]uint64
+	outputs     map[string][]byte
+	failOutputs bool
 }
 
 // FakeBunrei starts a [Bunrei] and its job stream, both closed when the
@@ -104,7 +109,7 @@ func FakeBunrei(t testing.TB) *Bunrei {
 	t.Helper()
 	b := &Bunrei{
 		jobs: map[string]string{}, uploads: map[string]uploaded{},
-		sequences: map[string]int{}, last: map[string]uint64{},
+		sequences: map[string]int{}, last: map[string]uint64{}, outputs: map[string][]byte{},
 		journal: jobStream(t),
 	}
 	logger := slog.New(slog.DiscardHandler)
@@ -112,6 +117,7 @@ func FakeBunrei(t testing.TB) *Bunrei {
 	api.SetErrorWriter(web.NewErrorWriter(logger))
 	api.HandleErr(http.MethodPost, "/jobs", b.submit)
 	api.HandleErr(http.MethodPost, "/jobs/{job}/cancel", b.cancel)
+	api.HandleErr(http.MethodGet, "/outputs/{sha256}", b.output)
 	api.HandleErr(http.MethodPost, "/uploads/{upload}/complete", b.complete)
 	api.Mount(upload.Handler{
 		Store:    upload.NewMemoryStore(),
@@ -135,8 +141,9 @@ func (b *Bunrei) URL() string { return b.server.URL + "/api" }
 // turns its ingest on.
 func (b *Bunrei) Env() string { return "MIKOSHI_BUNREI_BASE_URL=" + b.URL() }
 
-// Cancelled is the jobs CancelJob was sent for so far, in their order.
-func (b *Bunrei) Cancelled() []string {
+// CancelRequests is the jobs CancelJob was sent for so far, in their
+// order.
+func (b *Bunrei) CancelRequests() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return slices.Clone(b.cancelled)
@@ -218,6 +225,81 @@ func (b *Bunrei) Batch(t testing.TB, job string, batch docinfer.Batch) messaging
 		client.ExtBatchDigest: batch.Digest(),
 		client.ExtBatchChunks: strconv.Itoa(len(batch.Chunks)),
 	})
+}
+
+// Output stores content as an output of job and appends the job's
+// bunrei.job.output for it: a record output of mediaType on the part
+// whose ID is part, carrying the content's SHA-256, which GetOutput
+// serves.
+func (b *Bunrei) Output(t testing.TB, job, part, mediaType string, content []byte) messaging.Entry {
+	t.Helper()
+	sum := sha256.Sum256(content)
+	digest := hex.EncodeToString(sum[:])
+	b.mu.Lock()
+	b.outputs[digest] = content
+	b.mu.Unlock()
+	return b.Append(t, job, client.TypeOutput, dispatch.Event{
+		Part:   dispatch.Part{ID: part},
+		Output: &dispatch.Output{Kind: dispatch.RecordOutput, Name: "metadata", MediaType: mediaType, SHA256: digest},
+	}, nil)
+}
+
+// FailOutputs makes every later GetOutput fail with 500.
+func (b *Bunrei) FailOutputs() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.failOutputs = true
+}
+
+func (b *Bunrei) output(w http.ResponseWriter, r *http.Request) error {
+	b.mu.Lock()
+	content, ok := b.outputs[r.PathValue("sha256")]
+	failing := b.failOutputs
+	b.mu.Unlock()
+	switch {
+	case failing:
+		return problem(w, &client.Problem{Status: http.StatusInternalServerError}, "the content store is unavailable")
+	case !ok:
+		return problem(w, client.ErrOutputNotFound, "no output "+r.PathValue("sha256"))
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, err := w.Write(content)
+	return err
+}
+
+// Completed appends job's bunrei.job.completed carrying manifest.
+func (b *Bunrei) Completed(t testing.TB, job string, manifest client.Manifest) messaging.Entry {
+	t.Helper()
+	return b.Append(t, job, client.TypeCompleted, manifest, nil)
+}
+
+// Failed appends job's bunrei.job.failed, on attempt, with message as its
+// error.
+func (b *Bunrei) Failed(t testing.TB, job string, attempt int, message string) messaging.Entry {
+	t.Helper()
+	return b.Append(t, job, client.TypeFailed, client.Failed{Attempt: attempt, Error: message}, nil)
+}
+
+// Cancelled appends job's bunrei.job.cancelled.
+func (b *Bunrei) Cancelled(t testing.TB, job string) messaging.Entry {
+	t.Helper()
+	return b.Append(t, job, client.TypeCancelled, nil, nil)
+}
+
+// ManifestOf is the manifest of a job whose batch events are batches, in
+// sequence order, every attempt's: Bunrei's client.Tally of each one's
+// batchdigest and batchchunks.
+func ManifestOf(t testing.TB, batches ...messaging.Entry) client.Manifest {
+	t.Helper()
+	var tally client.Tally
+	for _, e := range batches {
+		chunks, err := strconv.Atoi(e.Event.Extensions[client.ExtBatchChunks])
+		if err != nil {
+			t.Fatalf("batch %s's %s: %v", e.Event.ID, client.ExtBatchChunks, err)
+		}
+		tally.Add(e.Event.Extensions[client.ExtBatchDigest], chunks)
+	}
+	return tally.Manifest()
 }
 
 // Redeliver appends e to job's subject a second time, unchanged, under a

@@ -33,6 +33,7 @@ const (
 	ingestConsumer   = "ingest"
 	ingestAckWait    = 10 * time.Minute
 	ingestRetryDelay = 30 * time.Second
+	exhaustedSuffix  = ".exhausted"
 )
 
 func defineReactors(g *graph.Graph, n *Nodes) {
@@ -43,6 +44,7 @@ func defineReactors(g *graph.Graph, n *Nodes) {
 	n.IngestSubmitter = g.Define("ingest submitter", n.newIngestSubmitter, graph.In(n.Reactors), graph.After(n.Schema))
 	n.FollowRuntime = g.Define("follow runtime", n.newFollowRuntime)
 	n.IngestFollowers = g.Define("ingest followers", n.newIngestFollowers, graph.In(n.Reactors), graph.After(n.Schema))
+	n.IngestExhauster = g.Define("ingest exhauster", n.newIngestExhauster, graph.In(n.Reactors), graph.After(n.Schema))
 }
 
 func (n *Nodes) newSweeper(s *graph.Scope) (*sweep.Sweeper, error) {
@@ -151,15 +153,7 @@ func (n *Nodes) newIngestFollowers(s *graph.Scope) (Members, error) {
 	}
 	s.Use(n.Relay)
 	cfg := s.Use(n.Config).Ingest
-	w := messaging.Worker{
-		Name:       ingest.Follower,
-		MaxDeliver: *cfg.MaxDeliver,
-		AckWait:    cfg.AckWait.Duration(),
-		DeadLetter: cfg.NATSQueue.DeadLetter,
-	}
-	for _, d := range cfg.Backoff {
-		w.Backoff = append(w.Backoff, d.Duration())
-	}
+	w := followWorker(cfg)
 	rt, queue := s.Use(n.FollowRuntime), s.Use(n.IngestQueue)
 	followers := make(Members, *cfg.Followers)
 	for i := range followers {
@@ -170,6 +164,34 @@ func (n *Nodes) newIngestFollowers(s *graph.Scope) (Members, error) {
 		followers[i] = r
 	}
 	return followers, nil
+}
+
+func (n *Nodes) newIngestExhauster(s *graph.Scope) (Members, error) {
+	svc := s.Use(n.Ingest)
+	if svc == nil {
+		return Members{}, nil
+	}
+	s.Use(n.Relay)
+	w := followWorker(s.Use(n.Config).Ingest)
+	w.Name, w.Subject, w.DeadLetter = ingest.Exhauster, w.DeadLetter, w.DeadLetter+exhaustedSuffix
+	r, err := s.Use(n.FollowRuntime).Work[ingest.Follow](s.Use(n.IngestQueue), w, svc.Exhausted)
+	if err != nil {
+		return nil, err
+	}
+	return Members{r}, nil
+}
+
+func followWorker(cfg config.IngestConfig) messaging.Worker {
+	w := messaging.Worker{
+		Name:       ingest.Follower,
+		MaxDeliver: *cfg.MaxDeliver,
+		AckWait:    cfg.AckWait.Duration(),
+		DeadLetter: cfg.NATSQueue.DeadLetter,
+	}
+	for _, d := range cfg.Backoff {
+		w.Backoff = append(w.Backoff, d.Duration())
+	}
+	return w
 }
 
 // Members is the value of a node that runs a set of go-core reactors as

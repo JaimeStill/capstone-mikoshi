@@ -46,15 +46,19 @@ func (s State) Ended() bool {
 // Cursor is the stream sequence of the last job event the follow handled,
 // 0 before the first; Space and Chunker are the embedding space and the
 // chunker the job's latest attempt resolved to, nil until one starts.
+// Duration is the content's duration in seconds, as docproc's media
+// metadata of the input part gives it, nil for content with none or
+// before the follow handles it.
 type Record struct {
-	SHA256  string  `json:"sha256"`
-	Profile string  `json:"profile"`
-	State   State   `json:"state"`
-	JobID   *string `json:"job_id"`
-	Error   *string `json:"error"`
-	Cursor  uint64  `json:"follow_cursor"`
-	Space   *int    `json:"space"`
-	Chunker *int    `json:"chunker"`
+	SHA256   string   `json:"sha256"`
+	Profile  string   `json:"profile"`
+	State    State    `json:"state"`
+	JobID    *string  `json:"job_id"`
+	Error    *string  `json:"error"`
+	Cursor   uint64   `json:"follow_cursor"`
+	Space    *int     `json:"space"`
+	Chunker  *int     `json:"chunker"`
+	Duration *float64 `json:"duration"`
 }
 
 // Follow is the data of a follow job on the follow queue, [TypeFollow]:
@@ -76,6 +80,16 @@ type BatchCommittedData struct {
 	Sequence uint64 `json:"sequence"`
 	Digest   string `json:"digest"`
 	Chunks   int    `json:"chunks"`
+}
+
+// IngestedData is the data of [Ingested]: the content's SHA-256 and
+// processing profile, the Bunrei job, and the content's duration in
+// seconds, absent for content with none.
+type IngestedData struct {
+	SHA256   string   `json:"sha256"`
+	Profile  string   `json:"profile"`
+	Job      string   `json:"job"`
+	Duration *float64 `json:"duration,omitempty"`
 }
 
 // IngestEndedData is the data of [IngestEnded]: the content's SHA-256 and

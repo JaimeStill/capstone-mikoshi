@@ -56,6 +56,7 @@ type store struct {
 	dropOrphan    query.Statement
 	ingestRows    query.Rows[ingestRow]
 	deleteIngests query.Statement
+	fillDurations query.Statement
 }
 
 func newStore(db *data.Database, objects *storage.Store, events *Recorder, profile string) *store {
@@ -93,6 +94,7 @@ func newStore(db *data.Database, objects *storage.Store, events *Recorder, profi
 		dropOrphan:    stmts.Statement("reclaim_orphan_blob"),
 		ingestRows:    stmts.Statement("ingest_states").Scan(query.Scanner[ingestRow]()),
 		deleteIngests: stmts.Statement("delete_ingests"),
+		fillDurations: stmts.Statement("fill_duration"),
 	}
 	db.Register("items", stmts, s)
 	return s
@@ -275,6 +277,11 @@ func (s *store) ingested(ctx context.Context, list []Item) error {
 	return nil
 }
 
+func (s *store) fillDuration(ctx context.Context, tx *sqlate.Tx, sha256 string, seconds float64) error {
+	_, err := s.fillDurations.Exec(ctx, tx, query.Args{"sha256": sha256, "duration": seconds})
+	return err
+}
+
 func (s *store) byUpload(ctx context.Context, uploadID string) (Item, error) {
 	return s.uploadRows.One(ctx, s.db, query.Args{"upload_id": uploadID})
 }
@@ -361,6 +368,7 @@ func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n new
 		"route":      n.route,
 		"kind":       nil,
 		"upload_id":  nil,
+		"profile":    s.profile,
 	}
 	if n.kind != nil {
 		args["kind"] = *n.kind

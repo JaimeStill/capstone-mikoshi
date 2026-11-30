@@ -194,7 +194,7 @@ func TestService_CreateFileWritesThePendingRowThenTheObjectThenMarksIt(t *testin
 	if err != nil || id[6]>>4 != 7 {
 		t.Errorf("minted id %v (%v), want a version-7 UUID", insert[0].Args[0], err)
 	}
-	if want := []any{"file", "report.pdf", "application/pdf", digest(pdf), int64(len(pdf)), "document", "pdf", uploadID}; !slices.Equal(insert[0].Args[1:], want) {
+	if want := []any{"file", "report.pdf", "application/pdf", digest(pdf), int64(len(pdf)), "document", "pdf", uploadID, ""}; !slices.Equal(insert[0].Args[1:], want) {
 		t.Errorf("item insert args = %v, want %v", insert[0].Args[1:], want)
 	}
 }
@@ -411,7 +411,7 @@ func TestService_CreateRecordStoresTheBytesAsAJSONBlob(t *testing.T) {
 	if len(insert) != 1 {
 		t.Fatalf("item inserts = %+v, want one", insert)
 	}
-	if want := []any{"record", "notes.json", "application/json", digest(record), int64(len(record)), "text", nil, nil}; !slices.Equal(insert[0].Args[1:], want) {
+	if want := []any{"record", "notes.json", "application/json", digest(record), int64(len(record)), "text", nil, nil, ""}; !slices.Equal(insert[0].Args[1:], want) {
 		t.Errorf("item insert args = %v, want %v", insert[0].Args[1:], want)
 	}
 }
@@ -1392,7 +1392,7 @@ func TestService_CreateAnalysisInAnExplicitContextStoresTheOriginAndPlacesIt(t *
 	if len(insert) != 1 {
 		t.Fatalf("item inserts = %+v, want one", insert)
 	}
-	if want := []any{"analysis", "findings.md", "text/markdown; charset=utf-8", digest(answer), int64(len(answer)), "text", nil, nil}; !slices.Equal(insert[0].Args[1:], want) {
+	if want := []any{"analysis", "findings.md", "text/markdown; charset=utf-8", digest(answer), int64(len(answer)), "text", nil, nil, ""}; !slices.Equal(insert[0].Args[1:], want) {
 		t.Errorf("item insert args = %v, want %v", insert[0].Args[1:], want)
 	}
 	origin := callsTo(f.rec, "INSERT INTO analysis")

@@ -34,6 +34,13 @@ func TestGraph_IngestOffWithoutABunreiBaseURL(t *testing.T) {
 	if m := fsys.Get(n.IngestFollowers); len(m) != 0 {
 		t.Errorf("ingest followers = %d members, want none", len(m))
 	}
+	esys, err := a.Graph().Build(n.IngestExhauster)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if m := esys.Get(n.IngestExhauster); len(m) != 0 {
+		t.Errorf("ingest exhauster = %d members, want none", len(m))
+	}
 	if !strings.Contains(log.String(), "ingest is off") {
 		t.Errorf("log = %q, want it to say ingest is off", log.String())
 	}
@@ -75,5 +82,19 @@ func TestGraph_IngestFollowersRunTheConfiguredCountWithABunreiBaseURL(t *testing
 	}
 	if m := sys.Get(n.IngestFollowers); len(m) != 3 {
 		t.Errorf("ingest followers = %d members, want the configured 3", len(m))
+	}
+}
+
+func TestGraph_IngestExhausterRunsOneDeadLetterWorkerWithABunreiBaseURL(t *testing.T) {
+	cfg := configtest.Config(t)
+	cfg.Bunrei.BaseURL = "http://127.0.0.1:1/api"
+	a := app.New(cfg, io.Discard)
+	n := a.Nodes()
+	sys, err := a.Graph().Build(n.IngestExhauster)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if m := sys.Get(n.IngestExhauster); len(m) != 1 {
+		t.Errorf("ingest exhauster = %d members, want one dead-letter worker", len(m))
 	}
 }

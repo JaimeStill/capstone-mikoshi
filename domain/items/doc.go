@@ -13,8 +13,11 @@
 // byte for byte as application/json, or an analysis, from content a caller
 // derived, a saved chat answer or an extraction, under the media type the
 // caller gives; its route and kind are docproc's route package's output
-// for its whole content, and its duration stays null until ingest fills
-// it. Each read, the creates, and the covered read carry the item's
+// for its whole content, and its duration, in seconds, is the one ingest
+// read from docproc's media metadata: an item created over content whose
+// ingest completed under the service's processing profile carries it from
+// creation, and ingest fills it on every item over the content when the
+// ingest completes, null until then. Each read, the creates, and the covered read carry the item's
 // ingest: its content's state under the processing profile the service is
 // built with, read from the ingest records, and pending when ingest has
 // recorded none or the service has no profile, ingest off.

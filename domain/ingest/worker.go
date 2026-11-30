@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
+	"time"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docproc/dispatch"
+	"github.com/standards-lab/docproc/metadata"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-messaging"
 	"github.com/standards-lab/sqlate"
@@ -19,7 +23,16 @@ import (
 // claims each job event a follow handles under.
 const Follower = "ingest-follow"
 
+// Exhauster is the follow queue's dead-letter worker group, which ends the
+// ingest of each follow that failed its final attempt.
+const Exhauster = "ingest-exhausted"
+
 const reasonDeleted = "the content was deleted while its job ran"
+
+const (
+	inputPart     = "/"
+	metadataLimit = 1 << 20
+)
 
 // Follow runs the follow job f, the handler go-messaging's Runtime.Work
 // hands each delivery of the follow queue, and returns its outcome: nil
@@ -53,13 +66,25 @@ const reasonDeleted = "the content was deleted while its job ran"
 //     chunks, and embeddings, each kept when a row of its key exists, so a
 //     replayed batch adds none, records the batch's header, and raises
 //     [BatchCommitted].
-//   - bunrei.job.completed, failed, and cancelled end the follow, the
-//     record as it stands.
+//   - bunrei.job.output of docproc's media metadata on the input part,
+//     whose record Follow first fetches from Bunrei with GetOutput,
+//     records the content's duration when the record gives one.
+//   - bunrei.job.completed tallies the record's committed batch headers
+//     for the job, every attempt's in sequence order, with Bunrei's
+//     client.Tally, and compares them with the event's manifest. A match
+//     ends the ingest completed, fills the recorded duration on every item
+//     over the content, and raises [Ingested]; a mismatch ends it
+//     incomplete, keeping the committed rows, and raises [IngestEnded].
+//   - bunrei.job.failed ends the ingest failed, with Bunrei's error, and
+//     bunrei.job.cancelled ends it cancelled, each raising [IngestEnded].
 //
-// Every other event is read past. Each transaction moves the record's
-// cursor to its event, so a follower that resumes the job reads on after
-// it. Data that does not decode is refused with event.Permanent. When ctx
-// ends, Follow returns its error.
+// Each of the three terminal events ends the follow. Every other event is
+// read past, as is an output of another kind or part, or one whose record
+// gives no duration. Each transaction moves the record's cursor to its
+// event, so a follower that resumes the job reads on after it. Data that
+// does not decode is refused with event.Permanent. A follow that fails its
+// final attempt is dead-lettered, and [Service.Exhausted] ends its ingest.
+// When ctx ends, Follow returns its error.
 func (s *Service) Follow(ctx context.Context, f Follow) error {
 	r, ok, err := s.begin(ctx, f)
 	if err != nil || !ok {
@@ -109,29 +134,31 @@ func (s *Service) handle(ctx context.Context, f Follow, entry messaging.Entry) (
 	switch entry.Event.Type {
 	case client.TypeStarted:
 		return s.step(ctx, f, entry, s.started)
+	case client.TypeOutput:
+		return s.output(ctx, f, entry)
 	case client.TypeBatch:
 		return s.step(ctx, f, entry, s.batch)
-	case client.TypeCompleted, client.TypeFailed, client.TypeCancelled:
-		return s.terminal(ctx, f, entry)
+	case client.TypeCompleted:
+		return s.terminal(ctx, f, entry, s.completed)
+	case client.TypeFailed:
+		return s.terminal(ctx, f, entry, s.failed)
+	case client.TypeCancelled:
+		return s.terminal(ctx, f, entry, s.cancelled)
 	}
 	return false, nil
 }
 
-func (s *Service) terminal(context.Context, Follow, messaging.Entry) (bool, error) {
+func (s *Service) terminal(ctx context.Context, f Follow, entry messaging.Entry, fn act) (bool, error) {
+	if _, err := s.step(ctx, f, entry, fn); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 
 type act func(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f Follow, r Record, entry messaging.Entry) (bool, error)
 
 func (s *Service) step(ctx context.Context, f Follow, entry messaging.Entry, fn act) (bool, error) {
-	if s.deps.Gate != nil {
-		release, err := s.deps.Gate.Shared(ctx)
-		if err != nil {
-			return false, err
-		}
-		defer release()
-	}
-	return s.store.db.Transact(ctx, s.deps.Events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (bool, error) {
+	return s.transact(ctx, func(tx *sqlate.Tx, q *event.Queue) (bool, error) {
 		held, err := s.deps.Items.Hold(ctx, tx, f.SHA256)
 		if err != nil {
 			return false, err
@@ -156,7 +183,18 @@ func (s *Service) step(ctx context.Context, f Follow, entry messaging.Entry, fn 
 			return false, nil
 		}
 		return fn(ctx, tx, q, f, r, entry)
-	}), nil)
+	})
+}
+
+func (s *Service) transact(ctx context.Context, fn func(tx *sqlate.Tx, q *event.Queue) (bool, error)) (bool, error) {
+	if s.deps.Gate != nil {
+		release, err := s.deps.Gate.Shared(ctx)
+		if err != nil {
+			return false, err
+		}
+		defer release()
+	}
+	return s.store.db.Transact(ctx, s.deps.Events.Emit(ctx, fn), nil)
 }
 
 func (s *Service) started(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f Follow, _ Record, entry messaging.Entry) (bool, error) {
@@ -210,6 +248,109 @@ func (s *Service) batch(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f Fo
 	}
 	raiseCommitted(ctx, q, f, e, seq, digest, chunks)
 	return false, nil
+}
+
+func (s *Service) output(ctx context.Context, f Follow, entry messaging.Entry) (bool, error) {
+	seconds, ok, err := s.duration(ctx, f, entry.Event)
+	if err != nil || !ok {
+		return false, err
+	}
+	return s.step(ctx, f, entry, func(ctx context.Context, tx *sqlate.Tx, _ *event.Queue, f Follow, _ Record, entry messaging.Entry) (bool, error) {
+		return false, s.store.measure(ctx, tx, f, seconds, entry.Sequence)
+	})
+}
+
+func (s *Service) duration(ctx context.Context, f Follow, e event.Event) (float64, bool, error) {
+	var d dispatch.Event
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return 0, false, event.Permanent(fmt.Errorf("ingest: job %s's output %s: %w", f.Job, e.ID, err))
+	}
+	if d.Part.ID != inputPart || d.Output == nil || d.Output.MediaType != dispatch.MediaMediaMetadata {
+		return 0, false, nil
+	}
+	body, err := s.deps.Bunrei.GetOutput(ctx, d.Output.SHA256)
+	if err != nil {
+		return 0, false, fmt.Errorf("ingest: job %s's media metadata %s: %w", f.Job, d.Output.SHA256, err)
+	}
+	defer func() { _ = body.Close() }()
+	var m metadata.Media
+	if err := json.NewDecoder(io.LimitReader(body, metadataLimit)).Decode(&m); err != nil {
+		return 0, false, fmt.Errorf("ingest: job %s's media metadata %s: %w", f.Job, d.Output.SHA256, err)
+	}
+	return m.Duration, m.Duration > 0, nil
+}
+
+func (s *Service) completed(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f Follow, r Record, entry messaging.Entry) (bool, error) {
+	var want client.Manifest
+	if err := json.Unmarshal(entry.Event.Data, &want); err != nil {
+		return false, event.Permanent(fmt.Errorf("ingest: job %s's completed %s: %w", f.Job, entry.Event.ID, err))
+	}
+	got, err := s.store.tally(ctx, tx, f)
+	if err != nil {
+		return false, err
+	}
+	if got.Batches != want.Batches || got.Chunks != want.Chunks || got.Digest != want.Digest {
+		reason := fmt.Sprintf("the committed batches tally %d batches of %d chunks with digest %s, the manifest %d of %d with digest %s",
+			got.Batches, got.Chunks, got.Digest, want.Batches, want.Chunks, want.Digest)
+		return true, s.end(ctx, tx, q, f, entry, StateIncomplete, reason)
+	}
+	if err := s.store.ended(ctx, tx, f, StateCompleted, "", entry.Sequence); err != nil {
+		return false, err
+	}
+	if r.Duration != nil {
+		if err := s.deps.Items.FillDuration(ctx, tx, f.SHA256, *r.Duration); err != nil {
+			return false, err
+		}
+	}
+	raiseIngested(ctx, q, f, entry.Event, r.Duration)
+	return true, nil
+}
+
+func (s *Service) failed(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f Follow, _ Record, entry messaging.Entry) (bool, error) {
+	var failure client.Failed
+	if err := json.Unmarshal(entry.Event.Data, &failure); err != nil {
+		return false, event.Permanent(fmt.Errorf("ingest: job %s's failed %s: %w", f.Job, entry.Event.ID, err))
+	}
+	return true, s.end(ctx, tx, q, f, entry, StateFailed, failure.Error)
+}
+
+func (s *Service) cancelled(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f Follow, _ Record, entry messaging.Entry) (bool, error) {
+	return true, s.end(ctx, tx, q, f, entry, StateCancelled, "")
+}
+
+// Exhausted ends the ingest of the follow job f failed, the handler
+// go-messaging's Runtime.Work hands each dead letter of the follow queue
+// under [Exhauster]: the follow failed its final attempt, max_deliver
+// reached, or the queue refused it. It returns the outcome as
+// [Service.Follow] does.
+//
+// In one transaction, it holds the content's blob row, as
+// [Service.Follow] does, and locks the content's ingest record. A record
+// that is gone, has ended, or names another job is left as it is, so a
+// repeated dead letter ends nothing more. Otherwise the record ends
+// failed, its cursor where it stood, with the reason the dead letter's
+// last error gives, and raises [IngestEnded], caused by the follow job's
+// event. When ctx ends, Exhausted returns its error.
+func (s *Service) Exhausted(ctx context.Context, f Follow) error {
+	reason := "the follow failed its final attempt"
+	if d, ok := messaging.DeadLetterOf(ctx); ok && d.Errored {
+		reason = fmt.Sprintf("the follow failed its final attempt, %d: %s", d.Attempts, d.Err)
+	}
+	cause, err := followJob(s.deps.Source, f, time.Now())
+	if err != nil {
+		return err
+	}
+	_, err = s.transact(ctx, func(tx *sqlate.Tx, q *event.Queue) (bool, error) {
+		if _, err := s.deps.Items.Hold(ctx, tx, f.SHA256); err != nil {
+			return false, err
+		}
+		r, found, err := s.store.lock(ctx, tx, f)
+		if err != nil || !found || r.State.Ended() || r.JobID == nil || *r.JobID != f.Job {
+			return false, err
+		}
+		return true, s.end(ctx, tx, q, f, messaging.Entry{Event: cause, Sequence: r.Cursor}, StateFailed, reason)
+	})
+	return err
 }
 
 func (s *Service) end(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f Follow, entry messaging.Entry, outcome State, reason string) error {
