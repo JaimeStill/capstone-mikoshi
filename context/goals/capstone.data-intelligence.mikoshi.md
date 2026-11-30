@@ -147,7 +147,7 @@ holding duplicate file items needs `db:reset` once.
 
 ## Progress
 
-slices 12/12 committed · standards — · spec — · editor —
+slices 12/12 committed · standards done · spec done (21/21) · editor done
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
@@ -299,15 +299,6 @@ slices 12/12 committed · standards — · spec — · editor —
   kind (`standing-analyses`) needs a field that tells it apart, or the origin gains a `kind`.
 - items-client: a waiting upload resumes only when the person drops the same file again.
   Rejected: keeping the File in IndexedDB.
-- items-client: the app maps an API shape to a component's item shape, as `documentItem` does.
-  Rejected: renaming the API's fields.
-
-- items-client: a file item's identity is its SHA-256 and name (a partial unique index), so a
-  repeated upload resolves to the existing item. Rejected: a client-side check (it leaves an
-  unplaced item behind), and identity by SHA-256 alone (the same bytes under two names are two
-  files).
-- items-client: the item read carries its explicit placements as `contexts`. Rejected: a read per
-  item.
 
 ## Pending edits
 
@@ -315,9 +306,7 @@ slices 12/12 committed · standards — · spec — · editor —
 - coordinator · retro topic: settle how a document references another repository's document. lint-references can't resolve `context/chunks.md` in capstone-data-intelligence, so Mikoshi's migration headers link it by GitHub URL.
 - coordinator · retro topic: go-database's admin service checks statements in `Verify` only through a `Seeder`, so `POST /admin/database/schema/verify` checks no statements unless the service's seeder does. Mikoshi's `data.Seeder` checks none; Mikoshi checks its statements at startup instead (`data.Database.Verify`, docs/admin.md).
 - architecture · standards/go-elemental/principles/construction-and-execution.md: state the exception for an interface that must stay standard-library-only (go-web-sdk's `upload.Store.Create` takes six positional inputs after ctx, since a struct would make implementers import go-web-sdk).
-- architecture · principles/rolling-currency.md: add a specification revision a library implements (pinned in its source, read from its registry such as datatracker) to the versions the principle covers.
-- architecture · `principles/rolling-currency.md`: when adding the specification-revision pin
-  already pending, name both go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
+- architecture · principles/rolling-currency.md: add a specification revision a library implements (pinned in its source, read from its registry such as datatracker) to the versions the principle covers, naming go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
 - coordinator · `context/web-client.md`: record that web-app-sdk now pins Go for its browser tier,
   the stack's first JavaScript library to do so, for a Go peer used only in tests.
 - capstone-data-intelligence · context/events.md, on `event-relay`'s branch: "The browser's
@@ -329,12 +318,11 @@ slices 12/12 committed · standards — · spec — · editor —
 - coordinator · roadmap/capstone.data-intelligence.bunrei.toml, `event-stream`: its wait on `event-extensions` holds only if Bunrei raises through an outbox; it appends via `messaging.Journal`, which sets extensions today.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `context-events`: repos gain `go-messaging`; the summary reads go-messaging v0.6.0 (nats/v0.6.0, postgres/v0.5.0) with `Setup.Recorder` in place of v0.4.0.
 - coordinator · backlog: a Mikoshi reset leaves the bucket's objects with no blob rows, which the orphan reclaimer never finds; a candidate fix is an `OnReset` step that clears the bucket.
-- coordinator · same file, `hybrid-search`: "metadata" reads "source kind"; the summary adds the
-  active marker.
-- coordinator · same file, `space-switch`: drop "the active marker"; it keeps status, re-embed,
-  rollback, and the activation command.
-- coordinator · same file, `space-switch`: a re-chunk leaves the old chunker's chunks,
-  so search returns both chunkings; settle which chunker search reads.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: `hybrid-search`'s summary reads
+  "source kind" for "metadata" and adds the active marker; `space-switch`'s drops "the active
+  marker" and settles which chunker search reads, as a re-chunk leaves the old chunks and search
+  returns both;
+  `analyses`' and `bound-analyses`' read "origin" for "provenance".
 - coordinator · roadmap/retrieval.toml: record k 60, 100 candidates, `ef_search` 100, and the
   `relaxed_order` scan re-sorted by exact distance, for the library to carry.
 - coordinator · roadmap/shared-secrets-lint.toml: `repos` gain `capstone-mikoshi` (fourth copy).
@@ -348,8 +336,6 @@ slices 12/12 committed · standards — · spec — · editor —
   depth (100 candidates, `ef_search` 100), the live tier read space 1's 3,978 rows through
   `ix_embedding_space_1` (5.1 ms); a smaller space may read by sequential scan and sort, and the
   index proof runs at depth 10.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `analyses`: the summary reads
-  "origin" in place of "provenance".
 - go-ai · next-minor list: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools`
   and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item`, so
   Mikoshi's chat keeps its own Open Responses-shaped codec (`domain/chat/entities.go`), and
@@ -360,7 +346,6 @@ slices 12/12 committed · standards — · spec — · editor —
   final-event hook on `EventStream` would carry it.
 - capstone-bunrei · goal record: override-library sharing is decided at whichever of `.bunrei`
   `prompts` and `.mikoshi` `agent-prompt` is planned first.
-- coordinator · same file, `bound-analyses`: the summary reads "origin" in place of "provenance".
 - coordinator · retro topic: the chat's session create, save, unsave, and queue are state-changing public commands that emit no event, despite messaging.md's one-event rule.
 - coordinator · backlog: a cap on one history call's scan; the live tier measured one call
   scanning 2,475 entries in 46 ms.
@@ -377,5 +362,9 @@ slices 12/12 committed · standards — · spec — · editor —
   relocates under `share`, so `.showcase` `demo-load` resolving that path after the steps fails.
   Name the path the context has after the move, or resolve the file's placement before the steps.
 - coordinator · roadmap/mikoshi-web-graduation.toml: the summary adds `sl-context-path`,
-  `sl-filter-editor`, `sl-analysis-origin`, the upload queue (web-app-sdk), and a waiting state on
-  `sl-upload-dropzone` (a waiting upload shows as failed, undismissable).
+  `sl-filter-editor`, `sl-analysis-origin`, the upload queue and stored flag (web-app-sdk), and
+  gaps: `sl-upload-dropzone` has no waiting state (a waiting upload shows as failed,
+  undismissable) and shows a message only on a failed row; `DocumentItem` has no note field (the
+  placement mark rides `content_type`); `sl-document-list`'s pagination overflows its pane at 390px
+  with 200% text; web-app-sdk's upload `Result` hides the completion's status, which Mikoshi's
+  placement read works around.

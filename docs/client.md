@@ -13,30 +13,29 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 
 - **The header** holds the Contexts (C) button, the title, and the Help (?) and Settings (S)
   buttons, which open their dialogs. Help lists the three keys.
-- **The side pane** is web-components' `sl-drawer`, labelled Contexts. Its head is a row: the
-  selected context's path beside the actions on it, glyph buttons named New context, Rename,
-  Move, and Delete, each with a hint ([The context actions](#the-context-actions)). Under the head
-  is the context tree ([The context tree](#the-context-tree)), whose root row selects the root
-  context. At 48rem and wider it is docked beside the main pane. Below 48rem it is a modal
-  drawer, which Escape closes.
+- **The side pane** is web-components' `sl-drawer`, labelled Contexts. Its head is one row: the
+  selected context's path, then the actions on that context, glyph buttons named New context,
+  Rename, Move, and Delete, each with a hint ([The context actions](#the-context-actions)). Under
+  the head is the context tree ([The context tree](#the-context-tree)), whose root row selects the
+  root context. At 48rem and wider the side pane is docked beside the main pane. Below 48rem it is
+  a modal drawer, which Escape closes.
 - **The Contexts button**, or C, sends the invoker command `--toggle`, which
-  [`web/src/side-pane.ts`](../web/src/side-pane.ts) answers. Docked, it collapses the side pane,
-  and the main pane takes its width, or shows it again; below 48rem it opens the drawer. The
-  collapse holds per browser in `localStorage`, through a stored flag
-  ([`web/src/sdk/stored-flag.ts`](../web/src/sdk/stored-flag.ts)) whose every access is guarded:
-  a storage that throws leaves the button working, though the choice isn't kept. The page module
-  applies the stored choice before first paint. The button's `aria-expanded` says whether the
-  side pane shows, docked or as the open drawer, and its `aria-haspopup` names the dialog below
-  48rem alone.
+  [`web/src/side-pane.ts`](../web/src/side-pane.ts) answers. When the side pane is docked, the
+  command collapses it, and the main pane takes its width, or shows it again; below 48rem, the
+  command opens the drawer. The collapsed state persists per browser in `localStorage` through a
+  stored flag ([`web/src/sdk/stored-flag.ts`](../web/src/sdk/stored-flag.ts)), which guards every
+  access: a storage that throws leaves the button working, though the choice isn't kept. The page
+  module applies the stored state before first paint. The button's `aria-expanded` says whether
+  the side pane shows, docked or as the open drawer. Only below 48rem does the button carry
+  `aria-haspopup="dialog"`.
 - **The main pane** is `<main>`, the router's outlet. It spans the full width between the
   gutters, not the 80ch reading column, so a tree, a thread, or a timeline has the room.
 
 The app fills the viewport, and the page itself never scrolls: the side pane's tree and the main
-pane are each a scroll container of their own, and the header and a view's tab row stay in place
-as they scroll. The gutters are small, `--space-xs` below 48rem and `--space-s` at 48rem and
-wider, as are the header and the side pane's head, so the panes take the room. Each dialog opens
-with focus on its first field, or on its heading when it has none, never on its Close button,
-whose hint would show.
+pane each scroll on their own, and the header and a view's tab row stay in place. The gutters are
+small, `--space-xs` below 48rem and `--space-s` at 48rem and wider, and the header and the side
+pane's head are as tight, so the panes take the room. Each dialog opens with focus on its first
+field, or on its heading when it has none, never on its Close button, whose hint would then show.
 
 A context's views open with the context's path, then a tab row linking its three views: context,
 search, and chat ([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The
@@ -117,13 +116,12 @@ and a target picker can reuse it with nodes of their own.
 
 ## The context actions
 
-Beside the selected context's path, the side pane's head offers New context, Rename, Move, and
-Delete on the selected context ([`web/src/context-actions.ts`](../web/src/context-actions.ts)):
-glyph buttons showing web-icons' plus, pencil, file-moved, and trash, each named by its
-`aria-label` and showing its name in a hint on hover and keyboard focus. Each opens a native
-modal dialog built as Help and Settings are, a `.dialog-header` with its Close button over a form.
-New context and Rename open on their Name field, Move and Delete on their heading.
-The actions call the contexts service's create, rename, move, and delete
+The side pane's head offers New context, Rename, Move, and Delete on the selected context,
+beside its path ([`web/src/context-actions.ts`](../web/src/context-actions.ts)). Each is a glyph
+button showing web-icons' plus, pencil, file-moved, or trash, named by its `aria-label`, which
+shows in a hint on hover and keyboard focus. Each opens a native modal dialog built as Help and
+Settings are, a `.dialog-header` with its Close button over a form. New context and Rename open
+with focus on their Name field, Move and Delete on their heading. The actions call the contexts service's create, rename, move, and delete
 ([Contexts](contexts.md#the-http-api)), and a refusal shows its problem in the dialog, which stays
 open.
 
@@ -134,8 +132,8 @@ open.
   offers only the operators its type allows, so `duration` has no `like`. A refused filter shows
   the server's problem and marks as refused each condition the problem's detail names as
   `filter[<index>]`. The created context's view opens. A query context is a leaf: with one
-  selected, New context is disabled and a note under the head says why, which the button names as
-  its description (`aria-describedby`).
+  selected, New context is disabled, and a note under the head, the button's description
+  (`aria-describedby`), says why.
 - **Rename** renames the selected context.
 - **Move** moves it under a parent picked in a second `sl-context-tree`, over a
   `ContextTreeModel` of the dialog's own, read afresh each time it opens.
@@ -163,14 +161,14 @@ a query context's view lists what its filter selects.
   API: its `media_type` is the content type and its `ingest` the status. The status's tone follows
   the state: `running` shows as `active`, `completed` as `complete`, `incomplete` and `failed` as
   themselves, and `pending` and `cancelled` muted.
-- **The mark.** An item covered from below, placed not in the viewed context but in one under it,
-  is marked with the path of that placement, as "in share/psyops": the names from the root's child
-  down to the first of its `contexts` whose path passes through the viewed context. The item's own
-  context's list marks nothing, and neither does a list whose only hold on the item is a query
-  context's filter. `DocumentItem` has no field for a note, so the mark follows the media type on
-  the entry's meta line, `audio/ogg · in share/psyops`. Each placement's path is read through
-  `GET /api/contexts/{id}/path` once a view, and a page shows when its marks are read; a path that
-  can't be read marks nothing.
+- **The mark.** An item placed not in the viewed context but in a context under it is marked
+  with that placement's path, as "in share/psyops": the names from the root's child down to the
+  first context in the item's `contexts` whose path passes through the viewed context. The list
+  of a context the item is placed in marks nothing, and neither does a list that covers the item
+  only through a query context's filter. `DocumentItem` has no field for a note, so the mark
+  follows the media type on the entry's meta line, `audio/ogg · in share/psyops`. The view reads
+  each placement's path through `GET /api/contexts/{id}/path` once, and shows a page once its
+  marks are read; a path that can't be read marks nothing.
 - **The pages.** The first page is read at the service's default size, in creation order. The
   list's step buttons, page number, and page size each read the page asked for. The list offers
   the service's default size and 10, 20, 50, and 100.
@@ -187,16 +185,17 @@ activity, which `signal-flow` adds.
   `./upload.js` uploader as a resumable upload under `/api/uploads`
   ([Items](items.md#uploads-and-files)). Its row shows the bytes sent and a cancel button, which
   aborts the upload's request and deletes the upload on the server. The completing response names
-  the file item the upload created, or the existing file item of the same content and name; the
-  app reads the item's reference in the context with `GET /api/contexts/{id}/items/{item}`, places
-  it with a `PUT` on the same path when it isn't there, and the list reads its page again. The
+  the file item the upload created, or the existing file item of the same content and name
+  ([Items](items.md#uploads-and-files)). The app reads whether that item is placed in the context
+  with `GET /api/contexts/{id}/items/{item}`, places it with a `PUT` on the same path when it
+  isn't, and the list reads its page again. The
   config's `uploadChunkSize`, when given, caps each append below the server's `max_append_size`.
   The uploads belong to the page, not the view, so an upload goes on while another view shows.
-- **Already in this context.** A file whose item the read finds placed in the context already
-  isn't placed again. Its row is done, as nothing failed, and the status line under the dropzone,
-  `role="status"`, says "<name> is already in this context": the dropzone shows a message only on
-  a failed row, so the note is the view's. The same file dropped on another context's view is
-  placed there and reads done.
+- **Already in this context.** A file whose item is already placed in the context isn't placed
+  again. Its row shows done, as nothing failed, and the view's status line under the dropzone,
+  `role="status"`, says "<name> is already in this context", since the dropzone shows a message
+  only on a failed row. The same file dropped on another context's view is placed there and its
+  row shows done.
 - **Resuming.** The stored queue
   ([`web/src/sdk/upload-queue.ts`](../web/src/sdk/upload-queue.ts)) keeps each unfinished upload
   in `sessionStorage`: its location, its file's name and size, its context, and, once completed,
@@ -264,7 +263,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | View | Task | What the task builds | Elements | Gaps |
 |------|------|----------------------|----------|------|
 | The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | |
-| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so |
+| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so, and only a failed row shows a message; `DocumentItem` has no note field, so the placement mark rides `content_type`; `sl-document-list`'s pagination overflows its pane at 390px with 200% text |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
 | Search, `/contexts/{context}/search` | `chat-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions | `sl-chat-thread`, `sl-composer`. New: the citations | No task names a home for a context's sessions activity, its saved and unsaved sessions ([Open questions](#open-questions)) |

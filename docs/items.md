@@ -34,13 +34,13 @@ The tables are `upload` and `upload_chunk`
 ([`0019_analysis`](../data/migrations/0019_analysis.up.sql), widened by
 [`0025_analysis_bound`](../data/migrations/0025_analysis_bound.up.sql) and
 [`0029_analysis_subagent`](../data/migrations/0029_analysis_subagent.up.sql)).
-[`0036_item_file`](../data/migrations/0036_item_file.up.sql) makes a file item's content and name
-unique among the file items. It fails on a development database that already holds two file items
-of one content and name; Mikoshi isn't deployed, so such a database is reset with
-`mise run db:reset` rather than repaired.
 [`0018_item_analysis`](../data/migrations/0018_item_analysis.up.sql) widens the item types to
 `analysis`, and its down is refused while analysis items exist. An item names its blob by a
 foreign key that does not cascade, so a blob an item names is never deleted.
+[`0036_item_file`](../data/migrations/0036_item_file.up.sql) makes each content and name unique
+among the file items. It fails on a development database that already holds two file items with
+one content and name; Mikoshi isn't deployed, so such a database is reset with `mise run db:reset`
+rather than repaired.
 
 ## Uploads and files
 
@@ -66,13 +66,14 @@ which the item keeps under a unique constraint, so a repeated or overlapping com
 with the item the first created. A completion that fails keeps the upload, so the client may
 repeat the completing request.
 
-A file item's identity is its content and name. A completion whose SHA-256 and name match
-another upload's file item answers 200 with that item and its `Location`, creates no item, and
-emits no event; the handler deletes the upload as after a 201. The completion reads the match in
-the transaction that would create the item, which holds the content's blob row, so completions
-over one content take turns, and a unique index on the file items' SHA-256 and name
-([`0036_item_file`](../data/migrations/0036_item_file.up.sql)) settles any create the read misses
-to the existing item. The same content under another name is an item of its own, over the same
+A file item's identity is its content and name. When another upload's file item has the
+completion's SHA-256 and name, the completion answers 200 with that item and its `Location`,
+creates no item, and emits no event, and the handler deletes the upload as it does after a 201.
+The completion looks for the match in the transaction that would create the item. That
+transaction holds the content's blob row, so completions over one content take turns. If a create
+the lookup missed violates the unique index on the file items' SHA-256 and name
+([`0036_item_file`](../data/migrations/0036_item_file.up.sql)), the completion answers with the
+existing item instead. The same content under another name is an item of its own, over the same
 blob.
 
 ## Records
@@ -136,11 +137,11 @@ when no signature names one), `duration` (in seconds, null until the content's i
 [Ingest](ingest.md#duration)), `created_at`, and `ingest`, the content's ingest state under the
 configured profile: `pending`, `running`, `completed`, `incomplete`, `failed`, or `cancelled`
 ([Ingest](ingest.md#the-ingest-record)), and `contexts`, the ids of the explicit contexts the item
-is placed in by reference, the earliest reference first, two placed together by their ids, and
-`[]` for an item placed in none. The creates' responses carry `ingest` and `contexts` too; content
-with no ingest record, or a service with ingest off, reads `pending`, and a created item's
-`contexts` are empty but an analysis's, which name the context the create placed it in. Each read
-aggregates `contexts` over `context_item` in the item's own query.
+is placed in by reference. `contexts` lists the earliest reference first, orders references made
+at the same time by context id, and is `[]` for an item placed in none; each read aggregates it
+from `context_item` in the item's own query. The creates' responses carry `ingest` and `contexts`
+too. Content with no ingest record, or a service with ingest off, reads `pending`. A created
+item's `contexts` is empty, except an analysis's, which names the context the create placed it in.
 `GET /api/items/{id}` adds an analysis's `origin`; the paged reads leave it out. The paged reads,
 of every item and of the items a context covers, return items in creation order, take `page` and
 `size` or the `cursor` the previous page returned, and refuse `sort` and `filter`.
@@ -156,9 +157,8 @@ The server sets the connection's write deadline from its `transfer_rate` and the
 `PUT /api/contexts/{id}/items/{item}` places an item in an explicit context, and `DELETE` on the
 same path withdraws it. Both answer 204 whether or not the reference was in place before. `GET`
 on the same path reads the reference: 204 when the item is placed in the context by reference,
-and 404 when it is not, an unknown context or item among them. An item a query context selects
-is not placed in it. A
-query context's contents are what its filter selects, so a reference to one is refused with a
+and 404 when it is not, including when the context or the item is unknown. An item a query
+context selects is not placed in it, so the read answers 404 for it. A query context's contents are what its filter selects, so a reference to one is refused with a
 409. A reference reads its context before it writes, writes in a transaction of its own so its
 event commits with it ([Events](#events)), and takes no tree lock: a context's kind
 never changes, a context deleted between the read and the write fails the reference's foreign
