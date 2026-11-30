@@ -22,6 +22,7 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/ingest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
@@ -439,6 +440,75 @@ func TestTools_HistoryReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *te
 	for i, e := range got.Events {
 		if e.Type != want[i].Type || e.Subject != want[i].Subject {
 			t.Errorf("event %d = %s %s, want %s %s", i, e.Type, e.Subject, want[i].Type, want[i].Subject)
+		}
+	}
+}
+
+func TestTools_HistoryReturnsTheContentEventsOfTheScopesItems(t *testing.T) {
+	f := startIngesting(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	c := f.s.Client()
+	content := integration.Subscribe(t, ingest.BatchCommitted.Type(), ingest.Ingested.Type(), ingest.IngestEnded.Type())
+
+	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
+	child := createContext(t, c, explicit(shelf.ID, "child"))
+	elsewhere := createContext(t, c, explicit(contexts.Root, "elsewhere"))
+	inside := f.postRecord(t, "inside.json", `{"inside":true}`)
+	failing := f.postRecord(t, "failing.json", `{"failing":true}`)
+	outside := f.postRecord(t, "outside.json", `{"outside":true}`)
+	c.Put(t, referencePath(shelf.ID, inside.ID), nil).Expect(t, http.StatusNoContent)
+	c.Put(t, referencePath(child.ID, failing.ID), nil).Expect(t, http.StatusNoContent)
+	c.Put(t, referencePath(elsewhere.ID, outside.ID), nil).Expect(t, http.StatusNoContent)
+	for _, it := range []items.Item{inside, failing, outside} {
+		f.handled(t, it)
+	}
+	subs := f.submissions(t, 3)
+
+	for _, it := range []items.Item{inside, outside} {
+		job := submissionOf(t, subs, it).Job
+		f.bunrei.Started(t, job, 1, integration.StandardProfile())
+		batch := f.bunrei.Batch(t, job, batchOf(it.SHA256, chunkTexts(t, 0, 2)...))
+		f.bunrei.Completed(t, job, integration.ManifestOf(t, batch))
+		content.AwaitType(t, ingest.Ingested.Type(), it.SHA256)
+	}
+	f.bunrei.Failed(t, submissionOf(t, subs, failing).Job, 1, "the pipeline broke")
+	content.AwaitType(t, ingest.IngestEnded.Type(), failing.SHA256)
+
+	tool := historyOf(t, f.db, shelf.ID)
+	got := readHistory(t, tool, `{"types":["`+ingest.BatchCommitted.Type()+`","`+ingest.Ingested.Type()+`","`+ingest.IngestEnded.Type()+`"],"size":100}`)
+	want := []historyEvent{
+		{Type: ingest.IngestEnded.Type(), Subject: failing.SHA256},
+		{Type: ingest.Ingested.Type(), Subject: inside.SHA256},
+		{Type: ingest.BatchCommitted.Type(), Subject: inside.SHA256},
+	}
+	if len(got.Events) != len(want) {
+		t.Fatalf("history = %+v, want %v", got.Events, want)
+	}
+	for _, w := range want {
+		if !slices.ContainsFunc(got.Events, func(e historyEvent) bool { return e.Type == w.Type && e.Subject == w.Subject }) {
+			t.Errorf("history = %+v, want %s %s among it", got.Events, w.Type, w.Subject)
+		}
+	}
+	for i := 1; i < len(got.Events); i++ {
+		if got.Events[i].Sequence >= got.Events[i-1].Sequence {
+			t.Errorf("event %d's sequence %d is not before %d", i, got.Events[i].Sequence, got.Events[i-1].Sequence)
+		}
+	}
+
+	var schema struct {
+		Properties struct {
+			Types struct {
+				Items struct {
+					Enum []string `json:"enum"`
+				} `json:"items"`
+			} `json:"types"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range []string{ingest.BatchCommitted.Type(), ingest.Ingested.Type(), ingest.IngestEnded.Type()} {
+		if !slices.Contains(schema.Properties.Types.Items.Enum, typ) {
+			t.Errorf("types enum = %v, want %s among it", schema.Properties.Types.Items.Enum, typ)
 		}
 	}
 }

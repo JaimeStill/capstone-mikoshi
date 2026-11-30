@@ -103,8 +103,10 @@ const extractParameters = `{
 // chunk order, at most the policy's ReadTextCap bytes of text; history, a
 // page of the events the history [New] took holds after its latest
 // mikoshi.database.reset whose subject is a context of the context's
-// subtree or an item the context covers, as they stand at the call, a
-// session of one of those contexts for a ChatInteractionDecided, or, for a
+// subtree or an item the context covers, as they stand at the call, the
+// SHA-256 of such an item's content for a content event of the ingest
+// package, a session of one of those contexts for a
+// ChatInteractionDecided, or, for a
 // ContextDeleted or an ItemDeleted, a context or item that entered the
 // scope after the reset, newest first, each with its stream sequence,
 // type, subject, time, and data, a ChatTurnCommitted's without its text
