@@ -1,7 +1,9 @@
 // The app's context tree over a fake children route paging two contexts at a time: expanding reads
 // a context's first page once, reading more reads the next from the cursor, a query context and an
 // explicit context with no children don't expand, a failed read closes the context again, and
-// revealing a path expands each ancestor, reading pages until the next context down shows.
+// revealing a path expands each ancestor, reading pages until the next context down shows. A context
+// created, renamed, or moved takes its place by name among its parent's children read, or waits
+// for a later read, and a context deleted leaves with its subtree.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -148,4 +150,76 @@ test("reads in flight together are read once", async () => {
   const { tree, read } = model();
   await Promise.all([tree.expand(ROOT), tree.reveal([{ id: ROOT }, { id: "share" }])]);
   assert.deepEqual(read.calls, [[ROOT, undefined]]);
+});
+
+test("a context created takes its place by name among the children read", async () => {
+  const { tree, shown } = model();
+  await tree.expand(ROOT);
+  await tree.expand("share");
+  tree.put(context("monitoring", "share"));
+  assert.deepEqual(shown(), [
+    "root+",
+    "  share+",
+    "    intelligence",
+    "    monitoring",
+    "    psyops",
+    "  tour",
+    "  more",
+  ]);
+});
+
+test("a context sorting past the children read, while more follow, waits for its page", async () => {
+  const { tree, shown } = model();
+  await tree.expand(ROOT);
+  tree.put(context("zulu", ROOT));
+  assert.deepEqual(shown(), ["root+", "  share", "  tour", "  more"]);
+});
+
+test("a context under a parent whose children are unread waits for their read", async () => {
+  const { tree, shown } = model();
+  await tree.expand(ROOT);
+  tree.put(context("new", "tour"));
+  assert.deepEqual(shown(), ["root+", "  share", "  tour", "  more"]);
+});
+
+test("a context renamed moves to its new place among its siblings", async () => {
+  const { tree, shown } = model();
+  await tree.expand(ROOT);
+  await tree.expand("share");
+  tree.put({ ...context("intelligence", "share"), name: "zeta" });
+  assert.deepEqual(shown().slice(0, 4), ["root+", "  share+", "    psyops", "    zeta"]);
+});
+
+test("a context moved leaves its old parent for its new one, its subtree with it", async () => {
+  const { tree, shown } = model();
+  await tree.reveal([{ id: ROOT }, { id: "views" }, { id: "audio" }]);
+  await tree.expand("share");
+  tree.put(context("share", "views"));
+  assert.deepEqual(shown(), [
+    "root+",
+    "  tour",
+    "  views+",
+    "    audio.",
+    "    share+",
+    "      intelligence",
+    "      psyops",
+  ]);
+});
+
+test("a context deleted leaves the tree with its subtree, and an emptied parent no longer expands", async () => {
+  const { tree, shown } = model();
+  await tree.reveal([{ id: ROOT }, { id: "views" }, { id: "audio" }]);
+  await tree.expand("share");
+  tree.remove("audio");
+  assert.deepEqual(shown(), [
+    "root+",
+    "  share+",
+    "    intelligence",
+    "    psyops",
+    "  tour",
+    "  views.",
+  ]);
+  tree.remove("share");
+  tree.remove(ROOT);
+  assert.deepEqual(shown(), ["root+", "  tour", "  views."]);
 });

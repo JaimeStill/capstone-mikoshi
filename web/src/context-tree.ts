@@ -4,6 +4,9 @@
 // after each change. The tree starts at the root context. Expanding a context reads its first
 // page of children, once; reading more reads the next page from the last page's cursor; revealing
 // a context's path expands each of its ancestors, reading pages until the next one down shows.
+// A context created, renamed, or moved takes its place by name among its parent's children read so
+// far, unless it sorts past them while more are unread, where a later page reads it; a context
+// deleted leaves the tree with its subtree.
 // See ../../docs/client.md
 
 import type { TreeNode } from "./components/tree-rows.ts";
@@ -15,6 +18,7 @@ export type ChildrenReader = Pick<ReturnType<typeof contexts>, "children">;
 
 interface Entry {
   id: string;
+  parent?: string;
   name: string;
   kind: Context["kind"];
   expanded: boolean;
@@ -101,6 +105,61 @@ export class ContextTreeModel {
     }
   }
 
+  /** Places `context`, created, renamed, or moved, in the tree under its parent, by name among the
+   * children the parent has read, unless the parent hasn't read them or it sorts past them while
+   * more follow. */
+  put(context: Pick<Context, "id" | "parent_id" | "name" | "kind">): void {
+    let entry = this.#entries.get(context.id);
+    if (entry) this.#detach(entry);
+    else {
+      entry = {
+        id: context.id,
+        name: context.name,
+        kind: context.kind,
+        expanded: false,
+        more: false,
+      };
+      this.#entries.set(entry.id, entry);
+    }
+    entry.name = context.name;
+    entry.parent = context.parent_id ?? undefined;
+    this.#attach(entry);
+    this.#changed();
+  }
+
+  /** Takes context `id` and its subtree out of the tree. */
+  remove(id: string): void {
+    const entry = this.#entries.get(id);
+    if (!entry || id === ROOT) return;
+    this.#detach(entry);
+    const drop = (at: Entry): void => {
+      this.#entries.delete(at.id);
+      for (const child of at.children ?? []) {
+        const below = this.#entries.get(child);
+        if (below) drop(below);
+      }
+    };
+    drop(entry);
+    this.#changed();
+  }
+
+  #detach(entry: Entry): void {
+    const parent = entry.parent === undefined ? undefined : this.#entries.get(entry.parent);
+    if (parent?.children) parent.children = parent.children.filter((id) => id !== entry.id);
+  }
+
+  #attach(entry: Entry): void {
+    const parent = entry.parent === undefined ? undefined : this.#entries.get(entry.parent);
+    if (!parent?.children) return;
+    const names = parent.children.map((id) => this.#entries.get(id)?.name ?? "");
+    let index = names.findIndex((name) => entry.name < name);
+    if (index === -1) {
+      if (parent.more) return;
+      index = names.length;
+    }
+    parent.children = parent.children.toSpliced(index, 0, entry.id);
+  }
+
   #read(entry: Entry): Promise<boolean> {
     entry.reading ??= this.#reader.children(entry.id, entry.next).then((result) => {
       entry.reading = undefined;
@@ -108,10 +167,21 @@ export class ContextTreeModel {
         const page = result.data;
         for (const { id, name, kind } of page.items) {
           if (!this.#entries.has(id)) {
-            this.#entries.set(id, { id, name, kind, expanded: false, more: false });
+            this.#entries.set(id, {
+              id,
+              parent: entry.id,
+              name,
+              kind,
+              expanded: false,
+              more: false,
+            });
           }
         }
-        entry.children = [...(entry.children ?? []), ...page.items.map(({ id }) => id)];
+        const read = entry.children ?? [];
+        entry.children = [
+          ...read,
+          ...page.items.map(({ id }) => id).filter((id) => !read.includes(id)),
+        ];
         entry.more = page.more;
         entry.next = page.next;
       } else if (entry.children === undefined) {

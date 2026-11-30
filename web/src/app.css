@@ -22,6 +22,13 @@
  *                   the side pane's head: the selected context's path of names, .context-selected,
  *                   an sl-context-path the entry fills, kept out of sight, its room held, until it
  *                   shows a path, its state named, and a link to the root context.
+ *   .context-actions
+ *                   the side pane's actions on the selected context, a wrapping row of buttons.
+ *   .context-actions-note
+ *                   why New context is unavailable, under the actions.
+ *   .context-dialog an action's dialog: its form's fields stacked, the refusal it shows,
+ *                   .context-problem, in the danger hook, var(--color-danger, var(--red)), and the
+ *                   move's tree browser held to a scrolling box.
  */
 
 @layer app {
@@ -130,6 +137,54 @@
 
     &:has(.context-selected sl-context-path:not(:state(named))) {
       visibility: hidden;
+    }
+  }
+
+  .context-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3xs);
+    margin-block-end: var(--space-2xs);
+  }
+
+  .context-actions-note {
+    margin-block: 0 var(--space-2xs);
+  }
+
+  .context-dialog {
+    & .context-form {
+      display: grid;
+      gap: var(--space-s);
+    }
+
+    & .context-form > * {
+      margin: 0;
+    }
+
+    & .context-kind label {
+      margin-inline-end: var(--space-s);
+    }
+
+    & .context-problem {
+      color: var(--color-danger, var(--red));
+      overflow-wrap: anywhere;
+      white-space: pre-line;
+    }
+
+    & .context-problem:empty {
+      display: none;
+    }
+
+    & sl-context-tree {
+      max-block-size: 50vh;
+      overflow: auto;
+      border: var(--line-s) solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--space-3xs);
+    }
+
+    & strong {
+      overflow-wrap: anywhere;
     }
   }
 }

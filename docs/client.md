@@ -14,7 +14,8 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 - **The header** holds the side pane's button, the title, and the Help (?) and Settings (S)
   buttons, which open their dialogs.
 - **The side pane** is web-components' `sl-drawer`, labelled Contexts. It names the selected
-  context, links the root context, and holds the context tree
+  context, links the root context, offers the actions on the selected context
+  ([The context actions](#the-context-actions)), and holds the context tree
   ([The context tree](#the-context-tree)). At 48rem and wider it is docked
   beside the main pane. Below 48rem it is a modal drawer: the header's side pane button opens it,
   by the invoker command `--show`, which [`web/src/main.ts`](../web/src/main.ts) answers, and
@@ -97,6 +98,35 @@ picker can reuse it with nodes of their own.
   `GET /api/contexts/{id}/path`, reading further pages of an ancestor's children until the next
   context down shows. So a deep link or a reload opens the tree at the selected context. A docked
   tree keeps the focus on the chosen row; the modal drawer closes, as on any navigation.
+
+## The context actions
+
+Under the selection, the side pane offers New context, Rename, Move, and Delete on the selected
+context ([`web/src/context-actions.ts`](../web/src/context-actions.ts)), each opening a native
+modal dialog in the Help and Settings pattern, a `.dialog-header` with its Close, over a form. They
+call the contexts service's create, rename, move, and delete ([Contexts](contexts.md#the-http-api)),
+and a refusal shows its problem in the dialog, which stays open.
+
+- **New context** creates an explicit or a query context under the selected explicit context. A
+  query context's filter is written in `sl-filter-editor`
+  ([`web/src/components/filter-editor.ts`](../web/src/components/filter-editor.ts)), whose
+  conditions name `route` and `kind`, text, and `duration`, a number, each field offering only the
+  operators its type allows, so `duration` has no `like`. A refused filter shows the server's
+  problem and marks each condition its detail names, `filter[<index>]`, as refused. The created
+  context's view opens. A query context is a leaf: with one selected, New context is disabled and
+  the side pane says why.
+- **Rename** renames the selected context.
+- **Move** moves it under a parent picked in a second `sl-context-tree`, over a
+  `ContextTreeModel` of the dialog's own, read afresh each time it opens.
+- **Delete** deletes it. A context with descendants is refused with their count, which the dialog
+  shows, asking again; the repeat sends the count as `confirm`, and a count that changed comes back
+  and shows in its place. Once deleted, the parent's view opens.
+
+The root offers New context alone. A sibling's name, a move into the context's own subtree, and a
+move under a query context each show the server's 409. After each change the tree shows it: the
+model places a context created, renamed, or moved by name among its parent's children read so far,
+or leaves it to a later page when it sorts past them, and drops a deleted context with its subtree.
+The side pane's path and the view's are read again.
 
 ## The views
 

@@ -21,8 +21,9 @@ Only `install` and `currency` read the network. No other task installs a missing
 the step scripts in `scripts/check/` in turn and stops at the first that fails. Its size step is a
 report, with no budget. The check needs no Go: its browser tier serves the build behind the shell
 `NewClient` renders, and answers `/api/` from fixtures (`test/browser/support/api.ts`), a fake of
-the routes the views read over a small context tree in the dataset's names, each answer in the
-service's JSON shape. Each later client task adds the routes and fixtures its views read. An agent (`MISE_ENV=agent`) also has a `check:<step>` task for each step script
+the routes the views read and the side pane's actions write over a small context tree in the
+dataset's names, each answer in the service's JSON shape and each refusal the service's problem
+document. Each server holds its own copy of the tree, so one test's changes never reach another's. Each later client task adds the routes and fixtures its views read. An agent (`MISE_ENV=agent`) also has a `check:<step>` task for each step script
 in `scripts/check/`.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
@@ -104,7 +105,17 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   root's three children take two pages. Each reads `GET /api/contexts/{id}/path` through the contexts service,
   `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the config's
   `apiBase`. The path shows in `sl-context-path`, a lit element in `src/components`, "root" for
-  the root context and the id for a context whose path can't be read. Each placeholder, `src/placeholder.ts`, names
+  the root context and the id for a context whose path can't be read. Under the selection, the side
+  pane's actions, `src/context-actions.ts`, act on the selected context through the contexts
+  service's create, rename, move, and delete, each in a native dialog the page draws
+  (`src/page.ts`), in the Help and Settings pattern: New context creates an explicit or a query
+  context under an explicit one, a query context's filter written in `sl-filter-editor`
+  (`src/components/filter-editor.ts`), whose fields and operators per field type are pure logic in
+  `src/components/filter-conditions.ts`; Rename; Move, its new parent picked in a second
+  `sl-context-tree` over a `ContextTreeModel` of its own; and Delete, which asks again with the count
+  of descendants a 409 names. Each dialog shows a refusal's problem, and a refused filter's
+  conditions by their index. The model places a context created, renamed, or moved among its
+  parent's children read so far, and drops a deleted one with its subtree. Each placeholder, `src/placeholder.ts`, names
   its view or pane, the later client task that fills it, and the elements that task uses.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
@@ -117,7 +128,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - The components adopt their sheets through CSS module scripts,
   `import sheet from "./x.css" with { type: "css" }`, which Vite doesn't support:
   vite-plugin-standard-css-modules rewrites each such import in the layers' modules to a
-  constructed `CSSStyleSheet`, and a plain `import "./x.css"` stays CSS Vite bundles. The plugin
+  constructed `CSSStyleSheet`, and a plain `import "./x.css"` stays CSS Vite bundles. It rewrites
+  the app's own `src/components/` too, whose `sl-filter-editor` adopts the foundation's sheets. The plugin
   parses with `rolldown/utils`, which it doesn't declare, so `package.json` declares rolldown at
   the version Vite resolves.
 - The build targets es2024 for `src/main.ts`'s top-level await, which every browser the router

@@ -19,7 +19,11 @@
 // expanded, reads a context's children a page at a time as it is expanded or asked for more, and
 // marks the selected context, expanding down to it along the path the side pane read; selecting a
 // context in it navigates to that context's view, so the URL stays the one source of the
-// selection, and a docked tree that held the focus keeps it. A config the reader refuses shows, in place of a view, as an alert naming the element
+// selection, and a docked tree that held the focus keeps it. The side pane's actions
+// (context-actions.ts) act on the selected context once its path is read: a context created takes
+// its place in the tree and its view opens; one renamed or moved takes its new place, and the side
+// pane's and the view's paths are read again; and once one is deleted, its subtree leaves the tree
+// and its parent's view opens. A config the reader refuses shows, in place of a view, as an alert naming the element
 // or the file.
 
 import "@standards-lab/web-foundation/page-full.css";
@@ -39,6 +43,7 @@ import type { ContextPath } from "./components/context-path.ts";
 import type { TreeEventDetail } from "./components/context-tree.ts";
 import { api } from "./api.ts";
 import { readConfig, useConfig } from "./config.ts";
+import { ContextActions } from "./context-actions.ts";
 import { ContextTreeModel } from "./context-tree.ts";
 import { contexts } from "./domains/contexts.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
@@ -68,7 +73,8 @@ if (!selected) throw new Error("the side pane has no .context-selected for the s
 
 const tree = side.querySelector("sl-context-tree");
 if (!tree) throw new Error("the side pane has no <sl-context-tree> for the context tree");
-const model = new ContextTreeModel(contexts(api()), (nodes) => {
+const service = contexts(api());
+const model = new ContextTreeModel(service, (nodes) => {
   tree.nodes = nodes;
 });
 tree.addEventListener("expand", (event) => void model.expand(event.detail.id));
@@ -76,9 +82,27 @@ tree.addEventListener("collapse", (event) => model.collapse(event.detail.id));
 tree.addEventListener("more", (event) => void model.more(event.detail.id));
 
 const selection = new ContextSelection();
+const actions = new ContextActions(side, service, {
+  created: (context) => {
+    model.put(context);
+    void router.navigate(contextHref(context.id, "context"));
+  },
+  changed: (context) => {
+    model.put(context);
+    name();
+    const heading = outlet.querySelector<ContextPath>(".context-tabs sl-context-path");
+    if (heading) void showContextPath(heading, selection.context);
+  },
+  deleted: (context) => {
+    model.remove(context.id);
+    void router.navigate(contextHref(context.parent_id ?? ROOT, "context"));
+  },
+});
 const name = () => {
   tree.selected = selection.context;
+  actions.select(undefined);
   void showContextPath(selected, selection.context).then((path) => {
+    actions.select(path);
     if (path) void model.reveal(path);
   });
 };

@@ -3,7 +3,8 @@
 // drawer is a modal dialog the header's button opens and Escape closes, focus back on the button,
 // and the main pane fills the row. At either width the main pane, the router's outlet, holds the
 // view across its whole width between the gutters, not the 80ch reading column, and Help and
-// Settings still open on ? and S. The side pane holds the context tree, and the root
+// Settings still open on ? and S. The side pane holds the selection, its actions, and the context
+// tree, and the root
 // context's view at the base shows the path "root", read from the fixture API, a tab row linking the root's context, search,
 // and chat views with the context link current, and the context view's placeholder.
 
@@ -100,18 +101,23 @@ describe("at 1280px", () => {
     );
   });
 
-  test("the side pane holds the context tree, under the selection, and no placeholder", async (t) => {
+  test("the side pane holds the selection, its actions, and the context tree, and no placeholder", async (t) => {
     const page = await open(1280, t);
     const side: { order: string[]; tree: string | null; placeholder: boolean } =
       await page.evaluate(`(() => {
         const drawer = document.querySelector("sl-drawer");
         return {
-          order: [...drawer.children].map((child) => child.localName),
+          order: [...drawer.children].map((child) => [child.localName, ...child.classList].join(".")),
           tree: drawer.querySelector("sl-context-tree").shadowRoot.querySelector('[role="tree"]')?.getAttribute("aria-label") ?? null,
           placeholder: drawer.querySelector(".placeholder") !== null,
         };
       })()`);
-    assert.deepEqual(side.order, ["div", "sl-context-tree"]);
+    assert.deepEqual(side.order, [
+      "div.context-selection",
+      "div.context-actions",
+      "p.context-actions-note.text-quiet-s",
+      "sl-context-tree",
+    ]);
     assert.equal(side.tree, "Context tree");
     assert.equal(side.placeholder, false);
   });

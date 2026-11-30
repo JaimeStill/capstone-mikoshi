@@ -5,7 +5,7 @@
 // modules, the theme and then the page, with blocking="render", ahead of the entry, each with its
 // CSS and a modulepreload for each chunk it imports, and carries the config inline, as #app-config.
 // The server is web-tooling's, on a free loopback port; its handler answers the fixture API
-// (api.ts) under the API's base, the config's apiBase, and the build under the base, and the
+// (api.ts), over a context tree of the server's own, under the API's base, the config's apiBase, and the build under the base, and the
 // server answers 404 for the rest.
 
 import { readFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import { extname, join, posix } from "node:path";
 
 import { serve } from "@standards-lab/web-tooling/server.js";
 
-import { API, answerAPI } from "./api.ts";
+import { API, answerAPI, fixtureRoutes } from "./api.ts";
 
 import type { AppConfig } from "../../../src/config.ts";
 
@@ -164,6 +164,7 @@ export async function serveBuild(
     page = (html: string) => html,
   } = options;
   const manifest = manifestOf(dist);
+  const routes = fixtureRoutes();
   const shell = page(renderShell(manifest, { base, title, config }));
   const hashed = new Set(
     Object.values(manifest).flatMap(({ file, css = [] }) =>
@@ -173,7 +174,7 @@ export async function serveBuild(
   const server = await serve({
     root: dist,
     handler: async (request, response) => {
-      if (answerAPI(request, response, api)) return true;
+      if (answerAPI(request, response, api, routes)) return true;
       const pathname = new URL(request.url ?? "/", "http://host").pathname;
       if (!pathname.startsWith(base)) return false;
       let name: string;
