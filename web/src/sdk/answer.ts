@@ -7,10 +7,10 @@
 // the first queued with its text and no id, else the message sent to open the stream. Text
 // (`text_delta`) grows the assistant message in progress, or starts one; a tool call and its result
 // (`tool_call`, `tool_result`) add a function call and its output, the call completed once its
-// output arrives; and a committed turn (`turn_committed`) completes the message in progress, commits
-// every item so far, marks the end of the session's next turn, numbered after the last turn the
-// answer holds, and adds the handles it cites to the answer's citations, those it started from first,
-// each handle once. `done` completes every item still in progress, and `error` marks them
+// output arrives; and a committed turn (`turn_committed`) completes the message in progress,
+// commits every item so far, marks the end of the session's next turn, numbered after the last turn
+// the answer holds, and adds the handles it cites to the answer's citations, those it started from
+// first, each handle once. `done` completes every item still in progress, and `error` marks them
 // incomplete and keeps its reason and message. A stopped answer keeps only its committed items, and
 // the messages it took that no committed turn holds go back to the head of its queue, as the
 // service keeps them queued. An answer that stops for a person's decision (`interaction_required`)
@@ -21,10 +21,10 @@
 // new start, its call still without an output, begins the sub-agent's thread with the call's
 // instruction. A sub-agent's pause (`subagent_paused`) marks it paused, its end
 // (`subagent_finished`) marks it finished, stopped, or failed and holds the analysis it saved, and
-// a redirected message (`message_redirected`) marks it with the status the event names. Every
-// other event whose data names an `agent` is the sub-agent's, folded into its own thread as the
-// main agent's are into the answer's: a person's message it takes leaves the queue as the main
-// agent's do, though no stop puts it back, and each committed turn adds the handles it cites to the
+// a redirected message (`message_redirected`) marks it with the status the event names. Every other
+// event whose data names an `agent` is the sub-agent's, folded into its own thread as the main
+// agent's are into the answer's: a person's message it takes leaves the queue as the main agent's
+// do, though no stop puts it back, and each committed turn adds the handles it cites to the
 // sub-agent's citations. An event of a type the answer doesn't know is skipped, as is one whose
 // data isn't a JSON object.
 // See ../../../docs/chat.md

@@ -102,11 +102,12 @@ type Decision struct {
 // answering 200 with the [ChildTranscript]; and the save and unsave of a
 // session, a PUT and a DELETE of /{id}/sessions/{session}/saved, each
 // answering 204 whether or not the session was saved before; and a
-// person's message to a session, a POST of /{id}/sessions/{session}/messages with a
-// [SendMessage] body, answering 200 with the answer's event stream
-// through stream, each [Event] an event of its name with its data as
-// JSON, or, while another answer holds the session, or the session holds
-// calls pending a decision and the message does not interrupt, or the
+// person's message to a session, a POST of
+// /{id}/sessions/{session}/messages with a [SendMessage] body, answering
+// 200 with the answer's event stream through stream, each [Event] an
+// event of its name with its data as JSON, or, while another answer
+// holds the session, or the session holds calls pending a decision and
+// the message does not interrupt, or the
 // message is sent to a sub-agent that runs or is paused, 202 with the
 // [QueuedMessage] an answer takes, whose id the message_started
 // announcing it carries; an interrupting message to a session holding
@@ -137,8 +138,8 @@ type Decision struct {
 // than approve or deny, or always on a denial, a 400, an unknown context,
 // session, turn, or rule, a session or rule of another context, or a
 // message's to or a transcript read's child that names no sub-agent of
-// the session, a 404,
-// and no configured agent or an unreachable database a 503.
+// the session, a 404, and no configured agent or an unreachable database
+// a 503.
 func Routes(service *Service, limits web.Limits, stream web.EventStream, items string, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, items: items, limits: limits, stream: stream, logger: logger}
 	g := web.NewGroup("/contexts")

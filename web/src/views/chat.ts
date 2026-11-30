@@ -40,10 +40,10 @@
 // lists each turn the main agent committed with answer text, the turns numbered from the session's
 // read and from each committed turn the answer streams, and saves one as an analysis under the name
 // given or the service's default, then links to the analysis's item view under the session's
-// context. A refusal, of a save or an unsave, shows its problem in the alert. The placeholder after the thread stands
-// for what lineage adds. Their routes set the context's id as the `context` attribute, and a
-// session's route its id as `session`. They render into light DOM, as the context view does. Loaded
-// on the first visit to either.
+// context. A refusal, of a save or an unsave, shows its problem in the alert. The placeholder after
+// the thread stands for what lineage adds. Their routes set the context's id as the `context`
+// attribute, and a session's route its id as `session`. They render into light DOM, as the context
+// view does. Loaded on the first visit to either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";

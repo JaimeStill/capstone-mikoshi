@@ -1,12 +1,12 @@
 // The page's answers: a session's answer streams from the thread's items and the handles they cite,
-// changing as each event arrives, until `done` ends it; a second answer doesn't start while one streams. An abort stops the
-// answer, as does a stream that ends with no event that ends it; a refusal and a failed read fail
-// it with what the problem says, but a 202 queues the message. A message sent while the answer
-// streams joins its queue on a 202 until the stream announces it, resolves to the problem that
-// refused it otherwise, and starts the next answer from a stream the service opens for it once the
-// last answer ends. Decisions' resumed answer starts only once its stream opens: a refusal resolves
-// to its problem and leaves the session's answer, and the calls it waits on, as they were. Each
-// stream is the test's own, its events given one at a time.
+// changing as each event arrives, until `done` ends it; a second answer doesn't start while one
+// streams. An abort stops the answer, as does a stream that ends with no event that ends it; a
+// refusal and a failed read fail it with what the problem says, but a 202 queues the message. A
+// message sent while the answer streams joins its queue on a 202 until the stream announces it,
+// resolves to the problem that refused it otherwise, and starts the next answer from a stream the
+// service opens for it once the last answer ends. Decisions' resumed answer starts only once its
+// stream opens: a refusal resolves to its problem and leaves the session's answer, and the calls it
+// waits on, as they were. Each stream is the test's own, its events given one at a time.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

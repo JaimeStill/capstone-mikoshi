@@ -111,12 +111,13 @@ const sessionPath = (id: string, session: string) =>
 
 /** The chat service over `client`: `sessions`, one page of the sessions of the context with id
  * `id`, newest first; `create`, a new session under it; `find`, session `session` with its turns
- * and queued messages; `child`, the transcript of the session's sub-agent `child`; `send`, a message to the session, resolving, once the response's
- * headers arrive, to the answer's event stream, or to the decode problem of status 202 when the
- * service queued the message, its body unread; and `decide`, the decisions on the session's
- * pending calls, resolving, once the response's headers arrive, to the resumed answer's event
- * stream or to the problem that refused them; `keep`, the session saved, or unsaved when `saved` is
- * false; and `saveAnswer`, the answer of a turn of the session saved as an analysis item. */
+ * and queued messages; `child`, the transcript of the session's sub-agent `child`; `send`, a
+ * message to the session, resolving, once the response's headers arrive, to the answer's event
+ * stream, or to the decode problem of status 202 when the service queued the message, its body
+ * unread; `decide`, the decisions on the session's pending calls, resolving, once the response's
+ * headers arrive, to the resumed answer's event stream or to the problem that refused them; `keep`,
+ * the session saved, or unsaved when `saved` is false; and `saveAnswer`, the answer of a turn of
+ * the session saved as an analysis item. */
 export const chat = (client: Client) =>
   ({
     sessions: (id: string, { cursor, size }: SessionsQuery = {}, signal?: AbortSignal) =>

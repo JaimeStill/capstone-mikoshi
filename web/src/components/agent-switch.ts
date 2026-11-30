@@ -1,7 +1,7 @@
-// The agents of a chat session, Lit with a shadow root: the main agent, then each sub-agent with its
-// name, its target, and its status, one of them shown at a time. It fetches nothing; the host sets
-// the agents, the names it read for their targets, and which one is shown, and shows the thread
-// the element's `select` event names.
+// The agents of a chat session, Lit with a shadow root: the main agent, then each sub-agent with
+// its name, its target, and its status, one of them shown at a time. It fetches nothing; the host
+// sets the agents, the names it read for their targets, and which one is shown, and shows the
+// thread the element's `select` event names.
 // See ../../../docs/chat.md
 
 import { css, html, LitElement, nothing, type PropertyDeclarations } from "lit";
