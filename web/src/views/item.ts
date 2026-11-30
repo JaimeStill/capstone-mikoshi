@@ -5,7 +5,8 @@
 // DOM, as the context view does. Loaded on its first visit.
 
 import { placeholder } from "../placeholder.ts";
-import { ROOT, contextTabs } from "./context-tabs.ts";
+import { ROOT } from "../selection.ts";
+import { contextTabs } from "./context-tabs.ts";
 
 /** The item view's tag, which the router mounts. */
 export const itemTag = "app-item";

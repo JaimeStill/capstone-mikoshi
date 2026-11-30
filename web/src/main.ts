@@ -8,7 +8,8 @@
 // The router mounts the root context's view at the base and, under contexts/{context}, a
 // context's view, its search, its chat sessions at chat, one session at chat/{session}, and an
 // item seen from it at items/{item}; the signal-flow view at signals; and the not-found view at
-// any other path. Each path param is the view's attribute of the same name. The router's base is
+// any other path. Each path param is the view's attribute of the same name, and the root context's
+// view at the base takes the root's id as its `context` attribute. The router's base is
 // the document's <base href>; links are relative to it. Each view loads on its first visit. After
 // each mount, the selected context (selection.ts) takes the view's context, the root at the base,
 // and keeps the last one at a view with none; the side pane names it; and an open modal drawer
@@ -28,8 +29,8 @@ import "@standards-lab/web-components/drawer.js";
 import { createRouter } from "@standards-lab/web-app-sdk/router.js";
 
 import { readConfig, useConfig } from "./config.ts";
-import { ContextSelection } from "./selection.ts";
-import { ROOT, contextPath } from "./views/context-tabs.ts";
+import { ContextSelection, ROOT } from "./selection.ts";
+import { contextPath } from "./views/context-tabs.ts";
 
 const outlet = document.querySelector("main");
 if (!outlet) throw new Error("the page has no <main> for the router's views");
@@ -73,6 +74,7 @@ const router = createRouter(
 );
 router.addEventListener("change", () => {
   const match = router.current;
+  if (match?.pattern === "/") outlet.firstElementChild?.setAttribute("context", ROOT);
   const context = match?.params.context ?? (match?.pattern === "/" ? ROOT : undefined);
   if (context !== undefined) selection.select(context);
   if (side.open) side.close();

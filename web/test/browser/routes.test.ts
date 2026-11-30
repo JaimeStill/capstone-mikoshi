@@ -113,6 +113,14 @@ const routes: {
   says: string[];
 }[] = [
   {
+    name: "the root context at the base",
+    path: "",
+    tag: "app-context",
+    attributes: { context: ROOT },
+    current: "context",
+    says: ["the context view, a placeholder"],
+  },
+  {
     name: "a context's view",
     path: `contexts/${CONTEXT}`,
     tag: "app-context",
@@ -121,10 +129,10 @@ const routes: {
     says: [
       "the context view, a placeholder",
       "items-client task fills it",
-      `the context-tree browser, ${NEW}`,
       "sl-upload-dropzone",
-      "sl-artifact-viewer",
       "sl-document-list",
+      "signal-flow task adds to it",
+      "sl-event-log",
     ],
   },
   {
@@ -146,6 +154,8 @@ const routes: {
       "chat-client task fills it",
       "sl-search-results",
       `the facet filters, ${NEW}`,
+      "lineage task adds to it",
+      `the lineage walk, ${NEW}`,
     ],
   },
   {
@@ -174,6 +184,8 @@ const routes: {
       "sl-chat-thread",
       "sl-composer",
       `the citations, ${NEW}`,
+      "lineage task adds to it",
+      `the lineage walk, ${NEW}`,
     ],
   },
   {

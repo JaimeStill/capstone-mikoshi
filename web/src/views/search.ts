@@ -1,9 +1,10 @@
 // The search view: a context's path and tab row, then the placeholder for what chat-client builds
-// there. Its route sets the context's id as the `context` attribute. It renders into light DOM, as
-// the context view does. Loaded on its first visit.
+// there and what lineage adds. Its route sets the context's id as the `context` attribute. It
+// renders into light DOM, as the context view does. Loaded on its first visit.
 
 import { placeholder } from "../placeholder.ts";
-import { ROOT, contextTabs } from "./context-tabs.ts";
+import { ROOT } from "../selection.ts";
+import { contextTabs } from "./context-tabs.ts";
 
 /** The search view's tag, which the router mounts. */
 export const searchTag = "app-search";
@@ -22,6 +23,7 @@ class AppSearch extends HTMLElement {
             task: "chat-client",
             uses: ["sl-search-results", "the facet filters, a new element in web/src/components"],
           },
+          { task: "lineage", uses: ["the lineage walk, a new element in web/src/components"] },
         ],
       }),
     );

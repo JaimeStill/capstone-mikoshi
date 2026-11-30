@@ -4,8 +4,7 @@
 // "root" for the root context and the id for any other. Each link is relative to the document's
 // base, which the router takes.
 
-/** The root context's id, the nil UUID, whose context view is at the base. */
-export const ROOT = "00000000-0000-0000-0000-000000000000";
+import { ROOT } from "../selection.ts";
 
 /** A context's views, in the tab row's order. */
 export const CONTEXT_VIEWS = ["context", "search", "chat"] as const;

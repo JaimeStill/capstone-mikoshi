@@ -4,7 +4,8 @@
 // The entry drives it from the router's change event; the side pane, and the context tree that
 // replaces its placeholder, read it and follow its change event.
 
-import { ROOT } from "./views/context-tabs.ts";
+/** The root context's id, the nil UUID, whose context view is at the base. */
+export const ROOT = "00000000-0000-0000-0000-000000000000";
 
 /** The selected context's id, and a `change` event each time it changes. */
 export class ContextSelection extends EventTarget {

@@ -192,12 +192,8 @@ test("the root context's view shows its path, its tab row with the context link 
   ]);
   assert.match(view.text, /the context view, a placeholder/);
   assert.match(view.text, /items-client task fills it/);
-  for (const use of [
-    "the context-tree browser, a new element in web/src/components",
-    "sl-upload-dropzone",
-    "sl-artifact-viewer",
-    "sl-document-list",
-  ]) {
+  assert.match(view.text, /signal-flow task adds to it/);
+  for (const use of ["sl-upload-dropzone", "sl-document-list", "sl-event-log"]) {
     assert.ok(view.text.includes(use), `the placeholder names ${use}`);
   }
 });
