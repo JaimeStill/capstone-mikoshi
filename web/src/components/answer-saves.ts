@@ -63,6 +63,7 @@ export class AnswerSaves extends LitElement {
 
       ol {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: var(--space-s);
         margin: 0;
         padding: 0;
@@ -76,6 +77,7 @@ export class AnswerSaves extends LitElement {
         -webkit-box-orient: vertical;
         -webkit-line-clamp: 2;
         line-clamp: 2;
+        overflow-wrap: anywhere;
       }
 
       .turn {
@@ -93,6 +95,11 @@ export class AnswerSaves extends LitElement {
       label {
         display: grid;
         gap: var(--space-3xs);
+        max-inline-size: 100%;
+      }
+
+      input {
+        inline-size: 100%;
       }
 
       .saved {

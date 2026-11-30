@@ -62,7 +62,12 @@ export class CallDecisions extends LitElement {
       fieldset {
         display: grid;
         gap: var(--space-2xs);
+        min-inline-size: 0;
         margin: 0;
+      }
+
+      legend {
+        overflow-wrap: anywhere;
       }
 
       .tool {
@@ -75,8 +80,9 @@ export class CallDecisions extends LitElement {
 
       pre {
         margin: 0;
-        overflow-x: auto;
         font-size: var(--text-s);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
       }
 
       .choices {

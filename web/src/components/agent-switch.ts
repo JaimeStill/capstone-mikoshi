@@ -63,6 +63,11 @@ export class AgentSwitch extends LitElement {
         list-style: none;
       }
 
+      li,
+      button {
+        max-inline-size: 100%;
+      }
+
       button {
         display: grid;
         justify-items: start;
@@ -72,6 +77,11 @@ export class AgentSwitch extends LitElement {
 
       button[aria-pressed="true"] {
         border-block-end: var(--line-m) solid var(--color-accent, var(--magenta));
+      }
+
+      .name,
+      .target {
+        overflow-wrap: anywhere;
       }
 
       .target,
