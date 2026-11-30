@@ -26,7 +26,15 @@
 // sent together, and their resumed answer streams through the page's answers as a message's does; a
 // refusal shows its problem in the alert, the calls left undecided as they were chosen. An answer
 // that fails shows its message in an alert, as does a message the service refuses, its text given
-// back to the composer. The
+// back to the composer. Once the session has sub-agents, sl-agent-switch names the main agent, then
+// each sub-agent with its name, its target's path, and its status, as the answer's events or the
+// session's read give them, and the view shows one agent's thread at a time, the one chosen kept
+// in the `agent` query parameter so a reload shows it again. A sub-agent's thread is built from its
+// tagged events while the session's answer streams and, otherwise, from its transcript, read again
+// once the answer ends; its `[hN]` links and its citations point at items under its target, and
+// its saved analysis links to its item view under the target. The composer sends to the agent
+// shown, a sub-agent's id as the message's `to`; while the sub-agent shown has ended, the composer
+// is disabled and a note says so. A queued message sent to a sub-agent names it. The
 // placeholder after the thread stands for what lineage adds. Their routes set the context's id as
 // the `context` attribute, and a session's route its id as `session`. They render into light DOM,
 // as the context view does. Loaded on the first visit to either.
@@ -41,8 +49,11 @@ import { register } from "@standards-lab/web-foundation/keys.js";
 
 import { answers, sendDecisions, sendMessage } from "../answers.ts";
 import { api, problemText } from "../api.ts";
+import { hasEnded } from "../components/agent-switch.ts";
+import type { AgentSelectDetail } from "../components/agent-switch.ts";
 import "../components/call-decisions.ts";
 import "../components/citations.ts";
+import type { Citation } from "../components/origin-fields.ts";
 import {
   agentNames,
   chat,
@@ -53,9 +64,11 @@ import {
   undecided,
 } from "../domains/chat.ts";
 import type { Message, Session } from "../domains/chat.ts";
+import { contexts, pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
 import { placeholder } from "../placeholder.ts";
-import type { QueuedMessage, Thread } from "../sdk/answer.ts";
+import { queryParam, setQuery } from "../route-query.ts";
+import type { AgentThread, QueuedMessage, SubAgent, Thread } from "../sdk/answer.ts";
 import type { AnswerChangeDetail } from "../sdk/session-streams.ts";
 import { ROOT } from "../selection.ts";
 import { contextHref, contextTabs, itemHref } from "./context-tabs.ts";
@@ -77,6 +90,14 @@ export const STOPPED = "The answer stopped before it ended.";
 
 /** What a session's status line says while it waits on a person's decisions. */
 export const ASKING = "The answer waits for your decisions.";
+
+/** What a session's view says while it shows a sub-agent that has ended. */
+export const AGENT_ENDED =
+  "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one.";
+
+/** The query parameter that names the sub-agent a session's view shows, absent for the main
+ * agent. */
+export const AGENT_PARAM = "agent";
 
 /** What the key binding that cancels a streaming answer is labelled. */
 export const STOP_LABEL = "Stop the answer";
@@ -203,7 +224,10 @@ class AppChat extends HTMLElement {
   }
 }
 
-function queuedEntry({ id, text, interrupt }: QueuedMessage): HTMLLIElement {
+function queuedEntry(
+  { id, text, interrupt, to }: QueuedMessage,
+  names: ReadonlyMap<string, string>,
+): HTMLLIElement {
   const entry = document.createElement("li");
   entry.className = "queued-message";
   if (id !== undefined) entry.dataset.id = id;
@@ -211,6 +235,12 @@ function queuedEntry({ id, text, interrupt }: QueuedMessage): HTMLLIElement {
   said.className = "queued-text";
   said.textContent = text;
   entry.append(said);
+  if (to !== undefined) {
+    const sentTo = document.createElement("span");
+    sentTo.className = "queued-to";
+    sentTo.textContent = `To ${names.get(to) ?? to}`;
+    entry.append(" ", sentTo);
+  }
   if (interrupt) {
     const marked = document.createElement("span");
     marked.className = "queued-interrupt";
@@ -224,7 +254,18 @@ type Shown = Required<Thread<ThreadItem>>;
 
 type Display = (shown: Shown, streaming?: boolean) => void;
 
-const EMPTY: Shown = { items: [], citations: [], queued: [], pending: [], subagents: [] };
+type Transcript = AgentThread<ThreadItem>;
+
+const EMPTY: Shown = {
+  items: [],
+  citations: [],
+  queued: [],
+  pending: [],
+  subagents: [],
+  threads: {},
+};
+
+const NO_TRANSCRIPT: Transcript = { items: [], citations: [] };
 
 class AppSession extends HTMLElement {
   #read?: AbortController;
@@ -232,12 +273,22 @@ class AppSession extends HTMLElement {
   #unbind?: () => void;
   #thread: Shown = EMPTY;
   #named = new Set<string>();
+  #agent = "";
+  #transcripts = new Map<string, Transcript | undefined>();
+  #targets = new Set<string>();
 
   connectedCallback() {
     const context = this.getAttribute("context") ?? ROOT;
     const session = this.getAttribute("session") ?? "";
     const heading = document.createElement("h2");
     heading.textContent = "Chat session";
+    const switcher = document.createElement("sl-agent-switch");
+    switcher.className = "session-agents";
+    const analysis = document.createElement("p");
+    analysis.className = "agent-analysis";
+    analysis.hidden = true;
+    const analysisLink = document.createElement("a");
+    analysis.append("Saved analysis: ", analysisLink);
     const thread = document.createElement("sl-chat-thread");
     thread.className = "session-thread";
     thread.verbose = true;
@@ -262,6 +313,10 @@ class AppSession extends HTMLElement {
     const alert = document.createElement("p");
     alert.className = "session-problem";
     alert.setAttribute("role", "alert");
+    const ended = document.createElement("p");
+    ended.className = "agent-ended";
+    ended.textContent = AGENT_ENDED;
+    ended.hidden = true;
     const composer = document.createElement("sl-composer");
     composer.className = "session-composer";
     composer.label = "Message";
@@ -290,11 +345,14 @@ class AppSession extends HTMLElement {
     this.replaceChildren(
       contextTabs(context, "chat"),
       heading,
+      switcher,
+      analysis,
       thread,
       asking,
       waiting,
       status,
       alert,
+      ended,
       composer,
       actions,
       cited,
@@ -309,25 +367,118 @@ class AppSession extends HTMLElement {
     this.#listening = listening;
     this.#thread = EMPTY;
     this.#named = new Set();
+    this.#agent = queryParam(AGENT_PARAM) ?? "";
+    this.#transcripts = new Map();
+    this.#targets = new Set();
+    let ready = false;
+    let streaming = false;
+    let generation = 0;
+    const shownAgent = (): SubAgent | undefined =>
+      this.#agent === ""
+        ? undefined
+        : this.#thread.subagents.find(({ agent }) => agent === this.#agent);
     const sendable = () => {
+      const agent = shownAgent();
+      composer.disabled = !ready || (agent !== undefined && hasEnded(agent.status));
       const empty = composer.disabled || composer.value.trim() === "";
       queue.disabled = empty;
       interrupt.disabled = empty;
     };
-    sendable();
-    const display: Display = (shown, streaming = false) => {
-      this.#thread = shown;
-      const { items, citations: cites, queued, pending, subagents } = shown;
-      thread.items = linkedItems(items, cites, (item) => itemHref(context, item));
-      queuedList.replaceChildren(...queued.map(queuedEntry));
+    const readTranscript = (agent: string) => {
+      const at = generation;
+      this.#transcripts.set(agent, undefined);
+      void chat(api())
+        .child(context, session, agent, listening.signal)
+        .then((result) => {
+          if (listening.signal.aborted || at !== generation) return;
+          if (!result.ok) {
+            alert.textContent = problemText(result.problem);
+            this.#transcripts.set(agent, NO_TRANSCRIPT);
+            render();
+            return;
+          }
+          const { turns, status: now, item_id } = result.data;
+          this.#transcripts.set(agent, {
+            items: threadItems(turns),
+            citations: turnCitations(turns),
+          });
+          const subagents = this.#thread.subagents.map((held) =>
+            held.agent === agent
+              ? { ...held, status: now, ...(item_id !== null && { item_id }) }
+              : held,
+          );
+          this.#thread = { ...this.#thread, subagents };
+          render();
+        });
+    };
+    const nameTargets = (subagents: readonly SubAgent[]) => {
+      for (const { target } of subagents) {
+        if (this.#targets.has(target)) continue;
+        this.#targets.add(target);
+        void contexts(api())
+          .path(target, listening.signal)
+          .then((result) => {
+            if (listening.signal.aborted || !result.ok) return;
+            const named = pathNames(result.data).join("/") || (result.data.at(-1)?.name ?? target);
+            switcher.targets = { ...switcher.targets, [target]: named };
+          });
+      }
+    };
+    const render = () => {
+      const { items, citations: cites, queued, pending, subagents, threads } = this.#thread;
+      const agent = shownAgent();
+      switcher.agents = subagents;
+      switcher.selected = agent?.agent ?? "";
+      nameTargets(subagents);
+      let own: Transcript = { items, citations: cites };
+      if (agent !== undefined) {
+        const live = threads[agent.agent];
+        const read = this.#transcripts.get(agent.agent);
+        if (streaming && live !== undefined) own = live;
+        else {
+          if (!this.#transcripts.has(agent.agent)) readTranscript(agent.agent);
+          own = read ?? live ?? NO_TRANSCRIPT;
+        }
+      }
+      const at = agent?.target ?? context;
+      const href = (item: string) => itemHref(at, item);
+      thread.items = linkedItems(own.items, own.citations, href);
+      analysis.hidden = agent?.item_id === undefined;
+      if (agent?.item_id !== undefined) {
+        analysisLink.href = itemHref(agent.target, agent.item_id);
+        analysisLink.textContent = agent.name;
+      }
+      ended.hidden = agent === undefined || !hasEnded(agent.status);
+      const names = new Map(subagents.map(({ agent: id, name }) => [id, name]));
+      queuedList.replaceChildren(...queued.map((message) => queuedEntry(message, names)));
       waiting.hidden = queued.length === 0;
       decisions.calls = pending;
       decisions.agents = agentNames(subagents);
       asking.hidden = streaming || pending.length === 0;
-      citations.citations = cites;
-      cited.hidden = cites.length === 0;
-      this.#name(citations, listening.signal);
+      citations.itemHref = href;
+      citations.citations = own.citations;
+      cited.hidden = own.citations.length === 0;
+      this.#name(citations, own.citations, listening.signal);
+      sendable();
     };
+    const display: Display = (shown, now = false) => {
+      if (streaming && !now) {
+        generation += 1;
+        this.#transcripts = new Map();
+      }
+      streaming = now;
+      this.#thread = shown;
+      render();
+    };
+    switcher.addEventListener(
+      "select",
+      (event) => {
+        this.#agent = (event as CustomEvent<AgentSelectDetail>).detail.agent;
+        setQuery({ [AGENT_PARAM]: this.#agent === "" ? undefined : this.#agent });
+        render();
+      },
+      { signal: listening.signal },
+    );
     const shared = answers();
     const stop = () => shared.abort(session);
     let following = false;
@@ -338,13 +489,13 @@ class AppSession extends HTMLElement {
       if (!following) return;
       this.#read?.abort();
       thread.removeAttribute("aria-busy");
-      const streaming = answer.status === "streaming";
-      display(answer, streaming);
-      composer.disabled = false;
-      composer.busy = streaming;
-      queue.hidden = !streaming;
+      const now = answer.status === "streaming";
+      ready = true;
+      display(answer, now);
+      composer.busy = now;
+      queue.hidden = !now;
       sendable();
-      status.textContent = streaming
+      status.textContent = now
         ? ANSWERING
         : answer.status === "stopped"
           ? STOPPED
@@ -352,7 +503,7 @@ class AppSession extends HTMLElement {
             ? ASKING
             : "";
       alert.textContent = answer.error?.message ?? "";
-      if (streaming) this.#unbind ??= register("Escape", STOP_LABEL, stop);
+      if (now) this.#unbind ??= register("Escape", STOP_LABEL, stop);
       else this.#release();
     };
     shared.addEventListener(
@@ -362,9 +513,17 @@ class AppSession extends HTMLElement {
       },
       { signal: listening.signal },
     );
+    const startingFrom = (): Shown => {
+      const read = [...this.#transcripts].flatMap(([agent, transcript]) =>
+        transcript === undefined ? [] : [[agent, transcript] as const],
+      );
+      return { ...this.#thread, threads: { ...this.#thread.threads, ...Object.fromEntries(read) } };
+    };
     const send = async (message: Message) => {
       alert.textContent = "";
-      const refused = await sendMessage(context, session, message, this.#thread);
+      const to = shownAgent()?.agent;
+      const sent = { ...message, ...(to !== undefined && { to }) };
+      const refused = await sendMessage(context, session, sent, startingFrom());
       if (refused === undefined || listening.signal.aborted) return;
       alert.textContent = refused;
       if (composer.value === "") composer.value = message.text;
@@ -401,7 +560,12 @@ class AppSession extends HTMLElement {
       async (event) => {
         alert.textContent = "";
         decisions.busy = true;
-        const refused = await sendDecisions(context, session, event.detail.decisions, this.#thread);
+        const refused = await sendDecisions(
+          context,
+          session,
+          event.detail.decisions,
+          startingFrom(),
+        );
         if (listening.signal.aborted) return;
         decisions.busy = false;
         if (refused !== undefined) alert.textContent = refused;
@@ -410,8 +574,13 @@ class AppSession extends HTMLElement {
     );
     queue.addEventListener("click", () => sendDraft(false), { signal: listening.signal });
     interrupt.addEventListener("click", () => sendDraft(true), { signal: listening.signal });
+    sendable();
     if (shared.streaming(session)) show();
-    else void this.#show(context, session, thread, status, alert, composer, display, sendable);
+    else
+      void this.#show(context, session, thread, status, alert, display, () => {
+        ready = true;
+        sendable();
+      });
   }
 
   disconnectedCallback() {
@@ -431,9 +600,8 @@ class AppSession extends HTMLElement {
     thread: HTMLElementTagNameMap["sl-chat-thread"],
     status: HTMLElement,
     alert: HTMLElement,
-    composer: HTMLElementTagNameMap["sl-composer"],
     display: Display,
-    sendable: () => void,
+    opened: () => void,
   ): Promise<void> {
     const read = new AbortController();
     this.#read = read;
@@ -460,16 +628,18 @@ class AppSession extends HTMLElement {
       queued,
       pending: asked,
       subagents: subagentsOf(children),
+      threads: {},
     });
     if (asked.length > 0) status.textContent = ASKING;
-    composer.disabled = false;
-    sendable();
+    opened();
   }
 
-  #name(citations: HTMLElementTagNameMap["sl-citations"], signal: AbortSignal): void {
-    const ids = this.#thread.citations.flatMap(({ occurrences }) =>
-      occurrences.map(({ item_id }) => item_id),
-    );
+  #name(
+    citations: HTMLElementTagNameMap["sl-citations"],
+    cited: readonly Citation[],
+    signal: AbortSignal,
+  ): void {
+    const ids = cited.flatMap(({ occurrences }) => occurrences.map(({ item_id }) => item_id));
     for (const id of new Set(ids)) {
       if (this.#named.has(id)) continue;
       this.#named.add(id);

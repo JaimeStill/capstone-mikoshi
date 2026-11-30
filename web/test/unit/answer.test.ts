@@ -3,14 +3,17 @@
 // and `done` ending it, each event returning a new answer and leaving the old one as it was. An
 // `error` ends it failed with its reason and message, and ending it stopped or failed marks what is
 // in progress incomplete. Each committed turn adds the handles it cites to those the answer started
-// from, each handle once, and a malformed citation is skipped. A sub-agent's tagged event, an unknown type, and data that isn't a JSON
-// object are skipped, and an ended answer takes no event. A person's message the stream announces
-// leaves the queue, matched by its id, else by its text, else as the message sent to open the
-// stream; a stop keeps the committed items and queues the messages taken since ahead of the rest;
-// and an answer the service queued queues the message sent to open it. An answer that stops for
-// decisions ends asking, its items completed and the calls listed held; the calls the thread waited
-// on stand until the stream's first event of the main agent. A sub-agent's start adds the sub-agent,
-// once by its id, to those the thread holds.
+// from, each handle once, and a malformed citation is skipped. An unknown type, data that isn't a
+// JSON object, and an `agent` that isn't an id are skipped, and an ended answer takes no event. A
+// person's message the stream announces leaves the queue, matched by its id, else by its text, else
+// as the message sent to open the stream; a stop keeps the committed items and queues the messages
+// taken since ahead of the rest; and an answer the service queued queues the message sent to open
+// it. An answer that stops for decisions ends asking, its items completed and the calls listed
+// held; the calls the thread waited on stand until the stream's first event of the main agent. A
+// sub-agent's start adds the sub-agent, once by its id, running, a restart keeping its place, and
+// its thread begins with the start call's instruction. Its tagged events build its own thread and
+// citations, its pause and end mark its status, its end holding its analysis, and a message it
+// takes leaves the queue for its thread, never going back on a stop.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -53,6 +56,7 @@ test("an answer starts streaming from the thread's items", () => {
     queued: [],
     pending: [],
     subagents: [],
+    threads: {},
     taken: [],
     status: "streaming",
   });
@@ -171,6 +175,7 @@ test("an error ends the answer failed, with its reason and message, what was in 
     queued: [],
     pending: [],
     subagents: [],
+    threads: {},
     taken: [{ id: "m1", text: "Go", interrupt: false }],
     status: "failed",
     error: { reason: "model_error", message: "the model call failed" },
@@ -189,6 +194,7 @@ test("ending a streaming answer stops or fails it, and an ended answer stays as 
     queued: [],
     pending: [],
     subagents: [],
+    threads: {},
     taken: [],
     status: "stopped",
   });
@@ -196,12 +202,11 @@ test("ending a streaming answer stops or fails it, and an ended answer stays as 
   assert.equal(applyEvent(stopped, event("text_delta", { delta: "more" })), stopped);
 });
 
-test("a sub-agent's event, an unknown type, and data that isn't a JSON object are skipped", () => {
+test("an unknown type, data that isn't a JSON object, and an agent that isn't an id are skipped", () => {
   const answer = startAnswer({ items: [] });
   for (const skipped of [
-    event("text_delta", { delta: "sub-agent", agent: "a07b2e5d-4f6c-4d8e-8a1b-9c0d1e2f3a4b" }),
-    event("message_started", { id: "m2", text: "to a sub-agent", agent: "a07b" }),
-    event("subagent_paused", { agent: "a07b", interactions: [] }),
+    event("unknown", { agent: "a07b" }),
+    event("text_delta", { delta: "sub-agent", agent: 7 }),
     { type: "text_delta", data: "not json" },
     event("text_delta", ["delta"]),
     event("text_delta", null),
@@ -303,20 +308,127 @@ test("the calls the thread waited on stand until the main agent's first event", 
   const answer = startAnswer({ items: [], pending: [CALL] });
   assert.deepEqual(answer.pending, [CALL]);
   const tagged = applyEvent(answer, event("text_delta", { delta: "sub", agent: "a1" }));
-  assert.equal(tagged, answer);
+  assert.deepEqual(tagged.pending, [CALL], "a sub-agent's event leaves them");
   assert.equal(applyEvent(answer, event("unknown", {})), answer);
   assert.deepEqual(applyEvent(answer, event("message_started", { text: "Hi" })).pending, []);
   assert.deepEqual(endAnswer(answer, "queued").pending, [CALL], "a queued answer keeps them");
 });
 
-test("a sub-agent's start adds it, once by its id, to the thread's sub-agents", () => {
-  const held = { agent: "a0", call_id: "call-0", target: "root", name: "Earlier" };
+test("a sub-agent's start adds it, once by its id, running, and a restart keeps its place", () => {
+  const held = {
+    agent: "a0",
+    call_id: "call-0",
+    target: "root",
+    name: "Earlier",
+    status: "finished" as const,
+    item_id: "item-0",
+  };
   const started = { agent: "a1", call_id: "call-2", target: "share", name: "Survey" };
   const answer = fold(startAnswer({ items: [], subagents: [held] }), [
     event("subagent_started", started),
     event("subagent_started", { ...started, name: "Survey again" }),
     event("subagent_started", { call_id: "call-9" }),
+    event("subagent_started", { ...held, call_id: "call-7" }),
   ]);
-  assert.deepEqual(answer.subagents, [held, { ...started, name: "Survey again" }]);
+  assert.deepEqual(answer.subagents, [
+    { ...held, call_id: "call-7", status: "running" },
+    { ...started, name: "Survey again", status: "running" },
+  ]);
   assert.deepEqual(answer.items, []);
+  assert.deepEqual(answer.threads, {}, "no start call in the thread, so no instruction");
+});
+
+test("a sub-agent's tagged events build its own thread, its status following its runs", () => {
+  const start = {
+    call_id: "call-b",
+    name: "start_subagent",
+    arguments: JSON.stringify({ target: "psyops", instruction: "Brief the tapes.", name: "Brief" }),
+  };
+  const cited = [H1];
+  const sub = (type: string, data: Record<string, unknown>) =>
+    event(type, { ...data, agent: "a1" });
+  const streaming = fold(startAnswer({ items: [] }), [
+    event("message_started", { id: "m1", text: "Go" }),
+    event("tool_call", start),
+    event("subagent_started", { agent: "a1", call_id: "call-b", target: "psyops", name: "Brief" }),
+    event("tool_result", { call_id: "call-b", name: "start_subagent", output: "{}" }),
+    sub("tool_call", { call_id: "call-1", name: "search", arguments: "{}" }),
+    sub("tool_result", { call_id: "call-1", name: "search", output: "{}" }),
+    sub("text_delta", { delta: "Brief " }),
+    sub("text_delta", { delta: "[h1]." }),
+  ]);
+  assert.equal(streaming.items.length, 3, "the main thread keeps the main agent's items");
+  assert.deepEqual(streaming.subagents, [
+    { agent: "a1", call_id: "call-b", target: "psyops", name: "Brief", status: "running" },
+  ]);
+  assert.deepEqual(streaming.threads.a1.items, [
+    user("Brief the tapes."),
+    {
+      type: "function_call",
+      status: "completed",
+      call_id: "call-1",
+      name: "search",
+      arguments: "{}",
+    },
+    { type: "function_call_output", call_id: "call-1", output: "{}" },
+    assistant("Brief [h1].", "in_progress"),
+  ]);
+  const committed = fold(streaming, [
+    sub("turn_committed", { call: 1, citations: cited }),
+    sub("subagent_paused", { interactions: [] }),
+  ]);
+  assert.deepEqual(committed.threads.a1.items.at(-1), assistant("Brief [h1].", "completed"));
+  assert.deepEqual(committed.threads.a1.citations, cited);
+  assert.deepEqual(committed.citations, [], "the main agent's citations are its own");
+  assert.equal(committed.subagents[0].status, "paused");
+  const finished = applyEvent(
+    applyEvent(committed, sub("text_delta", { delta: "More" })),
+    sub("subagent_finished", { status: "finished", item_id: "item-9" }),
+  );
+  assert.deepEqual(finished.subagents[0], {
+    ...committed.subagents[0],
+    status: "finished",
+    item_id: "item-9",
+  });
+  assert.deepEqual(finished.threads.a1.items.at(-1), assistant("More", "completed"));
+  const failed = applyEvent(
+    applyEvent(committed, sub("text_delta", { delta: "More" })),
+    sub("subagent_finished", { status: "failed" }),
+  );
+  assert.equal(failed.subagents[0].status, "failed");
+  assert.deepEqual(failed.threads.a1.items.at(-1), assistant("More", "incomplete"));
+  const redirected = applyEvent(finished, sub("message_redirected", { status: "stopped" }));
+  assert.equal(redirected.subagents[0].status, "stopped");
+});
+
+test("a message a sub-agent takes leaves the queue for its thread, never going back on a stop", () => {
+  const thread = { items: [user("Earlier")], citations: [] };
+  const answer = fold(
+    startAnswer(
+      {
+        items: [],
+        queued: [{ id: "q1", text: "Faster", interrupt: false, to: "a1" }],
+        threads: { a1: thread },
+      },
+      { text: "Go", interrupt: false },
+    ),
+    [event("message_started", { id: "q1", text: "Faster", agent: "a1" })],
+  );
+  assert.deepEqual(answer.queued, []);
+  assert.deepEqual(answer.taken, []);
+  assert.deepEqual(answer.threads.a1.items, [user("Earlier"), user("Faster", "q1")]);
+  assert.equal(answer.sent?.text, "Go", "the message sent to open the stream is still to come");
+  assert.deepEqual(endAnswer(answer, "stopped").queued, []);
+});
+
+test("ending an answer failed or stopped marks what a sub-agent had in progress incomplete", () => {
+  const answer = fold(startAnswer({ items: [] }), [
+    event("text_delta", { delta: "Part", agent: "a1" }),
+  ]);
+  for (const status of ["failed", "stopped"] as const) {
+    assert.deepEqual(endAnswer(answer, status).threads.a1.items, [assistant("Part", "incomplete")]);
+  }
+  assert.deepEqual(endAnswer(answer, "queued").threads.a1.items, [
+    assistant("Part", "in_progress"),
+  ]);
 });

@@ -5,7 +5,9 @@
 // Each `[hN]` an answer's text writes, or `[hN, hM]` for several, becomes a link to the item of the
 // handle's first occurrence before the thread renders it; a handle the citations don't hold stays
 // plain text. A session waits on a person's decision for its pending calls, those with no
-// `decision` yet: a sub-agent's call decided already waits for a slot, not for a person.
+// `decision` yet: a sub-agent's call decided already waits for a slot, not for a person. A
+// sub-agent's transcript reads as its child, with its turns, and a message names the sub-agent it
+// is sent to, absent for the main agent.
 // See ../../../docs/chat.md
 
 import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
@@ -15,7 +17,7 @@ import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 import type { Citation } from "../components/origin-fields.ts";
 import type { Decision, PendingCall } from "../components/pending-calls.ts";
 import { mergeCitations } from "../sdk/answer.ts";
-import type { SubAgent } from "../sdk/answer.ts";
+import type { SubAgent, SubAgentStatus } from "../sdk/answer.ts";
 
 /** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, and `saved`
  * whether expiry passes it over. */
@@ -52,13 +54,20 @@ export interface Pending extends PendingCall {
 }
 
 /** A sub-agent of the session as the read lists it: its child session's id, the id of the main
- * agent's call that started it, its target, its name, and its status. */
+ * agent's call that started it, its target, its name, its status, and the analysis it last saved,
+ * null until it first finishes. */
 export interface Child {
   id: string;
   call_id: string;
   target: string;
   name: string;
-  status: string;
+  status: SubAgentStatus;
+  item_id: string | null;
+}
+
+/** A sub-agent's transcript as its read gives it: the child, with its turns, oldest first. */
+export interface ChildTranscript extends Child {
+  turns: Turn[];
 }
 
 /** A session as its own read gives it, with its turns, oldest first, its queued messages, in the
@@ -70,10 +79,12 @@ export interface Transcript extends Session {
   children: Child[];
 }
 
-/** A message to send: its text, and whether it interrupts the answer in progress. */
+/** A message to send: its text, whether it interrupts the answer in progress, and the id of the
+ * sub-agent it is sent to, absent for the main agent. */
 export interface Message {
   text: string;
   interrupt: boolean;
+  to?: string;
 }
 
 /** Which page of sessions a read asks for: the cursor the last page returned, and the size, the
@@ -90,7 +101,7 @@ const sessionPath = (id: string, session: string) =>
 
 /** The chat service over `client`: `sessions`, one page of the sessions of the context with id
  * `id`, newest first; `create`, a new session under it; `find`, session `session` with its turns
- * and queued messages; `send`, a message to the session, resolving, once the response's
+ * and queued messages; `child`, the transcript of the session's sub-agent `child`; `send`, a message to the session, resolving, once the response's
  * headers arrive, to the answer's event stream, or to the decode problem of status 202 when the
  * service queued the message, its body unread; and `decide`, the decisions on the session's
  * pending calls, resolving, once the response's headers arrive, to the resumed answer's event
@@ -103,8 +114,17 @@ export const chat = (client: Client) =>
       client.post<Session>(sessionsPath(id), undefined, { signal }),
     find: (id: string, session: string, signal?: AbortSignal) =>
       client.get<Transcript>(sessionPath(id, session), { signal }),
-    send: (id: string, session: string, { text, interrupt }: Message, signal?: AbortSignal) =>
-      client.stream(`${sessionPath(id, session)}/messages`, { text, interrupt }, { signal }),
+    child: (id: string, session: string, child: string, signal?: AbortSignal) =>
+      client.get<ChildTranscript>(
+        `${sessionPath(id, session)}/children/${encodeURIComponent(child)}`,
+        { signal },
+      ),
+    send: (id: string, session: string, { text, interrupt, to }: Message, signal?: AbortSignal) =>
+      client.stream(
+        `${sessionPath(id, session)}/messages`,
+        { text, interrupt, ...(to !== undefined && { to }) },
+        { signal },
+      ),
     decide: (id: string, session: string, decisions: readonly Decision[], signal?: AbortSignal) =>
       client.stream(`${sessionPath(id, session)}/decisions`, { decisions }, { signal }),
   }) satisfies Service;
@@ -118,7 +138,14 @@ export function undecided(pending: readonly Pending[]): PendingCall[] {
 
 /** The sub-agents the session read's `children` lists, each by its child session's id. */
 export function subagentsOf(children: readonly Child[]): SubAgent[] {
-  return children.map(({ id, call_id, target, name }) => ({ agent: id, call_id, target, name }));
+  return children.map(({ id, call_id, target, name, status, item_id }) => ({
+    agent: id,
+    call_id,
+    target,
+    name,
+    status,
+    ...(item_id !== null && { item_id }),
+  }));
 }
 
 /** Each sub-agent of `subagents`'s name, by the id of the main agent's call that started it. */

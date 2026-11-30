@@ -21,6 +21,11 @@
 // sub-agent's, live and after a reload; the decisions, a denial with its note and an "always
 // allow" approval, go together and resume the answer, which writes the rule. A stored session asks
 // only its undecided calls, and a refusal shows its problem, the calls left as chosen.
+// A session with sub-agents names each in the agent switch with its target and status, and shows
+// one agent's thread at a time: a running sub-agent's live from its tagged events, a message to it
+// queued with `to` and taken into its thread, and an ended one's from its transcript, after a
+// reload kept by the query, its marks and citations linked under its target and its saved analysis
+// linked, the composer disabled with a note until the main agent shows again.
 // Each case serves the build with fixtures of its own, the scripted answer held after its opening
 // text until the case releases it.
 
@@ -40,6 +45,10 @@ import {
   ANSWER_ERROR,
   CHATS,
   CONTEXTS,
+  DELEGATE,
+  DELEGATE_CITATIONS,
+  DELEGATING,
+  DELEGATING_MESSAGE,
   FAILING_MESSAGE,
   FAILING_TEXT,
   ITEMS,
@@ -522,8 +531,13 @@ const queuedShown = (page: Page, count: number): Promise<unknown> =>
       ${SESSION_VIEW}.querySelector(".session-queued").hidden === ${count === 0}`,
   );
 
-async function serverQueues(page: Page, session: string, count: number): Promise<void> {
-  const read = `fetch("${API}contexts/${CONTEXT}/sessions/${session}")
+async function serverQueues(
+  page: Page,
+  session: string,
+  count: number,
+  context = CONTEXT,
+): Promise<void> {
+  const read = `fetch("${API}contexts/${context}/sessions/${session}")
     .then((response) => response.json())
     .then((body) => body.queued.length)`;
   for (let tries = 0; tries < 400; tries++) {
@@ -876,5 +890,214 @@ test("a stored session asks only its undecided calls, and a refused decision sho
     }))`),
     { hidden: false, approved: true, sendable: true },
     "the calls stay as chosen",
+  );
+});
+
+const SWITCH = `${SESSION_VIEW}?.querySelector("sl-agent-switch")`;
+
+interface Agent {
+  agent: string;
+  name: string;
+  target: string | null;
+  status: string | null;
+  pressed: boolean;
+}
+
+const agents = (page: Page): Promise<Agent[]> =>
+  page.evaluate(`${SWITCH}.updateComplete.then(() =>
+    [...${SWITCH}.shadowRoot.querySelectorAll("button[data-agent]")].map((button) => ({
+      agent: button.dataset.agent,
+      name: button.querySelector(".name").textContent,
+      target: button.querySelector(".target")?.textContent ?? null,
+      status: button.querySelector(".status")?.dataset.status ?? null,
+      pressed: button.getAttribute("aria-pressed") === "true",
+    })))`);
+
+const agentShows = (page: Page, agent: string, status: string): Promise<unknown> =>
+  until(
+    page,
+    `${SWITCH}?.shadowRoot?.querySelector(${JSON.stringify(
+      `button[data-agent="${agent}"] .status[data-status="${status}"]`,
+    )}) && ${SWITCH}.shadowRoot.querySelector(${JSON.stringify(
+      `button[data-agent="${agent}"] .target`,
+    )}).textContent === "share/psyops"`,
+  );
+
+async function pick(page: Page, agent: string): Promise<void> {
+  await page.evaluate(`${SWITCH}.updateComplete`);
+  await clickAt(
+    page,
+    `${SWITCH}.shadowRoot.querySelector(${JSON.stringify(`button[data-agent="${agent}"]`)})`,
+  );
+  await until(
+    page,
+    `${SWITCH}.shadowRoot.querySelector(${JSON.stringify(
+      `button[data-agent="${agent}"]`,
+    )}).getAttribute("aria-pressed") === "true"`,
+  );
+}
+
+const SHARE = CONTEXTS.share.id;
+const DELEGATED = `contexts/${SHARE}/chat/${CHATS.share.session.id}`;
+const [BRIEF_CITED] = DELEGATE_CITATIONS[0].occurrences;
+
+const subThread: [string, string, string | null][] = [
+  ["user", DELEGATE.instruction, null],
+  ["verbose", "function_call", "search"],
+  ["verbose", "function_call_output", "search"],
+];
+
+const kinds = (items: Shown[]) =>
+  items.map(({ kind, type, name, text }): [string, string, string | null] =>
+    kind === "verbose" ? [kind, type, name] : [kind, text, null],
+  );
+
+const MAIN_AGENT_ENTRY: Agent = {
+  agent: "",
+  name: "Main agent",
+  target: null,
+  status: null,
+  pressed: true,
+};
+
+test("the agent switch shows a sub-agent's thread live from its events, and a message to it goes with `to`", async (t) => {
+  const { app, release } = await serve(t);
+  const page = await open(app, DELEGATED, "app-session", t);
+  await send(page, SESSION_VIEW, DELEGATING_MESSAGE);
+  await agentShows(page, DELEGATE.id, "running");
+  assert.deepEqual(await agents(page), [
+    MAIN_AGENT_ENTRY,
+    {
+      agent: DELEGATE.id,
+      name: DELEGATE.name,
+      target: "share/psyops",
+      status: "running",
+      pressed: false,
+    },
+  ]);
+  await threadShows(page, "items.length === 4");
+  assert.deepEqual(kinds(await shown(page)), [
+    ["user", DELEGATING_MESSAGE, null],
+    ["assistant", DELEGATING.opening, null],
+    ["verbose", "function_call", "start_subagent"],
+    ["verbose", "function_call_output", "start_subagent"],
+  ]);
+
+  await pick(page, DELEGATE.id);
+  await threadShows(page, "items.length === 3");
+  assert.deepEqual(kinds(await shown(page)), subThread);
+  assert.equal(
+    await page.evaluate("new URLSearchParams(location.search).get('agent')"),
+    DELEGATE.id,
+    "the agent shown is in the query",
+  );
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), true);
+
+  const focus = "Start with the first tape.";
+  await draft(page, focus);
+  await clickAt(page, `${SESSION_VIEW}.querySelector(".session-queue")`);
+  await queuedShown(page, 1);
+  assert.deepEqual(
+    await page.evaluate(`[...${SESSION_VIEW}.querySelectorAll(".session-queued li")].map((entry) =>
+      [entry.querySelector(".queued-text").textContent, entry.querySelector(".queued-to")?.textContent])`),
+    [[focus, `To ${DELEGATE.name}`]],
+  );
+  await serverQueues(page, CHATS.share.session.id, 1, SHARE);
+
+  release();
+  await threadShows(page, "items.length === 5");
+  assert.deepEqual(kinds(await shown(page)), [
+    ...subThread,
+    ["user", focus, null],
+    ["assistant", "The first tape opens with a numbers station [h1].", null],
+  ]);
+  await queuedShown(page, 0);
+  await agentShows(page, DELEGATE.id, "finished");
+
+  await pick(page, "");
+  await threadShows(page, "items.length === 5");
+  assert.deepEqual(kinds(await shown(page)).at(-1), ["assistant", DELEGATING.closing, null]);
+  assert.equal(
+    await page.evaluate("new URLSearchParams(location.search).has('agent')"),
+    false,
+    "the main agent shown leaves the query",
+  );
+});
+
+test("an ended sub-agent reads from its transcript, links under its target, and takes no message", async (t) => {
+  const { app, release } = await serve(t);
+  release();
+  const page = await open(app, DELEGATED, "app-session", t);
+  await send(page, SESSION_VIEW, DELEGATING_MESSAGE);
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  await agentShows(page, DELEGATE.id, "finished");
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".agent-ended").hidden`),
+    true,
+    "no note while the main agent shows",
+  );
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.disabled`), false);
+
+  await page.goto(`${app.origin}${app.base}${DELEGATED}?agent=${DELEGATE.id}`);
+  await mounted(page, "app-session");
+  await agentShows(page, DELEGATE.id, "finished");
+  await threadShows(page, "items.length === 4");
+  assert.deepEqual(
+    (await agents(page)).map(({ agent, pressed }) => [agent, pressed]),
+    [
+      ["", false],
+      [DELEGATE.id, true],
+    ],
+    "the query's agent shows after a reload",
+  );
+  assert.deepEqual(kinds(await shown(page)), [
+    ...subThread,
+    ["assistant", "The first tape opens with a numbers station [h1].", null],
+  ]);
+  const under = (item: string) =>
+    `${app.origin}${app.base}contexts/${DELEGATE.target}/items/${item}`;
+  assert.deepEqual(await marks(page), [{ text: "h1", href: under(BRIEF_CITED.item_id) }]);
+  await named(page, 1);
+  assert.deepEqual(await listed(page), [
+    {
+      handle: "h1",
+      occurrences: [
+        {
+          item: BRIEF_CITED.item_id,
+          name: ITEMS.tape1.item.name,
+          href: under(BRIEF_CITED.item_id),
+          meta: `${BRIEF_CITED.source}, bytes ${BRIEF_CITED.span.start}–${BRIEF_CITED.span.end}`,
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    await page.evaluate(`(() => {
+      const link = ${SESSION_VIEW}.querySelector(".agent-analysis a");
+      return { hidden: link.closest("p").hidden, text: link.textContent, href: link.href };
+    })()`),
+    { hidden: false, text: DELEGATE.name, href: under(DELEGATING.item_id) },
+  );
+  assert.deepEqual(
+    await page.evaluate(`({
+      disabled: ${composer(SESSION_VIEW)}.disabled,
+      note: ${SESSION_VIEW}.querySelector(".agent-ended").hidden ? "" :
+        ${SESSION_VIEW}.querySelector(".agent-ended").textContent,
+      queue: ${SESSION_VIEW}.querySelector(".session-interrupt").disabled,
+    })`),
+    {
+      disabled: true,
+      note: "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one.",
+      queue: true,
+    },
+  );
+
+  await pick(page, "");
+  await threadShows(page, "items.length === 5");
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.disabled`), false);
+  assert.equal(await page.evaluate(`${SESSION_VIEW}.querySelector(".agent-ended").hidden`), true);
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".agent-analysis").hidden`),
+    true,
   );
 });

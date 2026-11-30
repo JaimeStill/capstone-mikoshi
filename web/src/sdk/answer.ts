@@ -16,9 +16,16 @@
 // completes its items and holds the calls it waits on; the calls the thread waited on stand until
 // the stream's first event of the main agent, since a stream opened meanwhile decided them. A
 // sub-agent's start (`subagent_started`) adds the sub-agent, by its id, the call that started it,
-// its target, and its name, so the calls it asks a decision on can name it. Any other event whose
-// data names an `agent` is a sub-agent's, which an answer doesn't hold yet, and an event of a type
-// the answer doesn't know is skipped, as is one whose data isn't a JSON object.
+// its target, and its name, running, or marks one the answer holds running again in its place; a
+// new start, its call still without an output, begins the sub-agent's thread with the call's
+// instruction. A sub-agent's pause (`subagent_paused`) marks it paused, its end
+// (`subagent_finished`) marks it finished, stopped, or failed and holds the analysis it saved, and
+// a redirected message (`message_redirected`) marks it with the status the event names. Every
+// other event whose data names an `agent` is the sub-agent's, folded into its own thread as the
+// main agent's are into the answer's: a person's message it takes leaves the queue as the main
+// agent's do, though no stop puts it back, and each committed turn adds the handles it cites to the
+// sub-agent's citations. An event of a type the answer doesn't know is skipped, as is one whose
+// data isn't a JSON object.
 // See ../../../docs/chat.md
 
 /** An item's status: still being produced, finished, or stopped before finishing. */
@@ -80,11 +87,12 @@ export interface AnswerCitation {
 }
 
 /** A person's message waiting in a session's queue: its id once the service has given one, its
- * text, and whether it interrupts the answer in progress. */
+ * text, whether it interrupts the answer in progress, and, for one sent to a sub-agent, its id. */
 export interface QueuedMessage {
   id?: string;
   text: string;
   interrupt: boolean;
+  to?: string;
 }
 
 /** A call the answer waits on a person's decision for: its id, the call's id, a sub-agent's the
@@ -96,29 +104,44 @@ export interface PendingInteraction {
   arguments: string;
 }
 
+/** A sub-agent's status: working, waiting on a person's decision, or ended, having saved its
+ * analysis, been stopped, or failed. */
+export type SubAgentStatus = "running" | "paused" | "finished" | "stopped" | "failed";
+
 /** A sub-agent of the session: its id, the id of the main agent's call that started it, its
- * target, and its name. */
+ * target, its name, its status, and the analysis it last saved, once it has saved one. */
 export interface SubAgent {
   agent: string;
   call_id: string;
   target: string;
   name: string;
+  status: SubAgentStatus;
+  item_id?: string;
+}
+
+/** A sub-agent's thread: its items and the handles they cite. */
+export interface AgentThread<T> {
+  items: readonly T[];
+  citations: readonly AnswerCitation[];
 }
 
 /** The thread an answer starts from: its items, the handles they cite, the messages queued, the
- * calls waiting on a decision, and the session's sub-agents. */
+ * calls waiting on a decision, the session's sub-agents, and the threads of those it holds one
+ * for, by the sub-agent's id. */
 export interface Thread<T> {
   items: readonly T[];
   citations?: readonly AnswerCitation[];
   queued?: readonly QueuedMessage[];
   pending?: readonly PendingInteraction[];
   subagents?: readonly SubAgent[];
+  threads?: Readonly<Record<string, AgentThread<T>>>;
 }
 
 /** An answer: its items, those it started from then those its stream added, how many of them are
  * committed, the handles cited, the messages queued, the calls waiting on a decision, the
- * session's sub-agents, the messages it took that no committed turn holds yet, the message sent to
- * open its stream until the stream announces it, its status, and, once it has failed, why. */
+ * session's sub-agents and their threads, by id, those it started from then those its stream
+ * added to, the messages it took that no committed turn holds yet, the message sent to open its
+ * stream until the stream announces it, its status, and, once it has failed, why. */
 export interface Answer<T = AnswerItem> {
   items: readonly (T | AnswerItem)[];
   committed: number;
@@ -126,6 +149,7 @@ export interface Answer<T = AnswerItem> {
   queued: readonly QueuedMessage[];
   pending: readonly PendingInteraction[];
   subagents: readonly SubAgent[];
+  threads: Readonly<Record<string, AgentThread<T | AnswerItem>>>;
   taken: readonly QueuedMessage[];
   sent?: QueuedMessage;
   status: AnswerStatus;
@@ -141,7 +165,14 @@ export interface StreamEvent {
 /** A streaming answer that starts from `thread`, every item it holds committed, its stream opened
  * by sending `sent`. */
 export function startAnswer<T>(
-  { items, citations = [], queued = [], pending = [], subagents = [] }: Thread<T | AnswerItem>,
+  {
+    items,
+    citations = [],
+    queued = [],
+    pending = [],
+    subagents = [],
+    threads = {},
+  }: Thread<T | AnswerItem>,
   sent?: QueuedMessage,
 ): Answer<T> {
   return {
@@ -151,6 +182,7 @@ export function startAnswer<T>(
     queued: [...queued],
     pending: [...pending],
     subagents: [...subagents],
+    threads: { ...threads },
     taken: [],
     ...(sent && { sent }),
     status: "streaming",
@@ -244,7 +276,12 @@ const unsent = <T>(answer: Answer<T>): Answer<T> => {
   return rest;
 };
 
-const take = <T>(answer: Answer<T>, id: string | undefined, said: string): Answer<T> => {
+const take = <T>(
+  answer: Answer<T>,
+  id: string | undefined,
+  said: string,
+  held = true,
+): Answer<T> => {
   const { queued, sent, taken } = answer;
   const byId = id === undefined ? -1 : queued.findIndex((message) => message.id === id);
   const at =
@@ -253,62 +290,31 @@ const take = <T>(answer: Answer<T>, id: string | undefined, said: string): Answe
       : queued.findIndex((message) => message.id === undefined && message.text === said);
   if (at !== -1) {
     const message = { ...queued[at], ...(id !== undefined && { id }) };
-    return { ...answer, queued: queued.toSpliced(at, 1), taken: [...taken, message] };
+    return {
+      ...answer,
+      queued: queued.toSpliced(at, 1),
+      taken: held ? [...taken, message] : taken,
+    };
   }
   const own = sent?.text === said;
   const message = { ...(id !== undefined && { id }), text: said, interrupt: own && sent.interrupt };
-  return { ...(own ? unsent(answer) : answer), taken: [...taken, message] };
+  const rest = own ? unsent(answer) : answer;
+  return held ? { ...rest, taken: [...taken, message] } : rest;
 };
 
-const KNOWN = new Set([
-  "message_started",
-  "text_delta",
-  "tool_call",
-  "tool_result",
-  "turn_committed",
-  "done",
-  "interaction_required",
-  "error",
-]);
+const userMessage = (said: string, id?: string): AnswerMessage => ({
+  type: "message",
+  role: "user",
+  content: [{ type: "input_text", text: said }],
+  ...(id !== undefined && { id }),
+});
 
-/** The answer `given` with the stream's `event` folded in. A streaming answer takes every event
- * it knows; an ended one is returned as it is. */
-export function applyEvent<T>(given: Answer<T>, event: StreamEvent): Answer<T> {
-  if (given.status !== "streaming") return given;
-  let data: unknown;
-  try {
-    data = JSON.parse(event.data);
-  } catch {
-    return given;
-  }
-  if (!isObject(data)) return given;
-  const fields = data;
-  if (event.type === "subagent_started") {
-    if (typeof fields.agent !== "string") return given;
-    const started: SubAgent = {
-      agent: fields.agent,
-      call_id: text(fields.call_id),
-      target: text(fields.target),
-      name: text(fields.name),
-    };
-    const others = given.subagents.filter(({ agent }) => agent !== started.agent);
-    return { ...given, subagents: [...others, started] };
-  }
-  if (fields.agent !== undefined || !KNOWN.has(event.type)) return given;
-  const answer = given.pending.length > 0 ? { ...given, pending: [] } : given;
-  const { items } = answer;
-  switch (event.type) {
-    case "message_started": {
-      const id = typeof fields.id === "string" ? fields.id : undefined;
-      const said = text(fields.text);
-      const message: AnswerMessage = {
-        type: "message",
-        role: "user",
-        content: [{ type: "input_text", text: said }],
-        ...(id !== undefined && { id }),
-      };
-      return { ...take(answer, id, said), items: [...completed(items), message] };
-    }
+const added = <T>(
+  items: readonly (T | AnswerItem)[],
+  type: string,
+  fields: Record<string, unknown>,
+): (T | AnswerItem)[] | undefined => {
+  switch (type) {
     case "text_delta": {
       const delta = text(fields.delta);
       const last = items.at(-1);
@@ -317,7 +323,7 @@ export function applyEvent<T>(given: Answer<T>, event: StreamEvent): Answer<T> {
           ...last,
           content: [{ type: "output_text", text: `${last.content[0]?.text ?? ""}${delta}` }],
         };
-        return { ...answer, items: [...items.slice(0, -1), grown] };
+        return [...items.slice(0, -1), grown];
       }
       const started: AnswerMessage = {
         type: "message",
@@ -325,7 +331,7 @@ export function applyEvent<T>(given: Answer<T>, event: StreamEvent): Answer<T> {
         status: "in_progress",
         content: [{ type: "output_text", text: delta }],
       };
-      return { ...answer, items: [...completed(items), started] };
+      return [...completed(items), started];
     }
     case "tool_call": {
       const call: AnswerFunctionCall = {
@@ -335,7 +341,7 @@ export function applyEvent<T>(given: Answer<T>, event: StreamEvent): Answer<T> {
         name: text(fields.name),
         arguments: text(fields.arguments),
       };
-      return { ...answer, items: [...completed(items), call] };
+      return [...completed(items), call];
     }
     case "tool_result": {
       const id = text(fields.call_id);
@@ -349,7 +355,146 @@ export function applyEvent<T>(given: Answer<T>, event: StreamEvent): Answer<T> {
           ? { ...item, status: "completed" as const }
           : item,
       );
-      return { ...answer, items: [...before, output] };
+      return [...before, output];
+    }
+    default:
+      return undefined;
+  }
+};
+
+const KNOWN = new Set([
+  "message_started",
+  "text_delta",
+  "tool_call",
+  "tool_result",
+  "turn_committed",
+  "done",
+  "interaction_required",
+  "error",
+]);
+
+const STATUSES = new Set<string>(["running", "paused", "finished", "stopped", "failed"]);
+
+const isStatus = (value: unknown): value is SubAgentStatus =>
+  typeof value === "string" && STATUSES.has(value);
+
+const EMPTY_THREAD: AgentThread<never> = { items: [], citations: [] };
+
+const instructionOf = <T>(items: readonly (T | AnswerItem)[], call: string): string | undefined => {
+  const answered = items.some(
+    (item) => isAnswerItem(item) && item.type === "function_call_output" && item.call_id === call,
+  );
+  if (answered) return undefined;
+  const started = items.find(
+    (item): item is AnswerFunctionCall =>
+      isAnswerItem(item) && item.type === "function_call" && item.call_id === call,
+  );
+  if (!started) return undefined;
+  try {
+    const args: unknown = JSON.parse(started.arguments);
+    return isObject(args) && typeof args.instruction === "string" ? args.instruction : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const withStatus = <T>(
+  answer: Answer<T>,
+  agent: string,
+  status: SubAgentStatus,
+  item?: string,
+): Answer<T> => ({
+  ...answer,
+  subagents: answer.subagents.map((held) =>
+    held.agent === agent ? { ...held, status, ...(item !== undefined && { item_id: item }) } : held,
+  ),
+});
+
+const agentEvent = <T>(
+  answer: Answer<T>,
+  agent: string,
+  type: string,
+  fields: Record<string, unknown>,
+): Answer<T> => {
+  const thread = answer.threads[agent] ?? EMPTY_THREAD;
+  const withThread = (from: Answer<T>, next: AgentThread<T | AnswerItem>): Answer<T> => ({
+    ...from,
+    threads: { ...from.threads, [agent]: next },
+  });
+  switch (type) {
+    case "subagent_started": {
+      const at = answer.subagents.findIndex((held) => held.agent === agent);
+      const started: SubAgent = {
+        ...answer.subagents[at],
+        agent,
+        call_id: text(fields.call_id),
+        target: text(fields.target),
+        name: text(fields.name),
+        status: "running",
+      };
+      const subagents =
+        at === -1 ? [...answer.subagents, started] : answer.subagents.with(at, started);
+      const instruction = at === -1 ? instructionOf(answer.items, started.call_id) : undefined;
+      const begun = { ...answer, subagents };
+      if (instruction === undefined) return begun;
+      return withThread(begun, {
+        ...thread,
+        items: [...thread.items, userMessage(instruction)],
+      });
+    }
+    case "subagent_paused":
+      return withStatus(answer, agent, "paused");
+    case "subagent_finished": {
+      const status = isStatus(fields.status) ? fields.status : "failed";
+      const item = typeof fields.item_id === "string" ? fields.item_id : undefined;
+      return withThread(withStatus(answer, agent, status, item), {
+        ...thread,
+        items: settled(thread.items, status === "finished" ? "completed" : "incomplete"),
+      });
+    }
+    case "message_redirected":
+      return isStatus(fields.status) ? withStatus(answer, agent, fields.status) : answer;
+    case "message_started": {
+      const id = typeof fields.id === "string" ? fields.id : undefined;
+      const said = text(fields.text);
+      return withThread(take(answer, id, said, false), {
+        ...thread,
+        items: [...completed(thread.items), userMessage(said, id)],
+      });
+    }
+    case "turn_committed":
+      return withThread(answer, {
+        items: completed(thread.items),
+        citations: mergeCitations(thread.citations, citationsOf(fields.citations)),
+      });
+    default: {
+      const items = added(thread.items, type, fields);
+      return items ? withThread(answer, { ...thread, items }) : answer;
+    }
+  }
+};
+
+/** The answer `given` with the stream's `event` folded in. A streaming answer takes every event
+ * it knows; an ended one is returned as it is. */
+export function applyEvent<T>(given: Answer<T>, event: StreamEvent): Answer<T> {
+  if (given.status !== "streaming") return given;
+  let data: unknown;
+  try {
+    data = JSON.parse(event.data);
+  } catch {
+    return given;
+  }
+  if (!isObject(data)) return given;
+  const fields = data;
+  if (typeof fields.agent === "string") return agentEvent(given, fields.agent, event.type, fields);
+  if (fields.agent !== undefined || !KNOWN.has(event.type)) return given;
+  const answer = given.pending.length > 0 ? { ...given, pending: [] } : given;
+  const { items } = answer;
+  switch (event.type) {
+    case "message_started": {
+      const id = typeof fields.id === "string" ? fields.id : undefined;
+      const said = text(fields.text);
+      return { ...take(answer, id, said), items: [...completed(items), userMessage(said, id)] };
     }
     case "turn_committed":
       return {
@@ -373,13 +518,24 @@ export function applyEvent<T>(given: Answer<T>, event: StreamEvent): Answer<T> {
         reason: text(fields.reason),
         message: text(fields.message),
       });
-    default:
-      return given;
+    default: {
+      const next = added(items, event.type, fields);
+      return next ? { ...answer, items: next } : given;
+    }
   }
 }
 
-/** The streaming answer `answer` ended as `status`, with `error` when it failed. A failed answer
- * marks each item still in progress incomplete. A stopped one keeps its committed items alone and
+const cut = <T>(answer: Answer<T>): Answer<T>["threads"] =>
+  Object.fromEntries(
+    Object.entries(answer.threads).map(([agent, { items, citations }]) => [
+      agent,
+      { items: settled(items, "incomplete"), citations },
+    ]),
+  );
+
+/** The streaming answer `answer` ended as `status`, with `error` when it failed. A failed or
+ * stopped answer marks each sub-agent's item still in progress incomplete, and a failed one each
+ * of its own too. A stopped one keeps its committed items alone and
  * queues the messages it took that no committed turn holds ahead of those queued. A queued one
  * queues the message sent to open it after those queued. An ended answer is returned as it is. */
 export function endAnswer<T>(
@@ -388,7 +544,7 @@ export function endAnswer<T>(
   error?: AnswerError,
 ): Answer<T> {
   if (answer.status !== "streaming") return answer;
-  const rest = unsent(answer);
+  const rest = status === "queued" ? unsent(answer) : { ...unsent(answer), threads: cut(answer) };
   switch (status) {
     case "failed":
       return {

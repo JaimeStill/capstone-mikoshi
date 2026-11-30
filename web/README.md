@@ -74,7 +74,17 @@ adds the routes and fixtures its views read.
   0, each paused sub-agent resumed and finished, its start call's result, closing text, and
   `done`. An `always` approval adds an allow rule, keyed by `target` for `start_subagent`, at the
   session's context, or at the sub-agent's target for a sub-agent's call, which the context's
-  rules read (`GET /api/contexts/{id}/rules`) lists.
+  rules read (`GET /api/contexts/{id}/rules`) lists. The message `Have a sub-agent brief the
+  ghost tapes.`, sent to the session in `share`, starts a sub-agent over `share/psyops`, named
+  `psyops-brief.md` as the bound analyses' sub-agent is, and streams its tagged events: a `search`
+  call and its result and its first `turn_committed`; once the case releases the answer, the
+  messages sent `to` it, announced with `message_started` carrying `agent`, its brief citing `h1`,
+  the first tape's transcript, its second `turn_committed`, and `subagent_finished` with the brief
+  analysis's `item_id`, each turn committed to its transcript, which the child read (`GET
+  .../sessions/{session}/children/{child}`) answers, 404 for no child of the session. A message's
+  `to` names a child of the session, else 404: a message queued to a running sub-agent is its, and
+  one to an ended sub-agent goes to the main agent after `message_redirected`. The 202 and the
+  session's read leave `to` out.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text
@@ -256,7 +266,14 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   allows, and the decisions the choices make are pure logic in `src/components/pending-calls.ts`,
   which the unit tier tests. The view sends the decisions through `sendDecisions`
   (`src/answers.ts`), whose `SessionStreams.resume` starts the resumed answer only once its stream
-  opens, so a refusal leaves the calls waiting.
+  opens, so a refusal leaves the calls waiting. Once the session has sub-agents, the view names
+  them in `sl-agent-switch` (`src/components/agent-switch.ts`), a lit element that fetches
+  nothing: it takes the sub-agents, their targets' names, and the one shown, and fires `select`
+  with the agent chosen. `applyEvent` folds each sub-agent's tagged events into a thread of its
+  own and its status; the view reads an ended sub-agent's transcript through the chat service's
+  `child`, keeps the agent shown in the `agent` query parameter through the router's `query`
+  (`src/route-query.ts`, which `src/main.ts` hands the router's), and sends the composer's text to
+  the agent shown, a sub-agent's id as `to`.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn

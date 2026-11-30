@@ -9,7 +9,8 @@
 // under contexts/{context}, a context's view, its search, its chat sessions at chat, one session at
 // chat/{session}, and an item seen from it at items/{item}; the signal-flow view at signals; and
 // the not-found view at any other path. Each path param is the view's attribute of the same name,
-// and the root context's view at the base takes the root's id as its `context` attribute. The
+// and the root context's view at the base takes the root's id as its `context` attribute; a view
+// changes the query in place through the router (route-query.ts). The
 // router's base is the document's <base href>; links are relative to it. Each view loads on its
 // first visit. After each mount, the selected context (selection.ts) takes the view's context, the
 // root at the base, and keeps the last one at a view with none; the side pane shows its path of
@@ -43,6 +44,7 @@ import type { ContextPath } from "./components/context-path.ts";
 import type { TreeEventDetail } from "./components/context-tree.ts";
 import { api } from "./api.ts";
 import { readConfig, useConfig } from "./config.ts";
+import { useQuery } from "./route-query.ts";
 import { ContextActions } from "./context-actions.ts";
 import { ContextTreeModel } from "./context-tree.ts";
 import { contexts } from "./domains/contexts.ts";
@@ -121,6 +123,7 @@ const router = createRouter(
   },
   { outlet, notFound: async () => (await import("./views/not-found.ts")).notFoundTag },
 );
+useQuery((changes) => router.query(changes));
 router.addEventListener("change", () => {
   const match = router.current;
   if (match?.pattern === "/") outlet.firstElementChild?.setAttribute("context", ROOT);

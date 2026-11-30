@@ -49,8 +49,14 @@
 // otherwise with 400, and with 409 while nothing is pending or an answer holds the session; it
 // streams a resumed answer: each main-agent call's tool_result, turn_committed of call 0, each
 // paused sub-agent resumed and finished, the closing text, and done. An `always` approval adds an
-// allow rule, at the session's context or a sub-agent's target, which the rules read lists. Each
-// later client task adds the routes and fixtures its views read.
+// allow rule, at the session's context or a sub-agent's target, which the rules read lists. To
+// DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
+// then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
+// and its end, finished with the brief analysis saved; the child read answers a sub-agent with its
+// transcript's turns, 404 for one that is no child of the session. A message's `to` names a child
+// of the session, else 404: queued while a sub-agent runs, the sub-agent takes it, and a message
+// to one that has ended goes to the main agent after message_redirected; the 202 and the read
+// leave `to` out. Each later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -536,12 +542,14 @@ export interface Child {
   ended_at: string | null;
 }
 
-/** A fixture session, its turns, the calls it waits on, and its sub-agents. */
+/** A fixture session, its turns, the calls it waits on, its sub-agents, and their transcripts'
+ * turns, by the sub-agent's id. */
 export interface Chat {
   session: Session;
   turns: Turn[];
   pending?: Pending[];
   children?: Child[];
+  transcripts?: Record<string, Turn[]>;
 }
 
 const userMessage = (text: string) => ({
@@ -829,13 +837,64 @@ export const ANSWER_CITATIONS = [
 /** The text of the run a queued message starts once the scripted answer settles. */
 export const QUEUED_ANSWER = "Taking up the queued message.";
 
-/** A queued message in the session read's shape. */
+/** A queued message in the session read's shape, and the sub-agent it was sent to, which the
+ * read and the 202 leave out. */
 export interface Queued {
   id: string;
   text: string;
   interrupt: boolean;
   queued_at: string;
+  to?: string;
 }
+
+/** The sub-agent DELEGATING_MESSAGE's answer starts from the session in share: the sub-agent
+ * session the bound analyses' origins name, its start call, psyops its target, the analysis's name
+ * its name, and the instruction. */
+export const DELEGATE = {
+  id: SESSIONS.subagent,
+  call_id: "call-b",
+  target: CONTEXTS.psyops.id,
+  name: "psyops-brief.md",
+  instruction: "Brief me on the ghost tapes in psyops.",
+};
+
+/** The message whose answer starts DELEGATE and waits on it, DELEGATING. */
+export const DELEGATING_MESSAGE = "Have a sub-agent brief the ghost tapes.";
+
+/** The citations the sub-agent's second turn commits: h1, the first tape's transcript, as the
+ * brief's origin cites it. */
+export const DELEGATE_CITATIONS = [
+  {
+    handle: "h1",
+    occurrences: [
+      {
+        item_id: idOf(1),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-1 transcript"),
+        span: { start: 0, end: 412 },
+      },
+    ],
+  },
+];
+
+/** The answer the message route streams to DELEGATING_MESSAGE: the person's message, `opening`,
+ * the main agent's start_subagent call, DELEGATE started and the call's output, then the
+ * sub-agent's tagged events, its search call and output, its first turn committed, and the main
+ * agent's turn committed. Once the routes' answerHold settles, the sub-agent takes the messages
+ * queued to it, writes `brief`, commits its second turn citing DELEGATE_CITATIONS, and finishes,
+ * having saved the brief analysis; the main agent then writes `closing`, commits, and is done. */
+export const DELEGATING = {
+  opening: "I'll have a sub-agent brief the tapes.",
+  search: {
+    call_id: "call-1",
+    name: "search",
+    arguments: JSON.stringify({ query: "ghost tape" }),
+  },
+  searched: JSON.stringify({ hits: [{ handle: "h1" }] }),
+  brief: "The first tape opens with a numbers station [h1].",
+  item_id: idOf(9),
+  closing: "The brief is saved.",
+};
 
 /** The message whose answer the message route fails: the person's message, a little text, then
  * ANSWER_ERROR. */
@@ -987,6 +1046,15 @@ export function problem(status: number, detail?: string, extras?: Record<string,
 }
 
 const ROOT = CONTEXTS.root.id;
+
+const ENDED = new Set(["finished", "stopped", "failed"]);
+
+const unaddressed = ({ id, text, interrupt, queued_at }: Queued) => ({
+  id,
+  text,
+  interrupt,
+  queued_at,
+});
 
 const INVALID = "invalid context";
 
@@ -1206,6 +1274,115 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
     return { gone, stop: () => request.socket.off("close", mark) };
   };
 
+  const forMain = (chat: Chat, queue: readonly Queued[]): Queued[] =>
+    queue.filter(
+      ({ to }) => !chat.children?.some(({ id, status }) => id === to && status === "running"),
+    );
+
+  const mainQueued = (chat: Chat, queue: Queued[]): Queued[] => {
+    const taking = forMain(chat, queue);
+    for (const message of taking) queue.splice(queue.indexOf(message), 1);
+    return taking;
+  };
+
+  async function* delegating(
+    chat: Chat,
+    takenMessages: () => Record<string, unknown>[],
+    gone: Promise<true>,
+  ): AsyncGenerator<Streamed, boolean> {
+    const agent = DELEGATE.id;
+    const start = {
+      call_id: DELEGATE.call_id,
+      name: "start_subagent",
+      arguments: JSON.stringify({
+        target: DELEGATE.target,
+        instruction: DELEGATE.instruction,
+        name: DELEGATE.name,
+      }),
+    };
+    const startOutput = JSON.stringify({
+      subagent_id: agent,
+      target: DELEGATE.target,
+      name: DELEGATE.name,
+      status: "running",
+    });
+    yield { event: "text_delta", data: { delta: DELEGATING.opening } };
+    yield { event: "tool_call", data: start };
+    const child: Child = {
+      id: agent,
+      call_id: DELEGATE.call_id,
+      turn: chat.turns.length + 1,
+      target: DELEGATE.target,
+      name: DELEGATE.name,
+      status: "running",
+      item_id: null,
+      started_at: new Date().toISOString(),
+      ended_at: null,
+    };
+    chat.children = [...(chat.children ?? []), child];
+    const transcript: Turn[] = [];
+    chat.transcripts = { ...chat.transcripts, [agent]: transcript };
+    const childCommit = (items: Record<string, unknown>[], citations: unknown[] = []) =>
+      transcript.push({
+        seq: transcript.length + 1,
+        items,
+        created_at: new Date().toISOString(),
+        citations,
+      });
+    yield {
+      event: "subagent_started",
+      data: { agent, call_id: DELEGATE.call_id, target: DELEGATE.target, name: DELEGATE.name },
+    };
+    yield {
+      event: "tool_result",
+      data: { call_id: start.call_id, name: start.name, output: startOutput },
+    };
+    const { search } = DELEGATING;
+    yield { event: "tool_call", data: { ...search, agent } };
+    yield {
+      event: "tool_result",
+      data: { call_id: search.call_id, name: search.name, output: DELEGATING.searched, agent },
+    };
+    childCommit([
+      userMessage(DELEGATE.instruction),
+      functionCall(search.call_id, search.name, search.arguments),
+      functionOutput(search.call_id, DELEGATING.searched),
+    ]);
+    yield { event: "turn_committed", data: { call: 1, citations: [], agent } };
+    commit(chat, [
+      ...takenMessages(),
+      assistantMessage(DELEGATING.opening),
+      functionCall(start.call_id, start.name, start.arguments),
+      functionOutput(start.call_id, startOutput),
+    ]);
+    yield { event: "turn_committed", data: { call: 1, citations: [] } };
+    if (await Promise.race([Promise.resolve(answerHold).then(() => false), gone])) return false;
+    const queue = queueOf(chat);
+    const toAgent = queue.filter(({ to }) => to === agent);
+    for (const message of toAgent) {
+      queue.splice(queue.indexOf(message), 1);
+      yield { event: "message_started", data: { id: message.id, text: message.text, agent } };
+    }
+    yield { event: "text_delta", data: { delta: DELEGATING.brief, agent } };
+    childCommit(
+      [...toAgent.map(({ text }) => userMessage(text)), assistantMessage(DELEGATING.brief)],
+      DELEGATE_CITATIONS,
+    );
+    yield { event: "turn_committed", data: { call: 2, citations: DELEGATE_CITATIONS, agent } };
+    child.status = "finished";
+    child.item_id = DELEGATING.item_id;
+    child.ended_at = new Date().toISOString();
+    yield {
+      event: "subagent_finished",
+      data: { agent, status: "finished", item_id: DELEGATING.item_id },
+    };
+    yield { event: "text_delta", data: { delta: DELEGATING.closing } };
+    commit(chat, [assistantMessage(DELEGATING.closing)]);
+    yield { event: "turn_committed", data: { call: 2, citations: [] } };
+    yield { event: "done", data: {} };
+    return true;
+  }
+
   async function* answer(
     chat: Chat,
     own: Queued,
@@ -1218,10 +1395,19 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
       taken.push(message);
       return { event: "message_started", data: { id: message.id, text: message.text } };
     };
+    const redirected = (message: Queued): Streamed[] => {
+      const child = chat.children?.find(({ id }) => id === message.to);
+      return child && ENDED.has(child.status)
+        ? [{ event: "message_redirected", data: { agent: child.id, status: child.status } }]
+        : [];
+    };
     const takenMessages = () => taken.splice(0).map(({ text }) => userMessage(text));
     let settled = false;
     try {
-      for (const message of [...queue.splice(0), own]) yield started(message);
+      for (const message of [...mainQueued(chat, queue), own]) {
+        yield* redirected(message);
+        yield started(message);
+      }
       if (own.text === FAILING_MESSAGE) {
         yield { event: "text_delta", data: { delta: FAILING_TEXT } };
         yield { event: "error", data: ANSWER_ERROR };
@@ -1283,6 +1469,10 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
         yield { event: "interaction_required", data: { interactions: ASKING.asked } };
         return;
       }
+      if (own.text === DELEGATING_MESSAGE) {
+        settled = yield* delegating(chat, takenMessages, gone);
+        return;
+      }
       for (const delta of ANSWER.opening) yield { event: "text_delta", data: { delta } };
       yield { event: "text_delta", data: { delta: ANSWER.subagent, agent: SESSIONS.subagent } };
       if (await Promise.race([Promise.resolve(answerHold).then(() => false), gone])) return;
@@ -1298,7 +1488,7 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
         functionOutput(ANSWER.call.call_id, ANSWER.output),
       ]);
       yield { event: "turn_committed", data: { call: 1, citations: [] } };
-      const interrupting = queue.filter(({ interrupt }) => interrupt);
+      const interrupting = forMain(chat, queue).filter(({ interrupt }) => interrupt);
       for (const message of interrupting) {
         queue.splice(queue.indexOf(message), 1);
         yield started(message);
@@ -1310,8 +1500,11 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
         ANSWER_CITATIONS,
       );
       yield { event: "turn_committed", data: { call: 2, citations: ANSWER_CITATIONS } };
-      while (queue.length > 0) {
-        for (const message of queue.splice(0)) yield started(message);
+      while (forMain(chat, queue).length > 0) {
+        for (const message of mainQueued(chat, queue)) {
+          yield* redirected(message);
+          yield started(message);
+        }
         yield { event: "text_delta", data: { delta: QUEUED_ANSWER } };
         commit(chat, [...takenMessages(), assistantMessage(QUEUED_ANSWER)]);
         yield { event: "turn_committed", data: { call: 1, citations: [] } };
@@ -1640,11 +1833,22 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
             body: {
               ...chat.session,
               turns: chat.turns,
-              queued: queueOf(chat),
+              queued: queueOf(chat).map(unaddressed),
               pending: chat.pending ?? [],
               children: chat.children ?? [],
             },
           };
+        }),
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/sessions/:session/children/:child",
+      answer: ({ id, session: sessionId, child: childId }) =>
+        found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          const child = chat?.children?.find(({ id: held }) => held === childId);
+          if (!chat || !child) return problem(404);
+          return { status: 200, body: { ...child, turns: chat.transcripts?.[child.id] ?? [] } };
         }),
     },
     {
@@ -1656,13 +1860,20 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
         if (typeof body.text !== "string" || body.text.trim() === "") {
           return problem(400, "invalid message: text must not be empty");
         }
+        if (body.to !== undefined && typeof body.to !== "string") {
+          return problem(400, "invalid message: to must be a sub-agent's id");
+        }
         const message = queuedMessage(body.text, body.interrupt === true);
         return found(id, (context) => {
           const chat = chatOf(context, sessionId);
           if (!chat) return problem(404);
+          if (body.to !== undefined) {
+            if (!chat.children?.some(({ id: child }) => child === body.to)) return problem(404);
+            message.to = body.to as string;
+          }
           if (holding.has(chat.session.id)) {
             queueOf(chat).push(message);
-            return { status: 202, body: message };
+            return { status: 202, body: unaddressed(message) };
           }
           holding.add(chat.session.id);
           const { gone, stop } = disconnected(request);
