@@ -18,6 +18,10 @@
  *                   links, the current one, aria-current="page", underlined in the accent hook,
  *                   var(--color-accent, var(--magenta)).
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color.
+ *   .context-selection
+ *                   the side pane's head: the selected context's name, .context-selected, which
+ *                   the entry fills, kept out of sight, its room held, until it is filled, and a
+ *                   link to the root context.
  */
 
 @layer app {
@@ -78,6 +82,7 @@
     & .context-path {
       margin-block: 0 var(--space-2xs);
       color: var(--fg-2);
+      overflow-wrap: anywhere;
     }
 
     & ul {
@@ -110,5 +115,21 @@
 
   .placeholder {
     color: var(--fg-2);
+  }
+
+  .context-selection {
+    margin-block-end: var(--space-m);
+
+    & p {
+      margin-block: 0 var(--space-2xs);
+    }
+
+    & .context-selected {
+      overflow-wrap: anywhere;
+    }
+
+    &:has(.context-selected:empty) {
+      visibility: hidden;
+    }
   }
 }

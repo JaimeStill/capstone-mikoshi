@@ -19,12 +19,16 @@ class AppContext extends HTMLElement {
       heading,
       placeholder({
         view: "the context view",
-        task: "items-client",
-        uses: [
-          "the context-tree browser, a new element in web/src/components",
-          "sl-upload-dropzone",
-          "sl-artifact-viewer",
-          "sl-document-list",
+        fills: [
+          {
+            task: "items-client",
+            uses: [
+              "the context-tree browser, a new element in web/src/components",
+              "sl-upload-dropzone",
+              "sl-artifact-viewer",
+              "sl-document-list",
+            ],
+          },
         ],
       }),
     );
