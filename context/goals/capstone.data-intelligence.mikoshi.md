@@ -145,7 +145,7 @@ Two-way. The task releases nothing. The two routes are additions any later task 
 
 ## Progress
 
-slices 7/9 committed · standards — · spec — · editor —
+slices 8/9 committed · standards — · spec — · editor —
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
@@ -166,6 +166,10 @@ slices 7/9 committed · standards — · spec — · editor —
   `uploadChunkSize`; the fixture speaks the upload protocol itself (web-app-sdk ships no peer).
 - web-tooling v0.2.0 → v0.2.1 at web-tooling's maintainer's request (Linux unchanged, no API
   change), committed beside the slices.
+- decided, slice 8: an origin's kind is read from its fields (target → bound, `turn_seq` → saved
+  answer, else extraction), since the API sends no kind; Origin types sit in the components layer
+  and the items domain re-exports them; the host supplies labels and link builders; cited items
+  link under the context the citations resolved in.
 
 ## Decisions
 
