@@ -2,13 +2,14 @@
 // message in progress, a tool call completed by its output, a committed turn completing the message,
 // and `done` ending it, each event returning a new answer and leaving the old one as it was. An
 // `error` ends it failed with its reason and message, and ending it stopped or failed marks what is
-// in progress incomplete. A sub-agent's tagged event, an unknown type, and data that isn't a JSON
+// in progress incomplete. Each committed turn adds the handles it cites to those the answer started
+// from, each handle once, and a malformed citation is skipped. A sub-agent's tagged event, an unknown type, and data that isn't a JSON
 // object are skipped, and an ended answer takes no event.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { applyEvent, endAnswer, startAnswer } from "../../src/sdk/answer.ts";
+import { applyEvent, endAnswer, mergeCitations, startAnswer } from "../../src/sdk/answer.ts";
 import type { Answer, StreamEvent } from "../../src/sdk/answer.ts";
 
 const event = (type: string, data: unknown): StreamEvent => ({ type, data: JSON.stringify(data) });
@@ -33,7 +34,47 @@ const assistant = (text: string, status: string) => ({
 });
 
 test("an answer starts streaming from the thread's items", () => {
-  assert.deepEqual(startAnswer(BEFORE), { items: BEFORE, status: "streaming" });
+  assert.deepEqual(startAnswer(BEFORE), { items: BEFORE, citations: [], status: "streaming" });
+});
+
+const occurrence = (item_id: string, start: number) => ({
+  item_id,
+  source: "transcript",
+  chunk: { source_text_sha256: "0a1b", chunker: 1, index: 0 },
+  span: { start, end: start + 100 },
+});
+
+const H1 = { handle: "h1", occurrences: [occurrence("item-1", 0)] };
+const H2 = { handle: "h2", occurrences: [occurrence("item-2", 0), occurrence("item-1", 200)] };
+const H3 = { handle: "h3", occurrences: [occurrence("item-3", 0)] };
+
+test("each committed turn adds the handles it cites after those the answer started from", () => {
+  const answer = fold(startAnswer([], [H1]), [
+    event("text_delta", { delta: "Both [h1] [h2]." }),
+    event("turn_committed", { call: 1, citations: [H1, H2] }),
+    event("text_delta", { delta: "And [h3]." }),
+    event("turn_committed", { call: 2, citations: [H3] }),
+  ]);
+  assert.deepEqual(answer.citations, [H1, H2, H3]);
+  const done = applyEvent(answer, event("done", {}));
+  assert.deepEqual(done.citations, [H1, H2, H3], "done keeps them");
+  assert.deepEqual(endAnswer(answer, "stopped").citations, [H1, H2, H3], "a stop keeps them");
+});
+
+test("a citation with no handle or no occurrences list, and an occurrence with no item, are skipped", () => {
+  const answer = fold(startAnswer([]), [
+    event("turn_committed", {
+      call: 1,
+      citations: [{ occurrences: [] }, { handle: "h4" }, { handle: "h5", occurrences: [{}] }, H1],
+    }),
+    event("turn_committed", { call: 2, citations: "h1" }),
+  ]);
+  assert.deepEqual(answer.citations, [{ handle: "h5", occurrences: [] }, H1]);
+});
+
+test("merging citations keeps the first of each handle, in order", () => {
+  const again = { handle: "h1", occurrences: [occurrence("item-9", 0)] };
+  assert.deepEqual(mergeCitations([H1], [H2, again, H3, H2]), [H1, H2, H3]);
 });
 
 test("the stream's events build the answer's items in order", () => {
@@ -104,6 +145,7 @@ test("an error ends the answer failed, with its reason and message, what was in 
   ]);
   assert.deepEqual(answer, {
     items: [user("Go", "m1"), assistant("Start", "incomplete")],
+    citations: [],
     status: "failed",
     error: { reason: "model_error", message: "the model call failed" },
   });
@@ -112,7 +154,11 @@ test("an error ends the answer failed, with its reason and message, what was in 
 test("ending a streaming answer stops or fails it, and an ended answer stays as it is", () => {
   const streaming = fold(startAnswer([]), [event("text_delta", { delta: "Part" })]);
   const stopped = endAnswer(streaming, "stopped");
-  assert.deepEqual(stopped, { items: [assistant("Part", "incomplete")], status: "stopped" });
+  assert.deepEqual(stopped, {
+    items: [assistant("Part", "incomplete")],
+    citations: [],
+    status: "stopped",
+  });
   assert.equal(endAnswer(stopped, "failed", { reason: "client", message: "late" }), stopped);
   assert.equal(applyEvent(stopped, event("text_delta", { delta: "more" })), stopped);
 });

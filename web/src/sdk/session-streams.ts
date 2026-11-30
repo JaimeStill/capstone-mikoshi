@@ -1,8 +1,8 @@
 // The page's running chat answers, one per session: each answer's stream, read to its end however
 // the views change, so an answer goes on while another view shows and a session's view that mounts
 // again finds it still streaming, with what it has streamed so far. An app makes one for the page
-// and starts each answer through it with the session's id, the thread's items as they stand, and
-// how to open the answer's stream, a call that resolves when the response's headers arrive, to its
+// and starts each answer through it with the session's id, the thread's items as they stand, the
+// handles they cite, and how to open the answer's stream, a call that resolves when the response's headers arrive, to its
 // events or to the problem that refused it, as web-app-sdk's `Client.stream` does. Each event
 // folds into the session's answer (answer.ts). An answer ends with its stream: `done` or `error`
 // ends it, a refusal or a failed read fails it, and an abort, or a stream that ends with no event
@@ -11,7 +11,7 @@
 // See ../../../docs/chat.md
 
 import { applyEvent, endAnswer, startAnswer } from "./answer.ts";
-import type { Answer, StreamEvent } from "./answer.ts";
+import type { Answer, AnswerCitation, StreamEvent } from "./answer.ts";
 
 /** What opening an answer's stream resolves to: its events, or the problem that refused it. */
 export type OpenedStream =
@@ -57,11 +57,17 @@ export class SessionStreams<T = never> extends EventTarget {
     return this.answer(session)?.status === "streaming";
   }
 
-  /** Starts session `session`'s answer from the thread's items `before`, reading the stream `open`
-   * opens. Returns false, starting nothing, while the session has an answer streaming. */
-  start(session: string, before: readonly T[], open: OpenStream): boolean {
+  /** Starts session `session`'s answer from the thread's items `before` and the handles they cite,
+   * `cited`, reading the stream `open` opens. Returns false, starting nothing, while the session has
+   * an answer streaming. */
+  start(
+    session: string,
+    before: readonly T[],
+    open: OpenStream,
+    cited: readonly AnswerCitation[] = [],
+  ): boolean {
     if (this.streaming(session)) return false;
-    const run: Run<T> = { answer: startAnswer(before), abort: new AbortController() };
+    const run: Run<T> = { answer: startAnswer(before, cited), abort: new AbortController() };
     this.#runs.set(session, run);
     this.#changed(session);
     void this.#read(session, run, open);

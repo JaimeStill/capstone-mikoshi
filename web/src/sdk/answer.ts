@@ -5,8 +5,9 @@
 // re-renders on each event. A person's message (`message_started`) adds a user message; text
 // (`text_delta`) grows the assistant message in progress, or starts one; a tool call and its result
 // (`tool_call`, `tool_result`) add a function call and its output, the call completed once its
-// output arrives; and a committed turn (`turn_committed`) completes the message in progress. `done`
-// completes every item still in progress, and `error` marks them incomplete and keeps its reason
+// output arrives; and a committed turn (`turn_committed`) completes the message in progress and adds
+// the handles it cites to the answer's citations, those it started from first, each handle once.
+// `done` completes every item still in progress, and `error` marks them incomplete and keeps its reason
 // and message. An event whose data names an `agent` is a sub-agent's, which an answer doesn't hold
 // yet, and an event of a type the answer doesn't know is skipped, as is one whose data isn't a JSON
 // object.
@@ -53,10 +54,26 @@ export interface AnswerError {
   message: string;
 }
 
-/** An answer: its items, those it started from then those its stream added, its status, and,
- * once it has failed, why. */
+/** One place a cited text occurs: the item, the kind of the source its chunk comes from, the
+ * chunk's key, and its span, byte offsets into the source text. */
+export interface AnswerOccurrence {
+  item_id: string;
+  source: string;
+  chunk: { source_text_sha256: string; chunker: number; index: number };
+  span: { start: number; end: number };
+}
+
+/** One handle an answer cites and the occurrences it stands for. */
+export interface AnswerCitation {
+  handle: string;
+  occurrences: readonly AnswerOccurrence[];
+}
+
+/** An answer: its items, those it started from then those its stream added, the handles cited, its
+ * status, and, once it has failed, why. */
 export interface Answer<T = AnswerItem> {
   items: readonly (T | AnswerItem)[];
+  citations: readonly AnswerCitation[];
   status: AnswerStatus;
   error?: AnswerError;
 }
@@ -67,10 +84,50 @@ export interface StreamEvent {
   data: string;
 }
 
-/** A streaming answer that starts from the thread's items `before`. */
-export function startAnswer<T>(before: readonly T[]): Answer<T> {
-  return { items: [...before], status: "streaming" };
+/** A streaming answer that starts from the thread's items `before` and the handles they cite,
+ * `cited`. */
+export function startAnswer<T>(
+  before: readonly T[],
+  cited: readonly AnswerCitation[] = [],
+): Answer<T> {
+  return { items: [...before], citations: [...cited], status: "streaming" };
 }
+
+/** The citations `cited` followed by each of `more` whose handle `cited` doesn't hold, in order. */
+export function mergeCitations(
+  cited: readonly AnswerCitation[],
+  more: readonly AnswerCitation[],
+): AnswerCitation[] {
+  const held = new Set(cited.map(({ handle }) => handle));
+  const added = more.filter(({ handle }) => {
+    if (held.has(handle)) return false;
+    held.add(handle);
+    return true;
+  });
+  return [...cited, ...added];
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const citationsOf = (value: unknown): AnswerCitation[] =>
+  Array.isArray(value)
+    ? value.flatMap((citation) =>
+        isObject(citation) &&
+        typeof citation.handle === "string" &&
+        Array.isArray(citation.occurrences)
+          ? [
+              {
+                handle: citation.handle,
+                occurrences: citation.occurrences.filter(
+                  (occurrence): occurrence is AnswerOccurrence =>
+                    isObject(occurrence) && typeof occurrence.item_id === "string",
+                ),
+              },
+            ]
+          : [],
+      )
+    : [];
 
 const isAnswerItem = (item: unknown): item is AnswerItem =>
   item !== null && typeof item === "object" && "type" in item;
@@ -106,8 +163,8 @@ export function applyEvent<T>(answer: Answer<T>, event: StreamEvent): Answer<T> 
   } catch {
     return answer;
   }
-  if (data === null || typeof data !== "object" || Array.isArray(data)) return answer;
-  const fields = data as Record<string, unknown>;
+  if (!isObject(data)) return answer;
+  const fields = data;
   if (fields.agent !== undefined) return answer;
   const { items } = answer;
   switch (event.type) {
@@ -163,9 +220,13 @@ export function applyEvent<T>(answer: Answer<T>, event: StreamEvent): Answer<T> 
       return { ...answer, items: [...before, output] };
     }
     case "turn_committed":
-      return { ...answer, items: completed(items) };
+      return {
+        ...answer,
+        items: completed(items),
+        citations: mergeCitations(answer.citations, citationsOf(fields.citations)),
+      };
     case "done":
-      return { items: settled(items, "completed"), status: "done" };
+      return { ...answer, items: settled(items, "completed"), status: "done" };
     case "error":
       return endAnswer(answer, "failed", {
         reason: text(fields.reason),
@@ -186,6 +247,7 @@ export function endAnswer<T>(
   if (answer.status !== "streaming") return answer;
   return {
     items: settled(answer.items, "incomplete"),
+    citations: answer.citations,
     status,
     ...(error && { error }),
   };

@@ -8,7 +8,8 @@
 // context tree to finish reading, expanded down to the selected context, for a context view's
 // list of items to finish reading its first page, for an item view's content to finish
 // reading and its origin's links to show their labels, and for a chat sessions view's first page
-// of sessions and a session view's turns to finish reading.
+// of sessions and a session view's turns to finish reading and its citations' links to show their
+// items' names.
 // The facets are the foundation's, palette, space, and type, at zen, regular, and mono by default;
 // --all takes the four palettes, compact space, and sans type. The bin's flags choose the
 // profiles, pages, schemes, and output.
@@ -34,6 +35,10 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
 ) && [...document.querySelectorAll("main sl-artifact-viewer")].every((viewer) =>
   viewer.getAttribute("state") === "ready",
 ) && !document.querySelector("main :is(.session-list, sl-chat-thread)[aria-busy]",
+) && [...document.querySelectorAll("main sl-citations")].every((citations) =>
+  citations.shadowRoot && [...citations.shadowRoot.querySelectorAll("a")].every((link) =>
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent),
+  ),
 ) && [...document.querySelectorAll("main sl-analysis-origin")].every((origin) =>
   origin.shadowRoot && [...origin.shadowRoot.querySelectorAll("a")].every((link) =>
     !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent),

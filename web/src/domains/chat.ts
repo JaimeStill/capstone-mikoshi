@@ -1,11 +1,18 @@
 // The chat domain's service over the API's sessions routes, as web-app-sdk's domain-service pattern
 // writes one: each route a method returning the call's Result, holding no state. A session's turns
-// hold their items in Open Responses' shape, which the chat thread takes as they are.
+// hold their items in Open Responses' shape, which the chat thread takes as they are, and the
+// handles their answer text cites, which collect, each handle once, into the session's citations.
+// Each `[hN]` an answer's text writes, or `[hN, hM]` for several, becomes a link to the item of the
+// handle's first occurrence before the thread renders it; a handle the citations don't hold stays
+// plain text.
 // See ../../../docs/chat.md
 
 import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
 import type { Service } from "@standards-lab/web-app-sdk/service.js";
 import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
+
+import type { Citation } from "../components/origin-fields.ts";
+import { mergeCitations } from "../sdk/answer.ts";
 
 /** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, and `saved`
  * whether expiry passes it over. */
@@ -23,7 +30,7 @@ export interface Turn {
   seq: number;
   items: ThreadItem[];
   created_at: string;
-  citations: unknown[];
+  citations: Citation[];
 }
 
 /** A session as its own read gives it, with its turns, oldest first. */
@@ -62,4 +69,58 @@ export const chat = (client: Client) =>
 /** The items a session's thread shows: each turn's, in order. */
 export function threadItems(turns: readonly Turn[]): ThreadItem[] {
   return turns.flatMap(({ items }) => items);
+}
+
+/** The handles a session's turns cite: each turn's citations in order, each handle once. */
+export function turnCitations(turns: readonly Turn[]): Citation[] {
+  return turns.reduce<Citation[]>((cited, { citations }) => mergeCitations(cited, citations), []);
+}
+
+const MARKS = /\[(h\d+(?:\s*,\s*h\d+)*)\]/g;
+
+/** Answer text `text` with each `[hN]` or `[hN, hM]` mark written as Markdown that shows the same
+ * text, each handle with an occurrence in `citations` a link to `href` of its first occurrence's
+ * item and any other handle plain text. A mark none of whose handles `citations` holds is left as
+ * written. */
+export function linkCitations(
+  text: string,
+  citations: readonly Citation[],
+  href: (item: string) => string,
+): string {
+  const items = new Map(
+    citations.flatMap(({ handle, occurrences }) =>
+      occurrences.length > 0 ? [[handle, occurrences[0].item_id] as const] : [],
+    ),
+  );
+  return text.replace(MARKS, (mark, list: string) => {
+    const handles = list.split(",").map((handle) => handle.trim());
+    if (!handles.some((handle) => items.has(handle))) return mark;
+    const linked = handles.map((handle) => {
+      const item = items.get(handle);
+      return item === undefined ? handle : `[${handle}](${href(item)})`;
+    });
+    return `\\[${linked.join(", ")}\\]`;
+  });
+}
+
+/** The thread's items `items` with each assistant message's text marks linked by
+ * `linkCitations`; every other item as it is. */
+export function linkedItems(
+  items: readonly ThreadItem[],
+  citations: readonly Citation[],
+  href: (item: string) => string,
+): ThreadItem[] {
+  if (citations.length === 0) return [...items];
+  return items.map((item) =>
+    item.type === "message" && item.role === "assistant"
+      ? {
+          ...item,
+          content: item.content.map((part) =>
+            part.type === "output_text"
+              ? { ...part, text: linkCitations(part.text, citations, href) }
+              : part,
+          ),
+        }
+      : item,
+  );
 }

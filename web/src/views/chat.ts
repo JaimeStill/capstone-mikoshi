@@ -6,27 +6,35 @@
 // session's view, where its answer streams; a refused create shows its problem and gives the text
 // back to the composer. A session's view shows the session's turns in sl-chat-thread, verbose, so
 // each tool call and its output shows, and its composer sends a message whose answer streams after
-// them. The answer belongs to the page: a session's view that mounts while the session's answer
-// streams shows the answer as it stands, and follows it, in place of reading the session. While the
-// answer streams, the status line says so and the composer is busy; an answer that fails shows its
-// message in an alert. The placeholder after the thread stands for what lineage adds. Their routes
+// them. Each `[hN]` an answer cites links to the view of the item of the handle's first occurrence,
+// under the session's context, and sl-citations lists each handle the session's answers cite with
+// its occurrences, each item named as its read arrives and linked to its view: from the turns'
+// citations once the session is read, and from each committed turn's as the answer streams. The
+// answer belongs to the page: a session's view that mounts while the session's answer streams shows
+// the answer as it stands, and follows it, in place of reading the session. While the answer
+// streams, the status line says so and the composer is busy; an answer that fails shows its message
+// in an alert. The placeholder after the thread stands for what lineage adds. Their routes
 // set the context's id as the `context` attribute, and a session's route its id as `session`. They
 // render into light DOM, as the context view does. Loaded on the first visit to either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";
+import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 import "@standards-lab/web-components/composer.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 
 import { answers, sendMessage } from "../answers.ts";
 import { api, problemText } from "../api.ts";
-import { chat, threadItems } from "../domains/chat.ts";
+import "../components/citations.ts";
+import type { Citation } from "../components/citations.ts";
+import { chat, linkedItems, threadItems, turnCitations } from "../domains/chat.ts";
 import type { Session } from "../domains/chat.ts";
+import { items } from "../domains/items.ts";
 import { placeholder } from "../placeholder.ts";
 import type { AnswerChangeDetail } from "../sdk/session-streams.ts";
 import { ROOT } from "../selection.ts";
-import { contextHref, contextTabs } from "./context-tabs.ts";
+import { contextHref, contextTabs, itemHref } from "./context-tabs.ts";
 
 /** The chat sessions view's tag, which the router mounts. */
 export const chatTag = "app-chat";
@@ -168,6 +176,9 @@ class AppChat extends HTMLElement {
 class AppSession extends HTMLElement {
   #read?: AbortController;
   #listening?: AbortController;
+  #items: readonly ThreadItem[] = [];
+  #cited: readonly Citation[] = [];
+  #named = new Set<string>();
 
   connectedCallback() {
     const context = this.getAttribute("context") ?? ROOT;
@@ -188,6 +199,14 @@ class AppSession extends HTMLElement {
     composer.label = "Message";
     composer.placeholder = "Ask a follow-up";
     composer.disabled = true;
+    const cited = document.createElement("section");
+    cited.className = "session-citations";
+    cited.hidden = true;
+    const citedHeading = document.createElement("h2");
+    citedHeading.textContent = "Citations";
+    const citations = document.createElement("sl-citations");
+    citations.itemHref = (item) => itemHref(context, item);
+    cited.append(citedHeading, citations);
     this.replaceChildren(
       contextTabs(context, "chat"),
       heading,
@@ -195,6 +214,7 @@ class AppSession extends HTMLElement {
       status,
       alert,
       composer,
+      cited,
       placeholder({
         view: "a chat session's lineage walk",
         fills: [
@@ -202,6 +222,19 @@ class AppSession extends HTMLElement {
         ],
       }),
     );
+    const listening = new AbortController();
+    this.#listening = listening;
+    this.#items = [];
+    this.#cited = [];
+    this.#named = new Set();
+    const display = (shown: readonly ThreadItem[], cites: readonly Citation[]) => {
+      this.#items = shown;
+      this.#cited = cites;
+      thread.items = linkedItems(shown, cites, (item) => itemHref(context, item));
+      citations.citations = cites;
+      cited.hidden = cites.length === 0;
+      this.#name(citations, listening.signal);
+    };
     const shared = answers();
     let following = false;
     const show = () => {
@@ -211,15 +244,13 @@ class AppSession extends HTMLElement {
       if (!following) return;
       this.#read?.abort();
       thread.removeAttribute("aria-busy");
-      thread.items = answer.items;
+      display(answer.items, answer.citations);
       const streaming = answer.status === "streaming";
       composer.disabled = false;
       composer.busy = streaming;
       status.textContent = streaming ? ANSWERING : answer.status === "stopped" ? STOPPED : "";
       alert.textContent = answer.error?.message ?? "";
     };
-    const listening = new AbortController();
-    this.#listening = listening;
     shared.addEventListener(
       "change",
       (event) => {
@@ -231,12 +262,12 @@ class AppSession extends HTMLElement {
       "send",
       (event) => {
         const { text } = (event as CustomEvent<SendDetail>).detail;
-        if (!sendMessage(context, session, text, thread.items)) composer.value = text;
+        if (!sendMessage(context, session, text, this.#items, this.#cited)) composer.value = text;
       },
       { signal: listening.signal },
     );
     if (shared.streaming(session)) show();
-    else void this.#show(context, session, thread, status, alert, composer);
+    else void this.#show(context, session, thread, status, alert, composer, display);
   }
 
   disconnectedCallback() {
@@ -251,6 +282,7 @@ class AppSession extends HTMLElement {
     status: HTMLElement,
     alert: HTMLElement,
     composer: HTMLElementTagNameMap["sl-composer"],
+    display: (shown: readonly ThreadItem[], cites: readonly Citation[]) => void,
   ): Promise<void> {
     const read = new AbortController();
     this.#read = read;
@@ -264,8 +296,22 @@ class AppSession extends HTMLElement {
       alert.textContent = problemText(result.problem);
       return;
     }
-    thread.items = threadItems(result.data.turns);
+    display(threadItems(result.data.turns), turnCitations(result.data.turns));
     composer.disabled = false;
+  }
+
+  #name(citations: HTMLElementTagNameMap["sl-citations"], signal: AbortSignal): void {
+    const ids = this.#cited.flatMap(({ occurrences }) => occurrences.map(({ item_id }) => item_id));
+    for (const id of new Set(ids)) {
+      if (this.#named.has(id)) continue;
+      this.#named.add(id);
+      void items(api())
+        .find(id, signal)
+        .then((result) => {
+          if (signal.aborted || !result.ok) return;
+          citations.names = { ...citations.names, [id]: result.data.name };
+        });
+    }
   }
 }
 

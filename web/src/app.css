@@ -44,6 +44,8 @@
  *   .item-content   an item view's sl-artifact-viewer, at most 70% of the viewport tall, and that
  *                   tall for a PDF, data-view="pdf", whose frame takes the height it is given.
  *   .item-origin    an item view's section of an analysis's origin, a space above it.
+ *   .session-citations
+ *                   a session view's section of its answers' citations, spaced as .item-origin.
  *   .session-list   a chat sessions view's list of sessions, unmarked, each entry a wrapping row:
  *                   its link, then when it was last active, .session-active, in the muted text
  *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
@@ -258,7 +260,7 @@
     block-size: 70vh;
   }
 
-  .item-origin {
+  :is(.item-origin, .session-citations) {
     margin-block-end: var(--space-s);
   }
 

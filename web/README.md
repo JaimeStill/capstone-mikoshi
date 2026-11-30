@@ -49,10 +49,12 @@ adds the routes and fixtures its views read.
 - **Sessions.** The sessions read pages a context's sessions two at a time, newest first, by
   cursor, so `share/psyops`'s three take two pages: two empty ones, then the saved session the
   saved answer's origin names, whose turns hold the person's messages, a `search` and a `history`
-  call with their outputs, and the answer. A create answers 201 with a new session, and a
-  session's read answers it with its turns. A message answers 200 with a `text/event-stream` of a
-  scripted answer: the person's message, text deltas, a sub-agent's tagged text, a `history` call
-  and its result, two `turn_committed`, and `done`, each turn committed to the session as it
+  call with their outputs, and the answer, citing `h1` and `h2`, passages of the two tapes, as the
+  saved answer's origin does. A create answers 201 with a new session, and a session's read
+  answers it with its turns. A message answers 200 with a `text/event-stream` of a scripted
+  answer: the person's message, text deltas, a sub-agent's tagged text, a `history` call and its
+  result, two `turn_committed`, the second citing `h3` and `h4`, occurrences of the two tapes in
+  `share/psyops`, and `done`, each turn committed to the session, with its citations, as it
   streams. The message `Fail this answer.` streams a little text and then an `error`.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, and the
   sessions, so one test's changes never reach another's. A server may delay each append so a case
@@ -222,8 +224,12 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   turns in web-components' `sl-chat-thread` under an `sl-composer`. A message's answer streams
   through the page's answers, `src/answers.ts`, one `SessionStreams` (`src/sdk/session-streams.ts`)
   for the page, so an answer goes on while another view shows. It folds each of the stream's events
-  into the answer's items with `applyEvent` (`src/sdk/answer.ts`), pure logic the unit tier tests,
-  and exposes `abort` for a session's running answer.
+  into the answer's items and its citations with `applyEvent` (`src/sdk/answer.ts`), pure logic
+  the unit tier tests, and exposes `abort` for a session's running answer. A session's view links
+  each `[hN]` its answers cite to the cited item's view, rewriting the text before
+  `sl-chat-thread` renders it (`linkedItems` in `src/domains/chat.ts`, which the unit tier tests),
+  and lists the citations in `sl-citations` (`src/components/citations.ts`), a lit element that
+  fetches nothing: it takes the citations, the items' names, and how to link them.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn

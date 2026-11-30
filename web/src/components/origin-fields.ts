@@ -28,7 +28,7 @@ export interface Occurrence {
 /** One handle an analysis cites and the occurrences it stands for. */
 export interface Citation {
   handle: string;
-  occurrences: Occurrence[];
+  occurrences: readonly Occurrence[];
 }
 
 /** The person's approval that let a bound analysis run: the response that decided it, when, an

@@ -35,7 +35,8 @@
 // by the cursor each page with more after it returns; a create answers 201 with a new session and
 // its Location; and a session's read answers it with its turns. A message to a session answers 200
 // with a text/event-stream of a scripted answer, ANSWER, which commits its two turns to the session
-// as it streams, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR. Each later client
+// as it streams, the second citing ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then
+// ANSWER_ERROR. Each later client
 // task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
@@ -211,6 +212,33 @@ export const APPROVAL = {
   request_id: "c29d4a7f-6b8e-4f0a-8c3d-1e2f3a4b5c6d",
 };
 
+/** The citations of the saved session's answer, which the saved answer's origin keeps: h1 a
+ * passage of the first tape's transcript, h2 one of the second's. */
+export const TAPE_CITATIONS = [
+  {
+    handle: "h1",
+    occurrences: [
+      {
+        item_id: idOf(1),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-1 transcript"),
+        span: { start: 0, end: 412 },
+      },
+    ],
+  },
+  {
+    handle: "h2",
+    occurrences: [
+      {
+        item_id: idOf(6),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-2 transcript", 2),
+        span: { start: 1024, end: 1388 },
+      },
+    ],
+  },
+];
+
 /** The fixture items, by a name of their own, in creation order: files of a few media types, a
  * record, and an analysis, in every ingest state, placed in share and its branches. tour covers
  * none, and views' audio query context selects the audio. */
@@ -319,30 +347,7 @@ export const ITEMS = {
       model: "claude-sonnet-4-5",
       system_prompt: "You answer from the context's items and cite each passage by its handle.",
       messages: ["What do the ghost tapes say?", "Compare the two tapes."],
-      citations: [
-        {
-          handle: "h1",
-          occurrences: [
-            {
-              item_id: idOf(1),
-              source: "transcript",
-              chunk: chunk("ghost-tape-no-1 transcript"),
-              span: { start: 0, end: 412 },
-            },
-          ],
-        },
-        {
-          handle: "h2",
-          occurrences: [
-            {
-              item_id: idOf(6),
-              source: "transcript",
-              chunk: chunk("ghost-tape-no-2 transcript", 2),
-              span: { start: 1024, end: 1388 },
-            },
-          ],
-        },
-      ],
+      citations: TAPE_CITATIONS,
     },
   ),
   entities: item(
@@ -550,8 +555,8 @@ const session = (id: string, context: Context, created: string, saved = false): 
 
 /** The fixture sessions, by a name of their own: three in share/psyops, newest first the two
  * empty ones and then the saved session the saved answer's origin names, whose turns hold the
- * person's messages, a search and a history call with their outputs, and the answer; and the
- * session in share the bound analyses' origins name, with no turns. */
+ * person's messages, a search and a history call with their outputs, and the answer, citing
+ * TAPE_CITATIONS; and the session in share the bound analyses' origins name, with no turns. */
 export const CHATS = {
   psyops: {
     session: {
@@ -585,7 +590,7 @@ export const CHATS = {
           assistantMessage("Both tapes play the same message in a different voice [h1] [h2]."),
         ],
         created_at: "2026-11-10T09:05:00Z",
-        citations: [],
+        citations: TAPE_CITATIONS,
       },
     ],
   },
@@ -616,8 +621,9 @@ export const SESSIONS_PAGE = 2;
 
 /** The scripted answer the message route streams to any message but FAILING_MESSAGE: the person's
  * message, the opening text, a sub-agent's text the main thread doesn't show, then, once the
- * routes' answerHold settles, a history call and its output, the first turn committed, the closing
- * text, the second turn committed, and done. */
+ * routes' answerHold settles, a history call and its output, the first turn committed citing
+ * nothing, the closing text, which cites h3 and h4, the second turn committed citing
+ * ANSWER_CITATIONS, and done. */
 export const ANSWER = {
   opening: ["Reading the context's ", "history."],
   subagent: "A sub-agent's text, which the main thread doesn't show.",
@@ -627,8 +633,42 @@ export const ANSWER = {
     arguments: JSON.stringify({ types: ["mikoshi.item.created"] }),
   },
   output: HISTORY_OUTPUT,
-  closing: ["Ghost Tape No. 2 ", "was added on **6 November**."],
+  closing: ["Ghost Tape No. 2 ", "was added on **6 November** [h3]. ", "Its voice matches [h4]."],
 };
+
+/** The citations the scripted answer's second turn commits, each of items in share/psyops: h3 two
+ * occurrences, the second tape's metadata and its transcript, and h4 the first tape's
+ * transcript. */
+export const ANSWER_CITATIONS = [
+  {
+    handle: "h3",
+    occurrences: [
+      {
+        item_id: idOf(6),
+        source: "metadata",
+        chunk: chunk("ghost-tape-no-2 metadata"),
+        span: { start: 0, end: 96 },
+      },
+      {
+        item_id: idOf(6),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-2 transcript"),
+        span: { start: 0, end: 220 },
+      },
+    ],
+  },
+  {
+    handle: "h4",
+    occurrences: [
+      {
+        item_id: idOf(1),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-1 transcript", 1),
+        span: { start: 412, end: 730 },
+      },
+    ],
+  },
+];
 
 /** The message whose answer the message route fails: the person's message, a little text, then
  * ANSWER_ERROR. */
@@ -913,9 +953,9 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
   const chatOf = (context: Context, id: string): Chat | undefined =>
     chats.find(({ session }) => session.id === id && session.context_id === context.id);
 
-  const commit = (chat: Chat, items: Record<string, unknown>[]) => {
+  const commit = (chat: Chat, items: Record<string, unknown>[], citations: unknown[] = []) => {
     const at = new Date().toISOString();
-    chat.turns.push({ seq: chat.turns.length + 1, items, created_at: at, citations: [] });
+    chat.turns.push({ seq: chat.turns.length + 1, items, created_at: at, citations });
     chat.session.active_at = at;
   };
 
@@ -942,8 +982,8 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
     ]);
     yield { event: "turn_committed", data: { call: 1, citations: [] } };
     for (const delta of ANSWER.closing) yield { event: "text_delta", data: { delta } };
-    commit(chat, [assistantMessage(ANSWER.closing.join(""))]);
-    yield { event: "turn_committed", data: { call: 2, citations: [] } };
+    commit(chat, [assistantMessage(ANSWER.closing.join(""))], ANSWER_CITATIONS);
+    yield { event: "turn_committed", data: { call: 2, citations: ANSWER_CITATIONS } };
     yield { event: "done", data: {} };
   }
 

@@ -8,6 +8,10 @@
 // committed turns read back after a reload. The answer belongs to the page: navigating to an item
 // and back mid-answer finds it still streaming, with what it streamed so far. A message sent from a
 // session's view streams the same way, and an answer that ends with `error` shows its message.
+// A streamed answer cites items in the selected context: each `[hN]` links to the view of its first
+// occurrence's item under the session's context, and sl-citations lists each handle with every
+// occurrence, the item by its name and linked, its source kind and span, the same after a reload
+// as live, and a stored session's the same from its turns' citations.
 // Each case serves the build with fixtures of its own, the scripted answer held after its opening
 // text until the case releases it.
 
@@ -19,12 +23,14 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import {
   ANSWER,
+  ANSWER_CITATIONS,
   ANSWER_ERROR,
   CHATS,
   CONTEXTS,
   FAILING_MESSAGE,
   FAILING_TEXT,
   ITEMS,
+  TAPE_CITATIONS,
 } from "./support/api.ts";
 import { clickAt, mounted, openWith, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
@@ -147,7 +153,7 @@ const threadShows = (page: Page, condition: string): Promise<unknown> =>
   );
 
 const opening = ANSWER.opening.join("");
-const closing = "Ghost Tape No. 2 was added on 6 November.";
+const closing = "Ghost Tape No. 2 was added on 6 November [h3]. Its voice matches [h4].";
 
 const answered = (message: string): Shown[] => [
   { kind: "user", type: "message", name: null, text: message, busy: false, strong: [] },
@@ -346,4 +352,129 @@ test("a message from a session's view streams its answer after the turns, and an
     ],
   );
   assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), false);
+});
+
+interface Mark {
+  text: string;
+  href: string;
+}
+
+const marks = (page: Page): Promise<Mark[]> =>
+  page.evaluate(`[...${THREAD}.shadowRoot.querySelectorAll("li.item.assistant .markdown a")]
+    .map((link) => ({ text: link.textContent, href: link.href }))`);
+
+const CITATIONS = `${SESSION_VIEW}?.querySelector("sl-citations")`;
+
+interface Listed {
+  handle: string;
+  occurrences: { item: string; name: string; href: string; meta: string }[];
+}
+
+const listed = (page: Page): Promise<Listed[]> =>
+  page.evaluate(`${CITATIONS}.updateComplete.then(() =>
+    [...${CITATIONS}.shadowRoot.querySelectorAll("li[data-handle]")].map((entry) => ({
+      handle: entry.dataset.handle,
+      occurrences: [...entry.querySelectorAll("li.occurrence")].map((occurrence) => ({
+        item: occurrence.dataset.item,
+        name: occurrence.querySelector("a").textContent,
+        href: occurrence.querySelector("a").href,
+        meta: occurrence.querySelector(".occurrence-meta").textContent,
+      })),
+    })))`);
+
+const named = (page: Page, count: number): Promise<unknown> =>
+  until(
+    page,
+    `${CITATIONS}?.shadowRoot && ${CITATIONS}.closest("section").hidden === false &&
+      Object.keys(${CITATIONS}.names).length === ${count}`,
+  );
+
+const NAMES: Record<string, string> = Object.fromEntries(
+  Object.values(ITEMS).map(({ item }) => [item.id, item.name]),
+);
+
+const expected = (app: Served, citations: typeof ANSWER_CITATIONS): Listed[] =>
+  citations.map(({ handle, occurrences }) => ({
+    handle,
+    occurrences: occurrences.map(({ item_id, source, span }) => ({
+      item: item_id,
+      name: NAMES[item_id],
+      href: `${app.origin}${app.base}contexts/${CONTEXT}/items/${item_id}`,
+      meta: `${source}, bytes ${span.start}–${span.end}`,
+    })),
+  }));
+
+test("a streamed answer cites items in the selected context: its [hN] links and its citations point at them", async (t) => {
+  const { app, release } = await serve(t);
+  const page = await open(app, `contexts/${CONTEXT}/chat`, "app-chat", t);
+  await send(page, SESSIONS_VIEW, "Where do the tapes come from?");
+  await mounted(page, "app-session");
+  release();
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  const item = (id: string) => `${app.origin}${app.base}contexts/${CONTEXT}/items/${id}`;
+  const cited = [ITEMS.tape2.item.id, ITEMS.tape1.item.id];
+  for (const id of cited) {
+    assert.ok(
+      Object.values(ITEMS).some(
+        ({ item, contexts }) => item.id === id && contexts.includes(CONTEXT),
+      ),
+      "each cited item is in the session's context",
+    );
+  }
+  const live = await marks(page);
+  assert.deepEqual(live, [
+    { text: "h3", href: item(cited[0]) },
+    { text: "h4", href: item(cited[1]) },
+  ]);
+  const last = (await shown(page)).at(-1);
+  assert.equal(last?.text, closing, "a linked mark reads as written");
+  await named(page, 2);
+  assert.deepEqual(await listed(page), expected(app, ANSWER_CITATIONS));
+
+  await reload(page);
+  await mounted(page, "app-session");
+  await threadShows(page, "items.length === 5");
+  assert.deepEqual(await marks(page), live, "read back");
+  await named(page, 2);
+  assert.deepEqual(await listed(page), expected(app, ANSWER_CITATIONS), "read back");
+
+  await clickAt(page, `${THREAD}.shadowRoot.querySelector("li.item.assistant .markdown a")`);
+  await mounted(page, "app-item");
+  assert.equal(
+    await page.evaluate("location.pathname"),
+    `${app.base}contexts/${CONTEXT}/items/${cited[0]}`,
+  );
+});
+
+test("a stored session's citations show from its turns, each mark linked", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+    "app-session",
+    t,
+  );
+  await threadShows(page, "items.length === 7");
+  const item = (id: string) => `${app.origin}${app.base}contexts/${CONTEXT}/items/${id}`;
+  assert.deepEqual(await marks(page), [
+    { text: "h1", href: item(ITEMS.tape1.item.id) },
+    { text: "h2", href: item(ITEMS.tape2.item.id) },
+  ]);
+  await named(page, 2);
+  assert.deepEqual(await listed(page), expected(app, TAPE_CITATIONS));
+});
+
+test("a session that cites nothing shows no citations", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+  );
+  await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-citations").hidden`),
+    true,
+  );
 });

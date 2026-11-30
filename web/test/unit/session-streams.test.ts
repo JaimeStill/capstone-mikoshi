@@ -1,5 +1,5 @@
-// The page's answers: a session's answer streams from the thread's items, changing as each event
-// arrives, until `done` ends it; a second answer doesn't start while one streams. An abort stops the
+// The page's answers: a session's answer streams from the thread's items and the handles they cite,
+// changing as each event arrives, until `done` ends it; a second answer doesn't start while one streams. An abort stops the
 // answer, as does a stream that ends with no event that ends it; a refusal and a failed read fail
 // it with what the problem says. Each stream is the test's own, its events given one at a time.
 
@@ -80,6 +80,30 @@ test("a session's answer streams from the thread's items to its done, announcing
   assert.equal(streams.answer("another"), undefined);
 });
 
+test("a session's answer starts from the handles the thread cites and adds each turn's", async () => {
+  const streams = new SessionStreams();
+  const stream = scripted();
+  const cited = (handle: string, item_id: string) => ({
+    handle,
+    occurrences: [
+      {
+        item_id,
+        source: "transcript",
+        chunk: { source_text_sha256: "0a1b", chunker: 1, index: 0 },
+        span: { start: 0, end: 10 },
+      },
+    ],
+  });
+  streams.start(SESSION, [], (signal) => stream.open(signal), [cited("h1", "item-1")]);
+  assert.deepEqual(streams.answer(SESSION)?.citations, [cited("h1", "item-1")]);
+  stream.push(event("turn_committed", { call: 1, citations: [cited("h2", "item-2")] }));
+  await settled();
+  assert.deepEqual(streams.answer(SESSION)?.citations, [
+    cited("h1", "item-1"),
+    cited("h2", "item-2"),
+  ]);
+});
+
 test("a session's second answer doesn't start while one streams, and does once it has ended", async () => {
   const streams = new SessionStreams();
   const first = scripted();
@@ -134,6 +158,7 @@ test("a refused stream fails the answer with its problem", async () => {
   await settled();
   assert.deepEqual(streams.answer(SESSION), {
     items: [],
+    citations: [],
     status: "failed",
     error: { reason: CLIENT_FAILURE, message: "Service Unavailable: no agent is configured" },
   });
