@@ -249,6 +249,117 @@ Below them, a placeholder stands for what later tasks add: an analysis's version
 (`standing-analyses`), the item's stage timeline (`signal-flow`), and the walk to the source bytes
 (`lineage`).
 
+## The chat views
+
+A context's chat tab holds two views
+([`web/src/views/chat.ts`](../web/src/views/chat.ts)), each under the context's path and tab row,
+the chat link current, reading the chat service ([Chat](chat.md)) through
+[`web/src/domains/chat.ts`](../web/src/domains/chat.ts).
+
+### The chat sessions view
+
+`/contexts/{context}/chat` lists the context's sessions from `GET /api/contexts/{id}/sessions`,
+newest first, a page at a time. More reads the next page from the last page's cursor. Each session
+links to its view, and a saved one is marked Saved. Above them, `sl-composer`'s first message
+creates a session (`POST /api/contexts/{id}/sessions`), sends the message, and opens the session's
+view, where its answer streams. A refused create shows its problem and gives the text back to the
+composer.
+
+### A session's view
+
+`/contexts/{context}/chat/{session}` shows the session under its heading, then the thread, the
+composer, and what follows them:
+
+- **Saving the session.** Under the heading, the view says whether the session is saved, from the
+  read's `saved`. Its button saves (`PUT /api/contexts/{id}/sessions/{session}/saved`) or unsaves
+  (`DELETE`) it, which the sessions list then marks.
+- **The thread.** `sl-chat-thread`, verbose, shows the session's turns: the person's messages as
+  text, the answer as Markdown, and each tool call and output, the `history` tool's among them, as
+  a verbose item. A message sent from the composer streams its answer after the turns, growing in
+  place and shown as streaming until `done` ends it, or an `error` shows its message in the alert.
+  The answer streams through web-app-sdk's `Client.stream`.
+- **The page's answers.** The answer belongs to the page, not the view. A session stream service
+  ([`web/src/sdk/session-streams.ts`](../web/src/sdk/session-streams.ts)) holds each running
+  answer, so it streams on while another view shows, and the session's view shows it still
+  streaming when it mounts again.
+- **Citations.** Each `[hN]` the answer cites, or each handle of `[hN, hM]`, links to the item view
+  of the handle's first occurrence under the session's context, rewritten into a relative Markdown
+  link before `sl-chat-thread` renders it; a handle the citations don't hold stays plain text.
+  `sl-citations` ([`web/src/components/citations.ts`](../web/src/components/citations.ts)) lists
+  each handle the session's answers cite with every occurrence: the item, by its name once its read
+  (`GET /api/items/{id}`) arrives, linked to its view, the source's kind, and the span. The
+  citations come from the turns' `citations` when the session is read and from each main-agent
+  `turn_committed`'s `citations` as the answer streams, so they show the same after a reload as
+  live.
+- **Interrupt, queue, and stop.** Beside the composer, Send as interrupt sends the composer's text
+  with `interrupt: true`, and, while the answer streams, Queue message sends it plain. A 202 arrives
+  through `Client.stream` as a decode problem of status 202, which the client takes as queued: the
+  message shows in a Queued list after the thread, an interrupting one marked, until the stream's
+  `message_started` takes it into the thread, matched by its id, else by its text. The read's
+  `queued` lists show the same way after a reload. While the answer streams, the composer's stop
+  control, and Escape while no modal dialog or drawer is open (a binding through web-foundation's
+  `keys.js`, which passes over bindings under a modal, and the composer's own Escape), abort the
+  page's stream for the session. The thread keeps what was committed, and the messages the
+  cancelled answer took and no committed turn holds show as queued, ahead of the rest, as Mikoshi
+  keeps them.
+- **Decisions.** When the answer ends with `interaction_required`, or the read's `pending` lists
+  calls with no `decision`, `sl-call-decisions`
+  ([`web/src/components/call-decisions.ts`](../web/src/components/call-decisions.ts)) asks for a
+  decision on each: its tool, its arguments, and whose call it is, the main agent's or, for a call
+  id `call-1/call-2`, the sub-agent's started by `call-1`, named from the stream's
+  `subagent_started` or the read's `children`. Each call is approved or denied, a denial with an
+  optional note, and an approval may "always allow": sub-agents on that target for
+  `start_subagent`, else the whole tool. Send decisions sends them together
+  (`POST /api/contexts/{id}/sessions/{session}/decisions`), and the resumed answer streams through
+  the page's stream service, starting only once its stream opens. A refusal, a 409 among them,
+  shows its problem in the alert, the calls left as chosen and still waiting.
+- **The agent switch.** Once the session has sub-agents, `sl-agent-switch`
+  ([`web/src/components/agent-switch.ts`](../web/src/components/agent-switch.ts)) names the main
+  agent, then each sub-agent with its name, its target's path, and its status, from the stream's
+  `subagent_started`, `subagent_paused`, `subagent_finished`, and `message_redirected` or the
+  read's `children`. The view shows one agent's thread at a time, the agent shown kept in the
+  `agent` query parameter, so a reload shows it again. A sub-agent's thread is built from its
+  tagged `message_started`, `text_delta`, `tool_call`, `tool_result`, and `turn_committed` while
+  the answer streams, starting with its start call's instruction, and otherwise from its transcript
+  (`GET /api/contexts/{id}/sessions/{session}/children/{child}`), read again once the answer ends.
+  Its `[hN]` marks and citations link to item views under its target, and its saved analysis
+  (`item_id`) links to its item view there. The composer sends to the agent shown, a sub-agent's id
+  as the message's `to`, and a queued message sent to a sub-agent names it. While the sub-agent
+  shown has finished, stopped, or failed, the composer and its buttons are disabled with a note
+  that it has ended.
+- **Saving an answer.** While the main agent shows, `sl-answer-saves`
+  ([`web/src/components/answer-saves.ts`](../web/src/components/answer-saves.ts)) lists each turn
+  the main agent committed with answer text, not a turn still streaming and not a sub-agent's: the
+  turns numbered from the read's `seq` and, while the answer streams, from each main-agent
+  `turn_committed`, counted on from the last turn the answer started from. Each saves as an
+  analysis (`POST /api/contexts/{id}/sessions/{session}/analyses`, `{seq, name}`) under the name
+  given or, left blank, the service's default, `answer-<seq>.md`, the field's placeholder. Once
+  saved, it links to the analysis's item view under the session's context, where
+  `sl-analysis-origin` shows its origin. A refused save or unsave shows its problem in the alert,
+  the name given kept.
+
+Each new element lives in `web/src/components` and fetches nothing; the view reads and sends. A
+placeholder after the thread stands for what `lineage` adds: a citation's walk to the source
+bytes.
+
+### Gaps in the chat views
+
+- The session read's `pending` lists the decided calls of sub-agents waiting for a slot, each with
+  a `decision` field, which the client filters out before asking
+  ([Chat](chat.md#the-stop)).
+- `sl-composer` has no interrupt control and sends nothing while busy, so the view adds Send as
+  interrupt and Queue message beside it.
+- `sl-chat-thread` has no queued state, so the view lists queued messages apart. The 202's body,
+  the queued message's id, is lost until web-app-sdk returns a non-stream 2xx body from
+  `Client.stream`.
+- `sl-chat-thread` holds one thread, so the view swaps its items as the agent shown changes rather
+  than the thread showing several agents.
+- The session read's `queued` doesn't name a message's sub-agent, so after a reload a queued
+  message to a sub-agent no longer says so.
+- `sl-chat-thread` has no per-item actions, so the answers to save list apart, after the composer.
+- The session read doesn't name the analyses saved from its turns, so after a reload a saved answer
+  no longer links to its analysis and can be saved again, as a new analysis.
+
 ## The views
 
 Each placeholder ([`web/src/placeholder.ts`](../web/src/placeholder.ts)) names its view, the
@@ -266,8 +377,8 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so, and only a failed row shows a message; `DocumentItem` has no note field, so the placement mark rides `content_type`; `sl-document-list`'s pagination overflows its pane at 390px with 200% text |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
 | Search, `/contexts/{context}/search` | `chat-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
-| Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions from `GET /api/contexts/{id}/sessions`, newest first, a page at a time, More reading the next page from the last page's cursor, each linking to its session's view, a saved one marked Saved; a composer whose first message creates a session (`POST /api/contexts/{id}/sessions`), sends the message, and opens the session's view, where its answer streams | `sl-composer` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
-| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns in `sl-chat-thread`, verbose: the person's messages as text, the answer as Markdown, and each tool call and output, the `history` tool's among them, as a verbose item. A message sent from its composer streams its answer after the turns, growing in place and shown as streaming until `done` ends it or an `error` shows its message. Each `[hN]` the answer cites, or each handle of `[hN, hM]`, links to the item view of the handle's first occurrence under the session's context, rewritten into a relative Markdown link before `sl-chat-thread` renders it; a handle the citations don't hold stays plain text. Below the composer, `sl-citations` ([`web/src/components/citations.ts`](../web/src/components/citations.ts)), an element that fetches nothing, lists each handle the session's answers cite with every occurrence: the item, by its name once its read (`GET /api/items/{id}`) arrives, linked to its view, the source's kind, and the span. The citations come from the turns' `citations` when the session is read and from each main-agent `turn_committed`'s `citations` as the answer streams, so they show the same after a reload as live. The answer belongs to the page, not the view: a session stream service ([`web/src/sdk/session-streams.ts`](../web/src/sdk/session-streams.ts)) holds each running answer, so it streams on while another view shows and the session's view shows it still streaming when it mounts again. The answer streams through web-app-sdk's `Client.stream`. Beside the composer, Send as interrupt sends the composer's text with `interrupt: true`, and, while the answer streams, Queue message sends it plain, since `sl-composer` sends nothing while busy. A 202 arrives through `Client.stream` as a decode problem of status 202, which the client takes as queued: the message shows in a Queued list after the thread, an interrupting one marked, until the stream's `message_started` takes it into the thread, matched by its id, else by its text; the session read's `queued` lists show the same way after a reload. While the answer streams, the composer's stop control, and Escape while no modal dialog or drawer is open (a key binding through web-foundation's `keys.js`, which passes over registered bindings under a modal, and the composer's own Escape), abort the page's stream for the session: the thread keeps what was committed, and the messages the cancelled answer took and no committed turn holds show as queued, ahead of the rest, as Mikoshi keeps them. When the answer ends with `interaction_required`, or the session read's `pending` lists calls with no `decision`, `sl-call-decisions` ([`web/src/components/call-decisions.ts`](../web/src/components/call-decisions.ts)), an element that fetches nothing, asks for a decision on each: its tool, its arguments, and whose call it is, the main agent's or, for a call id `call-1/call-2`, the sub-agent's started by `call-1`, named from the stream's `subagent_started` or the read's `children`. Each call is approved or denied, a denial with an optional note, and an approval may "always allow": sub-agents on that target for `start_subagent`, else the whole tool. Once each call has its choice, Send decisions sends them together (`POST /api/contexts/{id}/sessions/{session}/decisions`), and the resumed answer streams through the page's stream service as a message's answer does, starting only once its stream opens; a refusal, a 409 among them, shows its problem in the alert, the calls left as chosen and still waiting. Once the session has sub-agents, `sl-agent-switch` ([`web/src/components/agent-switch.ts`](../web/src/components/agent-switch.ts)), an element that fetches nothing, names the main agent, then each sub-agent with its name, its target's path, and its status, from the stream's `subagent_started`, `subagent_paused`, `subagent_finished`, and `message_redirected` or the read's `children`, and the view shows one agent's thread at a time, the agent shown kept in the `agent` query parameter, which the view sets through the router's `query`, so a reload shows it again. A sub-agent's thread is built from its tagged `message_started`, `text_delta`, `tool_call`, `tool_result`, and `turn_committed` while the answer streams, starting with its start call's instruction, and from its transcript read (`GET /api/contexts/{id}/sessions/{session}/children/{child}`) otherwise, read again once the answer ends. Its `[hN]` marks and its citations link to item views under its target, and its saved analysis (`item_id`) links to its item view under the target. The composer sends to the agent shown, a sub-agent's id as the message's `to`, and a queued message sent to a sub-agent names it; while the sub-agent shown has finished, stopped, or failed, the composer and its buttons are disabled with a note that it has ended. Under the heading, the view says whether the session is saved, from the read's `saved`, and its button saves (`PUT /api/contexts/{id}/sessions/{session}/saved`) or unsaves (`DELETE`) it, which the sessions list then marks. While the main agent shows, `sl-answer-saves` ([`web/src/components/answer-saves.ts`](../web/src/components/answer-saves.ts)), an element that fetches nothing, lists each turn the main agent committed with answer text, not a turn still streaming and not a sub-agent's: the turns numbered from the read's `seq` and, while the answer streams, from each main-agent `turn_committed`, counted on from the last turn the answer started from. Each saves as an analysis (`POST /api/contexts/{id}/sessions/{session}/analyses`, `{seq, name}`) under the name given or, left blank, the service's default, `answer-<seq>.md`, the field's placeholder; once saved it links to the analysis's item view under the session's context, where `sl-analysis-origin` shows its origin. A refused save or unsave shows its problem in the alert, the name given kept. `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the agent switch, `sl-agent-switch`; the answer saves, `sl-answer-saves`; the lineage walk | The session read's `pending` lists the decided calls of sub-agents waiting for a slot, each with a `decision` field, which the client filters out before asking ([Chat](chat.md#the-stop)). `sl-composer` has no interrupt control and sends nothing while busy, so the view adds Send as interrupt and Queue message beside it; `sl-chat-thread` has no queued state, so the view lists queued messages apart. The 202's body, the queued message's id, is lost until web-app-sdk returns a non-stream 2xx body from `Client.stream`. `sl-chat-thread` holds one thread, so the view swaps its items as the agent shown changes rather than the thread showing several agents. The session read's `queued` doesn't name a message's sub-agent, so after a reload a queued message to a sub-agent no longer says so. `sl-chat-thread` has no per-item actions, so the answers to save list apart, after the composer. The session read doesn't name the analyses saved from its turns, so after a reload a saved answer no longer links to its analysis and can be saved again, as a new analysis |
+| Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions, newest first, a page at a time, a saved one marked; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
+| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; saving the session, and its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the agent switch, `sl-agent-switch`; the answer saves, `sl-answer-saves`; the lineage walk | Seven, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
 | The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool, effect, and, where the tool declares one, an argument and its values, `start_subagent`'s target picked from the context tree. An "always allow" decided in `chat-client` shows as a rule | The context-tree browser, opened as `sl-settings` opens Settings | |
 | The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | Each event crossing its layer live, the per-layer latency waterfall, and queue and retry pressure | `sl-event-log`, `sl-stage-timeline`. New: the latency waterfall | Its captures need live data ([The screenshot review](#the-screenshot-review)) |
 | The admin overlay, opened from the header | `admin-overlay` | Bunrei's prompt overrides per profile and stage; Mikoshi's agent prompt override (`agent-prompt`), each with its default and active override; the embedding spaces' status, activation, and rollback (`space-switch`) | Opened as `sl-settings` is, in the Settings and Help pattern | |
@@ -280,9 +391,9 @@ stream the live views read, and the other two are edited in the admin overlay.
 
 One home is open, and this page doesn't decide it:
 
-- **A context's sessions activity.** The chat sessions route is `chat-client`'s, and a session's
-  view saves and unsaves it ([Chat](chat.md#sessions)), but no task names which sessions a
-  context's view lists.
+- **A context's sessions activity.** The chat sessions view lists a context's sessions and a
+  session's view saves and unsaves it ([The chat views](#the-chat-views)), but no task names which
+  sessions, if any, a context's own view lists beside its items.
 
 ## The demo walk
 
@@ -307,21 +418,30 @@ its live files in the client, so each step lands on a view above:
    made `share/exercise-quiet-harbor`.
 7. **Search and chat.** The context's search and chat tabs find and cite what the uploads added,
    inside the selected context alone (`chat-client`), and a citation walks back to the source
-   bytes (`lineage`).
+   bytes (`lineage`). In `share`'s chat tab, the presenter asks about the uploads: the message
+   starts a session, its answer streams in the session's view with its citations linked to their
+   items, and the presenter saves an answer as an analysis, whose item view shows its origin.
 
 The client's live tier ([README](../web/README.md#the-live-tier)), `mise -C web run live`, walks
-steps 2 to 6 through the client against a running Mikoshi over a freshly loaded tree. It
-interrupts the Ghost Tape's upload with a reload and resumes it, then saves a chat answer as an
-analysis and opens its item view, which shows the origin.
+steps 2 to 6, and step 7's chat, through the client against a running Mikoshi over a freshly
+loaded tree. It interrupts the Ghost Tape's upload with a reload and resumes it. Then, from
+`share`'s chat sessions view, it sends a message that opens a session's view, follows the answer
+there to its `done`, saves an answer turn from the view as an analysis, and follows the link to
+its item view, which shows the origin. The answer's words are the model's, so the walk checks
+structure: an answer turn to save, each citation an item `share` covers, and the origin's session
+and turn.
 
 ## The screenshot review
 
 `mise -C web run screenshots` builds the client and captures every route's page at 1280px and at
 390px with text at 200%, light and dark, at web-foundation's six profiles: zen with regular space
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
-`root`, `context`, `search`, `chat`, `session`, `item` (a file's item view), `analysis` (a bound
-analysis's item view), and `signals`
-([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The browser tier's
+`root`, `context`, `search`, `chat`, `session` (a saved session's turns, citations, and answer to
+save), `session-agents` (a session with a paused sub-agent in the agent switch, waiting on
+decisions), `item` (a file's item view), `analysis` (a bound analysis's item view), and `signals`
+([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). Each session page
+adds a capture at each width with the main pane scrolled past the thread, to the decisions, the
+answers to save, and the citations, which a full-page capture doesn't reach. The browser tier's
 shell server serves them and answers `/api/` from fixtures, so a run needs no service or stack.
 
 A review runs one profile, scheme, or page at a time through the flags after `--`, which the

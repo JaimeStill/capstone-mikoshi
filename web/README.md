@@ -112,9 +112,16 @@ catppuccin, everforest, compact, and sans. The browser tier's shell server,
 `test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
 service, or stack. Each capture waits until the page's context paths show, the side pane's
 context tree has finished reading and expanded down to the selected context, a context view's
-list has read its first page, and an item view has read its content and labelled its origin's
-links. The `item` page is the item view of an audio file in `share/psyops`, and the `analysis`
-page the item view of a bound analysis there. The captures go to `screenshots/`, which git
+list has read its first page, an item view has read its content and labelled its origin's
+links, and a chat view has read its sessions or its session, its citations naming their items and
+its agent switch its targets. The `item` page is the item view of an audio file in `share/psyops`,
+and the `analysis` page the item view of a bound analysis there. The `chat` page is
+`share/psyops`'s sessions, a first page and More. The `session` page is its saved session: its
+turns, their tool calls, the answer's citations, and the answer to save. The `session-agents` page
+is `share/intelligence`'s session waiting on decisions, its agent switch naming the paused
+sub-agent. A full-page capture stops at the main pane's own scroll, so each session page adds two
+viewport captures, `-past-thread`, with the main pane scrolled to what follows the thread: the
+decisions, the answers to save, or the citations. The captures go to `screenshots/`, which git
 ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
@@ -163,9 +170,13 @@ Over the tree `dataset tree load` leaves, it:
    is unchanged. The protocol's request interception holds the Ghost Tape's third append while the
    page reloads, so the server has the first two. The view lists the upload as waiting for its
    file, and picking the same file again finishes it.
-3. Creates a session in `share`, the context covering both uploads, sends a message, reads the
-   answer's stream to its `done`, saves the session's last turn as the analysis `live-answer.md`,
-   and opens its item view, which shows its origin: a saved answer, its context, session, and turn.
+3. In the chat sessions view of `share`, the context covering both uploads, sends a message from
+   the composer, which creates a session and opens its view. There the answer streams to its
+   `done`: the composer is no longer busy, and the view shows no status and no problem. The
+   answer's words are the model's, so the walk checks its structure: at least one answer turn
+   offered to save, and each citation, when the answer cites any, an item `share` covers, linked
+   under it. It saves the last answer turn from the view as the analysis `live-answer.md`, follows
+   the link to its item view, and checks its origin: a saved answer, its context, session, and turn.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:
