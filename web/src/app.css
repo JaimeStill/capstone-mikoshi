@@ -44,6 +44,14 @@
  *   .item-content   an item view's sl-artifact-viewer, at most 70% of the viewport tall, and that
  *                   tall for a PDF, data-view="pdf", whose frame takes the height it is given.
  *   .item-origin    an item view's section of an analysis's origin, a space above it.
+ *   .session-list   a chat sessions view's list of sessions, unmarked, each entry a wrapping row:
+ *                   its link, then when it was last active, .session-active, in the muted text
+ *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
+ *   .session-thread a session view's sl-chat-thread, at most 60% of the viewport tall, so it
+ *                   scrolls on its own and follows the newest item.
+ *   .chat-problem, .session-problem
+ *                   a chat view's alert, in the danger hook, var(--color-danger, var(--red)),
+ *                   taking no room while it is empty.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color.
  *   .context-dialog an action's dialog: its form's fields stacked, the refusal it shows,
  *                   .context-problem, in the danger hook, var(--color-danger, var(--red)), and the
@@ -256,6 +264,42 @@
 
   .upload-note {
     color: var(--fg-2);
+  }
+
+  .session-list {
+    padding: 0;
+    margin-block: 0 var(--space-s);
+    list-style: none;
+
+    & li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3xs) var(--space-s);
+      align-items: baseline;
+      padding-block: var(--space-3xs);
+    }
+  }
+
+  .session-active {
+    color: var(--fg-2);
+    font-size: var(--text-s);
+  }
+
+  .session-saved {
+    color: var(--color-accent, var(--magenta));
+    font-size: var(--text-s);
+  }
+
+  .session-thread {
+    max-block-size: 60vh;
+  }
+
+  :is(.chat-problem, .session-problem) {
+    color: var(--color-danger, var(--red));
+  }
+
+  :is(.chat-problem, .session-problem):empty {
+    display: none;
   }
 
   .placeholder {

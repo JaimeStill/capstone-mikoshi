@@ -2,20 +2,20 @@
 // write, answering from a small context tree in the dataset's names, each answer in the real API's
 // JSON shape, so the browser tier and the screenshot review render the views filled with no
 // service. A route is a method, a URLPattern pathname under the API's base, and an answer from its
-// params; a param named id must be a UUID, as go-web-sdk's PathUUID requires, or the route answers
-// its 400. The routes hold their own copy of the tree, which the create, rename, move, and delete
-// change, so each server starts from CONTEXTS and one server's changes never reach another's. The
-// children read answers pages of CHILDREN_PAGE contexts, ordered by name, continued by the cursor
-// each page with more after it returns, which names the last context's name, so the root's three
-// children take two pages. Every refusal is a problem document, as go-web-sdk writes one, the
-// contexts domain's among them: a filter refused with its failing conditions' indexes in the
-// detail, a sibling's name, a create or a move under a query context, a move into the context's own
-// subtree, and a delete whose confirm isn't the count of the context's descendants, carrying the
-// count. The covered-items read answers from ITEMS, placed by reference in explicit contexts and
-// selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a page by
-// default, by page number or by the cursor each page with more after it returns. Every item read
-// carries the item's contexts, the explicit contexts it is placed in. Each item has
-// content of its own, its size and SHA-256 that content's: a short Opus recording for the audio
+// params; a param named id or session must be a UUID, as go-web-sdk's PathUUID requires, or the
+// route answers its 400. The routes hold their own copy of the tree, which the create, rename,
+// move, and delete change, so each server starts from CONTEXTS and one server's changes never reach
+// another's. The children read answers pages of CHILDREN_PAGE contexts, ordered by name, continued
+// by the cursor each page with more after it returns, which names the last context's name, so the
+// root's three children take two pages. Every refusal is a problem document, as go-web-sdk writes
+// one, the contexts domain's among them: a filter refused with its failing conditions' indexes in
+// the detail, a sibling's name, a create or a move under a query context, a move into the context's
+// own subtree, and a delete whose confirm isn't the count of the context's descendants, carrying
+// the count. The covered-items read answers from ITEMS, placed by reference in explicit contexts
+// and selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a
+// page by default, by page number or by the cursor each page with more after it returns. Every item
+// read carries the item's contexts, the explicit contexts it is placed in. Each item has content of
+// its own, its size and SHA-256 that content's: a short Opus recording for the audio
 // (ghost-tape.ogg), an empty zip for the Word document, a one-page PDF, and text for the Markdown
 // and the JSON. The item read answers an item with an analysis's origin, which the paged reads
 // leave out, and the content read its bytes, under the headers go-web-sdk's WriteObject writes. The
@@ -30,10 +30,16 @@
 // the upload, and otherwise answers 201 with the new file item, in no context, and its Location, or
 // 200 with the file item of the same SHA-256 and name and its Location when one exists. A reference
 // places an item in an explicit context, a query context refusing it with a 409, and its read
-// answers 204 when the item is placed in the context and 404 when it is not. Each later client task
-// adds the routes and fixtures its views read.
+// answers 204 when the item is placed in the context and 404 when it is not. The sessions read
+// answers a context's sessions from CHATS, newest first, SESSIONS_PAGE a page by default, continued
+// by the cursor each page with more after it returns; a create answers 201 with a new session and
+// its Location; and a session's read answers it with its turns. A message to a session answers 200
+// with a text/event-stream of a scripted answer, ANSWER, which commits its two turns to the session
+// as it streams, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR. Each later client
+// task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
+// See ../../../../docs/chat.md
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -472,6 +478,171 @@ export const ITEMS_PAGE = 3;
 
 const ITEMS_MAX = 100;
 
+/** A session in the reads' shape. */
+export interface Session {
+  id: string;
+  context_id: string;
+  saved: boolean;
+  created_at: string;
+  active_at: string;
+}
+
+/** A turn in the session read's shape: its items Open Responses items. */
+export interface Turn {
+  seq: number;
+  items: Record<string, unknown>[];
+  created_at: string;
+  citations: unknown[];
+}
+
+/** A fixture session and its turns. */
+export interface Chat {
+  session: Session;
+  turns: Turn[];
+}
+
+const userMessage = (text: string) => ({
+  type: "message",
+  role: "user",
+  content: [{ type: "input_text", text }],
+});
+
+const assistantMessage = (text: string) => ({
+  type: "message",
+  role: "assistant",
+  status: "completed",
+  content: [{ type: "output_text", text }],
+});
+
+const functionCall = (call_id: string, name: string, args: string) => ({
+  type: "function_call",
+  status: "completed",
+  call_id,
+  name,
+  arguments: args,
+});
+
+const functionOutput = (call_id: string, output: string) => ({
+  type: "function_call_output",
+  call_id,
+  output,
+});
+
+const HISTORY_OUTPUT = JSON.stringify({
+  events: [
+    {
+      sequence: 42,
+      type: "mikoshi.item.created",
+      subject: idOf(6),
+      time: "2026-11-06T10:00:00Z",
+      data: { id: idOf(6), name: "ghost-tape-no-2.ogg" },
+    },
+  ],
+});
+
+const session = (id: string, context: Context, created: string, saved = false): Session => ({
+  id,
+  context_id: context.id,
+  saved,
+  created_at: created,
+  active_at: created,
+});
+
+/** The fixture sessions, by a name of their own: three in share/psyops, newest first the two
+ * empty ones and then the saved session the saved answer's origin names, whose turns hold the
+ * person's messages, a search and a history call with their outputs, and the answer; and the
+ * session in share the bound analyses' origins name, with no turns. */
+export const CHATS = {
+  psyops: {
+    session: {
+      ...session(SESSIONS.psyops, CONTEXTS.psyops, "2026-11-10T09:00:00Z", true),
+      active_at: "2026-11-10T09:05:00Z",
+    },
+    turns: [
+      {
+        seq: 1,
+        items: [
+          userMessage("What do the ghost tapes say?"),
+          userMessage("Compare the two tapes."),
+          functionCall("call-1", "search", JSON.stringify({ query: "ghost tape message" })),
+          functionOutput("call-1", JSON.stringify({ hits: [{ handle: "h1" }, { handle: "h2" }] })),
+        ],
+        created_at: "2026-11-10T09:01:00Z",
+        citations: [],
+      },
+      {
+        seq: 2,
+        items: [
+          functionCall("call-2", "history", JSON.stringify({ types: ["mikoshi.item.created"] })),
+          functionOutput("call-2", HISTORY_OUTPUT),
+        ],
+        created_at: "2026-11-10T09:02:00Z",
+        citations: [],
+      },
+      {
+        seq: 3,
+        items: [
+          assistantMessage("Both tapes play the same message in a different voice [h1] [h2]."),
+        ],
+        created_at: "2026-11-10T09:05:00Z",
+        citations: [],
+      },
+    ],
+  },
+  quiet: {
+    session: session(
+      "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+      CONTEXTS.psyops,
+      "2026-11-20T14:00:00Z",
+    ),
+    turns: [],
+  },
+  latest: {
+    session: session(
+      "c3d4e5f6-a7b8-4c9d-8e0f-2a3b4c5d6e7f",
+      CONTEXTS.psyops,
+      "2026-11-25T08:30:00Z",
+    ),
+    turns: [],
+  },
+  share: {
+    session: session(SESSIONS.share, CONTEXTS.share, "2026-11-09T09:00:00Z"),
+    turns: [],
+  },
+} satisfies Record<string, Chat>;
+
+/** How many sessions a page of the sessions read holds unless the read names a size. */
+export const SESSIONS_PAGE = 2;
+
+/** The scripted answer the message route streams to any message but FAILING_MESSAGE: the person's
+ * message, the opening text, a sub-agent's text the main thread doesn't show, then, once the
+ * routes' answerHold settles, a history call and its output, the first turn committed, the closing
+ * text, the second turn committed, and done. */
+export const ANSWER = {
+  opening: ["Reading the context's ", "history."],
+  subagent: "A sub-agent's text, which the main thread doesn't show.",
+  call: {
+    call_id: "call-answer-1",
+    name: "history",
+    arguments: JSON.stringify({ types: ["mikoshi.item.created"] }),
+  },
+  output: HISTORY_OUTPUT,
+  closing: ["Ghost Tape No. 2 ", "was added on **6 November**."],
+};
+
+/** The message whose answer the message route fails: the person's message, a little text, then
+ * ANSWER_ERROR. */
+export const FAILING_MESSAGE = "Fail this answer.";
+
+/** The error event the failing answer ends with. */
+export const ANSWER_ERROR = {
+  reason: "model_error",
+  message: "the model call failed: upstream 502",
+};
+
+/** The text the failing answer streams before its error. */
+export const FAILING_TEXT = "Starting to read";
+
 function like(value: string, pattern: string): boolean {
   const source = [...pattern]
     .map((c) => (c === "%" ? ".*" : c === "_" ? "." : c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
@@ -510,13 +681,20 @@ export function selects(filter: NonNullable<Context["filter"]>, item: Item): boo
   });
 }
 
+/** One event of a text/event-stream answer: its type, and its data, sent as JSON. */
+export interface Streamed {
+  event: string;
+  data: unknown;
+}
+
 /** A response: its status, its JSON body, sent as a problem document when the status is 400 or
- * above, and none for a 204 or a 304, or its `bytes`, sent as they are under the headers it adds,
- * and the headers it adds. */
+ * above, and none for a 204 or a 304, its `bytes`, sent as they are under the headers it adds, or
+ * its `events`, sent as a text/event-stream as each arrives, and the headers it adds. */
 export interface Answer {
   status: number;
   body?: unknown;
   bytes?: Buffer;
+  events?: AsyncIterable<Streamed>;
   headers?: Record<string, string>;
 }
 
@@ -696,14 +874,16 @@ interface Upload {
 }
 
 /** How the fixture routes behave beyond their data: `appendDelay`, the milliseconds an append
- * waits after its content arrives before it commits, 0 by default. */
+ * waits after its content arrives before it commits, 0 by default; and `answerHold`, which the
+ * scripted answer waits on after its opening text, none by default. */
 export interface FixtureOptions {
   appendDelay?: number;
+  answerHold?: Promise<unknown>;
 }
 
 /** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
  * change, and uploads of their own. */
-export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[] {
+export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     Object.values(CONTEXTS).map((c) => [c.id, structuredClone(c) as Context]),
   );
@@ -727,6 +907,45 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
   const placed: Placed[] = Object.values(ITEMS).map((entry) => structuredClone(entry));
 
   const uploads = new Map<string, Upload>();
+
+  const chats: Chat[] = Object.values(CHATS).map((chat) => structuredClone(chat));
+
+  const chatOf = (context: Context, id: string): Chat | undefined =>
+    chats.find(({ session }) => session.id === id && session.context_id === context.id);
+
+  const commit = (chat: Chat, items: Record<string, unknown>[]) => {
+    const at = new Date().toISOString();
+    chat.turns.push({ seq: chat.turns.length + 1, items, created_at: at, citations: [] });
+    chat.session.active_at = at;
+  };
+
+  async function* answer(chat: Chat, text: string): AsyncGenerator<Streamed> {
+    yield { event: "message_started", data: { id: crypto.randomUUID(), text } };
+    if (text === FAILING_MESSAGE) {
+      yield { event: "text_delta", data: { delta: FAILING_TEXT } };
+      yield { event: "error", data: ANSWER_ERROR };
+      return;
+    }
+    for (const delta of ANSWER.opening) yield { event: "text_delta", data: { delta } };
+    yield { event: "text_delta", data: { delta: ANSWER.subagent, agent: SESSIONS.subagent } };
+    await answerHold;
+    yield { event: "tool_call", data: ANSWER.call };
+    yield {
+      event: "tool_result",
+      data: { call_id: ANSWER.call.call_id, name: ANSWER.call.name, output: ANSWER.output },
+    };
+    commit(chat, [
+      userMessage(text),
+      assistantMessage(ANSWER.opening.join("")),
+      functionCall(ANSWER.call.call_id, ANSWER.call.name, ANSWER.call.arguments),
+      functionOutput(ANSWER.call.call_id, ANSWER.output),
+    ]);
+    yield { event: "turn_committed", data: { call: 1, citations: [] } };
+    for (const delta of ANSWER.closing) yield { event: "text_delta", data: { delta } };
+    commit(chat, [assistantMessage(ANSWER.closing.join(""))]);
+    yield { event: "turn_committed", data: { call: 2, citations: [] } };
+    yield { event: "done", data: {} };
+  }
 
   const read = ({ item, contexts }: Placed) => ({ ...item, contexts: [...contexts] });
 
@@ -899,6 +1118,89 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
           if (!entry.contexts.includes(context.id)) entry.contexts.push(context.id);
           return { status: 204 };
         }),
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/sessions",
+      answer: ({ id }, request) =>
+        found(id, (context) => {
+          const query = new URL(request.url ?? "/", "http://host").searchParams;
+          for (const name of ["sort", "filter"]) {
+            if (query.has(name)) {
+              return problem(400, "invalid session request: sessions take no sort or filter");
+            }
+          }
+          const value = query.get("size");
+          const size = value === null || value === "" ? SESSIONS_PAGE : Number(value);
+          if (!Number.isSafeInteger(size) || size < 1 || size > ITEMS_MAX) {
+            return problem(
+              400,
+              `query size=${JSON.stringify(value)}: must be an integer from 1 to ${ITEMS_MAX}`,
+            );
+          }
+          const all = chats
+            .filter(({ session }) => session.context_id === context.id)
+            .map(({ session }) => session)
+            .sort((a, b) =>
+              a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
+            );
+          const cursor = query.get("cursor") || null;
+          let from = 0;
+          if (cursor !== null) {
+            const after = /^after:(.+)$/s.exec(cursor)?.[1];
+            const at = all.findIndex((session) => session.id === after);
+            if (at === -1) return problem(400, "cursor: not one the read issued");
+            from = at + 1;
+          }
+          const items = all.slice(from, from + size);
+          const more = from + size < all.length;
+          return {
+            status: 200,
+            body: { items, size, more, ...(more && { next: `after:${items.at(-1)?.id}` }) },
+          };
+        }),
+    },
+    {
+      method: "POST",
+      path: "contexts/:id/sessions",
+      answer: ({ id }, request) =>
+        found(id, (context) => {
+          const at = new Date().toISOString();
+          const created = session(crypto.randomUUID(), context, at);
+          chats.push({ session: created, turns: [] });
+          const path = new URL(request.url ?? "/", "http://host").pathname;
+          return { status: 201, body: created, headers: { location: `${path}/${created.id}` } };
+        }),
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/sessions/:session",
+      answer: ({ id, session: sessionId }) =>
+        found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          return {
+            status: 200,
+            body: { ...chat.session, turns: chat.turns, queued: [], pending: [], children: [] },
+          };
+        }),
+    },
+    {
+      method: "POST",
+      path: "contexts/:id/sessions/:session/messages",
+      answer: async ({ id, session: sessionId }, request) => {
+        const body = await readJSON(request);
+        if (!body) return malformed;
+        if (typeof body.text !== "string" || body.text.trim() === "") {
+          return problem(400, "invalid message: text must not be empty");
+        }
+        const text = body.text;
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          return { status: 200, events: answer(chat, text) };
+        });
+      },
     },
     {
       method: "POST",
@@ -1206,7 +1508,21 @@ export function answerAPI(
 ): boolean {
   const url = new URL(request.url ?? "/", "http://host");
   if (!url.pathname.startsWith(base)) return false;
-  const send = ({ status, body, bytes, headers }: Answer) => {
+  const send = async ({ status, body, bytes, events, headers }: Answer) => {
+    if (events) {
+      response.writeHead(status, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-store",
+        ...headers,
+      });
+      response.flushHeaders();
+      for await (const { event, data } of events) {
+        if (response.destroyed) break;
+        response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      }
+      response.end();
+      return;
+    }
     if (bytes) {
       response.writeHead(status, headers);
       response.end(bytes);
@@ -1231,13 +1547,18 @@ export function answerAPI(
     const params = Object.fromEntries(
       Object.entries(match.pathname.groups).map(([name, value]) => [name, value ?? ""]),
     );
-    if (params.id !== undefined && !UUID.test(params.id)) {
-      send(problem(400, `path id=${JSON.stringify(params.id)}: must be a UUID`));
+    const malformedId = ["id", "session"].find(
+      (name) => params[name] !== undefined && !UUID.test(params[name]),
+    );
+    if (malformedId) {
+      void send(
+        problem(400, `path ${malformedId}=${JSON.stringify(params[malformedId])}: must be a UUID`),
+      );
       return true;
     }
     void Promise.resolve(route.answer(params, request)).then(send);
     return true;
   }
-  send(problem(404));
+  void send(problem(404));
   return true;
 }

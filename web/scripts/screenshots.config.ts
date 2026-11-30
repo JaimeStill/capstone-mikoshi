@@ -6,8 +6,9 @@
 // NewClient's shell over dist/ and answers /api/ from fixtures, with no service. Each capture
 // waits for every context path in the side pane and the main pane to show, for the side pane's
 // context tree to finish reading, expanded down to the selected context, for a context view's
-// list of items to finish reading its first page, and for an item view's content to finish
-// reading and its origin's links to show their labels.
+// list of items to finish reading its first page, for an item view's content to finish
+// reading and its origin's links to show their labels, and for a chat sessions view's first page
+// of sessions and a session view's turns to finish reading.
 // The facets are the foundation's, palette, space, and type, at zen, regular, and mono by default;
 // --all takes the four palettes, compact space, and sans type. The bin's flags choose the
 // profiles, pages, schemes, and output.
@@ -32,6 +33,7 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
   list.getAttribute("state") === "ready",
 ) && [...document.querySelectorAll("main sl-artifact-viewer")].every((viewer) =>
   viewer.getAttribute("state") === "ready",
+) && !document.querySelector("main :is(.session-list, sl-chat-thread)[aria-busy]",
 ) && [...document.querySelectorAll("main sl-analysis-origin")].every((origin) =>
   origin.shadowRoot && [...origin.shadowRoot.querySelectorAll("a")].every((link) =>
     !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent),

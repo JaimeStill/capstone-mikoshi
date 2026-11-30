@@ -1,0 +1,349 @@
+// The chat views against the fixture API's sessions. The chat sessions view lists a context's
+// sessions newest first, a page at a time, each linking to its session's view and the saved one
+// marked. A session's view shows its turns in sl-chat-thread: the person's messages as text, the
+// answer as Markdown, and each tool call and output, the history tool's among them, as verbose
+// items. A message sent from the sessions view's composer creates a session and opens its view,
+// where the answer streams: its text grows in place, shown as streaming, a sub-agent's tagged text
+// stays out of the thread, the tool call and its output join, and `done` ends it quietly, the
+// committed turns read back after a reload. The answer belongs to the page: navigating to an item
+// and back mid-answer finds it still streaming, with what it streamed so far. A message sent from a
+// session's view streams the same way, and an answer that ends with `error` shows its message.
+// Each case serves the build with fixtures of its own, the scripted answer held after its opening
+// text until the case releases it.
+
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+
+import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
+
+import {
+  ANSWER,
+  ANSWER_ERROR,
+  CHATS,
+  CONTEXTS,
+  FAILING_MESSAGE,
+  FAILING_TEXT,
+  ITEMS,
+} from "./support/api.ts";
+import { clickAt, mounted, openWith, reload } from "./support/app.ts";
+import { serveBuild } from "./support/build.ts";
+import type { Served } from "./support/build.ts";
+
+let browser: Browser;
+
+before(async () => {
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+});
+
+type Context = { after(fn: () => Promise<void> | void): void };
+
+const CONTEXT = CONTEXTS.psyops.id;
+
+interface Held {
+  app: Served;
+  release(): void;
+}
+
+async function serve(t: Context): Promise<Held> {
+  let release = () => {};
+  const answerHold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const app = await serveBuild({ fixture: { answerHold } });
+  t.after(async () => {
+    release();
+    await app.stop();
+  });
+  return { app, release };
+}
+
+async function open(app: Served, path: string, tag: string, t: Context): Promise<Page> {
+  const page = await openWith(browser, "about:blank", async (page) => {
+    await page.cdp("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  });
+  t.after(() => page.close());
+  await page.goto(`${app.origin}${app.base}${path}`);
+  await mounted(page, tag);
+  return page;
+}
+
+async function go(page: Page, app: Served, path: string, tag: string): Promise<void> {
+  await page.evaluate(`void navigation.navigate(${JSON.stringify(`${app.base}${path}`)})`);
+  await until(page, `location.pathname === ${JSON.stringify(`${app.base}${path}`)}`);
+  await mounted(page, tag);
+}
+
+const SESSIONS_VIEW = `document.querySelector("main > app-chat")`;
+const SESSION_VIEW = `document.querySelector("main > app-session")`;
+const THREAD = `${SESSION_VIEW}?.querySelector("sl-chat-thread")`;
+
+interface Entry {
+  href: string;
+  text: string;
+  saved: boolean;
+}
+
+const entries = (page: Page): Promise<Entry[]> =>
+  page.evaluate(`[...${SESSIONS_VIEW}.querySelectorAll(".session-list li")].map((entry) => ({
+    href: entry.querySelector("a").href,
+    text: entry.querySelector("a").textContent,
+    saved: entry.querySelector(".session-saved")?.textContent === "Saved",
+  }))`);
+
+interface Shown {
+  kind: string;
+  type: string;
+  name: string | null;
+  text: string;
+  busy: boolean;
+  strong: string[];
+}
+
+const shown = (page: Page): Promise<Shown[]> =>
+  page.evaluate(`${THREAD}.updateComplete.then(() =>
+    [...${THREAD}.shadowRoot.querySelectorAll("li.item")].map((item) => {
+      const view = item.firstElementChild;
+      return {
+        kind: item.classList[1],
+        type: view.localName === "article" ? "message" : view.classList[1],
+        name: view.querySelector("code.name")?.textContent ?? null,
+        text: (view.querySelector(".content") ?? view).textContent.replace(/\\s+/g, " ").trim(),
+        busy: view.getAttribute("aria-busy") === "true",
+        strong: [...view.querySelectorAll(".markdown strong")].map((strong) => strong.textContent),
+      };
+    }))`);
+
+const text = (page: Page, selector: string): Promise<string> =>
+  page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ""`);
+
+const composer = (view: string) => `${view}?.querySelector("sl-composer")`;
+
+async function send(page: Page, view: string, message: string): Promise<void> {
+  const element = composer(view);
+  await until(page, `${element} && !${element}.disabled && !${element}.busy`);
+  await page.evaluate(`${element}.updateComplete.then(() =>
+    ${element}.shadowRoot.querySelector("textarea").focus())`);
+  await page.cdp("Input.insertText", { text: message });
+  await until(page, `${element}.value === ${JSON.stringify(message)}`);
+  await clickAt(page, `${element}.shadowRoot.querySelector("button.action")`);
+}
+
+const threadShows = (page: Page, condition: string): Promise<unknown> =>
+  until(
+    page,
+    `${THREAD}?.shadowRoot && (() => {
+      const items = [...${THREAD}.shadowRoot.querySelectorAll("li.item")];
+      return ${condition};
+    })()`,
+  );
+
+const opening = ANSWER.opening.join("");
+const closing = "Ghost Tape No. 2 was added on 6 November.";
+
+const answered = (message: string): Shown[] => [
+  { kind: "user", type: "message", name: null, text: message, busy: false, strong: [] },
+  { kind: "assistant", type: "message", name: null, text: opening, busy: false, strong: [] },
+  { kind: "verbose", type: "function_call", name: "history", text: "", busy: false, strong: [] },
+  {
+    kind: "verbose",
+    type: "function_call_output",
+    name: "history",
+    text: "",
+    busy: false,
+    strong: [],
+  },
+  {
+    kind: "assistant",
+    type: "message",
+    name: null,
+    text: closing,
+    busy: false,
+    strong: ["6 November"],
+  },
+];
+
+const withoutBodies = (items: Shown[]): Shown[] =>
+  items.map((item) => (item.kind === "verbose" ? { ...item, text: "" } : item));
+
+test("the sessions view lists a context's sessions newest first, a page at a time, the saved one marked", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(app, `contexts/${CONTEXT}/chat`, "app-chat", t);
+  await until(page, `${SESSIONS_VIEW}.querySelectorAll(".session-list li").length === 2`);
+  const href = (id: string) => `${app.origin}${app.base}contexts/${CONTEXT}/chat/${id}`;
+  const first = await entries(page);
+  assert.deepEqual(
+    first.map(({ href, saved }) => ({ href, saved })),
+    [
+      { href: href(CHATS.latest.session.id), saved: false },
+      { href: href(CHATS.quiet.session.id), saved: false },
+    ],
+  );
+  assert.match(first[0].text, /^Session of /);
+  await clickAt(page, `${SESSIONS_VIEW}.querySelector(".sessions-more")`);
+  await until(page, `${SESSIONS_VIEW}.querySelectorAll(".session-list li").length === 3`);
+  const all = await entries(page);
+  assert.deepEqual(all.at(-1), { ...all.at(-1), href: href(CHATS.psyops.session.id), saved: true });
+  assert.equal(
+    await page.evaluate(`${SESSIONS_VIEW}.querySelector(".sessions-more").hidden`),
+    true,
+    "no more after the last page",
+  );
+  await clickAt(page, `${SESSIONS_VIEW}.querySelector(".session-list li:last-child a")`);
+  await mounted(page, "app-session");
+  assert.equal(
+    await page.evaluate("location.pathname"),
+    `${app.base}contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+  );
+});
+
+test("a context with no sessions says so", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(app, `contexts/${CONTEXTS.tour.id}/chat`, "app-chat", t);
+  await until(
+    page,
+    `${SESSIONS_VIEW}.querySelector(".sessions-status").textContent !== "" &&
+    !${SESSIONS_VIEW}.querySelector(".session-list").hasAttribute("aria-busy")`,
+  );
+  assert.equal(
+    await text(page, "main > app-chat .sessions-status"),
+    "No sessions yet: send a message to start one.",
+  );
+});
+
+test("a session's view shows its turns: messages as text, the answer as Markdown, and each tool call and output", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+    "app-session",
+    t,
+  );
+  await threadShows(page, "items.length === 7");
+  const items = await shown(page);
+  assert.deepEqual(
+    items.map(({ kind, type, name }) => [kind, type, name]),
+    [
+      ["user", "message", null],
+      ["user", "message", null],
+      ["verbose", "function_call", "search"],
+      ["verbose", "function_call_output", "search"],
+      ["verbose", "function_call", "history"],
+      ["verbose", "function_call_output", "history"],
+      ["assistant", "message", null],
+    ],
+  );
+  assert.equal(items[0].text, "What do the ghost tapes say?");
+  assert.match(items[5].text, /mikoshi\.item\.created/, "the history tool's output");
+  assert.equal(items[6].text, "Both tapes play the same message in a different voice [h1] [h2].");
+  assert.equal(await page.evaluate(`${THREAD}.verbose`), true);
+});
+
+test("a message from the sessions view creates a session, opens its view, and streams the answer there", async (t) => {
+  const { app, release } = await serve(t);
+  const page = await open(app, `contexts/${CONTEXT}/chat`, "app-chat", t);
+  const message = "What was added to psyops?";
+  await send(page, SESSIONS_VIEW, message);
+  await mounted(page, "app-session");
+  const path: string = await page.evaluate("location.pathname");
+  assert.match(path, new RegExp(`^${app.base}contexts/${CONTEXT}/chat/[0-9a-f-]{36}$`));
+  await threadShows(
+    page,
+    `items.length === 2 && items[1].textContent.includes(${JSON.stringify(opening)})`,
+  );
+  const streaming = await shown(page);
+  assert.deepEqual(
+    streaming.map(({ kind, busy }) => [kind, busy]),
+    [
+      ["user", false],
+      ["assistant", true],
+    ],
+  );
+  assert.equal(streaming[0].text, message);
+  assert.equal(await text(page, "main > app-session .session-status"), "Answering…");
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), true);
+  release();
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  assert.deepEqual(withoutBodies(await shown(page)), answered(message));
+  const all = await shown(page);
+  assert.ok(
+    !all.some((item) => item.text.includes(ANSWER.subagent)),
+    "a sub-agent's text stays out of the thread",
+  );
+  assert.equal(await text(page, "main > app-session .session-status"), "");
+  assert.equal(await text(page, "main > app-session .session-problem"), "");
+
+  await reload(page);
+  await mounted(page, "app-session");
+  await threadShows(page, "items.length === 5");
+  assert.deepEqual(withoutBodies(await shown(page)), answered(message), "read back");
+
+  await go(page, app, `contexts/${CONTEXT}/chat`, "app-chat");
+  await until(page, `${SESSIONS_VIEW}.querySelectorAll(".session-list li").length === 2`);
+  const [newest] = await entries(page);
+  assert.equal(newest.href, `${app.origin}${path}`, "the new session lists first");
+});
+
+test("an answer streams on while an item shows, and its session's view shows it still streaming", async (t) => {
+  const { app, release } = await serve(t);
+  const page = await open(app, `contexts/${CONTEXT}/chat`, "app-chat", t);
+  const message = "Which tapes are new?";
+  await send(page, SESSIONS_VIEW, message);
+  await mounted(page, "app-session");
+  const path: string = await page.evaluate("location.pathname");
+  const session = path.slice(path.lastIndexOf("/") + 1);
+  await threadShows(page, `items[1]?.textContent.includes(${JSON.stringify(opening)})`);
+
+  await go(page, app, `contexts/${CONTEXT}/items/${ITEMS.tape1.item.id}`, "app-item");
+  await go(page, app, `contexts/${CONTEXT}/chat/${session}`, "app-session");
+  await threadShows(page, "items.length === 2");
+  const back = await shown(page);
+  assert.deepEqual(
+    back.map(({ kind, text, busy }) => [kind, text, busy]),
+    [
+      ["user", message, false],
+      ["assistant", opening, true],
+    ],
+  );
+  assert.equal(await text(page, "main > app-session .session-status"), "Answering…");
+
+  release();
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  assert.deepEqual(withoutBodies(await shown(page)), answered(message));
+});
+
+test("a message from a session's view streams its answer after the turns, and an error shows its message", async (t) => {
+  const { app, release } = await serve(t);
+  release();
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+  );
+  const message = "Summarize the tapes.";
+  await send(page, SESSION_VIEW, message);
+  await until(page, `${composer(SESSION_VIEW)}.busy === false && ${THREAD}.items.length === 5`);
+  assert.deepEqual(withoutBodies(await shown(page)), answered(message));
+
+  await send(page, SESSION_VIEW, FAILING_MESSAGE);
+  await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
+  assert.equal(await text(page, "main > app-session .session-problem"), ANSWER_ERROR.message);
+  const items = await shown(page);
+  assert.deepEqual(
+    items.slice(5).map(({ kind, text, busy }) => [kind, text, busy]),
+    [
+      ["user", FAILING_MESSAGE, false],
+      ["assistant", FAILING_TEXT, false],
+    ],
+  );
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), false);
+});

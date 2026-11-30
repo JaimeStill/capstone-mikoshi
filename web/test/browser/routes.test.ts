@@ -4,7 +4,7 @@
 // with the context's path of names, read from the fixture API, and its tab row, the current view's
 // link aria-current="page": context on a context's view, search on its search, chat on its sessions
 // and on one session, and none on an item's; the signal-flow view has no tab row. Each view's
-// placeholder names its view, its tasks, and their elements. The side pane shows the selected
+// placeholder, where it has one, names its view, its tasks, and their elements. The side pane shows the selected
 // context's path of names: "root" at the base and when the first view has no context, the route's
 // context's at a context-scoped view, and the last one's at the signal-flow view. A nested explicit
 // context and a query context show their paths of names, and a context the API doesn't know shows
@@ -77,7 +77,7 @@ const shown = (page: Page): Promise<Shown> =>
         href: link.href,
         current: link.getAttribute("aria-current"),
       })),
-      placeholder: view.querySelector(".placeholder").innerText,
+      placeholder: view.querySelector(".placeholder")?.innerText ?? "",
     };
   })()`);
 
@@ -165,13 +165,7 @@ const routes: {
     tag: "app-chat",
     attributes: { context: CONTEXT },
     current: "chat",
-    says: [
-      "the chat sessions view, a placeholder",
-      "chat-client task fills it",
-      "sl-chat-thread",
-      "sl-composer",
-      `the citations, ${NEW}`,
-    ],
+    says: [],
   },
   {
     name: "one chat session",
@@ -180,12 +174,8 @@ const routes: {
     attributes: { context: CONTEXT, session: SESSION },
     current: "chat",
     says: [
-      "a chat session's view, a placeholder",
-      "chat-client task fills it",
-      "sl-chat-thread",
-      "sl-composer",
-      `the citations, ${NEW}`,
-      "lineage task adds to it",
+      "a chat session's lineage walk, a placeholder",
+      "lineage task fills it",
       `the lineage walk, ${NEW}`,
     ],
   },
@@ -209,7 +199,7 @@ const routes: {
 
 describe("each context-scoped route", () => {
   for (const { name, path, tag, attributes, current, says } of routes) {
-    test(`${name} mounts ${tag} by a deep link and after a reload, with its tab row and placeholder`, async (t) => {
+    test(`${name} mounts ${tag} by a deep link and after a reload, with its tab row and any placeholder`, async (t) => {
       const page = await open(path, t);
       for (const attempt of ["deep link", "reload"]) {
         if (attempt === "reload") await reload(page);

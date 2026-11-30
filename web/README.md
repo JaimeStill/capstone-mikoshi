@@ -46,9 +46,18 @@ adds the routes and fixtures its views read.
   name when one exists, and otherwise creates a file item in no context. A reference places an
   item in an explicit context and refuses a query context with 409, and its read answers 204 when
   the item is placed in the context and 404 when it is not.
-- **Isolation.** Each server holds its own copy of the tree, the items, and the uploads, so one
-  test's changes never reach another's. A server may delay each append so a case can reload
-  mid-upload.
+- **Sessions.** The sessions read pages a context's sessions two at a time, newest first, by
+  cursor, so `share/psyops`'s three take two pages: two empty ones, then the saved session the
+  saved answer's origin names, whose turns hold the person's messages, a `search` and a `history`
+  call with their outputs, and the answer. A create answers 201 with a new session, and a
+  session's read answers it with its turns. A message answers 200 with a `text/event-stream` of a
+  scripted answer: the person's message, text deltas, a sub-agent's tagged text, a `history` call
+  and its result, two `turn_committed`, and `done`, each turn committed to the session as it
+  streams. The message `Fail this answer.` streams a little text and then an `error`.
+- **Isolation.** Each server holds its own copy of the tree, the items, the uploads, and the
+  sessions, so one test's changes never reach another's. A server may delay each append so a case
+  can reload mid-upload, and hold each scripted answer after its opening text until the case
+  releases it, so a case can navigate mid-answer.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
 `mise run serve` builds the client, then runs the service, and `mise run dev` builds the client,
@@ -208,6 +217,13 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   it takes the origin, the labels for its ids, and how to link them. The origin's kind, inferred
   from the fields only that kind keeps, and the words a chunk key and a span show as are pure
   logic in `src/components/origin-fields.ts`, which the unit tier tests.
+- The chat views ([Client](../docs/client.md#the-views)), `src/views/chat.ts`, read a context's
+  sessions and a session's turns through the chat service, `src/domains/chat.ts`, and show the
+  turns in web-components' `sl-chat-thread` under an `sl-composer`. A message's answer streams
+  through the page's answers, `src/answers.ts`, one `SessionStreams` (`src/sdk/session-streams.ts`)
+  for the page, so an answer goes on while another view shows. It folds each of the stream's events
+  into the answer's items with `applyEvent` (`src/sdk/answer.ts`), pure logic the unit tier tests,
+  and exposes `abort` for a session's running answer.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn
@@ -242,8 +258,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one
   direction. `src/components/` holds elements bound for web-components and imports only itself,
   lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
-  web-app-sdk, among them the stored queue of unfinished uploads and the side pane's stored
-  collapse flag, and imports only itself. The app, the rest of `src/`, imports itself, both
+  web-app-sdk, among them the stored queue of unfinished uploads, the side pane's stored
+  collapse flag, and the page's chat answers, and imports only itself. The app, the rest of `src/`, imports itself, both
   layers, and the dependencies `package.json` declares. The `layers` table in `eslint.config.js` defines
   the rule, and `test/unit/layers.test.ts` proves it by linting a tree of allowed and forbidden
   imports.

@@ -1,0 +1,152 @@
+// The page's answers: a session's answer streams from the thread's items, changing as each event
+// arrives, until `done` ends it; a second answer doesn't start while one streams. An abort stops the
+// answer, as does a stream that ends with no event that ends it; a refusal and a failed read fail
+// it with what the problem says. Each stream is the test's own, its events given one at a time.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { StreamEvent } from "../../src/sdk/answer.ts";
+import { CLIENT_FAILURE, SessionStreams } from "../../src/sdk/session-streams.ts";
+import type { AnswerChangeDetail, OpenedStream } from "../../src/sdk/session-streams.ts";
+
+const event = (type: string, data: unknown): StreamEvent => ({ type, data: JSON.stringify(data) });
+
+interface Scripted {
+  push(event: StreamEvent): void;
+  end(): void;
+  fail(error: Error): void;
+  signal?: AbortSignal;
+  open(signal: AbortSignal): Promise<OpenedStream>;
+}
+
+function scripted(): Scripted {
+  const queue: (StreamEvent | Error | null)[] = [];
+  let wake = () => {};
+  const next = async (): Promise<StreamEvent | Error | null> => {
+    while (queue.length === 0) await new Promise<void>((resolve) => (wake = resolve));
+    return queue.shift() ?? null;
+  };
+  const add = (entry: StreamEvent | Error | null) => {
+    queue.push(entry);
+    wake();
+  };
+  const script: Scripted = {
+    push: add,
+    end: () => add(null),
+    fail: add,
+    async open(signal) {
+      script.signal = signal;
+      signal.addEventListener("abort", () => add(null));
+      async function* events() {
+        for (;;) {
+          const entry = await next();
+          if (entry === null) return;
+          if (entry instanceof Error) throw entry;
+          yield entry;
+        }
+      }
+      return { ok: true, data: events() };
+    },
+  };
+  return script;
+}
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const SESSION = "c3d4e5f6-a7b8-4c9d-8e0f-2a3b4c5d6e7f";
+
+test("a session's answer streams from the thread's items to its done, announcing each change", async () => {
+  const streams = new SessionStreams<{ type: "note" }>();
+  const changed: string[] = [];
+  streams.addEventListener("change", (e) =>
+    changed.push((e as CustomEvent<AnswerChangeDetail>).detail.session),
+  );
+  const stream = scripted();
+  assert.equal(
+    streams.start(SESSION, [{ type: "note" }], (signal) => stream.open(signal)),
+    true,
+  );
+  assert.equal(streams.streaming(SESSION), true);
+  assert.deepEqual(streams.answer(SESSION)?.items, [{ type: "note" }]);
+  stream.push(event("text_delta", { delta: "Hello" }));
+  await settled();
+  assert.equal(streams.answer(SESSION)?.items.length, 2);
+  stream.push(event("done", {}));
+  await settled();
+  assert.equal(streams.answer(SESSION)?.status, "done");
+  assert.equal(streams.streaming(SESSION), false);
+  assert.deepEqual(changed, [SESSION, SESSION, SESSION]);
+  assert.equal(streams.answer("another"), undefined);
+});
+
+test("a session's second answer doesn't start while one streams, and does once it has ended", async () => {
+  const streams = new SessionStreams();
+  const first = scripted();
+  streams.start(SESSION, [], (signal) => first.open(signal));
+  let opened = false;
+  const refused = streams.start(SESSION, [], (signal) => {
+    opened = true;
+    return first.open(signal);
+  });
+  assert.equal(refused, false);
+  assert.equal(opened, false);
+  first.push(event("done", {}));
+  await settled();
+  const second = scripted();
+  assert.equal(
+    streams.start(SESSION, [], (signal) => second.open(signal)),
+    true,
+  );
+  assert.equal(streams.answer(SESSION)?.status, "streaming");
+});
+
+test("an abort stops the answer, aborting its stream's signal", async () => {
+  const streams = new SessionStreams();
+  const stream = scripted();
+  streams.start(SESSION, [], (signal) => stream.open(signal));
+  stream.push(event("text_delta", { delta: "Part" }));
+  await settled();
+  streams.abort(SESSION);
+  await settled();
+  assert.equal(stream.signal?.aborted, true);
+  const answer = streams.answer(SESSION);
+  assert.equal(answer?.status, "stopped");
+  assert.equal(answer?.error, undefined);
+});
+
+test("a stream that ends with no event that ends it stops the answer", async () => {
+  const streams = new SessionStreams();
+  const stream = scripted();
+  streams.start(SESSION, [], (signal) => stream.open(signal));
+  stream.push(event("interaction_required", { interactions: [] }));
+  stream.end();
+  await settled();
+  assert.equal(streams.answer(SESSION)?.status, "stopped");
+});
+
+test("a refused stream fails the answer with its problem", async () => {
+  const streams = new SessionStreams();
+  streams.start(SESSION, [], async () => ({
+    ok: false,
+    problem: { title: "Service Unavailable", detail: "no agent is configured" },
+  }));
+  await settled();
+  assert.deepEqual(streams.answer(SESSION), {
+    items: [],
+    status: "failed",
+    error: { reason: CLIENT_FAILURE, message: "Service Unavailable: no agent is configured" },
+  });
+});
+
+test("a failed read fails the answer with the error's message", async () => {
+  const streams = new SessionStreams();
+  const stream = scripted();
+  streams.start(SESSION, [], (signal) => stream.open(signal));
+  stream.fail(new Error("Network error"));
+  await settled();
+  assert.deepEqual(streams.answer(SESSION)?.error, {
+    reason: CLIENT_FAILURE,
+    message: "Network error",
+  });
+});
