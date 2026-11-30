@@ -23,7 +23,7 @@
 15. [x] bound-analyses
 16. [x] subagent-orchestration
 17. [x] context-history
-18. [ ] ingest
+18. [x] ingest
 19. [ ] client-design
 20. [ ] items-client
 21. [ ] chat-client
@@ -51,9 +51,7 @@
   stage event into Mikoshi's stream (an outbox row per `inference`).
 - client routes (contexts, items): address by id, or keep the last segment free of dots; go-web-sdk's `NewClient` answers a last segment with an extension as an asset (a 404 problem), never the shell.
 - store: each embedding space is registered by its own migration, so adding a space means a Mikoshi release. Rejected: runtime registration issuing DDL outside the migration history.
-- store: `ingest` registers chunkers at runtime by inserting into the `chunker` table, whose surrogate ID keys each chunk.
 - store: currency is sqlate's shared script, verbatim.
-- store: `ingest` maps docproc's empty parent and where to NULL (the columns refuse `''`), and writes a source's stage name, version, and configuration hash all or none.
 - store: the schema check caches its readiness for a few seconds, so `/readyz` trails an out-of-band schema change by that long.
 - browser-upload: web-app-sdk's own `./upload.js` is the draft-16 browser client, and
   `Client.upload` stays the one-request upload. Rejected: tus-js-client (it stops at draft-05 and
@@ -65,18 +63,10 @@
   `DraftRevision`, web-app-sdk's `DRAFT_REVISION`, and the module's requirement together.
   Rejected: a test server command in go-web-sdk, and tusd as the peer (v2.10.4 speaks interop
   versions 3–6 only).
-- items: `ingest` fills an item's `duration` from docproc's media metadata, and ingests a
-  record's `application/json` blob as it does a file's; a record keeps no link to the files it
-  annotates.
+- items: a record keeps no link to the files it annotates.
 - items: the covered read collects each query context's matches in Go on every request, paging
   the item projection 500 at a time, because sqlate ANDs filters only; its cost grows with the
   matches, and search's scope reads the same set. `retrieval` may revisit it.
-- items: a blob reclaimer claims the row `FOR UPDATE SKIP LOCKED` and deletes the object while it
-  holds the lock, so no item names a missing object (behavior 14); `ingest`'s writes for a digest
-  respect that row's lock and `updated_at` as a create does (docs/items.md, "The blob protocol").
-- items: `ingest` writes `source_occurrence` rows keyed by `input_sha256`, which the orphan
-  reclaimer deletes by the blob's digest, with their sources and the chunks and embeddings only
-  they lead to.
 - client: the web client's feature work follows `ingest`, so the presentation runs through it.
   `client-design` builds the layout skeleton, with the context-tree browser as the side pane
   whose selection every view reads; `items-client` and `chat-client` follow, then `signal-flow`
@@ -84,7 +74,6 @@
   after the offsite. New elements live in `web/src/components`, shaped to graduate. Rejected:
   `items-client` right after `items`; admin views as a backlog goal; the client after
   `event-relay` (it would miss the presentation).
-- event-extensions: go-core names no extension and derives none; `ingest` sets `causationid` from the batch in Mikoshi's own code, as the `correlation` package sets `correlationid`. Rejected: correlation constants and a causing-event helper in go-core.
 - event-extensions: go-core's envelope stays standard-library-only. Rejected: CloudEvents sdk-go v2.16.2 (no correlation helper; would replace the envelope every consumer reads).
 - context-events: `standing-analyses` resolves a deleted item's contexts itself, since `mikoshi.item.deleted` carries only `{"id"}` and the references it withdraws emit none.
 - sse-writer: a handler on `EventStream.Serve` must return once its context ends, or the drain outlasts `ShutdownTimeout` and `Service.Run` exits 1. Rejected: a run context the caller passes to `Serve`.
@@ -150,7 +139,13 @@
   replay of the created, moved, added, removed, and deleted events after the latest reset shows
   its id entering. A context the retained stream never placed is out of scope (a miss), as is an
   item only a query filter selected.
-- context-history: one call's scan has no cap; `ingest` revisits that once batch events exist.
+- context-history: one call's scan has no cap.
+
+- ingest: a failed or cancelled ingest stays so and is never resubmitted; a retry route is
+  backlog.
+- ingest: content events carry the SHA-256 as subject; the history scope and `standing-analyses`
+  resolve it through covered items. Rejected: an event per item, the triggering item.
+- ingest: re-chunking and which chunker search reads are `space-switch`'s.
 
 ## Pending edits
 
@@ -176,7 +171,7 @@
   active marker.
 - coordinator · same file, `space-switch`: drop "the active marker"; it keeps status, re-embed,
   rollback, and the activation command.
-- coordinator · same file, `ingest` or `space-switch`: a re-chunk leaves the old chunker's chunks,
+- coordinator · same file, `space-switch`: a re-chunk leaves the old chunker's chunks,
   so search returns both chunkings; settle which chunker search reads.
 - coordinator · roadmap/retrieval.toml: record k 60, 100 candidates, `ef_search` 100, and the
   `relaxed_order` scan re-sorted by exact distance, for the library to carry.
@@ -187,9 +182,10 @@
   terminating connection, 57P03 shutting down, an unexpected EOF on connect) as
   `ErrConnectionFailed`, so during a database shutdown Mikoshi's reads briefly answer 500 instead
   of 503: items' covered read under search, and likely items' and contexts' routes.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `space-switch` or `ingest`: at
-  the default depth of 100 candidates, the planner reads a space below a few thousand rows by
-  sequential scan and sort rather than its HNSW index; the index proof runs at depth 10.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `space-switch`: at the default
+  depth (100 candidates, `ef_search` 100), the live tier read space 1's 3,978 rows through
+  `ix_embedding_space_1` (5.1 ms); a smaller space may read by sequential scan and sort, and the
+  index proof runs at depth 10.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `analyses`: the summary reads
   "origin" in place of "provenance".
 - go-ai · next-minor list: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools`
@@ -205,5 +201,13 @@
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: give the rules modal a client task (Admin/Settings/Help modal pattern, oriented to the selected context, rules defined from the tree's path over `/api/contexts/{id}/rules` and its `inherited`): in `chat-client`'s summary or its own task after `client-design`.
 - coordinator · same file, `bound-analyses`: the summary reads "origin" in place of "provenance".
 - coordinator · retro topic: the chat's session create, save, unsave, and queue are state-changing public commands that emit no event, despite messaging.md's one-event rule.
-- coordinator · backlog: a cap on one history call's scan, measured once `ingest` lands.
+- coordinator · backlog: a cap on one history call's scan; the live tier measured one call
+  scanning 2,475 entries in 46 ms.
 - coordinator · retro topic: `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
+- coordinator · mikoshi.toml, `ingest`: `client/v0.4.0`, each job's subject followed; `repos`
+  capstone-mikoshi and capstone-data-intelligence. `standing-analyses`: content events resolve
+  through covered items' SHA-256s.
+- coordinator · backlog: an ingest retry route (fresh idempotency ID).
+- go-messaging · next-minor list: a changed `ack_wait` or `max_deliver` refuses startup
+  ("consumer already exists"); the outbox can't enqueue on a work queue, so `ingest` enqueues
+  inside its transaction before commit.

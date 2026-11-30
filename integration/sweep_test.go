@@ -37,12 +37,12 @@ func sweepDomains(t *testing.T) sweepFixture {
 	t.Helper()
 	db := integration.Migrated(t)
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
-	name := bucketName()
+	name := integration.BucketName(t)
 	objects := integration.Objects(t, name)
 	f := sweepFixture{
 		db:      db,
 		uploads: uploads.New(d),
-		items:   items.New(d, objects, contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t)),
+		items:   items.New(d, objects, contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t), ""),
 		objects: objects,
 		bucket:  integration.Bucket(t, name),
 	}
@@ -299,6 +299,16 @@ func (f sweepFixture) occurrences(t *testing.T, input string, parts ...occurrenc
 	}
 }
 
+func (f sweepFixture) ingestRecord(t *testing.T, content []byte, profile string) {
+	t.Helper()
+	_, err := f.db.Pool.ExecContext(t.Context(),
+		"INSERT INTO ingest (sha256, profile, state, job_id) VALUES ($1, $2, 'pending', $3)",
+		hexDigest(content), profile, uuid.NewV7().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f sweepFixture) chunker(t *testing.T) int {
 	t.Helper()
 	var id int
@@ -357,6 +367,10 @@ func TestSweep_OrphanedBlobsGoWithTheirObjectsAndRecords(t *testing.T) {
 	f.occurrences(t, hexDigest(fresh),
 		occurrence{part: "/", depth: 0, texts: map[string]string{"output": "fresh text"}},
 	)
+	for _, content := range [][]byte{orphan, named, fresh} {
+		f.ingestRecord(t, content, "standard@v1")
+	}
+	f.ingestRecord(t, orphan, "standard@v2")
 	chunker := f.chunker(t)
 	f.chunks(t, chunker, "shared text", "shared chunk one", "shared chunk two")
 	f.chunks(t, chunker, "orphan metadata", "orphan metadata chunk")
@@ -388,6 +402,11 @@ func TestSweep_OrphanedBlobsGoWithTheirObjectsAndRecords(t *testing.T) {
 		}
 		if got := f.hasObject(t, c.content); got != c.object {
 			t.Errorf("%s object stored = %t, want %t", c.name, got, c.object)
+		}
+	}
+	for input, want := range map[string]int{hexDigest(orphan): 0, hexDigest(named): 1, hexDigest(fresh): 1} {
+		if n := countRows(t, f.db, "SELECT COUNT(*) FROM ingest WHERE sha256 = $1", input); n != want {
+			t.Errorf("ingest records of %s = %d, want %d", input, n, want)
 		}
 	}
 	if n := countRows(t, f.db, "SELECT COUNT(*) FROM source_occurrence WHERE input_sha256 = $1", hexDigest(orphan)); n != 0 {

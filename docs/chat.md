@@ -301,8 +301,8 @@ A sub-agent has `search`, `list`, `read`, and `history` alone, over its target.
 
 A tool refuses an argument it does not take, a missing or malformed one, a cursor its list did
 not return, and an item the context does not cover, with an error output the model reads. Only
-`ingest` writes chunks, so until it runs an item has none: search finds nothing, and read returns
-the item's metadata with no chunks.
+[ingest](ingest.md) writes chunks, so until an item's content is ingested it has none: search
+finds nothing, and read returns the item's metadata with no chunks.
 
 ### The history tool
 
@@ -312,12 +312,15 @@ hands the chat domain the broker as go-messaging's `History` interface. The tool
 stream sequence, its type, its CloudEvents subject, its time, and its data as the event carries
 it.
 
-- **Scope.** The tool returns an event in three cases:
+- **Scope.** The tool returns an event in four cases:
   - Its subject is a context of the session's context's subtree, or an item the context covers,
     as they stand at the call. So the tool returns a context's events, a covered item's
     `mikoshi.item.created`, the references added to and removed from the subtree's contexts, and
     the subtree's turn and rule events, and leaves out an event about a context or item outside
     the scope.
+  - It is a content event, `mikoshi.content.batch.committed`, `mikoshi.content.ingested`, or
+    `mikoshi.content.ingest.ended`, whose subject, a SHA-256, is the content of an item the
+    context covers at the call ([Ingest](ingest.md#events)).
   - It is a `mikoshi.chat.interaction.decided` in a session of one of the subtree's contexts,
     child sessions included, as `chat_session` holds them at the call. A decision whose session
     is gone, deleted with its context or reclaimed, is left out.

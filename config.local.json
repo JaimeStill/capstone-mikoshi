@@ -22,5 +22,15 @@
   },
   "agent": {
     "base_url": "http://gb10-2:3000/agent/v1"
+  },
+  "ingest": {
+    "nats_queue": {
+      "url": "nats://127.0.0.1:4228"
+    }
+  },
+  "bunrei": {
+    "nats": {
+      "url": "nats://127.0.0.1:4226"
+    }
   }
 }

@@ -29,7 +29,8 @@
 // covered item's metadata and its chunk texts in chunk order, capped at
 // the policy's ReadTextCap bytes; history, a page of the events the
 // service's event stream holds about a context of the subtree or an item
-// the context covers, as they stand at the call, the decisions in those
+// the context covers, as they stand at the call, the content events whose
+// SHA-256 is the content of such an item, the decisions in those
 // contexts' sessions, and the deletions of the contexts and items that
 // entered the scope in the stream, newest first, from after the latest
 // database reset; extract, [Service.Extract] over covered items;

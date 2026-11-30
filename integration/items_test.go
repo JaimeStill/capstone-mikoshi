@@ -35,10 +35,6 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/integration"
 )
 
-func bucketName() string {
-	return "mikoshi-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-}
-
 func pdfOf(size int, seed string) []byte {
 	head := []byte("%PDF-1.7\n% " + seed + "\n")
 	return append(head, bytes.Repeat([]byte("0123456789abcdef\n"), (size-len(head))/17+1)[:size-len(head)]...)
@@ -153,7 +149,7 @@ func countRows(t *testing.T, db *pgtest.Database, query string, args ...any) int
 }
 
 func TestItems_UploadInAppendsCreatesAFileItem(t *testing.T) {
-	name := bucketName()
+	name := integration.BucketName(t)
 	db := integration.Database(t)
 	s := integration.Start(t, integration.Options{Database: db, Env: []string{
 		"MIKOSHI_STORAGE_CONTAINER=" + name,
@@ -176,6 +172,7 @@ func TestItems_UploadInAppendsCreatesAFileItem(t *testing.T) {
 	want := items.Item{
 		ID: item.ID, Type: items.TypeFile, Name: "report.pdf", MediaType: "application/pdf",
 		SHA256: hexDigest(content), Size: int64(len(content)), Route: "document", Kind: &kind, CreatedAt: item.CreatedAt,
+		Ingest: "pending",
 	}
 	if !sameItem(t, item, want) {
 		t.Errorf("item = %+v, want %+v", item, want)
@@ -252,7 +249,7 @@ func TestItems_UploadLimitsComeFromConfiguration(t *testing.T) {
 }
 
 func TestItems_ResumedUploadCreatesTheItem(t *testing.T) {
-	name := bucketName()
+	name := integration.BucketName(t)
 	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}})
 	content := pdfOf(4096, "resumed")
 	rt := &counting{drop: func(method string, n int) bool { return method == http.MethodPatch && n == 2 }}
@@ -271,7 +268,7 @@ func TestItems_ResumedUploadCreatesTheItem(t *testing.T) {
 }
 
 func TestItems_IdenticalContentSharesOneBlob(t *testing.T) {
-	name := bucketName()
+	name := integration.BucketName(t)
 	db := integration.Database(t)
 	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}})
 	content := []byte("the same notes, twice\n")
@@ -302,7 +299,7 @@ func recordName(name string) webtest.Header {
 }
 
 func TestItems_PostRecordCreatesARecordItem(t *testing.T) {
-	name := bucketName()
+	name := integration.BucketName(t)
 	db := integration.Database(t)
 	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}})
 	content := []byte("{\"title\":  \"field notes\",\n \"tags\": [\"a\", \"b\"]}\n")
@@ -315,6 +312,7 @@ func TestItems_PostRecordCreatesARecordItem(t *testing.T) {
 	want := items.Item{
 		ID: item.ID, Type: items.TypeRecord, Name: "notes.json", MediaType: "application/json",
 		SHA256: hexDigest(content), Size: int64(len(content)), Route: "text", CreatedAt: item.CreatedAt,
+		Ingest: "pending",
 	}
 	if !sameItem(t, item, want) {
 		t.Errorf("item = %+v, want %+v", item, want)
@@ -332,7 +330,7 @@ func TestItems_PostRecordCreatesARecordItem(t *testing.T) {
 }
 
 func TestItems_IdenticalRecordsAreTwoItemsOverOneBlob(t *testing.T) {
-	name := bucketName()
+	name := integration.BucketName(t)
 	db := integration.Database(t)
 	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}})
 	content := []byte(`{"same": true}`)
@@ -451,7 +449,7 @@ func itemService(t *testing.T) (*items.Service, *pgtest.Database) {
 	t.Helper()
 	db := integration.Migrated(t)
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
-	s := items.New(d, integration.Objects(t, bucketName()), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t))
+	s := items.New(d, integration.Objects(t, integration.BucketName(t)), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t), "")
 	if err := d.Verify(t.Context()); err != nil {
 		t.Fatalf("verify the items statements: %v", err)
 	}
@@ -591,7 +589,7 @@ func references(t *testing.T, db *pgtest.Database, contextID string) int {
 
 func TestItems_ReferencePlacedAndWithdrawnIdempotently(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
 	item := postRecord(t, c, "placed")
 	folder := createContext(t, c, explicit(contexts.Root, "folder"))
 	path := referencePath(folder.ID, item.ID)
@@ -624,7 +622,7 @@ func TestItems_ReferencePlacedAndWithdrawnIdempotently(t *testing.T) {
 
 func TestItems_ReferenceRefusals(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
 	item := postRecord(t, c, "refused")
 	saved := createContext(t, c, queryContext(contexts.Root, "saved", `[{"field":"route","op":"eq","value":"text"}]`))
 	folder := createContext(t, c, explicit(contexts.Root, "folder"))
@@ -664,7 +662,7 @@ func TestItems_ReferenceRefusals(t *testing.T) {
 
 func TestItems_DeletingAContextRemovesItsSubtreesReferences(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
 	item := postRecord(t, c, "held")
 	other := postRecord(t, c, "other")
 	folder := createContext(t, c, explicit(contexts.Root, "folder"))
@@ -699,7 +697,7 @@ func TestItems_DeletingAContextRemovesItsSubtreesReferences(t *testing.T) {
 
 func TestItems_ReferenceRacingAContextDeleteIsNeverAServerError(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
 	item := postRecord(t, c, "raced")
 
 	for i := range 20 {
@@ -775,7 +773,7 @@ func mp4Of(seed string) []byte {
 
 func TestItems_ContextCoversItsSubtreesReferencesAndQueryMatches(t *testing.T) {
 	db := integration.Database(t)
-	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
 	c := s.Client()
 	clip := uploadFile(t, s, nil, 0, "clip.mp4", "video/mp4", mp4Of("clip"))
 	film := uploadFile(t, s, nil, 0, "film.mp4", "video/mp4", mp4Of("film"))
@@ -842,7 +840,7 @@ func TestItems_ContextCoversItsSubtreesReferencesAndQueryMatches(t *testing.T) {
 }
 
 func TestItems_ContextCoverPages(t *testing.T) {
-	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
 	c := s.Client()
 	folder := createContext(t, c, explicit(contexts.Root, "folder"))
 	child := createContext(t, c, explicit(folder.ID, "child"))
@@ -907,7 +905,7 @@ func blobUpdatedAt(t *testing.T, db *pgtest.Database, digest string) time.Time {
 }
 
 func TestItems_DeleteRemovesTheItemAndItsReferences(t *testing.T) {
-	name := bucketName()
+	name := integration.BucketName(t)
 	db := integration.Database(t)
 	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}}).Client()
 	deleted := postRecord(t, c, "shared")
@@ -976,7 +974,7 @@ func itemData(i items.Item) map[string]any {
 }
 
 func TestItems_CommandsPublishTheirEvents(t *testing.T) {
-	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
 	c := s.Client()
 	stream := integration.Subscribe(t, items.ItemCreated.Type(), items.ItemDeleted.Type(), items.ContextItemAdded.Type(), items.ContextItemRemoved.Type())
 
@@ -1018,7 +1016,7 @@ func TestItems_CommandsPublishTheirEvents(t *testing.T) {
 }
 
 func TestItems_CommandsThatChangeNothingPublishNothing(t *testing.T) {
-	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
 	c := s.Client()
 	stream := integration.Subscribe(t, items.ItemCreated.Type(), items.ContextItemAdded.Type(), items.ContextItemRemoved.Type())
 
@@ -1105,12 +1103,12 @@ func completeAt(t *testing.T, location string, offset int) string {
 }
 
 func TestItems_AnAnalysisIsReadWithItsOriginAndOutlivesWhatItCites(t *testing.T) {
-	name := bucketName()
+	name := integration.BucketName(t)
 	db := integration.Database(t)
 	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}}).Client()
 	stream := integration.Subscribe(t, items.ItemCreated.Type(), items.ContextItemAdded.Type())
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
-	s := items.New(d, integration.Objects(t, name), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t))
+	s := items.New(d, integration.Objects(t, name), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t), "")
 	if err := d.Verify(t.Context()); err != nil {
 		t.Fatalf("verify the items statements: %v", err)
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/ingest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/domain/uploads"
@@ -28,6 +29,7 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Embedder = g.Define("embedder", n.newEmbedder)
 	n.Search = g.Define("search", n.newSearch)
 	n.Chat = g.Define("chat", n.newChat)
+	n.Ingest = g.Define("ingest", n.newIngest)
 }
 
 func (n *Nodes) newContexts(s *graph.Scope) (*contexts.Service, error) {
@@ -40,7 +42,31 @@ func (n *Nodes) newUploads(s *graph.Scope) (*uploads.Service, error) {
 }
 
 func (n *Nodes) newItems(s *graph.Scope) (*items.Service, error) {
-	return items.New(s.Use(n.SQL), s.Use(n.Storage), s.Use(n.Contexts), s.Use(n.Runtime).Recorder), nil
+	var profile string
+	if s.Use(n.Bunrei) != nil {
+		profile = s.Use(n.Config).Ingest.Profile
+	}
+	return items.New(s.Use(n.SQL), s.Use(n.Storage), s.Use(n.Contexts), s.Use(n.Runtime).Recorder, profile), nil
+}
+
+func (n *Nodes) newIngest(s *graph.Scope) (*ingest.Service, error) {
+	bunrei := s.Use(n.Bunrei)
+	if bunrei == nil {
+		return nil, nil
+	}
+	cfg := s.Use(n.Config)
+	return ingest.New(s.Use(n.SQL), ingest.Dependencies{
+		Items:      s.Use(n.Items),
+		Bunrei:     bunrei,
+		Profile:    cfg.Ingest.Profile,
+		Jobs:       s.Use(n.BunreiJobs),
+		JobsPrefix: cfg.Bunrei.NATS.Prefix,
+		Queue:      s.Use(n.IngestQueue),
+		Source:     cfg.Messaging.Source,
+		Inbox:      s.Use(n.Inbox),
+		Events:     s.Use(n.Runtime).Recorder,
+		Gate:       s.Use(n.Gate),
+	}), nil
 }
 
 func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {

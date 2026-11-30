@@ -7,6 +7,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
+
+	natsgo "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/process/processtest"
@@ -174,4 +178,39 @@ func (s *Stream) AwaitType(t testing.TB, typ, subject string) event.Event {
 		return false
 	})
 	return got
+}
+
+// Redeliver appends e to [EventStream] a second time, unchanged, under a
+// fresh Nats-Msg-Id, so the stream's deduplication keeps it and every
+// durable consumer receives the event again, as a redelivery hands it. It
+// connects to the server [NATSEnv] names for the one publish.
+func Redeliver(t testing.TB, e event.Event) {
+	t.Helper()
+	republish(t, e.Type, e)
+}
+
+func republish(t testing.TB, subject string, e event.Event) uint64 {
+	t.Helper()
+	h, body, err := messaging.Encode(e)
+	if err != nil {
+		t.Fatalf("encode %s: %v", e.ID, err)
+	}
+	nc, err := natsgo.Connect(natsURL(t), natsgo.Name("integration-harness"))
+	if err != nil {
+		t.Fatalf("connect to %s: %v", natsURL(t), err)
+	}
+	defer nc.Close()
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := &natsgo.Msg{Subject: subject, Header: natsgo.Header(h), Data: body}
+	msg.Header.Set(jetstream.MsgIDHeader, "redelivery-"+uuid.NewV7().String())
+	ctx, cancel := context.WithTimeout(context.Background(), processtest.Failsafe)
+	defer cancel()
+	ack, err := js.PublishMsg(ctx, msg)
+	if err != nil {
+		t.Fatalf("redeliver %s: %v", e.ID, err)
+	}
+	return ack.Sequence
 }

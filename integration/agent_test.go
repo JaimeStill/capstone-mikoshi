@@ -144,7 +144,7 @@ func TestAgent_LiveEndpointExtractsSchemaConformingJSONIntoAnAnalysis(t *testing
 	insertChunk(t, f.db.Pool, registerChunker(t, f.db.Pool), 0, "book text",
 		"The Lighthouse at Calder Point is a novel by Ines Varga. It was first published in 1962 and tells of a keeper's last winter on the coast.")
 	library := f.context(t, "library", book)
-	bucket := bucketName()
+	bucket := integration.BucketName(t)
 	s := integration.Start(t, integration.Options{Database: f.db, Env: []string{
 		"MIKOSHI_AGENT_BASE_URL=" + baseURL,
 		"MIKOSHI_STORAGE_CONTAINER=" + bucket,
@@ -228,7 +228,7 @@ func TestAgent_LiveEndpointStopsOnStartSubagentAndItsApprovalSavesItInTheTarget(
 		"The Lighthouse at Calder Point is a novel by Ines Varga. It was first published in 1962 and tells of a keeper's last winter on the coast.")
 	target := f.context(t, "lighthouse-shelf", book)
 	desk := f.context(t, "desk")
-	bucket := bucketName()
+	bucket := integration.BucketName(t)
 	s := integration.Start(t, integration.Options{Database: f.db, Env: []string{
 		"MIKOSHI_AGENT_BASE_URL=" + baseURL,
 		"MIKOSHI_STORAGE_CONTAINER=" + bucket,
@@ -301,7 +301,7 @@ func TestAgent_LiveEndpointStartsTwoAllowedSubAgentsThatRunTogetherAndSaveAnAnal
 	lighthouseShelf := f.context(t, "lighthouse-shelf", lighthouse)
 	orchardShelf := f.context(t, "orchard-shelf", orchard)
 	desk := f.context(t, "desk")
-	bucket := bucketName()
+	bucket := integration.BucketName(t)
 	s := integration.Start(t, integration.Options{Database: f.db, Env: []string{
 		"MIKOSHI_AGENT_BASE_URL=" + baseURL,
 		"MIKOSHI_STORAGE_CONTAINER=" + bucket,

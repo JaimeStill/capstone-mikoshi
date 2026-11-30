@@ -28,6 +28,7 @@ type store struct {
 	db            *data.Database
 	objects       *storage.Store
 	events        *Recorder
+	profile       string
 	stmts         *query.Statements
 	findRows      query.Rows[Item]
 	originRows    query.Rows[originRow]
@@ -53,15 +54,19 @@ type store struct {
 	deleteChunks  query.Statement
 	deleteEmbeds  query.Statement
 	dropOrphan    query.Statement
+	ingestRows    query.Rows[ingestRow]
+	deleteIngests query.Statement
+	fillDurations query.Statement
 }
 
-func newStore(db *data.Database, objects *storage.Store, events *Recorder) *store {
+func newStore(db *data.Database, objects *storage.Store, events *Recorder, profile string) *store {
 	stmts := db.Catalog.MustCompile(files, "statements", db.Dialect())
 	scan := query.Scanner[Item]()
 	s := &store{
 		db:            db,
 		objects:       objects,
 		events:        events,
+		profile:       profile,
 		stmts:         stmts,
 		findRows:      stmts.Statement("find").Scan(scan),
 		originRows:    stmts.Statement("analysis").Scan(query.Scanner[originRow]()),
@@ -87,6 +92,9 @@ func newStore(db *data.Database, objects *storage.Store, events *Recorder) *stor
 		deleteChunks:  stmts.Statement("delete_orphan_chunks"),
 		deleteEmbeds:  stmts.Statement("delete_orphan_embeddings"),
 		dropOrphan:    stmts.Statement("reclaim_orphan_blob"),
+		ingestRows:    stmts.Statement("ingest_states").Scan(query.Scanner[ingestRow]()),
+		deleteIngests: stmts.Statement("delete_ingests"),
+		fillDurations: stmts.Statement("fill_duration"),
 	}
 	db.Register("items", stmts, s)
 	return s
@@ -235,6 +243,45 @@ func originArgs(itemID string, o Origin) (query.Args, error) {
 	return args, nil
 }
 
+const ingestPending = "pending"
+
+type ingestRow struct {
+	SHA256 string `json:"sha256"`
+	State  string `json:"state"`
+}
+
+func (s *store) ingested(ctx context.Context, list []Item) error {
+	for i := range list {
+		list[i].Ingest = ingestPending
+	}
+	if s.profile == "" || len(list) == 0 {
+		return nil
+	}
+	digests := make([]string, len(list))
+	for i, item := range list {
+		digests[i] = item.SHA256
+	}
+	rows, err := s.ingestRows.All(ctx, s.db, query.Args{"profile": s.profile, "digests": digests})
+	if err != nil {
+		return err
+	}
+	states := make(map[string]string, len(rows))
+	for _, r := range rows {
+		states[r.SHA256] = r.State
+	}
+	for i := range list {
+		if state, ok := states[list[i].SHA256]; ok {
+			list[i].Ingest = state
+		}
+	}
+	return nil
+}
+
+func (s *store) fillDuration(ctx context.Context, tx *sqlate.Tx, sha256 string, seconds float64) error {
+	_, err := s.fillDurations.Exec(ctx, tx, query.Args{"sha256": sha256, "duration": seconds})
+	return err
+}
+
 func (s *store) byUpload(ctx context.Context, uploadID string) (Item, error) {
 	return s.uploadRows.One(ctx, s.db, query.Args{"upload_id": uploadID})
 }
@@ -321,6 +368,7 @@ func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n new
 		"route":      n.route,
 		"kind":       nil,
 		"upload_id":  nil,
+		"profile":    s.profile,
 	}
 	if n.kind != nil {
 		args["kind"] = *n.kind

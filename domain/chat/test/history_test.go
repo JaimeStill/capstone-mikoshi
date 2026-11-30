@@ -125,6 +125,7 @@ func TestHistory_DeclaresItsSchemaAndAllows(t *testing.T) {
 		"mikoshi.context.created", "mikoshi.context.renamed", "mikoshi.context.moved", "mikoshi.context.deleted",
 		"mikoshi.item.created", "mikoshi.item.deleted", "mikoshi.context.item.added", "mikoshi.context.item.removed",
 		"mikoshi.chat.turn.committed", "mikoshi.chat.rule.added", "mikoshi.chat.rule.removed", "mikoshi.chat.interaction.decided",
+		"mikoshi.content.batch.committed", "mikoshi.content.ingested", "mikoshi.content.ingest.ended",
 	}
 	if !slices.Equal(schema.Properties.Types.Items.Enum, want) {
 		t.Errorf("types enum = %v, want %v", schema.Properties.Types.Items.Enum, want)
@@ -150,6 +151,27 @@ func TestHistory_ReturnsTheScopesEventsNewestFirst(t *testing.T) {
 	e := p.Events[1]
 	if e.Type != "mikoshi.item.created" || e.Subject != itemA || !e.Time.Equal(stamp.Add(time.Minute)) || string(e.Data) != `{"id":"`+itemA+`"}` {
 		t.Errorf("event = %+v, want the item's creation whole", e)
+	}
+}
+
+func TestHistory_ReturnsTheContentEventsOfTheCoveredItems(t *testing.T) {
+	other := strings.Repeat("b", 64)
+	s := newStream(t)
+	batch := s.publish("mikoshi.content.batch.committed", shaA, stamp, `{"sha256":"`+shaA+`"}`)
+	s.publish("mikoshi.content.batch.committed", other, stamp, `{}`)
+	ingested := s.publish("mikoshi.content.ingested", shaA, stamp, `{}`)
+	s.publish("mikoshi.content.ingested", other, stamp, `{}`)
+	ended := s.publish("mikoshi.content.ingest.ended", shaA, stamp, `{}`)
+	s.publish("mikoshi.content.ingest.ended", other, stamp, `{}`)
+	s.publish("mikoshi.item.created", shaA, stamp, `{}`)
+
+	p := historyPage(t, historyTool(t, s.broker, inScope()...), `{"size":3}`)
+	if got, want := sequences(p), []uint64{ended, ingested, batch}; !slices.Equal(got, want) {
+		t.Errorf("sequences = %v, want %v, the covered item's content events alone", got, want)
+	}
+	p = historyPage(t, historyTool(t, s.broker, subtree(), subtree(), itemRows(), sessionIDs()), `{"size":3}`)
+	if len(p.Events) != 0 {
+		t.Errorf("events = %+v with no covered item, want none", p.Events)
 	}
 }
 
@@ -377,6 +399,10 @@ func TestHistory_RefusesBadArguments(t *testing.T) {
 type failing struct{ err error }
 
 func (f failing) Scan(context.Context, messaging.ScanOptions) iter.Seq2[messaging.Entry, error] {
+	return func(yield func(messaging.Entry, error) bool) { yield(messaging.Entry{}, f.err) }
+}
+
+func (f failing) FollowStream(context.Context, messaging.StreamFollowOptions) iter.Seq2[messaging.Entry, error] {
 	return func(yield func(messaging.Entry, error) bool) { yield(messaging.Entry{}, f.err) }
 }
 

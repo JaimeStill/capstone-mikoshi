@@ -16,6 +16,7 @@ import (
 	"github.com/standards-lab/go-messaging"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/ingest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 )
 
@@ -37,9 +38,12 @@ var historyTypes = []string{
 	ChatRuleAdded.Type(),
 	ChatRuleRemoved.Type(),
 	ChatInteractionDecided.Type(),
+	ingest.BatchCommitted.Type(),
+	ingest.Ingested.Type(),
+	ingest.IngestEnded.Type(),
 }
 
-const historyDescription = `Read what happened in this chat's context, newest first, from the service's event stream: each event's sequence, type, subject, time, and data. An event is returned when its subject is a context of this context's subtree or an item the context covers, as they stand now; when it is a decision in a session of one of those contexts; or when it is the deletion of a context or item that entered this context's scope after the latest database reset, a context created or moved under it or an item added to it. History begins after the latest database reset. Two deletions are missed: one of something that entered scope before the oldest event the stream keeps, and one of an item only a query context's filter selected. A turn's event leaves out its answer text. Narrow the read by event types and by a time range, since and until, inclusive, on each event's time. Pass the next cursor a page returns to read the events before it.`
+const historyDescription = `Read what happened in this chat's context, newest first, from the service's event stream: each event's sequence, type, subject, time, and data. An event is returned when its subject is a context of this context's subtree or an item the context covers, as they stand now; when it is a content event, a batch committed, an ingest, or an ingest's end, whose subject, a SHA-256, is the content of an item the context covers now; when it is a decision in a session of one of those contexts; or when it is the deletion of a context or item that entered this context's scope after the latest database reset, a context created or moved under it or an item added to it. History begins after the latest database reset. Two deletions are missed: one of something that entered scope before the oldest event the stream keeps, and one of an item only a query context's filter selected. A turn's event leaves out its answer text. Narrow the read by event types and by a time range, since and until, inclusive, on each event's time. Pass the next cursor a page returns to read the events before it.`
 
 var historyParameters = func() string {
 	enum, err := json.Marshal(historyTypes)
@@ -205,6 +209,7 @@ func (r historyRange) holds(typ string, at time.Time) bool {
 
 type historyScope struct {
 	current  map[string]bool
+	contents map[string]bool
 	sessions map[string]bool
 	entered  map[string]bool
 }
@@ -215,6 +220,8 @@ func (s historyScope) holds(typ, subject string) bool {
 		return s.sessions[subject]
 	case contexts.ContextDeleted.Type(), items.ItemDeleted.Type():
 		return s.entered[subject]
+	case ingest.BatchCommitted.Type(), ingest.Ingested.Type(), ingest.IngestEnded.Type():
+		return s.contents[subject]
 	}
 	return s.current[subject]
 }
@@ -228,7 +235,7 @@ func (b *binding) historyScope(ctx context.Context, r historyRange, reset uint64
 	if err != nil {
 		return historyScope{}, err
 	}
-	scope := historyScope{current: map[string]bool{}, sessions: map[string]bool{}, entered: map[string]bool{}}
+	scope := historyScope{current: map[string]bool{}, contents: map[string]bool{}, sessions: map[string]bool{}, entered: map[string]bool{}}
 	contextIDs := make([]string, len(nodes))
 	for i, n := range nodes {
 		contextIDs[i] = n.ID
@@ -236,6 +243,7 @@ func (b *binding) historyScope(ctx context.Context, r historyRange, reset uint64
 	}
 	for _, it := range covered {
 		scope.current[it.ID] = true
+		scope.contents[it.SHA256] = true
 	}
 	if r.wants(ChatInteractionDecided.Type()) {
 		sessions, err := b.service.store.sessionsOf(ctx, contextIDs)

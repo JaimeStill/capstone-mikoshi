@@ -48,12 +48,18 @@ const (
 var pdf = []byte("%PDF-1.7\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n")
 
 type fixture struct {
+	db      *data.Database
 	service *items.Service
 	rec     *sqltest.Recorder
 	fake    *storagetest.Fake
 }
 
 func service(t *testing.T, responses ...sqltest.Response) fixture {
+	t.Helper()
+	return ingestingService(t, "", responses...)
+}
+
+func ingestingService(t *testing.T, profile string, responses ...sqltest.Response) fixture {
 	t.Helper()
 	pool, rec := sqltest.Open(t, responses...)
 	db := data.New(sqlate.Wrap(pool, sqltest.ReturningDialect{}), query.MustCatalog(query.Patterns()))
@@ -68,7 +74,7 @@ func service(t *testing.T, responses ...sqltest.Response) fixture {
 	}
 	t.Cleanup(func() { _ = objects.Shutdown(context.Background()) })
 	events := recorder(t)
-	return fixture{service: items.New(db, objects, contexts.New(db, items.FilterFields(db), events), events), rec: rec, fake: fake}
+	return fixture{db: db, service: items.New(db, objects, contexts.New(db, items.FilterFields(db), events), events, profile), rec: rec, fake: fake}
 }
 
 func recorder(t *testing.T) *items.Recorder {
@@ -188,7 +194,7 @@ func TestService_CreateFileWritesThePendingRowThenTheObjectThenMarksIt(t *testin
 	if err != nil || id[6]>>4 != 7 {
 		t.Errorf("minted id %v (%v), want a version-7 UUID", insert[0].Args[0], err)
 	}
-	if want := []any{"file", "report.pdf", "application/pdf", digest(pdf), int64(len(pdf)), "document", "pdf", uploadID}; !slices.Equal(insert[0].Args[1:], want) {
+	if want := []any{"file", "report.pdf", "application/pdf", digest(pdf), int64(len(pdf)), "document", "pdf", uploadID, ""}; !slices.Equal(insert[0].Args[1:], want) {
 		t.Errorf("item insert args = %v, want %v", insert[0].Args[1:], want)
 	}
 }
@@ -405,7 +411,7 @@ func TestService_CreateRecordStoresTheBytesAsAJSONBlob(t *testing.T) {
 	if len(insert) != 1 {
 		t.Fatalf("item inserts = %+v, want one", insert)
 	}
-	if want := []any{"record", "notes.json", "application/json", digest(record), int64(len(record)), "text", nil, nil}; !slices.Equal(insert[0].Args[1:], want) {
+	if want := []any{"record", "notes.json", "application/json", digest(record), int64(len(record)), "text", nil, nil, ""}; !slices.Equal(insert[0].Args[1:], want) {
 		t.Errorf("item insert args = %v, want %v", insert[0].Args[1:], want)
 	}
 }
@@ -516,6 +522,101 @@ func TestService_FindReadsOneItemByID(t *testing.T) {
 	}
 	if call := f.rec.Calls()[0]; !strings.HasSuffix(call.SQL, "FROM item WHERE id = CAST($1 AS uuid)") || call.Args[0] != itemID {
 		t.Errorf("find = %+v", call)
+	}
+}
+
+const profile = "standard@v1"
+
+func ingestStates(states ...string) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"sha256", "state"}}
+	for _, state := range states {
+		r.Rows = append(r.Rows, []driver.Value{digest(pdf), state})
+	}
+	return r
+}
+
+func TestService_FindCarriesTheContentsIngestStateUnderTheProfile(t *testing.T) {
+	f := ingestingService(t, profile, itemRow(pdf, "document", "pdf"), ingestStates("running"))
+	item, err := f.service.Find(t.Context(), itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Ingest != "running" {
+		t.Errorf("ingest = %q, want the record's running", item.Ingest)
+	}
+	reads := callsTo(f.rec, "SELECT sha256, state FROM ingest")
+	if len(reads) != 1 || !strings.Contains(reads[0].SQL, "profile = $1") ||
+		!reflect.DeepEqual(reads[0].Args, []any{profile, []string{digest(pdf)}}) {
+		t.Errorf("ingest read = %+v, want one under the profile over the item's digest", reads)
+	}
+}
+
+func TestService_FindReadsContentWithoutAnIngestRecordAsPending(t *testing.T) {
+	f := ingestingService(t, profile, itemRow(pdf, "document", "pdf"), ingestStates())
+	item, err := f.service.Find(t.Context(), itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Ingest != "pending" {
+		t.Errorf("ingest = %q, want pending", item.Ingest)
+	}
+}
+
+func TestService_FindWithIngestOffReadsPendingAndNoRecord(t *testing.T) {
+	f := service(t, itemRow(pdf, "document", "pdf"))
+	item, err := f.service.Find(t.Context(), itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Ingest != "pending" {
+		t.Errorf("ingest = %q, want pending", item.Ingest)
+	}
+	if reads := callsTo(f.rec, "SELECT sha256, state FROM ingest"); len(reads) != 0 {
+		t.Errorf("ingest reads = %+v, want none with ingest off", reads)
+	}
+}
+
+func TestService_ListCarriesEachItemsIngestState(t *testing.T) {
+	a, b := itemID[:len(itemID)-1]+"a", itemID[:len(itemID)-1]+"b"
+	f := ingestingService(t, profile, sqltest.WithTotal(page(a, b), 2), ingestStates("completed"))
+	got, _, err := f.service.List(t.Context(), web.Query{Page: 1, Size: 2, Filters: []web.Filter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range got {
+		if item.Ingest != "completed" {
+			t.Errorf("item %s ingest = %q, want its content's completed", item.ID, item.Ingest)
+		}
+	}
+	if reads := callsTo(f.rec, "SELECT sha256, state FROM ingest"); len(reads) != 1 {
+		t.Errorf("ingest reads = %+v, want one for the page", reads)
+	}
+}
+
+func TestService_HoldTouchesTheBlobRowAndReportsItAvailable(t *testing.T) {
+	cases := []struct {
+		name string
+		rows []sqltest.Response
+		want bool
+	}{
+		{"available", []sqltest.Response{blob(pdf, "available")}, true},
+		{"pending", []sqltest.Response{blob(pdf, "pending")}, false},
+		{"gone", []sqltest.Response{none(), none()}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := service(t, c.rows...)
+			held, err := f.db.Transact(t.Context(), func(tx *sqlate.Tx) (bool, error) {
+				return f.service.Hold(t.Context(), tx, digest(pdf))
+			}, nil)
+			if err != nil || held != c.want {
+				t.Fatalf("Hold = %t, %v, want %t", held, err, c.want)
+			}
+			touches := callsTo(f.rec, "UPDATE blob SET updated_at = CURRENT_TIMESTAMP")
+			if len(touches) != 1 || !slices.Equal(touches[0].Args, []any{digest(pdf)}) {
+				t.Errorf("touch = %+v, want the content's row by its digest", touches)
+			}
+		})
 	}
 }
 
@@ -887,7 +988,7 @@ func TestStore_RegistersAndVerifiesEveryStatement(t *testing.T) {
 		cfg := storage.Config{Container: "items"}
 		_ = cfg.Finalize("")
 		return cfg
-	}()), contexts.New(db, items.FilterFields(db), nil), nil)
+	}()), contexts.New(db, items.FilterFields(db), nil), nil, "")
 
 	var entry *query.Statements
 	for _, e := range db.Registry() {
@@ -1066,7 +1167,7 @@ var (
 )
 
 func TestOrphanReclaimer_PassDeletesTheObjectTheContentsRecordsThenTheRow(t *testing.T) {
-	f := service(t, staleRow(pdf), texts(sourceText), affected(1), texts(chunkText), affected(1), affected(1), affected(1), none())
+	f := service(t, staleRow(pdf), texts(sourceText), affected(1), texts(chunkText), affected(1), affected(1), affected(1), affected(1), none())
 	putObject(t, f, pdf)
 	more, err := f.service.OrphanReclaimer(24*time.Hour).Pass(t.Context(), 10)
 	if err != nil {
@@ -1075,7 +1176,7 @@ func TestOrphanReclaimer_PassDeletesTheObjectTheContentsRecordsThenTheRow(t *tes
 	if more {
 		t.Error("more = true after the claim found no further orphan, want false")
 	}
-	sameOps(t, f.rec, begin, q, q, x, q, x, x, x, commit, begin, q, commit)
+	sameOps(t, f.rec, begin, q, q, x, q, x, x, x, x, commit, begin, q, commit)
 	if hasObject(t, f, pdf) {
 		t.Error("the orphaned blob's object is still stored")
 	}
@@ -1111,28 +1212,31 @@ func TestOrphanReclaimer_PassDeletesTheObjectTheContentsRecordsThenTheRow(t *tes
 	if len(embeds) != 1 || !strings.Contains(embeds[0].SQL, "NOT EXISTS (SELECT 1 FROM chunk c WHERE c.text_sha256 = embedding.chunk_text_sha256)") || !reflect.DeepEqual(embeds[0].Args, []any{[]string{chunkText}}) {
 		t.Errorf("embedding delete = %+v, want the embeddings of the chunk texts no remaining chunk names", embeds)
 	}
+	if c := callsTo(f.rec, "DELETE FROM ingest"); len(c) != 1 || !strings.Contains(c[0].SQL, "sha256 = $1") || !slices.Equal(c[0].Args, byDigest) {
+		t.Errorf("ingest delete = %+v, want the content's ingest records under every profile", c)
+	}
 	if del := callsTo(f.rec, "DELETE FROM blob"); len(del) != 1 || !strings.Contains(del[0].SQL, "status = 'available'") || !slices.Equal(del[0].Args, byDigest) {
 		t.Errorf("row delete = %+v, want the claimed available row deleted by its digest", del)
 	}
 }
 
 func TestOrphanReclaimer_PassWithoutSourcesDeletesTheRow(t *testing.T) {
-	f := service(t, staleRow(pdf), texts(), affected(0), affected(1), none())
+	f := service(t, staleRow(pdf), texts(), affected(0), affected(0), affected(1), none())
 	if more, err := f.service.OrphanReclaimer(time.Hour).Pass(t.Context(), 10); err != nil || more {
 		t.Fatalf("Pass = %t, %v; want no more and no error", more, err)
 	}
-	sameOps(t, f.rec, begin, q, q, x, x, commit, begin, q, commit)
+	sameOps(t, f.rec, begin, q, q, x, x, x, commit, begin, q, commit)
 	if c := callsTo(f.rec, "DELETE FROM chunk"); len(c) != 0 {
 		t.Errorf("chunk delete = %+v, want none when the content yielded no source", c)
 	}
 }
 
 func TestOrphanReclaimer_PassWithoutOrphanedChunksLeavesTheEmbeddings(t *testing.T) {
-	f := service(t, staleRow(pdf), texts(sourceText), affected(1), texts(), affected(0), affected(1), none())
+	f := service(t, staleRow(pdf), texts(sourceText), affected(1), texts(), affected(0), affected(0), affected(1), none())
 	if more, err := f.service.OrphanReclaimer(time.Hour).Pass(t.Context(), 10); err != nil || more {
 		t.Fatalf("Pass = %t, %v; want no more and no error", more, err)
 	}
-	sameOps(t, f.rec, begin, q, q, x, q, x, x, commit, begin, q, commit)
+	sameOps(t, f.rec, begin, q, q, x, q, x, x, x, commit, begin, q, commit)
 	if c := callsTo(f.rec, "DELETE FROM embedding"); len(c) != 0 {
 		t.Errorf("embedding delete = %+v, want none when no chunk went", c)
 	}
@@ -1140,7 +1244,7 @@ func TestOrphanReclaimer_PassWithoutOrphanedChunksLeavesTheEmbeddings(t *testing
 
 func TestOrphanReclaimer_PassStopsAtTheBudget(t *testing.T) {
 	other := []byte("%PDF-1.7\nanother orphaned blob\n%%EOF\n")
-	f := service(t, staleRow(pdf), texts(), affected(0), affected(1), staleRow(other), texts(), affected(0), affected(1))
+	f := service(t, staleRow(pdf), texts(), affected(0), affected(0), affected(1), staleRow(other), texts(), affected(0), affected(0), affected(1))
 	putObject(t, f, pdf)
 	putObject(t, f, other)
 	more, err := f.service.OrphanReclaimer(time.Hour).Pass(t.Context(), 2)
@@ -1150,7 +1254,7 @@ func TestOrphanReclaimer_PassStopsAtTheBudget(t *testing.T) {
 	if !more {
 		t.Error("more = false after reclaiming the whole budget, want true")
 	}
-	sameOps(t, f.rec, begin, q, q, x, x, commit, begin, q, q, x, x, commit)
+	sameOps(t, f.rec, begin, q, q, x, x, x, commit, begin, q, q, x, x, x, commit)
 	if hasObject(t, f, pdf) || hasObject(t, f, other) {
 		t.Error("a reclaimed blob's object is still stored")
 	}
@@ -1288,7 +1392,7 @@ func TestService_CreateAnalysisInAnExplicitContextStoresTheOriginAndPlacesIt(t *
 	if len(insert) != 1 {
 		t.Fatalf("item inserts = %+v, want one", insert)
 	}
-	if want := []any{"analysis", "findings.md", "text/markdown; charset=utf-8", digest(answer), int64(len(answer)), "text", nil, nil}; !slices.Equal(insert[0].Args[1:], want) {
+	if want := []any{"analysis", "findings.md", "text/markdown; charset=utf-8", digest(answer), int64(len(answer)), "text", nil, nil, ""}; !slices.Equal(insert[0].Args[1:], want) {
 		t.Errorf("item insert args = %v, want %v", insert[0].Args[1:], want)
 	}
 	origin := callsTo(f.rec, "INSERT INTO analysis")

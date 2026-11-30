@@ -119,8 +119,9 @@ job runs the same task on push to main and on demand. The task:
 2. runs the suite, where each test makes its own empty throwaway database on the server
    `MIKOSHI_INTEGRATION_DSN` names, and points the service at it, the gateway
    `MIKOSHI_INTEGRATION_STORAGE` names, and the NATS server `MIKOSHI_INTEGRATION_NATS` names;
-3. runs the live embedding and agent tests if `MIKOSHI_INTEGRATION_EMBEDDING` or
-   `MIKOSHI_INTEGRATION_AGENT` is set ([Secrets](docs/secrets.md));
+3. runs the live tests that `MIKOSHI_INTEGRATION_EMBEDDING`, `MIKOSHI_INTEGRATION_AGENT`
+   ([Secrets](docs/secrets.md)), and `MIKOSHI_INTEGRATION_BUNREI` ([Ingest](docs/ingest.md#testing))
+   enable;
 4. prints the stack's logs if the run fails, and tears the stack down.
 
 `POSTGRES_PORT` moves the integration port too, and `MIKOSHI_INTEGRATION_DSN` follows it. The
@@ -153,6 +154,7 @@ Configuration layers in a fixed precedence, later sources winning:
    - `MIKOSHI_SWEEP_<RECLAIMER>_<FIELD>` ([Items](docs/items.md#reclamation))
    - `MIKOSHI_SEARCH_<FIELD>` and `MIKOSHI_EMBEDDING_<FIELD>` ([Search](docs/search.md#configuration))
    - `MIKOSHI_AGENT_<FIELD>` ([Chat](docs/chat.md#configuration))
+   - `MIKOSHI_INGEST_<FIELD>` and `MIKOSHI_BUNREI_<FIELD>` ([Ingest](docs/ingest.md#configuration))
    - `MIKOSHI_SHUTDOWN_TIMEOUT`
 
 Every file is optional: a deployment can run on the base file and environment variables, or on
@@ -168,6 +170,7 @@ a reactor, middleware, and configuration.
 [Contexts](docs/contexts.md) covers the first domain service, the context tree under
 `/api/contexts`.
 [Items](docs/items.md) covers uploads, records, blobs, and references.
+[Ingest](docs/ingest.md) covers ingest through Bunrei.
 [Search](docs/search.md) covers hybrid search, `/api/contexts/{id}/search`.
 [Chat](docs/chat.md) covers the chat under `/api/contexts/{id}/sessions`, its agent loop, and
 the ingress rules.

@@ -62,7 +62,7 @@ func newSearchFixture(t *testing.T, emb search.Embedder) searchFixture {
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
 	events := integration.Recorder(t)
 	tree := contexts.New(d, items.FilterFields(d), events)
-	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
+	its := items.New(d, integration.Objects(t, integration.BucketName(t)), tree, events, "")
 	logs := &bytes.Buffer{}
 	s := search.New(d, its, emb, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})), searchPolicy)
 	if err := d.Verify(t.Context()); err != nil {
@@ -195,22 +195,7 @@ func TestSearch_NearestNeighbourStatementScansSpaceOnesIndex(t *testing.T) {
 	c := seedCorpus(t, f)
 	ctx := t.Context()
 
-	var stmts *query.Statements
-	for _, e := range f.sql.Registry() {
-		if e.Name == "search" {
-			stmts = e.Statements
-		}
-	}
-	if stmts == nil {
-		t.Fatal("the search statements are not registered")
-	}
-	bind := func(st query.Statement, args map[string]any) []any {
-		out := make([]any, 0, len(st.Params()))
-		for _, p := range st.Params() {
-			out = append(out, args[p])
-		}
-		return out
-	}
+	stmts := searchStatements(t, f.sql)
 	scope := []string{digest("note"), digest("picture")}
 	args := map[string]any{
 		"vector":         vectorLiteral(1024, 8),
@@ -220,35 +205,9 @@ func TestSearch_NearestNeighbourStatementScansSpaceOnesIndex(t *testing.T) {
 		"ef_search":      strconv.Itoa(searchPolicy.EFSearch),
 		"iterative_scan": searchPolicy.IterativeScan,
 	}
-
-	tx, err := f.db.Pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		t.Fatalf("begin: %v", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	settings := stmts.Statement("scan_settings")
-	if _, err := tx.ExecContext(ctx, settings.Text(), bind(settings, args)...); err != nil {
-		t.Fatalf("scan settings: %v", err)
-	}
-	nearest := stmts.Statement("nearest_space_1")
-	rows, err := tx.QueryContext(ctx, "EXPLAIN "+nearest.Text(), bind(nearest, args)...)
-	if err != nil {
-		t.Fatalf("EXPLAIN the nearest-neighbour statement: %v", err)
-	}
-	var plan []string
-	for rows.Next() {
-		var line string
-		if err := rows.Scan(&line); err != nil {
-			t.Fatalf("read the plan: %v", err)
-		}
-		plan = append(plan, line)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("EXPLAIN the nearest-neighbour statement: %v", err)
-	}
-	_ = rows.Close()
-	if got := strings.Join(plan, "\n"); !strings.Contains(got, "Index Scan using "+spaceOneIndex+" ") {
-		t.Errorf("plan of the nearest-neighbour statement does not scan %s:\n%s", spaceOneIndex, got)
+	plan := explainNearest(t, f.db, stmts, "EXPLAIN", args)
+	if !strings.Contains(plan, "Index Scan using "+spaceOneIndex+" ") {
+		t.Errorf("plan of the nearest-neighbour statement does not scan %s:\n%s", spaceOneIndex, plan)
 	}
 
 	r, err := f.search.Search(ctx, search.Request{Context: c.shelf, Query: "harbor", Size: searchPolicy.MaxSize})
@@ -287,6 +246,57 @@ func TestSearch_NearestNeighbourStatementScansSpaceOnesIndex(t *testing.T) {
 	if len(narrowed.Hits) == 0 || !slices.Equal(occurrenceItems(narrowed), []string{c.picture}) {
 		t.Errorf("route vision narrows to items %v over %d hits, want the picture alone", occurrenceItems(narrowed), len(narrowed.Hits))
 	}
+}
+
+func searchStatements(t *testing.T, d *data.Database) *query.Statements {
+	t.Helper()
+	for _, e := range d.Registry() {
+		if e.Name == "search" {
+			return e.Statements
+		}
+	}
+	t.Fatal("the search statements are not registered")
+	return nil
+}
+
+func bindStatement(st query.Statement, args map[string]any) []any {
+	out := make([]any, 0, len(st.Params()))
+	for _, p := range st.Params() {
+		out = append(out, args[p])
+	}
+	return out
+}
+
+func explainNearest(t *testing.T, db *pgtest.Database, stmts *query.Statements, explain string, args map[string]any) string {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := db.Pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	settings := stmts.Statement("scan_settings")
+	if _, err := tx.ExecContext(ctx, settings.Text(), bindStatement(settings, args)...); err != nil {
+		t.Fatalf("scan settings: %v", err)
+	}
+	nearest := stmts.Statement("nearest_space_1")
+	rows, err := tx.QueryContext(ctx, explain+" "+nearest.Text(), bindStatement(nearest, args)...)
+	if err != nil {
+		t.Fatalf("%s the nearest-neighbour statement: %v", explain, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var plan []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatalf("read the plan: %v", err)
+		}
+		plan = append(plan, line)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("%s the nearest-neighbour statement: %v", explain, err)
+	}
+	return strings.Join(plan, "\n")
 }
 
 func sortedStrings(s ...string) []string {

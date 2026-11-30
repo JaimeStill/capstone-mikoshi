@@ -1,0 +1,189 @@
+# Ingest
+
+Ingest turns the content Mikoshi stores into the chunks and embeddings that search and the chat's
+tools read. The ingest domain, [`domain/ingest`](../domain/ingest), submits each new content to
+Bunrei, the document-processing service, follows the job Bunrei runs for it, and commits the job's
+result batches into the chunks contract's tables. It serves no route: each item read carries its
+content's ingest state ([Items](items.md#reads-references-and-covered-items)).
+
+The unit of ingest is content, a blob's SHA-256, under the one processing profile the `ingest`
+block names. Items over the same content share one ingest, so a second item over content that is
+ingested, in flight, or failed submits nothing.
+
+## The ingest record
+
+Each content has one ingest record per profile, a row of `ingest`
+([`0031_ingest`](../data/migrations/0031_ingest.up.sql), widened by
+[`0032_ingest_follow`](../data/migrations/0032_ingest_follow.up.sql) and
+[`0034_ingest_duration`](../data/migrations/0034_ingest_duration.up.sql)). It holds the state, the
+Bunrei job, the refusal or the reason the ingest ended, the follow's cursor, the embedding space
+and chunker the job's latest attempt resolved to, and the content's duration. Beside it,
+`ingest_batch` ([`0033_ingest_batch`](../data/migrations/0033_ingest_batch.up.sql)) keeps one
+header per committed batch, and `ingest_upload`
+([`0035_ingest_upload`](../data/migrations/0035_ingest_upload.up.sql)) keeps the upload of a large
+content whose submission is in doubt ([Submission](#submission)).
+
+| State | Meaning |
+|-------|---------|
+| `pending` | Submitted, waiting for the job's first attempt to start; also the state of content with no record |
+| `running` | The job is running |
+| `completed` | The job completed and its committed batches match its manifest |
+| `incomplete` | The job completed and its committed batches do not match its manifest; the committed chunks stay |
+| `failed` | Bunrei refused the submission, the job failed, no registered space matches the job's profile, or the follow failed its final attempt |
+| `cancelled` | The job was cancelled, or the content's blob was deleted while the job ran |
+
+The last four states are terminal: a record never leaves them, and a failed ingest is never
+resubmitted.
+
+## Submission
+
+The `ingest` consumer, a durable consumer of `mikoshi.item.created` on the `MIKOSHI` stream, hands
+every created item's content, whatever the item's type, to `Service.Submit`. The submission runs
+in one transaction:
+
+1. It claims the event in go-messaging's inbox, so a redelivered event submits nothing.
+2. It holds the content's blob row, as an item create does ([Items](items.md#the-blob-protocol)),
+   so the orphaned blobs' reclaimer waits for it. Content whose blob is gone submits nothing.
+3. It submits nothing for content that already has a record under the profile.
+4. It submits the content to Bunrei with no extraction, records the job `pending`, and enqueues
+   the job's follow on the follow queue before the transaction commits.
+
+Content up to 4 MiB, Bunrei's small-document limit, goes as one `Submit` under the idempotency ID
+`mikoshi/<profile>/<sha256>`, so Bunrei answers a repeated submission with the first job. Larger
+content is spooled from the bucket to a temporary file and goes as Bunrei's resumable upload. The
+submission commits the completed upload's id to `ingest_upload`, in a transaction of its own,
+before `CompleteUpload` queues the job, so a redelivered submission completes the same upload and Bunrei answers the first job;
+it uploads the content again only when Bunrei no longer holds the upload. A submission Bunrei
+refuses as invalid, too large, conflicting, or of an unknown profile is recorded `failed` with
+the refusal. Any other error rolls the transaction back, the claim included, and the event's
+redelivery submits again.
+
+## Following a job
+
+Each submitted job is followed as a job on Mikoshi's follow queue, a go-messaging NATS work queue
+on the stream `MIKOSHI_WORK`, which Mikoshi owns. A follow is enqueued on `mikoshi-work.ingest`
+with the Bunrei job's id as its event id, so the queue stores a resubmission's follow once. Each
+replica runs `ingest.followers` workers, each running one follow at a time.
+
+A follow reads the job's events in order on the job's subject, `bunrei.job.<job>`, in Bunrei's
+`BUNREI_JOBS` stream, starting after the record's cursor, the stream sequence of the last event
+it handled. Each event it acts on commits in its own transaction, which holds the content's blob
+row and the quiesce gate, claims the event in the inbox, locks the record, and moves the cursor.
+A redelivered event moves only the cursor, and an event at or behind the cursor is skipped. While a
+follow runs, its worker extends the delivery. When a replica dies or drains mid-job, the queue
+redelivers the follow once `ack_wait` passes with no extension, and another follower resumes from
+the cursor, committing the rows and events an uninterrupted run would.
+
+| Bunrei event | What the follow does |
+|--------------|----------------------|
+| `bunrei.job.started` | Resolves the registered embedding space whose capability, served model, settings, and dimensions match the attempt's profile, and the chunker its splitter names, registering a new chunker; moves the record `running`. No matching space ends the ingest `failed`, writes no batch, and cancels the job |
+| `bunrei.job.batch` | Commits the batch ([Committing a batch](#committing-a-batch)) |
+| `bunrei.job.output` | For docproc's media metadata of the input part, fetches the output record with `GetOutput` and records the content's duration when it gives one |
+| `bunrei.job.completed` | Tallies the job's committed batch headers, every attempt's in sequence order, with Bunrei's `client.Tally`, and compares the result with the event's manifest: a match ends the ingest `completed` and fills the duration on every item over the content; a mismatch ends it `incomplete` |
+| `bunrei.job.failed` | Ends the ingest `failed`, with Bunrei's error |
+| `bunrei.job.cancelled` | Ends the ingest `cancelled` |
+
+The follow reads past every other event. Content whose blob is gone when an event arrives ends
+the ingest `cancelled` and cancels the job. A follow that fails its final attempt, after
+`max_deliver` deliveries spaced by `backoff`, or that meets event data that does not decode, is
+dead-lettered to `mikoshi-work.dead`, and the `ingest-exhausted` dead-letter worker ends its
+ingest `failed`.
+
+## Committing a batch
+
+A batch commits in one transaction, which writes:
+
+- the batch's source occurrences, keyed by the content's SHA-256 as their input, an empty parent
+  or location stored as NULL;
+- its sources, each with its stage's name, version, and configuration hash all present or all
+  NULL;
+- its chunks, under the chunker the attempt resolved;
+- its embeddings in the resolved space, each a vector or the error the embedding endpoint
+  returned;
+- its header in `ingest_batch`: the job, the batch's `jobsequence`, digest, and chunk count;
+- the record's cursor;
+- one `mikoshi.content.batch.committed` event.
+
+Each row is kept when a row with its key exists, so a batch a resumed attempt replays adds no
+row. A stored embedding error is the one exception: a later vector replaces it.
+
+## Duration
+
+The duration, in seconds, comes from docproc's media metadata of the input part and is stored on
+the ingest record. A completion that matches its manifest copies it to every item over the
+content in its own transaction. An item created later over completed content carries it from
+creation, in its read and in its `mikoshi.item.created`.
+
+## Events
+
+Each event of a follow commits in the transaction of the job event that caused it, with the
+content's SHA-256 as its subject. Its `causationid` is the id of that Bunrei event, and its
+`correlationid` is the Bunrei event's own, the job's id. An exhausted follow's event is caused by
+the follow job's event instead. Every event also carries the attributes and extensions
+[Stack](stack.md#messaging) lists.
+
+| Type | When | Data |
+|------|------|------|
+| `mikoshi.content.batch.committed` | A batch commits | `{"sha256", "profile", "job", "sequence", "digest", "chunks"}` |
+| `mikoshi.content.ingested` | The ingest ends `completed` | `{"sha256", "profile", "job", "duration"}`, `duration` absent for content with none |
+| `mikoshi.content.ingest.ended` | The ingest ends in any other terminal state | `{"sha256", "profile", "job", "outcome", "error"}`, `outcome` the terminal state, `error` absent when there is no reason |
+
+A consumer resolves a content event to the items whose SHA-256 is its subject, as the chat's
+history tool does ([Chat](chat.md#the-history-tool)).
+
+## Reset and reclamation
+
+A database reset clears the ingest records with the rest of Mikoshi's tables
+([Admin](admin.md)). The orphaned blobs' reclaimer deletes a content's ingest records under every
+profile, with their batch headers, along with its chunks; a blob's deletion takes its kept upload
+by cascade ([Items](items.md#reclamation)).
+
+## Configuration
+
+The `ingest` block sets how Mikoshi ingests:
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `profile` | `standard@v1` | The Bunrei processing profile every submission names, of the form `<name>@v<version>` |
+| `followers` | 8 | The most follows one replica runs at once |
+| `max_deliver` | 5 | The attempts on one follow |
+| `ack_wait` | 30s | How long a follow's delivery lasts with no successful extension |
+| `backoff` | 30s, 2m, 10m | The wait after each failed attempt, the last repeated |
+| `nats_queue` | stream `MIKOSHI_WORK`, subject `mikoshi-work.ingest`, dead letters `mikoshi-work.dead`, owner | The follow queue |
+
+The `bunrei` block sets how Mikoshi reaches Bunrei: `base_url`, the absolute `http` or `https`
+URL Bunrei's API routes hang from, and `nats`, Bunrei's job stream, `BUNREI_JOBS` with the prefix
+`bunrei.job` by default, which Mikoshi binds as a consumer. Startup refuses a `nats` block that
+sets `owner`, since Bunrei owns the stream.
+
+The overrides are `MIKOSHI_INGEST_PROFILE`, `MIKOSHI_INGEST_FOLLOWERS`,
+`MIKOSHI_INGEST_MAX_DELIVER`, `MIKOSHI_INGEST_ACK_WAIT`, `MIKOSHI_INGEST_BACKOFF` (a
+comma-separated list of durations), `MIKOSHI_BUNREI_BASE_URL`, and go-messaging's provider
+variables under `MIKOSHI_INGEST_NATS_QUEUE_` and `MIKOSHI_BUNREI_NATS_`, such as
+`MIKOSHI_BUNREI_NATS_URL`. Startup refuses a profile of another form, `followers` or
+`max_deliver` below 1, an `ack_wait` that is not positive, and a negative backoff. A changed
+`ack_wait` or `max_deliver` also refuses startup, with go-messaging's "consumer already exists",
+while the queue's consumer exists.
+
+With no `base_url`, ingest is off: startup logs it, nothing is submitted, and every item reads
+`ingest: pending`. `/readyz` lists `ingest submitter`, `ingest followers`, and `ingest exhauster`
+either way; with ingest off they run nothing.
+
+## Testing
+
+The integration tier runs ingest through the service process against a fake Bunrei,
+[`integration/bunrei.go`](../integration/bunrei.go), which serves the client's routes over HTTP
+while the harness appends Bunrei-shaped events to a `BUNREI_JOBS` stream it owns. Its cases cover
+redelivery, replayed attempts, a manifest mismatch, content deleted mid-job, an unregistered
+space, Bunrei's failure and cancellation, a follower stopped mid-job, a service process killed
+with SIGKILL mid-job (Linux only), large-content upload, and ingest off.
+
+`TestIngest_LiveBunreiLandsTheStandardProfileInSpaceOne` runs against a running Bunrei only when
+`MIKOSHI_INTEGRATION_BUNREI` names its API's base URL, and skips otherwise; `mise run integration`
+leaves it unset. It then requires `MIKOSHI_INTEGRATION_BUNREI_NATS`, the NATS server Bunrei
+appends its job events to, and `MIKOSHI_INTEGRATION_EMBEDDING`, the embedding endpoint
+([Secrets](secrets.md#the-live-embedding-test)). It uploads a document, waits for its ingest to
+complete, and expects every chunk text embedded in space 1 and a semantic search hit on it. When
+`MIKOSHI_INTEGRATION_LOAD` names a directory, it also loads each file there as an item and waits
+for every ingest to end. It logs space 1's row count, the nearest-neighbour plan at search's
+default depth, and one history call's scan length and time.

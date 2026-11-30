@@ -22,6 +22,7 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/ingest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
@@ -277,7 +278,7 @@ func readHistory(t *testing.T, tool agent.Tool, args string) historyPage {
 
 func TestTools_HistoryReturnsOnlyTheContextsEvents(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
 	stream := integration.Subscribe(t, contexts.ContextCreated.Type(), items.ItemCreated.Type(), items.ContextItemAdded.Type())
 
 	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
@@ -328,7 +329,7 @@ func historyOf(t *testing.T, db *pgtest.Database, contextID string) agent.Tool {
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
 	events := integration.Recorder(t)
 	tree := contexts.New(d, items.FilterFields(d), events)
-	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
+	its := items.New(d, integration.Objects(t, integration.BucketName(t)), tree, events, "")
 	s := chat.New(d, tree, its, search.New(d, its, nil, slog.New(slog.DiscardHandler), searchPolicy), events, integration.Broker(t), chatPolicy)
 	for _, tool := range s.Tools(contextID, toolSession, nil) {
 		if tool.Name == "history" {
@@ -360,7 +361,7 @@ func TestTools_HistoryReturnsTheScopesDecisionsAndDeletions(t *testing.T) {
 		textReply(t, "denied"),
 	)
 	opts := agentOptions(db, endpoint)
-	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+bucketName())
+	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+integration.BucketName(t))
 	s := integration.Start(t, opts)
 	c := s.Client()
 	stream := integration.Subscribe(t, chat.ChatInteractionDecided.Type(), contexts.ContextDeleted.Type(), items.ItemDeleted.Type())
@@ -403,7 +404,7 @@ func TestTools_HistoryReturnsTheScopesDecisionsAndDeletions(t *testing.T) {
 
 func TestTools_HistoryReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
 	stream := integration.Subscribe(t, contexts.ContextDeleted.Type())
 
 	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
@@ -443,6 +444,75 @@ func TestTools_HistoryReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *te
 	}
 }
 
+func TestTools_HistoryReturnsTheContentEventsOfTheScopesItems(t *testing.T) {
+	f := startIngesting(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
+	c := f.s.Client()
+	content := integration.Subscribe(t, ingest.BatchCommitted.Type(), ingest.Ingested.Type(), ingest.IngestEnded.Type())
+
+	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
+	child := createContext(t, c, explicit(shelf.ID, "child"))
+	elsewhere := createContext(t, c, explicit(contexts.Root, "elsewhere"))
+	inside := f.postRecord(t, "inside.json", `{"inside":true}`)
+	failing := f.postRecord(t, "failing.json", `{"failing":true}`)
+	outside := f.postRecord(t, "outside.json", `{"outside":true}`)
+	c.Put(t, referencePath(shelf.ID, inside.ID), nil).Expect(t, http.StatusNoContent)
+	c.Put(t, referencePath(child.ID, failing.ID), nil).Expect(t, http.StatusNoContent)
+	c.Put(t, referencePath(elsewhere.ID, outside.ID), nil).Expect(t, http.StatusNoContent)
+	for _, it := range []items.Item{inside, failing, outside} {
+		f.handled(t, it)
+	}
+	subs := f.submissions(t, 3)
+
+	for _, it := range []items.Item{inside, outside} {
+		job := submissionOf(t, subs, it).Job
+		f.bunrei.Started(t, job, 1, integration.StandardProfile())
+		batch := f.bunrei.Batch(t, job, batchOf(it.SHA256, chunkTexts(t, 0, 2)...))
+		f.bunrei.Completed(t, job, integration.ManifestOf(t, batch))
+		content.AwaitType(t, ingest.Ingested.Type(), it.SHA256)
+	}
+	f.bunrei.Failed(t, submissionOf(t, subs, failing).Job, 1, "the pipeline broke")
+	content.AwaitType(t, ingest.IngestEnded.Type(), failing.SHA256)
+
+	tool := historyOf(t, f.db, shelf.ID)
+	got := readHistory(t, tool, `{"types":["`+ingest.BatchCommitted.Type()+`","`+ingest.Ingested.Type()+`","`+ingest.IngestEnded.Type()+`"],"size":100}`)
+	want := []historyEvent{
+		{Type: ingest.IngestEnded.Type(), Subject: failing.SHA256},
+		{Type: ingest.Ingested.Type(), Subject: inside.SHA256},
+		{Type: ingest.BatchCommitted.Type(), Subject: inside.SHA256},
+	}
+	if len(got.Events) != len(want) {
+		t.Fatalf("history = %+v, want %v", got.Events, want)
+	}
+	for _, w := range want {
+		if !slices.ContainsFunc(got.Events, func(e historyEvent) bool { return e.Type == w.Type && e.Subject == w.Subject }) {
+			t.Errorf("history = %+v, want %s %s among it", got.Events, w.Type, w.Subject)
+		}
+	}
+	for i := 1; i < len(got.Events); i++ {
+		if got.Events[i].Sequence >= got.Events[i-1].Sequence {
+			t.Errorf("event %d's sequence %d is not before %d", i, got.Events[i].Sequence, got.Events[i-1].Sequence)
+		}
+	}
+
+	var schema struct {
+		Properties struct {
+			Types struct {
+				Items struct {
+					Enum []string `json:"enum"`
+				} `json:"items"`
+			} `json:"types"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range []string{ingest.BatchCommitted.Type(), ingest.Ingested.Type(), ingest.IngestEnded.Type()} {
+		if !slices.Contains(schema.Properties.Types.Items.Enum, typ) {
+			t.Errorf("types enum = %v, want %s among it", schema.Properties.Types.Items.Enum, typ)
+		}
+	}
+}
+
 func placedInRoot(t *testing.T, p historyPage, itemID string) bool {
 	t.Helper()
 	for _, e := range p.Events {
@@ -459,7 +529,7 @@ func placedInRoot(t *testing.T, p historyPage, itemID string) bool {
 
 func TestTools_HistoryBeginsAfterTheLatestReset(t *testing.T) {
 	db := integration.Database(t)
-	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
 	c := s.Client()
 	stream := integration.Subscribe(t, items.ContextItemAdded.Type(), dbadmin.StateReset.Type())
 	args := `{"types":["` + items.ContextItemAdded.Type() + `"],"size":100}`

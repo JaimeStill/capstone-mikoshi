@@ -177,9 +177,9 @@ func childOf(t *testing.T, db *pgtest.Database, parentID string) (id, contextID 
 	return id, contextID
 }
 
-func boundOptions(db *pgtest.Database, endpoint *aitest.Endpoint) integration.Options {
+func boundOptions(t *testing.T, db *pgtest.Database, endpoint *aitest.Endpoint) integration.Options {
 	opts := agentOptions(db, endpoint)
-	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+bucketName())
+	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+integration.BucketName(t))
 	return opts
 }
 
@@ -189,7 +189,7 @@ func TestChat_AStartStopsForApprovalAndItsApprovalStartsTheSubAgentWhoseAnalysis
 		[]mainTurn{{"summarize the harbor files", toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})}},
 		map[string][]aitest.Reply{harborTask: {textReply(t, boundFindings)}},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
@@ -341,7 +341,7 @@ func TestChat_TwoSubAgentsRunAtOnceAndEachSavesItsAnalysis(t *testing.T) {
 			return textReply(t, boundFindings)
 		},
 	})
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	harbor := createContext(t, c, explicit(contexts.Root, "harbor"))
@@ -414,7 +414,7 @@ func TestChat_AnAskInTheSubAgentPausesItAloneAndTheDecisionsRouteResumesIt(t *te
 		[]mainTurn{{"summarize the harbor files", toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})}},
 		map[string][]aitest.Reply{harborTask: {toolReply(t, modelCall{"sub-1", "list", `{}`}), textReply(t, boundFindings)}},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
@@ -496,7 +496,7 @@ func TestChat_AChildsCallIDThatCollidesWithTheMainAgentsIsListedUnderItsStartCal
 		[]mainTurn{{"go", twoCalls(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")}, modelCall{"call-2", "list", `{}`})}},
 		map[string][]aitest.Reply{harborTask: {toolReply(t, modelCall{"call-2", "read", readArgs}), textReply(t, boundFindings)}},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor"))
@@ -567,7 +567,7 @@ func TestChat_TwoChildrensCollidingCallIDsAreDecidedApart(t *testing.T) {
 			meadowTask: {toolReply(t, modelCall{"k-1", "read", readArgs}), textReply(t, boundFindings)},
 		},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	harbor := createContext(t, c, explicit(contexts.Root, "harbor"))
@@ -630,7 +630,7 @@ func TestChat_AnInterruptingMessageWhileASubAgentIsPausedDeniesItsAskAndTheSubAg
 		[]mainTurn{{"summarize the harbor files", toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})}},
 		map[string][]aitest.Reply{harborTask: {toolReply(t, modelCall{"sub-1", "list", `{}`}), textReply(t, boundFindings)}},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
@@ -696,7 +696,7 @@ func TestChat_ADisconnectCutsOffARunningSubAgentWhichTheNextAnswerMarksStoppedAn
 		},
 		[]aitest.Reply{textReply(t, boundFindings)},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
@@ -764,7 +764,7 @@ func TestChat_ADisconnectAfterASubAgentFinishesLeavesItsResultForTheNextAnswerWh
 			return waiting
 		},
 	})
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
@@ -824,7 +824,7 @@ func TestChat_AStartReusingAnApprovedCallsIDCarriesNoApproval(t *testing.T) {
 		},
 		map[string][]aitest.Reply{harborTask: {textReply(t, boundFindings)}},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor"))
@@ -859,7 +859,7 @@ func TestChat_AlwaysOnAStartTakesEffectOverAWholeToolAskOnTheSameContext(t *test
 		},
 		map[string][]aitest.Reply{harborTask: {textReply(t, boundFindings)}},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor"))
@@ -911,7 +911,7 @@ func TestChat_AStartCallIDReusedAfterTheFirstFinishedRunsInANewChild(t *testing.
 		},
 		map[string][]aitest.Reply{harborTask: {textReply(t, boundFindings)}, againTask: {textReply(t, later)}},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor"))
@@ -1159,7 +1159,7 @@ func TestChat_AMessageToARunningSubAgentReachesItsNextModelCallAndOneToAFinished
 		},
 		[]aitest.Reply{toolReply(t, modelCall{"sub-1", "nope", `{}`}), textReply(t, boundFindings)},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
@@ -1244,7 +1244,7 @@ func TestChat_APlainMessageIsTakenAtOnceWhileTheMainAgentWaitsOnlyOnSubAgentsFro
 		},
 		[]aitest.Reply{textReply(t, boundFindings)},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
@@ -1371,7 +1371,7 @@ func TestChat_ARelayReachesARunningSubAgentAndResumesAFinishedOneWhoseNewAnalysi
 		},
 		[]aitest.Reply{toolReply(t, modelCall{"sub-1", "nope", `{}`}), textReply(t, boundFindings), textReply(t, "The tides are high.")},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
@@ -1498,7 +1498,7 @@ func TestChat_StopCancelsARunningSubAgentWhichSavesNothingAndCannotBeStoppedAgai
 		},
 		[]aitest.Reply{textReply(t, boundFindings)},
 	)
-	s := integration.Start(t, boundOptions(db, endpoint))
+	s := integration.Start(t, boundOptions(t, db, endpoint))
 	c := s.Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
@@ -1548,7 +1548,7 @@ func TestChat_TheAnalysisSubagentMigrationFillsStoredSubAgentsAndGoesDownAndUp(t
 		[]mainTurn{{"summarize the harbor files", toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})}},
 		map[string][]aitest.Reply{harborTask: {textReply(t, boundFindings)}},
 	)
-	c := integration.Start(t, boundOptions(db, endpoint)).Client()
+	c := integration.Start(t, boundOptions(t, db, endpoint)).Client()
 	source := createContext(t, c, explicit(contexts.Root, "desk"))
 	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
 	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
@@ -1670,7 +1670,7 @@ func TestChat_DecisionsBeyondTheFreeSlotsLeaveASubAgentWaitingDecidedUntilTheNex
 			return textReply(t, "Done.")
 		},
 	})
-	opts := boundOptions(db, endpoint)
+	opts := boundOptions(t, db, endpoint)
 	opts.Env = append(opts.Env, "MIKOSHI_AGENT_MAX_SUBAGENTS=1")
 	s := integration.Start(t, opts)
 	c := s.Client()

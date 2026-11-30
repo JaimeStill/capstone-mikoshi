@@ -43,7 +43,7 @@ func service(t *testing.T, embed search.Embedder, responses ...sqltest.Response)
 		t.Fatal(err)
 	}
 	events := outboxtest.Stamped(ob.Sink())
-	scope := items.New(db, nil, contexts.New(db, items.FilterFields(db), events), events)
+	scope := items.New(db, nil, contexts.New(db, items.FilterFields(db), events), events, "")
 	policy := search.Options{RRFK: 60, Candidates: 10, EFSearch: 40, IterativeScan: "relaxed_order", DefaultSize: 10, MaxSize: 50}
 	return search.New(db, scope, embed, slog.New(slog.DiscardHandler), policy), rec
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/standards-lab/docproc/route"
 	"github.com/standards-lab/go-storage"
 	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/query"
 
 	"github.com/JaimeStill/capstone-mikoshi/data"
@@ -34,11 +35,14 @@ type Service struct {
 
 // New constructs the service over the database the domains share, the
 // object store its blobs are kept in, the contexts service it resolves a
-// reference's context through, and events, the recorder its commands emit
-// their events through. Construction compiles and binds the statements
-// and performs no I/O.
-func New(db *data.Database, objects *storage.Store, tree *contexts.Service, events *Recorder) *Service {
-	return &Service{store: newStore(db, objects, events), tree: tree}
+// reference's context through, events, the recorder its commands emit
+// their events through, and ingestProfile, the processing profile whose
+// ingest state each read carries and whose completed ingest record gives
+// a created item its duration; an empty profile, ingest off, reads every
+// item pending. Construction compiles and binds the statements and
+// performs no I/O.
+func New(db *data.Database, objects *storage.Store, tree *contexts.Service, events *Recorder, ingestProfile string) *Service {
+	return &Service{store: newStore(db, objects, events, ingestProfile), tree: tree}
 }
 
 // FilterFields returns the field contract a query context's filter is
@@ -52,36 +56,63 @@ func FilterFields(db *data.Database) []query.Field {
 }
 
 // Find returns the item with the given id, an analysis with its origin,
-// or sql.ErrNoRows. A malformed id is ErrValidation.
+// with its content's ingest state, or sql.ErrNoRows. A malformed id is
+// ErrValidation.
 func (s *Service) Find(ctx context.Context, id string) (Item, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return Item{}, fmt.Errorf("%w: id must be a UUID", ErrValidation)
 	}
-	return s.store.find(ctx, id)
+	return s.ingested(ctx)(s.store.find(ctx, id))
 }
 
-// List returns one page of every item, in the order of their ids, which
-// is the order they were created in, and the read's paging, honoring the
-// parsed query's page or cursor and size. The read takes no sort or
-// filter, and a request naming one is ErrValidation. A cursor that did
-// not come from this read unwraps to query.ErrDirectives.
+func (s *Service) ingested(ctx context.Context) func(Item, error) (Item, error) {
+	return func(item Item, err error) (Item, error) {
+		if err != nil {
+			return item, err
+		}
+		list := []Item{item}
+		if err := s.store.ingested(ctx, list); err != nil {
+			return Item{}, err
+		}
+		return list[0], nil
+	}
+}
+
+func (s *Service) ingestedPage(ctx context.Context, list []Item, p web.Paging, err error) ([]Item, web.Paging, error) {
+	if err != nil {
+		return list, p, err
+	}
+	if err := s.store.ingested(ctx, list); err != nil {
+		return nil, web.Paging{}, err
+	}
+	return list, p, nil
+}
+
+// List returns one page of every item, in the order of their ids, which is
+// the order they were created in, each with its content's ingest state, and
+// the read's paging, honoring the parsed query's page or cursor and size.
+// The read takes no sort or filter, and a request naming one is
+// ErrValidation. A cursor that did not come from this read unwraps to
+// query.ErrDirectives.
 func (s *Service) List(ctx context.Context, q web.Query) ([]Item, web.Paging, error) {
 	if len(q.Sort) > 0 || len(q.Filters) > 0 {
 		return nil, web.Paging{}, fmt.Errorf("%w: items are read in creation order and take no sort or filter", ErrValidation)
 	}
-	return s.store.page(ctx, q)
+	list, p, err := s.store.page(ctx, q)
+	return s.ingestedPage(ctx, list, p, err)
 }
 
 // Covered returns one page of the items the context with the given id
-// covers, in the order of their ids, and the read's paging, honoring the
-// parsed query's page or cursor and size: the items referenced in every
-// explicit context of its subtree, the context included, and the items
-// each query context of the subtree selects from every item, each item
-// once. A query context's filter is read over the list read, and the
-// matches of every filter are gathered before the page is read. The read
-// takes no sort or filter, and a request naming one is ErrValidation, as
-// is a malformed id. An unknown context is ErrContextNotFound. A cursor
-// that did not come from this read unwraps to query.ErrDirectives.
+// covers, in the order of their ids, each with its content's ingest state,
+// and the read's paging, honoring the parsed query's page or cursor and
+// size: the items referenced in every explicit context of its subtree, the
+// context included, and the items each query context of the subtree selects
+// from every item, each item once. A query context's filter is read over
+// the list read, and the matches of every filter are gathered before the
+// page is read. The read takes no sort or filter, and a request naming one
+// is ErrValidation, as is a malformed id. An unknown context is
+// ErrContextNotFound. A cursor that did not come from this read unwraps to
+// query.ErrDirectives.
 func (s *Service) Covered(ctx context.Context, contextID string, q web.Query) ([]Item, web.Paging, error) {
 	if _, err := uuid.Parse(contextID); err != nil {
 		return nil, web.Paging{}, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
@@ -93,7 +124,8 @@ func (s *Service) Covered(ctx context.Context, contextID string, q web.Query) ([
 	if err != nil {
 		return nil, web.Paging{}, err
 	}
-	return s.store.pageCovered(ctx, explicit, matches, q)
+	list, p, err := s.store.pageCovered(ctx, explicit, matches, q)
+	return s.ingestedPage(ctx, list, p, err)
 }
 
 // Scope returns every item the context with the given id covers, the set
@@ -175,7 +207,7 @@ func (s *Service) CreateFile(ctx context.Context, c CreateFile, content io.Reade
 	}
 	existing, err := s.store.byUpload(ctx, c.UploadID)
 	if !errors.Is(err, sql.ErrNoRows) {
-		return existing, err
+		return s.ingested(ctx)(existing, err)
 	}
 
 	tmp, err := os.CreateTemp("", "mikoshi-item-*")
@@ -202,7 +234,7 @@ func (s *Service) CreateFile(ctx context.Context, c CreateFile, content io.Reade
 	if err != nil {
 		return Item{}, err
 	}
-	return s.store.createOver(ctx, newItem{CreateFile: c, itemType: TypeFile, route: r, kind: kind}, tmp)
+	return s.ingested(ctx)(s.store.createOver(ctx, newItem{CreateFile: c, itemType: TypeFile, route: r, kind: kind}, tmp))
 }
 
 // CreateRecord creates a record item from content, a posted JSON value,
@@ -272,7 +304,31 @@ func (s *Service) createContent(ctx context.Context, n newItem, content []byte) 
 		return Item{}, err
 	}
 	n.route, n.kind = r, kind
-	return s.store.createOver(ctx, n, body)
+	return s.ingested(ctx)(s.store.createOver(ctx, n, body))
+}
+
+// Hold touches the row of the blob sha256 names in tx, as a create does,
+// moving its update time to now and locking it for the rest of tx, so a
+// reclaimer that would remove the content waits until tx ends, then finds
+// the content fresh. It reports whether the content is available; a row
+// that is gone or still pending is not, and a write keyed by the content
+// writes nothing.
+func (s *Service) Hold(ctx context.Context, tx *sqlate.Tx, sha256 string) (bool, error) {
+	return s.store.hold(ctx, tx, sha256)
+}
+
+// FillDuration sets the duration, in seconds, of every item over the
+// content sha256 names in tx, the transaction that holds the content's
+// blob row.
+func (s *Service) FillDuration(ctx context.Context, tx *sqlate.Tx, sha256 string, seconds float64) error {
+	return s.store.fillDuration(ctx, tx, sha256, seconds)
+}
+
+// Open returns the content of the blob sha256 names, as it streams from
+// the object store, which the caller reads and closes. Content that is not
+// available may be missing, go-storage's ErrNotFound.
+func (s *Service) Open(ctx context.Context, sha256 string) (io.ReadCloser, error) {
+	return s.store.open(ctx, sha256)
 }
 
 // Delete deletes the item with the given id and its references, in one
@@ -401,18 +457,18 @@ type OrphanReclaimer struct {
 }
 
 // Pass reclaims at most budget available blob rows that no item names and
-// that have not moved since more than the stale age ago, by the
-// database's clock, the stalest first, each in a transaction of its own:
-// it locks the row, skipping one a create holds, deletes its object at
-// sha256/<hex>, a missing object included, while it holds the lock, then
-// deletes the content's source occurrences and their sources, the chunks
-// no remaining source names, the embeddings no remaining chunk names, and
-// the row. A create that touches the row meanwhile waits, then finds no
-// row and starts over, writing the object again; one that touched it
-// first has made it fresh, and the pass skips it. A failed object delete
-// leaves the row for a later pass and ends this one with the error. Pass
-// reports more when it reclaimed budget rows, so a further pass may find
-// more.
+// that have not moved since more than the stale age ago, by the database's
+// clock, the stalest first, each in a transaction of its own: it locks the
+// row, skipping one a create holds, deletes its object at sha256/<hex>, a
+// missing object included, while it holds the lock, then deletes the
+// content's source occurrences and their sources, the chunks no remaining
+// source names, the embeddings no remaining chunk names, the content's
+// ingest records, and the row. A create that touches the row meanwhile
+// waits, then finds no row and starts over, writing the object again; one
+// that touched it first has made it fresh, and the pass skips it. A failed
+// object delete leaves the row for a later pass and ends this one with the
+// error. Pass reports more when it reclaimed budget rows, so a further pass
+// may find more.
 func (r *OrphanReclaimer) Pass(ctx context.Context, budget int) (more bool, err error) {
 	return reclaimUpTo(ctx, budget, func(ctx context.Context) (bool, error) {
 		return r.store.reclaimOrphaned(ctx, r.staleAge)

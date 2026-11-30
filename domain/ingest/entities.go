@@ -1,0 +1,104 @@
+package ingest
+
+// State is where one content's ingest under one processing profile stands.
+type State string
+
+const (
+	// StatePending is content not yet submitted, or submitted and waiting
+	// for its job's first attempt to start.
+	StatePending State = "pending"
+	// StateRunning is content whose job is running.
+	StateRunning State = "running"
+	// StateCompleted is content whose job completed with every result
+	// batch committed.
+	StateCompleted State = "completed"
+	// StateIncomplete is content whose job completed with committed
+	// batches that do not add up to its manifest.
+	StateIncomplete State = "incomplete"
+	// StateFailed is content whose submission Bunrei refused, whose job
+	// failed, or whose follow failed its final attempt. A failed ingest is
+	// never resubmitted.
+	StateFailed State = "failed"
+	// StateCancelled is content whose job was cancelled.
+	StateCancelled State = "cancelled"
+)
+
+// Created is what the submission reads of mikoshi.item.created's data:
+// the created item's id, and the SHA-256, name, and media type of its
+// content, which the content's submission carries.
+type Created struct {
+	ID        string `json:"id"`
+	SHA256    string `json:"sha256"`
+	Name      string `json:"name"`
+	MediaType string `json:"media_type"`
+}
+
+// Ended reports whether s is terminal: completed, incomplete, failed, or
+// cancelled. A record never leaves a terminal state.
+func (s State) Ended() bool {
+	return s == StateCompleted || s == StateIncomplete || s == StateFailed || s == StateCancelled
+}
+
+// Record is one content's ingest record under one processing profile, as
+// the store reads it: the content's SHA-256, the profile, the state, the
+// Bunrei job the content was submitted as, nil for a submission Bunrei
+// refused, and the refusal or the reason the ingest ended, nil for none.
+// Cursor is the stream sequence of the last job event the follow handled,
+// 0 before the first; Space and Chunker are the embedding space and the
+// chunker the job's latest attempt resolved to, nil until one starts.
+// Duration is the content's duration in seconds, as docproc's media
+// metadata of the input part gives it, nil for content with none or
+// before the follow handles it.
+type Record struct {
+	SHA256   string   `json:"sha256"`
+	Profile  string   `json:"profile"`
+	State    State    `json:"state"`
+	JobID    *string  `json:"job_id"`
+	Error    *string  `json:"error"`
+	Cursor   uint64   `json:"follow_cursor"`
+	Space    *int     `json:"space"`
+	Chunker  *int     `json:"chunker"`
+	Duration *float64 `json:"duration"`
+}
+
+// Follow is the data of a follow job on the follow queue, [TypeFollow]:
+// the content's SHA-256, the processing profile it was submitted under,
+// and the Bunrei job whose events the follow reads.
+type Follow struct {
+	SHA256  string `json:"sha256"`
+	Profile string `json:"profile"`
+	Job     string `json:"job"`
+}
+
+// BatchCommittedData is the data of [BatchCommitted]: the content's
+// SHA-256 and processing profile, the Bunrei job, and the committed
+// bunrei.job.batch event's jobsequence, batchdigest, and batchchunks.
+type BatchCommittedData struct {
+	SHA256   string `json:"sha256"`
+	Profile  string `json:"profile"`
+	Job      string `json:"job"`
+	Sequence uint64 `json:"sequence"`
+	Digest   string `json:"digest"`
+	Chunks   int    `json:"chunks"`
+}
+
+// IngestedData is the data of [Ingested]: the content's SHA-256 and
+// processing profile, the Bunrei job, and the content's duration in
+// seconds, absent for content with none.
+type IngestedData struct {
+	SHA256   string   `json:"sha256"`
+	Profile  string   `json:"profile"`
+	Job      string   `json:"job"`
+	Duration *float64 `json:"duration,omitempty"`
+}
+
+// IngestEndedData is the data of [IngestEnded]: the content's SHA-256 and
+// processing profile, the Bunrei job, the outcome the ingest ended with,
+// a terminal [State] other than completed, and the reason it ended there.
+type IngestEndedData struct {
+	SHA256  string `json:"sha256"`
+	Profile string `json:"profile"`
+	Job     string `json:"job"`
+	Outcome State  `json:"outcome"`
+	Error   string `json:"error,omitempty"`
+}

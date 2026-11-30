@@ -18,13 +18,16 @@ Mikoshi runs on one declared stack, with one provider per capability.
   for the broker, and its `postgres` engine for the outbox and inbox tables. Locally it is the
   NATS server the compose file builds from [`compose/nats/Dockerfile`](../compose/nats/Dockerfile),
   on `127.0.0.1:4228`, or the capstone stack's through `MIKOSHI_NATS_URL=nats://127.0.0.1:4226`.
-  Mikoshi owns the stream `MIKOSHI`, which it creates or updates at startup.
+  Mikoshi owns the streams `MIKOSHI` and `MIKOSHI_WORK`, which it creates or updates at startup,
+  and reads Bunrei's `BUNREI_JOBS` as a consumer ([Messaging](#messaging)).
 - Embeddings: an OpenAI-compatible embedding endpoint, through
   [go-ai](https://github.com/standards-lab/go-ai)'s client, which search embeds a query through.
   The endpoint is optional and joins no readiness check ([Search](search.md#configuration)).
 - Models: an OpenAI-compatible endpoint serving the chat's agent model, Torii's `agent` alias,
   through go-ai's client, which the chat's agent loop calls. The endpoint is optional and joins
   no readiness check ([Chat](chat.md#configuration)).
+- Document processing: Bunrei's API, through its `client` module, which ingest submits content
+  through. With no base URL, ingest is off ([Ingest](ingest.md#configuration)).
 
 ## The `sdk/` boundary
 
@@ -53,16 +56,22 @@ Only these packages import a provider or use pgvector:
   go-messaging's `nats` broker. Its `embedding` node is go-ai's client of the `embedding` block's
   endpoint, nil when no `base_url` is set, and `domain.go`'s `embedder` node adapts it to the
   search domain's `Embedder`; its `agent` node is go-ai's client of the `agent` block's endpoint,
-  nil the same way, which `domain.go` hands the chat domain. `admin.go` declares pgvector to the
+  nil the same way, which `domain.go` hands the chat domain. Its `bunrei jobs` node is
+  go-messaging's `nats` broker bound to Bunrei's job stream, its `ingest queue` node the `nats`
+  work queue of ingest's follows, each nil when ingest is off, and its `inbox` node go-messaging's
+  inbox over the `postgres` engine's statements. `admin.go` declares pgvector to the
   migrator by name, from sqlate's `postgres/pgvector`, and declares go-messaging's `postgres`
   migration set beneath Mikoshi's own. `reactors.go` builds the messaging runtime over the broker
-  and go-messaging's `postgres` statements, and the sweeper's two retentions from that engine.
+  and go-messaging's `postgres` statements, the sweeper's two retentions from that engine, and a
+  second runtime over the broker that runs ingest's followers.
 - The migrations, `data/migrations`, which create the `vector` column and space 1's HNSW index.
 - The admin domain, `admin/database`, through go-database's admin service alone: it reports
   pgvector's status in the schema status and imports no provider.
 - The search domain's native statement files, which read through pgvector's HNSW index and set
   its scan settings; the package itself imports no provider and receives the query's embedder
   as its own `Embedder` interface.
+- The ingest domain's [`write_embeddings.sql`](../domain/ingest/statements/write_embeddings.sql),
+  which casts each vector's text to pgvector's `vector`; the package imports no provider.
 
 Every other package stays provider-free. The admin service receives the pool as a go-database
 `database.DB`. The domains receive the `sql` node's `data.Database`, the dialect-wrapped session
@@ -77,7 +86,7 @@ review.
 sqlint holds each statement file to its tier. `mise run check` runs it under
 [`sqlint.toml`](../sqlint.toml), which fails a statement file in `domain/*/statements` or
 `data/statements` that is headed `tier: standard` and uses a native form PostgreSQL or pgvector
-declares. Six statement files are native tier, each headed `tier: native` with the form it
+declares. Thirteen statement files are native tier, each headed `tier: native` with the form it
 uses and its ports:
 
 - [`data/statements/lock.sql`](../data/statements/lock.sql), the context tree's advisory lock,
@@ -90,6 +99,17 @@ uses and its ports:
   [`nearest_space_1.sql`](../domain/search/statements/nearest_space_1.sql), search's full-text
   ranking, its HNSW scan settings, and space 1's nearest-neighbour read
   ([Search](search.md#the-native-statements)).
+- [`domain/chat/statements/call_turn.sql`](../domain/chat/statements/call_turn.sql), the turn
+  holding a sub-agent's call, by `jsonb` containment (`@>`).
+- [`domain/ingest/statements/write_occurrences.sql`](../domain/ingest/statements/write_occurrences.sql),
+  [`write_sources.sql`](../domain/ingest/statements/write_sources.sql),
+  [`write_chunks.sql`](../domain/ingest/statements/write_chunks.sql), and
+  [`register_chunker.sql`](../domain/ingest/statements/register_chunker.sql), ingest's writes that
+  keep an existing row, `INSERT ... ON CONFLICT DO NOTHING`; and
+  [`write_embeddings.sql`](../domain/ingest/statements/write_embeddings.sql) and
+  [`keep_upload.sql`](../domain/ingest/statements/keep_upload.sql), its writes that update one,
+  `INSERT ... ON CONFLICT DO UPDATE`, the first also casting text to pgvector's `vector`
+  ([Ingest](ingest.md#committing-a-batch)).
 
 sqlint does not check the migrations' forms, so review holds the migrations list below.
 
@@ -106,13 +126,23 @@ pauses while an admin verb holds the gate. `/readyz` lists `broker` and `relay`.
 Every event carries `source` `mikoshi`. The recorder stamps the `layer` extension `mikoshi` on
 every event, and each raise sets the `correlationid` extension through the
 [`correlation`](../correlation/doc.go) package: the request's id, which its response carries as
-`X-Request-Id`, or a fresh UUIDv7 when the command runs outside a request. No event carries
-`causationid`.
+`X-Request-Id`, or a fresh UUIDv7 when the command runs outside a request. An event another
+service's event caused, ingest's content events, takes its `correlationid` from that event and
+carries its id as `causationid`, through `correlation.CausedBy` ([Ingest](ingest.md#events)).
 
 The domains use go-messaging's base module alone, through the recorder the composition root
 hands them; `correlation` uses go-core's `event` package. Only the composition root imports
 the `nats` provider or the `postgres` engine, and the integration harness binds the stream as a
 consumer, never its owner, through the `nats` provider.
+
+Ingest uses two more streams ([Ingest](ingest.md#following-a-job)). Mikoshi owns `MIKOSHI_WORK`,
+the follow queue, a go-messaging work queue whose subjects, `mikoshi-work.ingest` for follows and
+`mikoshi-work.dead` for dead letters, lie outside the `mikoshi.>` that `MIKOSHI` captures. It reads
+Bunrei's `BUNREI_JOBS` as a consumer, never its owner, each job on its subject
+`bunrei.job.<job>`. Each follow claims the job events it handles in the inbox under the consumer
+`ingest-follow`. The follows run on a second runtime that holds no quiesce gate, since a follow
+lasts as long as its job; each job event's transaction holds the gate shared instead. The
+integration harness owns a `BUNREI_JOBS` stream of its own, which its fake Bunrei appends to.
 
 The sweeper also runs the messaging tables' retentions, each scheduled by its block under
 `sweep`:
@@ -162,6 +192,9 @@ migrations below, and leaves the configuration's shape and the other packages as
 - `0017_chat_queued_message`: `timestamptz` with its `now()` default for the queuing time.
 - `0019_analysis`: `jsonb` for an analysis's messages, schema, and citations, the messages and
   citations checked with `jsonb_typeof`.
+- `0031_ingest`, `0033_ingest_batch`: the `~` `CHECK`s on the SHA-256 and digest columns, and
+  `timestamptz` with its `now()` default.
+- `0035_ingest_upload`: `timestamptz` with its `now()` default for the creation time.
 
 A port also changes the native statement files:
 
@@ -174,3 +207,8 @@ A port also changes the native statement files:
 - `domain/search/statements/lexical.sql`, `scan_settings.sql`, and each `nearest_space_<id>.sql`:
   the full-text ranking, the HNSW scan settings, and the per-space nearest-neighbour reads. Their
   headers name the replacements ([Search](search.md#the-native-statements)).
+- `domain/chat/statements/call_turn.sql`: the `jsonb` containment test. Its header names the
+  replacements: `OPENJSON` (SQL Server) or `JSON_CONTAINS` (MySQL).
+- ingest's six native statements: the insert that keeps or updates an existing row. Their headers
+  name the replacements: `MERGE` with `HOLDLOCK` (SQL Server), or `INSERT IGNORE` and
+  `INSERT ... ON DUPLICATE KEY UPDATE` (MySQL 8).
