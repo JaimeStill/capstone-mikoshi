@@ -147,7 +147,7 @@ holding duplicate file items needs `db:reset` once.
 
 ## Progress
 
-slices 9/12 committed · standards — · spec — · editor —
+slices 10/12 committed · standards — · spec — · editor —
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
@@ -180,6 +180,11 @@ slices 9/12 committed · standards — · spec — · editor —
   `mise run dataset -- tree load`; the brief was corrected.
 - redirect, BRIEF: layout feedback and duplicate uploads → rounds 2–3 (every rec accepted; `c`
   toggles Contexts); slices 10–12 added.
+- decided, slice 10: the client learns a placement through a new `GET
+  /api/contexts/{id}/items/{item}` (204 placed, 404 not), since web-app-sdk's `Result` hides the
+  completion's 200 and the PUT always answers 204; a repeated completion of one upload still
+  answers 201. The "Already in this context" row borrows the dropzone's failed state (to be
+  revisited in slice 12).
 
 ## Decisions
 
