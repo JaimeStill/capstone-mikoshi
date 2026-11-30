@@ -145,7 +145,7 @@ Two-way. The task releases nothing. The two routes are additions any later task 
 
 ## Progress
 
-slices 5/9 committed · standards — · spec — · editor —
+slices 7/9 committed · standards — · spec — · editor —
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
@@ -158,6 +158,14 @@ slices 5/9 committed · standards — · spec — · editor —
   expansion and selection; the root is the top node; a "More" row pages children.
 - decided, slice 5: the CSS-module plugin also covers `src/components`; the fixture cursor
   continues by name; the client doesn't check filters itself; a new context opens its view.
+- decided, slice 6: `pending` and `cancelled` ingest states are untoned; the list pages by page
+  number, showing the read's total.
+- decided, slice 7: a waiting upload shows as `sl-upload-dropzone`'s failed state, its message
+  asking for the file (web-components v0.2.0 has no waiting state); a dropped file resumes a waiting
+  upload by name, size, and context; uploads outlive the view; `chunkSize` is the config's
+  `uploadChunkSize`; the fixture speaks the upload protocol itself (web-app-sdk ships no peer).
+- web-tooling v0.2.0 → v0.2.1 at web-tooling's maintainer's request (Linux unchanged, no API
+  change), committed beside the slices.
 
 ## Decisions
 
