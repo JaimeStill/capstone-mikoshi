@@ -88,12 +88,12 @@ func (s *Service) ingestedPage(ctx context.Context, list []Item, p web.Paging, e
 	return list, p, nil
 }
 
-// List returns one page of every item, in the order of their ids, which
-// is the order they were created in, each with its content's ingest
-// state, and the read's paging, honoring the
-// parsed query's page or cursor and size. The read takes no sort or
-// filter, and a request naming one is ErrValidation. A cursor that did
-// not come from this read unwraps to query.ErrDirectives.
+// List returns one page of every item, in the order of their ids, which is
+// the order they were created in, each with its content's ingest state, and
+// the read's paging, honoring the parsed query's page or cursor and size.
+// The read takes no sort or filter, and a request naming one is
+// ErrValidation. A cursor that did not come from this read unwraps to
+// query.ErrDirectives.
 func (s *Service) List(ctx context.Context, q web.Query) ([]Item, web.Paging, error) {
 	if len(q.Sort) > 0 || len(q.Filters) > 0 {
 		return nil, web.Paging{}, fmt.Errorf("%w: items are read in creation order and take no sort or filter", ErrValidation)
@@ -103,16 +103,16 @@ func (s *Service) List(ctx context.Context, q web.Query) ([]Item, web.Paging, er
 }
 
 // Covered returns one page of the items the context with the given id
-// covers, in the order of their ids, each with its content's ingest
-// state, and the read's paging, honoring the
-// parsed query's page or cursor and size: the items referenced in every
-// explicit context of its subtree, the context included, and the items
-// each query context of the subtree selects from every item, each item
-// once. A query context's filter is read over the list read, and the
-// matches of every filter are gathered before the page is read. The read
-// takes no sort or filter, and a request naming one is ErrValidation, as
-// is a malformed id. An unknown context is ErrContextNotFound. A cursor
-// that did not come from this read unwraps to query.ErrDirectives.
+// covers, in the order of their ids, each with its content's ingest state,
+// and the read's paging, honoring the parsed query's page or cursor and
+// size: the items referenced in every explicit context of its subtree, the
+// context included, and the items each query context of the subtree selects
+// from every item, each item once. A query context's filter is read over
+// the list read, and the matches of every filter are gathered before the
+// page is read. The read takes no sort or filter, and a request naming one
+// is ErrValidation, as is a malformed id. An unknown context is
+// ErrContextNotFound. A cursor that did not come from this read unwraps to
+// query.ErrDirectives.
 func (s *Service) Covered(ctx context.Context, contextID string, q web.Query) ([]Item, web.Paging, error) {
 	if _, err := uuid.Parse(contextID); err != nil {
 		return nil, web.Paging{}, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
@@ -457,18 +457,18 @@ type OrphanReclaimer struct {
 }
 
 // Pass reclaims at most budget available blob rows that no item names and
-// that have not moved since more than the stale age ago, by the
-// database's clock, the stalest first, each in a transaction of its own:
-// it locks the row, skipping one a create holds, deletes its object at
-// sha256/<hex>, a missing object included, while it holds the lock, then
-// deletes the content's source occurrences and their sources, the chunks
-// no remaining source names, the embeddings no remaining chunk names, the
-// content's ingest records, and the row. A create that touches the row meanwhile waits, then finds no
-// row and starts over, writing the object again; one that touched it
-// first has made it fresh, and the pass skips it. A failed object delete
-// leaves the row for a later pass and ends this one with the error. Pass
-// reports more when it reclaimed budget rows, so a further pass may find
-// more.
+// that have not moved since more than the stale age ago, by the database's
+// clock, the stalest first, each in a transaction of its own: it locks the
+// row, skipping one a create holds, deletes its object at sha256/<hex>, a
+// missing object included, while it holds the lock, then deletes the
+// content's source occurrences and their sources, the chunks no remaining
+// source names, the embeddings no remaining chunk names, the content's
+// ingest records, and the row. A create that touches the row meanwhile
+// waits, then finds no row and starts over, writing the object again; one
+// that touched it first has made it fresh, and the pass skips it. A failed
+// object delete leaves the row for a later pass and ends this one with the
+// error. Pass reports more when it reclaimed budget rows, so a further pass
+// may find more.
 func (r *OrphanReclaimer) Pass(ctx context.Context, budget int) (more bool, err error) {
 	return reclaimUpTo(ctx, budget, func(ctx context.Context) (bool, error) {
 		return r.store.reclaimOrphaned(ctx, r.staleAge)

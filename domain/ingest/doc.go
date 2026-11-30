@@ -52,15 +52,15 @@
 //
 // An ingest record is one row per content and profile: its [State], the
 // Bunrei job, the refusal of a submission Bunrei refused or the reason an
-// ingest ended, the follow's cursor, the space and chunker the job's
-// latest attempt resolved to, and the content's duration; beside it, one batch header per committed
-// batch. A job's record starts pending; a refused submission's is failed,
-// and a failed ingest is never resubmitted. A record never leaves a
-// terminal state. Content with no record reads as pending. The items
-// domain reads each item's state from the records, gives an item created
-// over completed content its record's duration, and its orphaned
-// blobs' reclaimer deletes a content's records, and their batch headers,
-// with its chunks.
+// ingest ended, the follow's cursor, the space and chunker the job's latest
+// attempt resolved to, and the content's duration; beside it, one batch
+// header per committed batch. A job's record starts pending; a refused
+// submission's is failed, and a failed ingest is never resubmitted. A
+// record never leaves a terminal state. Content with no record reads as
+// pending. The items domain reads each item's state from the records, gives
+// an item created over completed content its record's duration, and its
+// orphaned blobs' reclaimer deletes a content's records, and their batch
+// headers, with its chunks.
 //
 // The package's API:
 //

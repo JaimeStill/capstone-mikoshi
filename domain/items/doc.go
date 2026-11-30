@@ -2,25 +2,26 @@
 // contexts hold, served under /api/items as a record create, a read by id,
 // a paged read of every item, and a delete by id, created from a completed
 // upload by the Complete function the composition root hands go-web-sdk's
-// upload handler, and created as an analysis by a caller of the service.
-// It owns the references that place items in explicit contexts, served
-// under /api/contexts/{id}/items/{item}, and the paged read of the items a
+// upload handler, and created as an analysis by a caller of the service. It
+// owns the references that place items in explicit contexts, served under
+// /api/contexts/{id}/items/{item}, and the paged read of the items a
 // context covers, under /api/contexts/{id}/items, and resolves a context
-// through the contexts service, which imports nothing from it. An item is
-// a named entry over a blob: content-keyed bytes, kept in the object store
-// at sha256/<hex> and shared by every item with that digest. An item is a
+// through the contexts service, which imports nothing from it. An item is a
+// named entry over a blob: content-keyed bytes, kept in the object store at
+// sha256/<hex> and shared by every item with that digest. An item is a
 // file, from a completed upload, a record, from a posted JSON body stored
 // byte for byte as application/json, or an analysis, from content a caller
 // derived, a saved chat answer or an extraction, under the media type the
-// caller gives; its route and kind are docproc's route package's output
-// for its whole content, and its duration, in seconds, is the one ingest
-// read from docproc's media metadata: an item created over content whose
-// ingest completed under the service's processing profile carries it from
+// caller gives; its route and kind are docproc's route package's output for
+// its whole content, and its duration, in seconds, is the one ingest read
+// from docproc's media metadata: an item created over content whose ingest
+// completed under the service's processing profile carries it from
 // creation, and ingest fills it on every item over the content when the
-// ingest completes, null until then. Each read, the creates, and the covered read carry the item's
-// ingest: its content's state under the processing profile the service is
-// built with, read from the ingest records, and pending when ingest has
-// recorded none or the service has no profile, ingest off.
+// ingest completes, null until then. Each read, the creates, and the
+// covered read carry the item's ingest: its content's state under the
+// processing profile the service is built with, read from the ingest
+// records, and pending when ingest has recorded none or the service has no
+// profile, ingest off.
 //
 // An analysis keeps its origin in a row of its own, created in the
 // transaction that creates the item and deleted with it by cascade: the
@@ -50,17 +51,17 @@
 // the row meanwhile waits and starts over, and one that touched it first
 // made it fresh, and the reclaimer passes it by.
 //
-// Deleting an item deletes its references with it, in one transaction
-// that first moves its blob's update time to now; the blob and its object
-// stay. Available content that no item has named past a stale age is
-// removed by the [OrphanReclaimer], by the same protocol as the pending
-// rows: it locks the row, deletes the object while it holds the lock, then
-// the content's source occurrences, keyed by the blob's SHA-256 as their
-// input, with their sources by cascade, the chunks no remaining source's
-// text names, the embeddings no remaining chunk's text names, the
-// content's ingest records under every profile, and the row. A create over the content meanwhile waits on the lock and starts
-// over, writing the object again, or touched the row first, and the
-// reclaimer passes it by.
+// Deleting an item deletes its references with it, in one transaction that
+// first moves its blob's update time to now; the blob and its object stay.
+// Available content that no item has named past a stale age is removed by
+// the [OrphanReclaimer], by the same protocol as the pending rows: it locks
+// the row, deletes the object while it holds the lock, then the content's
+// source occurrences, keyed by the blob's SHA-256 as their input, with
+// their sources by cascade, the chunks no remaining source's text names,
+// the embeddings no remaining chunk's text names, the content's ingest
+// records under every profile, and the row. A create over the content
+// meanwhile waits on the lock and starts over, writing the object again, or
+// touched the row first, and the reclaimer passes it by.
 //
 // [Service.Hold] lets another domain's write keyed by a content respect
 // the blob protocol: in the writer's transaction it touches the content's
