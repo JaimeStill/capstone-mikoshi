@@ -20,6 +20,9 @@ importers:
       '@standards-lab/web-icons':
         specifier: github:standards-lab/web-icons#v0.1.0
         version: https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11)
+      lit:
+        specifier: 3.3.3
+        version: 3.3.3
     devDependencies:
       '@eslint-community/eslint-plugin-eslint-comments':
         specifier: 4.8.1

@@ -19,9 +19,9 @@
  *                   var(--color-accent, var(--magenta)).
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color.
  *   .context-selection
- *                   the side pane's head: the selected context's name, .context-selected, which
- *                   the entry fills, kept out of sight, its room held, until it is filled, and a
- *                   link to the root context.
+ *                   the side pane's head: the selected context's path of names, .context-selected,
+ *                   an sl-context-path the entry fills, kept out of sight, its room held, until it
+ *                   shows a path, its state named, and a link to the root context.
  */
 
 @layer app {
@@ -128,7 +128,7 @@
       overflow-wrap: anywhere;
     }
 
-    &:has(.context-selected:empty) {
+    &:has(.context-selected sl-context-path:not(:state(named))) {
       visibility: hidden;
     }
   }

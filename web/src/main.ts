@@ -12,7 +12,8 @@
 // view at the base takes the root's id as its `context` attribute. The router's base is
 // the document's <base href>; links are relative to it. Each view loads on its first visit. After
 // each mount, the selected context (selection.ts) takes the view's context, the root at the base,
-// and keeps the last one at a view with none; the side pane names it; and an open modal drawer
+// and keeps the last one at a view with none; the side pane shows its path of names, read through
+// the API, the client made over the config's apiBase (api.ts); and an open modal drawer
 // closes, so following a link in it closes it. A config the reader refuses shows, in place of a
 // view, as an alert naming the element or the file.
 
@@ -28,9 +29,10 @@ import "@standards-lab/web-components/drawer.js";
 
 import { createRouter } from "@standards-lab/web-app-sdk/router.js";
 
+import type { ContextPath } from "./components/context-path.ts";
 import { readConfig, useConfig } from "./config.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
-import { contextPath } from "./views/context-tabs.ts";
+import { showContextPath } from "./views/context-tabs.ts";
 
 const outlet = document.querySelector("main");
 if (!outlet) throw new Error("the page has no <main> for the router's views");
@@ -51,13 +53,11 @@ try {
   throw error;
 }
 
-const selected = side.querySelector(".context-selected");
+const selected = side.querySelector<ContextPath>(".context-selected sl-context-path");
 if (!selected) throw new Error("the side pane has no .context-selected for the selected context");
 
 const selection = new ContextSelection();
-const name = () => {
-  selected.textContent = contextPath(selection.context);
-};
+const name = () => showContextPath(selected, selection.context);
 selection.addEventListener("change", name);
 
 const router = createRouter(

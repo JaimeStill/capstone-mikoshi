@@ -2,8 +2,8 @@
 
 A web client on the standards-lab stack, written by webappgen into a Go web service, which embeds
 its build and serves it with go-web-sdk's `NewClient`. It takes each of the stack's layers,
-web-foundation, web-icons, web-components, and web-app-sdk, by its exact release tag and pins its
-toolchain with [mise](https://mise.jdx.dev).
+web-foundation, web-icons, web-components, and web-app-sdk, by its exact release tag, and `lit` at
+the release web-components pins, and pins its toolchain with [mise](https://mise.jdx.dev).
 
 ## Tasks
 
@@ -20,7 +20,9 @@ Only `install` and `currency` read the network. No other task installs a missing
 `mise run install` when one is missing. The check, a file task in [`mise-tasks/`](mise-tasks/), runs
 the step scripts in `scripts/check/` in turn and stops at the first that fails. Its size step is a
 report, with no budget. The check needs no Go: its browser tier serves the build behind the shell
-`NewClient` renders. An agent (`MISE_ENV=agent`) also has a `check:<step>` task for each step script
+`NewClient` renders, and answers `/api/` from fixtures (`test/browser/support/api.ts`), a fake of
+the routes the views read over a small context tree in the dataset's names, each answer in the
+service's JSON shape. Each later client task adds the routes and fixtures its views read. An agent (`MISE_ENV=agent`) also has a `check:<step>` task for each step script
 in `scripts/check/`.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
@@ -35,7 +37,8 @@ capture description, [`scripts/screenshots.config.ts`](scripts/screenshots.confi
 captures each route's page at 390px with text at 200% and at 1280px, light and dark, at the six
 profiles of web-foundation's `--all`: zen with regular space and mono type (the default), github,
 catppuccin, everforest, compact, and sans. The browser tier's shell server,
-`test/browser/support/build.ts`, serves the pages, so a run needs no Go, service, or stack. The
+`test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
+service, or stack, and each capture waits for the page's context paths to show. The
 captures go to `screenshots/`, which git ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
@@ -84,9 +87,12 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   entry, so `src/app.css` hides the drawer until it is defined. The main pane is `<main>`, where
   the router mounts each view. It spans the whole width between the gutters, not the 80ch
   reading column.
-- A context's views open with its path and a tab row linking its context, search, and chat views
-  (`src/views/context-tabs.ts`). The skeleton reads no names, so the path is "root" for the root
-  context, the nil UUID, and the id for any other. Each placeholder, `src/placeholder.ts`, names
+- A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
+  context, search, and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
+  context's path too. Each reads `GET /api/contexts/{id}/path` through the contexts service,
+  `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the config's
+  `apiBase`. The path shows in `sl-context-path`, a lit element in `src/components`, "root" for
+  the root context and the id for a context whose path can't be read. Each placeholder, `src/placeholder.ts`, names
   its view or pane, the later client task that fills it, and the elements that task uses.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
@@ -105,7 +111,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - The build targets es2024 for `src/main.ts`'s top-level await, which every browser the router
   needs supports.
 - `mise run currency` holds typescript to typescript-eslint's peer range and rolldown to vite's
-  dependency range, so the build runs on the rolldown that vite is tested with.
+  dependency range, so the build runs on the rolldown that vite is tested with, and lit to the
+  release the installed web-components depends on, so the app's elements run the lit its do.
 - `pnpm-workspace.yaml`'s `minimumReleaseAge: 0` turns off pnpm's day-long wait on a new release,
   so a frozen install of a lockfile pinning a release under a day old doesn't fail. The layers,
   `github:` dependencies at the top level, need no setting: pnpm guards only a git dependency

@@ -68,13 +68,12 @@ export const violations: Record<string, Case> = {
     "src/sdk/stack-components.ts": `import "${components}/settings.js";`,
     "src/sdk/foundation.ts": `import { x } from "${foundation}/dom.js";`,
     "src/views/item-value.ts": `import { x } from "./item.js";`,
+    "src/sdk/lit.ts": `import { x } from "lit";`,
   }),
   ...by([extraneous], {
-    "src/components/lit.ts": `import { x } from "lit";`,
     "src/components/marked.ts": `import { x } from "marked";`,
   }),
   ...by([table, extraneous], {
-    "src/sdk/lit.ts": `import { x } from "lit";`,
     "src/typescript.ts": `import { x } from "typescript";`,
   }),
 };
@@ -88,6 +87,7 @@ export const allowed: Record<string, string> = {
   ...forms("src/components/own", "./badge.ts"),
   ...forms("src/components/nested/own", "../badge.ts"),
   "src/components/packages.ts": [
+    `import { x as l } from "lit";`,
     `import { x } from "${foundation}/dom.js";`,
     `import type { X } from "${icons}/octicon/x-16";`,
   ].join("\n"),
@@ -119,7 +119,7 @@ const targets = {
   "src/sdk/nested/stream.ts": target,
 };
 
-const stubs = [...Object.keys(manifest.dependencies), "lit", "marked", "typescript"];
+const stubs = [...Object.keys(manifest.dependencies), "marked", "typescript"];
 const stub = (name: string): Record<string, string> => ({
   "package.json": JSON.stringify({
     name,

@@ -1,16 +1,18 @@
 // mise run screenshots' capture description, which web-tooling's web-screenshots bin runs: each
-// route's page, the root context's view at the base and, for a fixed example context, session, and
-// item, a context's view, its search, its chat sessions, one session, and an item, then the
-// signal-flow view, each at 390px with 200% text and at 1280px, served by the browser tier's shell
-// server, which renders NewClient's shell over dist/ with no service.
+// route's page, the root context's view at the base and, for the fixture API's share/psyops and a
+// fixed example session and item, a context's view, its search, its chat sessions, one session,
+// and an item, then the signal-flow view, each at 390px with 200% text and at 1280px, served by
+// the browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/
+// from fixtures, with no service. Each capture waits for every context path on the page to show.
 // The facets are the foundation's, palette, space, and type, at zen, regular, and mono by default;
 // --all takes the four palettes, compact space, and sans type. The bin's flags choose the
 // profiles, pages, schemes, and output.
 // See README.md
 
-import { SETTLED } from "@standards-lab/web-tooling/browser.js";
+import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
 import type { DescribedState, Description, Step } from "@standards-lab/web-tooling/screenshots.js";
 
+import { CONTEXTS } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 
 const REGISTERED_PROFILES = `(() => {
@@ -18,9 +20,14 @@ const REGISTERED_PROFILES = `(() => {
   return { palette: store.color ?? [], space: store.space ?? [], type: store.type ?? [] };
 })()`;
 
+const PATHS_SHOWN = `[...document.querySelectorAll("sl-context-path")].every((path) =>
+  path.matches(":state(named)"),
+)`;
+
 const textScale =
   (scale: number): Step =>
   async (page) => {
+    await until(page, PATHS_SHOWN);
     await page.cdp("Page.setFontSizes", {
       fontSizes: { standard: 16 * scale, fixed: 13 * scale },
     });
@@ -44,7 +51,7 @@ const layoutStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
-const CONTEXT = "3f2c8a1e-5b7d-4c9a-8e6f-1a2b3c4d5e6f";
+const CONTEXT = CONTEXTS.psyops.id;
 const SESSION = "7d4e9b2a-1c3f-4a5b-9d8e-6f7a8b9c0d1e";
 const ITEM = "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e";
 

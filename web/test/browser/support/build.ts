@@ -4,7 +4,8 @@
 // so a deep link or a reload reaches the router. The shell names the Go package's render-blocking
 // modules, the theme and then the page, with blocking="render", ahead of the entry, each with its
 // CSS and a modulepreload for each chunk it imports, and carries the config inline, as #app-config.
-// The server is web-tooling's, on a free loopback port; its handler answers under the base, and the
+// The server is web-tooling's, on a free loopback port; its handler answers the fixture API
+// (api.ts) under the API's base, the config's apiBase, and the build under the base, and the
 // server answers 404 for the rest.
 
 import { readFileSync } from "node:fs";
@@ -12,6 +13,8 @@ import { readFile } from "node:fs/promises";
 import { extname, join, posix } from "node:path";
 
 import { serve } from "@standards-lab/web-tooling/server.js";
+
+import { API, answerAPI } from "./api.ts";
 
 import type { AppConfig } from "../../../src/config.ts";
 
@@ -28,8 +31,9 @@ export const RENDER_BLOCKING = ["src/theme.ts", "src/page.ts"];
 /** The base the build is served under unless a case names its own. */
 export const BASE = "/app/";
 
-/** The config the shell writes as #app-config unless a case names its own. */
-export const CONFIG: AppConfig = { apiBase: "/api/" };
+/** The config the shell writes as #app-config unless a case names its own, its apiBase the fixture
+ * API's. */
+export const CONFIG: AppConfig = { apiBase: API };
 
 const types: Record<string, string> = {
   ".html": "text/html",
@@ -138,8 +142,8 @@ export interface Served {
   stop(): Promise<void>;
 }
 
-/** Serves the build under `base`, behind the shell rendered with `title` and `config`; `page`
- * rewrites the shell. A request's path under the base is normalized as an absolute path, so no
+/** Serves the build under `base`, behind the shell rendered with `title` and `config`, and the
+ * fixture API under `api`, the default config's apiBase; `page` rewrites the shell. A request's path under the base is normalized as an absolute path, so no
  * request reaches outside dist/, and a path with a dot element is never a file. */
 export async function serveBuild(
   options: {
@@ -147,6 +151,7 @@ export async function serveBuild(
     base?: string;
     title?: string;
     config?: unknown;
+    api?: string;
     page?: (html: string) => string;
   } = {},
 ): Promise<Served> {
@@ -155,6 +160,7 @@ export async function serveBuild(
     base = BASE,
     title = "app",
     config = CONFIG,
+    api = API,
     page = (html: string) => html,
   } = options;
   const manifest = manifestOf(dist);
@@ -167,6 +173,7 @@ export async function serveBuild(
   const server = await serve({
     root: dist,
     handler: async (request, response) => {
+      if (answerAPI(request, response, api)) return true;
       const pathname = new URL(request.url ?? "/", "http://host").pathname;
       if (!pathname.startsWith(base)) return false;
       let name: string;

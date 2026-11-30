@@ -4,7 +4,7 @@
 // and the main pane fills the row. At either width the main pane, the router's outlet, holds the
 // view across its whole width between the gutters, not the 80ch reading column, and Help and
 // Settings still open on ? and S. The side pane holds the context tree's placeholder, and the root
-// context's view at the base shows the path "root", a tab row linking the root's context, search,
+// context's view at the base shows the path "root", read from the fixture API, a tab row linking the root's context, search,
 // and chat views with the context link current, and the context view's placeholder.
 
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { click, mounted, openWith, press } from "./support/app.ts";
+import { click, mounted, openWith, press, shownPath } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -164,15 +164,17 @@ describe("at 390px", () => {
 
 test("the root context's view shows its path, its tab row with the context link current, and its placeholder", async (t) => {
   const page = await open(1280, t);
+  const path = await shownPath(
+    page,
+    "main > app-context .context-tabs .context-path sl-context-path",
+  );
   const view: {
-    path: string;
     label: string;
     links: { text: string; href: string; current: string | null }[];
     text: string;
   } = await page.evaluate(`(() => {
     const view = document.querySelector("main > app-context");
     return {
-      path: view.querySelector(".context-tabs .context-path").textContent,
       label: view.querySelector(".context-tabs nav").getAttribute("aria-label"),
       links: [...view.querySelectorAll(".context-tabs nav a")].map((link) => ({
         text: link.textContent,
@@ -183,7 +185,7 @@ test("the root context's view shows its path, its tab row with the context link 
     };
   })()`);
   const base = `${app.origin}${app.base}`;
-  assert.equal(view.path, "root");
+  assert.equal(path, "root");
   assert.equal(view.label, "Context views");
   assert.deepEqual(view.links, [
     { text: "Context", href: base, current: "page" },

@@ -2,9 +2,9 @@
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
 // side pane's button, the title, and the Help and Settings buttons; the side pane, web-components'
-// sl-drawer labelled Contexts, holding the selected context's name, which the entry fills, a link
-// to the root context, and the context tree's placeholder; <main>, the main pane,
-// where the router mounts each view; and the Help and Settings dialogs. The drawer's module loads
+// sl-drawer labelled Contexts, holding the selected context's path of names, an sl-context-path the
+// entry fills, a link to the root context, and the context tree's placeholder; <main>, the main
+// pane, where the router mounts each view; and the Help and Settings dialogs. The drawer's module loads
 // with the entry, so app.css keeps the drawer out of sight until it is defined. The entry opens the
 // drawer on the side pane's button's --show command; the button shows only below the drawer's dock,
 // 48rem. The glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders
@@ -69,7 +69,7 @@ document.body.innerHTML = `
   </header>
   <sl-drawer id="contexts" label="Contexts">
     <div class="context-selection">
-      <p>Selected: <strong class="context-selected"></strong></p>
+      <p>Selected: <strong class="context-selected"><sl-context-path></sl-context-path></strong></p>
       <p><a href=".">Root context</a></p>
     </div>
   </sl-drawer>

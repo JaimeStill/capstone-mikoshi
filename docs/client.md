@@ -24,8 +24,9 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 A context's views open with the context's path, then a tab row linking its three views: context,
 search, and chat ([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The
 current view's link is marked `aria-current="page"`; an item's view marks none, as an item is none
-of the three. The skeleton reads no names, so the path shows "root" for the root context and the
-id for any other until `items-client` reads the context.
+of the three. The path is the context's path of names, such as `share/psyops`, read through
+`GET /api/contexts/{id}/path` ([Contexts](contexts.md#the-http-api)); the root context's is
+"root". The side pane shows the selected context's path the same way.
 
 ## Routes
 
@@ -60,7 +61,7 @@ The URL sets the selected context, and the views read it:
    base, in the selection store, [`web/src/selection.ts`](../web/src/selection.ts). The store
    lives outside the outlet, so it survives each navigation, and it dispatches `change` when the
    context differs.
-3. The side pane names the selected context on the store's `change`. A view that spans every
+3. The side pane shows the selected context's path of names on the store's `change`. A view that spans every
    context, `/signals`, selects none, so the side pane keeps the last context selected, or the
    root when none was.
 4. Each navigation closes an open modal drawer, so following a link in it closes it.
@@ -136,7 +137,7 @@ its live files in the client, so each step lands on a view above:
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
 `root`, `context`, `search`, `chat`, `session`, `item`, and `signals`
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The browser tier's
-shell server serves them, so a run needs no service or stack.
+shell server serves them and answers `/api/` from fixtures, so a run needs no service or stack.
 
 A review runs one profile, scheme, or page at a time through the flags after `--`, which the
 client's README lists ([Screenshots](../web/README.md#screenshots)). The captures go to

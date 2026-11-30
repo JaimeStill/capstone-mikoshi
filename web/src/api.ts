@@ -1,0 +1,15 @@
+// The app's API client: web-app-sdk's client over the config's apiBase, resolved against the
+// document's base, made on its first use, after main has set the config.
+
+import { createClient } from "@standards-lab/web-app-sdk/api.js";
+import type { Client } from "@standards-lab/web-app-sdk/api.js";
+
+import { appConfig } from "./config.ts";
+
+let client: Client | undefined;
+
+/** The client every domain service calls through, made on the first call. */
+export function api(): Client {
+  client ??= createClient({ base: new URL(appConfig().apiBase, document.baseURI).href });
+  return client;
+}

@@ -70,3 +70,10 @@ export async function openWith(
   await page.goto(url);
   return page;
 }
+
+/** What the sl-context-path `selector` finds shows, once it shows anything: its shadow root's text. */
+export async function shownPath(page: Page, selector: string): Promise<string> {
+  const element = `document.querySelector(${JSON.stringify(selector)})`;
+  await until(page, `${element}?.matches(":state(named)")`);
+  return page.evaluate(`${element}.shadowRoot.textContent`);
+}
