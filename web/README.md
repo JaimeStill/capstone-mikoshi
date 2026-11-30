@@ -13,6 +13,7 @@ mise run install   # the pins and node_modules, from pnpm-lock.yaml; reads the n
 mise run check     # lint, types, the unit tier, the build, its size, and the browser tier
 mise run build     # build the app into dist/, which the service embeds
 mise run screenshots  # capture each route's page into screenshots/, after the build
+mise run live      # the demo walk against a running Mikoshi at MIKOSHI_URL; skips when it is unset
 mise run currency  # report every tool, package, and layer pin behind its latest; reads the network
 ```
 
@@ -74,6 +75,48 @@ mise run screenshots -- --scheme dark              # every profile, dark only
 mise run screenshots -- --page root                # one page, every profile
 mise run screenshots -- --type sans --scheme light --page root
 ```
+
+## The live tier
+
+`mise run live` runs the demo walk, [`test/live/demo.test.ts`](test/live/demo.test.ts), in the
+pinned chrome-headless-shell against the client a running Mikoshi serves, at the address
+`MIKOSHI_URL` names, or `http://localhost:8080` when it is set but empty. It skips when
+`MIKOSHI_URL` is unset, which the unit tier proves, and the check never runs it. The browser
+reaches only the loopback, so the Mikoshi runs on this host.
+
+It reads capstone-data-intelligence's definition, `dataset/dataset.json` in that repository's
+checkout beside this one unless `DATASET_DEFINITION` names another, and the live files from its
+cache, `.cache` beside the definition unless `DATASET_CACHE` names another, as `dataset source
+fetch` fills it. Over the tree `dataset tree load` leaves, it:
+
+1. Performs the definition's live steps in the side pane's dialogs: creates
+   `share/intelligence/vlf-channel-shift`, renames `share/information-operations` to
+   `information-advantage`, and moves `share/operations-planning/exercise-quiet-harbor` under
+   `share`.
+2. Uploads each live file on the view of its context, at the path the context has after the
+   steps, so OPORD v2 goes to `share/exercise-quiet-harbor`, and checks the context covers a new
+   item with the file's SHA-256. A script the DevTools Protocol adds to each new document rewrites
+   `#app-config` once the document is parsed, before the app's modules run, giving it an
+   `uploadChunkSize` of 1 MiB, below the Ghost Tape's 3,228,201 bytes; the service is unchanged.
+   The Ghost Tape's third append is held by the protocol's request interception while the page
+   reloads, so the server holds its first two; the view lists it as waiting for its file, and the
+   same file picked again finishes it.
+3. Creates a session in `share`, the context covering both uploads, sends a message, reads the
+   answer's stream to its `done`, saves the session's last turn as the analysis `live-answer.md`,
+   and opens its item view, which shows its origin: a saved answer, its context, session, and turn.
+
+A run needs a freshly loaded tree, and refuses to start, naming what is already there, when a
+step has run. To run it:
+
+```sh
+mise run db:up                       # in the service's root: PostgreSQL, SeaweedFS, and NATS
+mise run serve                       # in the service's root, with AI_GATEWAY_TOKEN from fnox
+mise run dataset -- tree load        # in capstone-data-intelligence, MIKOSHI_URL as below
+MIKOSHI_URL=http://localhost:8080 mise -C web run live
+```
+
+Before a second run, `mise run dataset -- tree reset`, then `tree load`, in
+capstone-data-intelligence. The uploaded items and the saved analysis stay in the service.
 
 ## Config
 
