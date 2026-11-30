@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
-- **Task:** items-client
-- **Branch:** items-client
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -25,7 +25,7 @@
 17. [x] context-history
 18. [x] ingest
 19. [x] client-design
-20. [ ] items-client
+20. [x] items-client
 21. [ ] chat-client
 22. [ ] rules-client
 23. [ ] event-relay
@@ -38,161 +38,6 @@
 30. [ ] admin-overlay
 31. [ ] image
 32. [ ] foundation-notes
-
-## Task brief · items-client
-
-**Problem**
-
-The client's views and side pane are placeholders, so the presenter can't make the dataset's live
-context changes, upload its live files, or open an item. The service has no route for an item's
-bytes or a context's path of names. This task fills the context workspace: the tree, context
-editing, a context's items, the upload, and the item views. The BRIEF redirect adds a file item's
-content-and-name identity, item placements, and the workspace's layout.
-
-**Behaviors**
-
-1. `GET` and `HEAD /api/items/{id}/content` serve the item's bytes: its media type, its SHA-256 as
-   a strong ETag, `nosniff`, an attachment disposition with its name, and a write deadline widened
-   for its size. A matching `If-None-Match` answers 304; an unknown item 404, a malformed id 400.
-2. `GET /api/contexts/{id}/path` answers the context's ancestors, root first, ending with the
-   context, in the context read's shape. The root's path is the root alone; 404 and 400 as above.
-3. The client's new elements are lit elements in its components layer, on web-components' `lit`
-   pin, which the client's currency holds.
-4. The tab row and the side pane's header show the context's path of names, such as
-   `share/psyops`, read through the path route. The root shows as "root".
-5. The side pane holds the context-tree browser, a components-layer element that fetches nothing,
-   on the WAI-ARIA tree pattern: rows show a name and kind, arrow keys move, expand, and collapse,
-   and Enter selects. It sends expand and select events; the app loads children a page at a time.
-6. Selecting a context navigates to its view, so the URL stays the one source of the selection. A
-   deep link or reload expands the tree to the selected context and marks it.
-7. A person can create an explicit or query context under the selected explicit context. A query
-   context's filter editor offers `route` and `kind` (text) and `duration` (number), each with only
-   its type's operators. A refused filter shows the problem and the failing condition's index.
-8. A person can rename the selected context, and move it by picking the new parent in a tree in a
-   dialog. The root offers neither. Each 409 (name conflict, own subtree, under a query context)
-   shows.
-9. A person can delete the selected context. With descendants, a confirmation gives their count
-   and repeats the delete with it, showing a changed count. After a delete, the parent opens.
-10. A context's view lists its covered items in `sl-document-list`, a page at a time, each mapped
-    with its media type as content type and its ingest state as a toned status. Opening an item
-    opens its item view under the context.
-11. An explicit context's view holds `sl-upload-dropzone`. Each file is created and sent through
-    web-app-sdk's uploader with progress and a working cancel, then placed in the context, and the
-    list refreshes. A query context's dropzone is disabled and says why.
-12. Each unfinished upload's location, name, size, and context are kept in `sessionStorage`. After
-    a reload the upload waits for its file; dropping the same file resumes it from the server's
-    offset, and a different file fails with the server's problem. A completed but unplaced upload
-    is placed when the view mounts.
-13. An item view shows a file or record's bytes in `sl-artifact-viewer`, read through the content
-    route as text or a Blob as `viewOf` asks. A failed read shows the viewer's error state.
-14. An analysis's item view shows its origin in a new components-layer element: kind; context and
-    target context, linked; session and turn; served model; instruction and schema, or messages;
-    approval; the analysis it continues; and citations, each linking to the cited item.
-15. The browser tier and the screenshot review answer `/api/` from fixtures, without a service. The
-    screenshot pages include an analysis's item view.
-16. A `live` task in the client runs against the Mikoshi `MIKOSHI_URL` names (default
-    `http://localhost:8080`), skips when it is unset, and never runs in the check. Over a loaded
-    dataset tree it performs the three live steps through the side pane, uploads both live files,
-    the Ghost Tape interrupted by a reload between appends and finished by dropping it again, then
-    saves a chat answer as an analysis and opens its item view, showing the origin.
-17. A file item's identity is its content and name. Completing an upload whose SHA-256 and name
-    match an existing file item answers 200 with that item, creates none, and emits no created
-    event. Records and analyses keep their rule. A dropped file already placed in the context
-    reads "Already in this context".
-18. The item read carries `contexts`, the explicit contexts the item is placed in. A context's list
-    marks an item covered from below with its placement's path, such as "in
-    share/exercise-quiet-harbor".
-19. The app fills the viewport: the side pane's tree and the main pane's view scroll on their own,
-    with the header and tab row fixed, and gutters and padding are tightened.
-20. The docked side pane collapses through the header's Contexts button, also bound to `c`, and the
-    choice persists per browser without depending on storage.
-21. The context actions are one row of icon buttons, each with a tooltip and an accessible name, in
-    the side pane's header; the "Selected:" line and the Root context link are gone. A dialog
-    opens with focus on its first field.
-
-**Test seams**
-- The service's HTTP API in the integration tier, for the content and path routes, the file
-  identity, and the placements.
-- The client's page in the browser tier, through the DevTools Protocol, against the fixture API;
-  the same page against a running Mikoshi in the live tier.
-
-**Slices**
-1. The content route (1).
-2. The path route (2).
-3. The client's base: `lit`, the fixture API, the path of names (3, 4, 15's server).
-4. The context tree (5, 6).
-5. Context editing (7–9).
-6. A context's items (10).
-7. The upload (11, 12).
-8. The item view and origin, with the screenshot pages (13–15).
-9. The live tier and the client's docs (16).
-10. The file identity: the migration, the completion, and the dropzone's note (17).
-11. Placements on the item read and in the list (18).
-12. The layout: scrolling, collapse with `c`, the actions toolbar, spacing, and dialog focus
-    (19–21).
-
-**Out of scope**
-
-A context's activity, an item's stage timeline, and `/signals` (`signal-flow`). An analysis's
-versions (`standing-analyses`). The lineage walk. Search, chat, and chat's citations
-(`chat-client`). The tool-rules dialog (`rules-client`). Editing a query filter after creation.
-Placing, withdrawing, or deleting existing items by hand. Resuming an upload without dropping the
-file again.
-
-**Door**
-
-Two-way. The task releases nothing. The two routes and the item read's field are additions. The
-file-identity migration is the only schema change; Mikoshi isn't deployed, and a dev database
-holding duplicate file items needs `db:reset` once.
-
-## Progress
-
-slices 12/12 committed · standards done · spec done (21/21) · editor done
-- decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
-  write deadline widens for a file's real size; the content route sends `Cache-Control: private,
-  no-cache`, as go-web-service's does.
-- decided, slice 2: the path statement keeps UNION (cycle-safe) and Go orders the rows by
-  following `parent_id`; still one query.
-- decided, slice 3: new elements carry the `sl-` prefix they'd keep in web-components
-  (`sl-context-path`); a failed path read shows the context's id; the element's styles use lit's
-  `css` (the client's Vite plugin rewrites CSS modules only in the stack's packages).
-- decided, slice 4: `sl-context-tree` sends expand, collapse, select, and more, and its host owns
-  expansion and selection; the root is the top node; a "More" row pages children.
-- decided, slice 5: the CSS-module plugin also covers `src/components`; the fixture cursor
-  continues by name; the client doesn't check filters itself; a new context opens its view.
-- decided, slice 6: `pending` and `cancelled` ingest states are untoned; the list pages by page
-  number, showing the read's total.
-- decided, slice 7: a waiting upload shows as `sl-upload-dropzone`'s failed state, its message
-  asking for the file (web-components v0.2.0 has no waiting state); a dropped file resumes a waiting
-  upload by name, size, and context; uploads outlive the view; `chunkSize` is the config's
-  `uploadChunkSize`; the fixture speaks the upload protocol itself (web-app-sdk ships no peer).
-- web-tooling v0.2.0 → v0.2.1 at web-tooling's maintainer's request (Linux unchanged, no API
-  change), committed beside the slices.
-- decided, slice 8: an origin's kind is read from its fields (target → bound, `turn_seq` → saved
-  answer, else extraction), since the API sends no kind; Origin types sit in the components layer
-  and the items domain re-exports them; the host supplies labels and link builders; cited items
-  link under the context the citations resolved in.
-- decided, slice 9: the live walk sets `uploadChunkSize` with a script CDP adds before each
-  document loads, holds the third append through a reload with CDP Fetch interception, and refuses
-  a tree that isn't freshly loaded; `MIKOSHI_URL` set but empty means `http://localhost:8080`.
-  Proof run passed 6/6 twice against a local Mikoshi.
-- redirect, BRIEF: Verify's bring-up named no repository per step and `dataset tree load` for
-  `mise run dataset -- tree load`; the brief was corrected.
-- redirect, BRIEF: layout feedback and duplicate uploads → rounds 2–3 (every rec accepted; `c`
-  toggles Contexts); slices 10–12 added.
-- decided, slice 10: the client learns a placement through a new `GET
-  /api/contexts/{id}/items/{item}` (204 placed, 404 not), since web-app-sdk's `Result` hides the
-  completion's 200 and the PUT always answers 204; a repeated completion of one upload still
-  answers 201. The "Already in this context" row borrows the dropzone's failed state (to be
-  revisited in slice 12).
-- decided, slice 11: `contexts` is aggregated in each item read's own query (earliest placement
-  first), and creates return through a plain-column read since sqlate's returning form takes no
-  aggregate; the mark rides `DocumentItem.content_type`'s meta line (`audio/ogg · in
-  share/psyops`), since v0.2.0 has no note field; a query-only match gets no mark.
-- decided, slice 12: "already in this context" is a done row plus a status line; Move, Delete,
-  and Settings open focused on their heading (no first field to take it); the live walk accepts an
-  existing item with the file's SHA-256 and name. Live runs passed 6/6 twice, the second reusing
-  the Ghost Tape item.
 
 ## Decisions
 
