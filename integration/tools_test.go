@@ -278,7 +278,7 @@ func readHistory(t *testing.T, tool agent.Tool, args string) historyPage {
 
 func TestTools_HistoryReturnsOnlyTheContextsEvents(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
 	stream := integration.Subscribe(t, contexts.ContextCreated.Type(), items.ItemCreated.Type(), items.ContextItemAdded.Type())
 
 	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
@@ -329,7 +329,7 @@ func historyOf(t *testing.T, db *pgtest.Database, contextID string) agent.Tool {
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
 	events := integration.Recorder(t)
 	tree := contexts.New(d, items.FilterFields(d), events)
-	its := items.New(d, integration.Objects(t, bucketName()), tree, events, "")
+	its := items.New(d, integration.Objects(t, integration.BucketName(t)), tree, events, "")
 	s := chat.New(d, tree, its, search.New(d, its, nil, slog.New(slog.DiscardHandler), searchPolicy), events, integration.Broker(t), chatPolicy)
 	for _, tool := range s.Tools(contextID, toolSession, nil) {
 		if tool.Name == "history" {
@@ -361,7 +361,7 @@ func TestTools_HistoryReturnsTheScopesDecisionsAndDeletions(t *testing.T) {
 		textReply(t, "denied"),
 	)
 	opts := agentOptions(db, endpoint)
-	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+bucketName())
+	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+integration.BucketName(t))
 	s := integration.Start(t, opts)
 	c := s.Client()
 	stream := integration.Subscribe(t, chat.ChatInteractionDecided.Type(), contexts.ContextDeleted.Type(), items.ItemDeleted.Type())
@@ -404,7 +404,7 @@ func TestTools_HistoryReturnsTheScopesDecisionsAndDeletions(t *testing.T) {
 
 func TestTools_HistoryReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *testing.T) {
 	db := integration.Database(t)
-	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}}).Client()
+	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
 	stream := integration.Subscribe(t, contexts.ContextDeleted.Type())
 
 	shelf := createContext(t, c, explicit(contexts.Root, "shelf"))
@@ -445,7 +445,7 @@ func TestTools_HistoryReturnsTheDeletionsOfWhatEnteredScopeBeforeItsParent(t *te
 }
 
 func TestTools_HistoryReturnsTheContentEventsOfTheScopesItems(t *testing.T) {
-	f := startIngesting(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	f := startIngesting(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
 	c := f.s.Client()
 	content := integration.Subscribe(t, ingest.BatchCommitted.Type(), ingest.Ingested.Type(), ingest.IngestEnded.Type())
 
@@ -529,7 +529,7 @@ func placedInRoot(t *testing.T, p historyPage, itemID string) bool {
 
 func TestTools_HistoryBeginsAfterTheLatestReset(t *testing.T) {
 	db := integration.Database(t)
-	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + bucketName()}})
+	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
 	c := s.Client()
 	stream := integration.Subscribe(t, items.ContextItemAdded.Type(), dbadmin.StateReset.Type())
 	args := `{"types":["` + items.ContextItemAdded.Type() + `"],"size":100}`

@@ -37,7 +37,7 @@ func sweepDomains(t *testing.T) sweepFixture {
 	t.Helper()
 	db := integration.Migrated(t)
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
-	name := bucketName()
+	name := integration.BucketName(t)
 	objects := integration.Objects(t, name)
 	f := sweepFixture{
 		db:      db,

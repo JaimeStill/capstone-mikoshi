@@ -2,6 +2,8 @@ package integration
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -9,6 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/standards-lab/go-core/process/processtest"
 	msgpg "github.com/standards-lab/go-messaging/postgres"
 	"github.com/standards-lab/go-storage"
@@ -222,6 +228,50 @@ func Objects(t testing.TB, name string) *storage.Store {
 	}
 	t.Cleanup(func() { _ = store.Shutdown(context.Background()) })
 	return store
+}
+
+// BucketName returns a bucket name no other test uses, for a service
+// process's MIKOSHI_STORAGE_CONTAINER or [Objects], and, when the test ends,
+// deletes every object in the bucket and the bucket itself on the gateway
+// [StorageEnv] names, so no test's bucket outlives it. A bucket that was
+// never created is left as it is.
+func BucketName(t testing.TB) string {
+	t.Helper()
+	name := "mikoshi-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	client := awss3.New(awss3.Options{
+		Region:       "us-east-1",
+		Credentials:  credentials.NewStaticCredentialsProvider(storageAccount, storageKey, ""),
+		BaseEndpoint: aws.String(storageEndpoint(t)),
+		UsePathStyle: true,
+	})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), processtest.Failsafe)
+		defer cancel()
+		if err := deleteBucket(ctx, client, name); err != nil {
+			t.Errorf("delete the test's bucket %s: %v", name, err)
+		}
+	})
+	return name
+}
+
+func deleteBucket(ctx context.Context, client *awss3.Client, name string) error {
+	pages := awss3.NewListObjectsV2Paginator(client, &awss3.ListObjectsV2Input{Bucket: aws.String(name)})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if _, missing := errors.AsType[*types.NoSuchBucket](err); missing {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("list its objects: %w", err)
+		}
+		for _, o := range page.Contents {
+			if _, err := client.DeleteObject(ctx, &awss3.DeleteObjectInput{Bucket: aws.String(name), Key: o.Key}); err != nil {
+				return fmt.Errorf("delete object %s: %w", aws.ToString(o.Key), err)
+			}
+		}
+	}
+	_, err := client.DeleteBucket(ctx, &awss3.DeleteBucketInput{Bucket: aws.String(name)})
+	return err
 }
 
 func environment(t testing.TB, opts Options, addr, dsn, storageEndpoint, natsURL string) []string {

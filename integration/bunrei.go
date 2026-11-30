@@ -44,6 +44,27 @@ const (
 	JobPrefix = "bunrei.job"
 )
 
+// BunreiEnv names the environment variable that holds the base URL of a
+// running Bunrei's API, such as http://127.0.0.1:8090/api; the live ingest
+// test runs a service process that submits its content there, follows
+// the jobs on the NATS server [BunreiNATSEnv] names, and embeds its
+// queries at the endpoint [EmbeddingEnv] names, with
+// MIKOSHI_EMBEDDING_TOKEN as its bearer token, and skips when it is
+// unset. The integration task leaves it unset.
+const BunreiEnv = "MIKOSHI_INTEGRATION_BUNREI"
+
+// BunreiNATSEnv names the environment variable that holds the URL of the
+// NATS server a running Bunrei appends its jobs' events to, such as the
+// capstone stack's nats://127.0.0.1:4226; the live ingest test requires
+// it when [BunreiEnv] is set.
+const BunreiNATSEnv = "MIKOSHI_INTEGRATION_BUNREI_NATS"
+
+// LoadEnv names the environment variable that holds a directory, such as
+// one of the demo dataset's files under their names; the live ingest test
+// loads each file in it as an item and waits for every ingest to end
+// before it records its measurements, and loads nothing when it is unset.
+const LoadEnv = "MIKOSHI_INTEGRATION_LOAD"
+
 const (
 	bunreiChunk    = 4 << 20
 	bunreiRate     = 1 << 20

@@ -40,7 +40,7 @@ func TestChat_SaveAnswerKeepsTheTurnsTextAndItsOrigin(t *testing.T) {
 		toolReply(t, modelCall{"call-1", "search", `{"query":"harbor","size":3}`}),
 		textReply(t, answer),
 	)
-	bucket := bucketName()
+	bucket := integration.BucketName(t)
 	prompt := "Answer from the shelf, citing [hN]."
 	opts := agentOptions(f.db, endpoint)
 	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+bucket, "MIKOSHI_AGENT_SYSTEM_PROMPT="+prompt)
@@ -138,7 +138,7 @@ func TestChat_TheModelsExtractCallSavesAnAnalysisThatOutlivesTheAnswer(t *testin
 		}
 		return held
 	}})
-	bucket := bucketName()
+	bucket := integration.BucketName(t)
 	opts := agentOptions(f.db, endpoint)
 	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+bucket)
 	s := integration.Start(t, opts)
