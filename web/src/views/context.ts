@@ -24,8 +24,7 @@ import type {
   UploadCancelDetail,
 } from "@standards-lab/web-components/upload-dropzone.js";
 
-import { api } from "../api.ts";
-import { problemText } from "../context-actions.ts";
+import { api, problemText } from "../api.ts";
 import type { Context } from "../domains/contexts.ts";
 import { documentItem, items } from "../domains/items.ts";
 import type { PageQuery } from "../domains/items.ts";

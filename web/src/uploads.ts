@@ -18,9 +18,8 @@ import { createUploader } from "@standards-lab/web-app-sdk/upload.js";
 import type { Upload, Uploader } from "@standards-lab/web-app-sdk/upload.js";
 import type { UploadItem } from "@standards-lab/web-components/upload-dropzone.js";
 
-import { api, apiBase } from "./api.ts";
+import { api, apiBase, problemText } from "./api.ts";
 import { appConfig } from "./config.ts";
-import { problemText } from "./context-actions.ts";
 import { items } from "./domains/items.ts";
 import type { Item } from "./domains/items.ts";
 import { UploadQueue } from "./sdk/upload-queue.ts";

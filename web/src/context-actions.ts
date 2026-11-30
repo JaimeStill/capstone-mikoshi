@@ -12,11 +12,10 @@ import "./components/context-path.ts";
 import "./components/context-tree.ts";
 import "./components/filter-editor.ts";
 
-import type { Problem } from "@standards-lab/web-app-sdk/api.js";
-
 import type { ContextPath } from "./components/context-path.ts";
 import type { ContextTree, TreeEventDetail } from "./components/context-tree.ts";
 import type { FilterEditor } from "./components/filter-editor.ts";
+import { problemText } from "./api.ts";
 import { ContextTreeModel } from "./context-tree.ts";
 import { descendants, FILTER_FIELDS, pathNames, refusedConditions } from "./domains/contexts.ts";
 import type { Context, contexts } from "./domains/contexts.ts";
@@ -31,11 +30,6 @@ export interface ActionHost {
   created(context: Context): void;
   changed(context: Context): void;
   deleted(context: Context): void;
-}
-
-/** The text a problem shows: its title, then its detail when it has one. */
-export function problemText(problem: Problem): string {
-  return problem.detail ? `${problem.title}: ${problem.detail}` : problem.title;
 }
 
 /** What a refused filter says of its conditions: each refused one's number, counted from 1, and
