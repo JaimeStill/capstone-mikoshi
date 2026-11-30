@@ -78,7 +78,9 @@
 // the configuration's embedding block names, over go-ai's completions
 // format, nil when the block names no base URL; and the agent, go-ai's
 // client of the endpoint the configuration's agent block names, with its
-// token and timeout, built the same way and nil the same way. Each service is its own node, with any order it needs
+// token and timeout, built the same way and nil the same way; and the
+// bunrei node, the client of Bunrei's API at the bunrei block's base URL,
+// nil when the block names none, which turns ingest off. Each service is its own node, with any order it needs
 // declared on its Define line. The composition root is the only package
 // that imports a provider: the admin service receives the pool as a
 // go-database database.DB, the domains receive the sql node's
@@ -161,7 +163,11 @@
 // items node, the search node, the agent node, the runtime's Recorder,
 // which its appends emit their events through, and the agent block's
 // model, system prompt, most model calls, lease, and read and event text
-// caps. The embedder node is search's
+// caps; and ingest, the submission of each new content to Bunrei and the
+// ingest records, built over the sql node, the items node, the bunrei
+// node, and the ingest block's profile, nil when the bunrei node is. The
+// items node is built with that profile while ingest is on, and with none
+// while it is off, so every item reads pending. The embedder node is search's
 // Embedder over the embedding node and the embedding block's model, nil
 // when the embedding node is. The items layer's reference group, the
 // search layer's group, and the chat layer's group mount at /api/contexts
@@ -193,7 +199,7 @@
 // context ends. The Coordinator infers from the value's methods that the
 // reactor starts with its layer, drains before the nodes it uses, joins
 // the readiness probe under its node's name, and ends the run on its
-// failure. Mikoshi has two reactors. The relay is the reactor the runtime
+// failure. Mikoshi has three reactors. The relay is the reactor the runtime
 // node builds: go-messaging's Runtime over the broker and its postgres
 // engine's outbox and inbox statements, whose Recorder stamps the layer
 // extension, mikoshi, on every event a domain emits. The relay orders
@@ -210,13 +216,19 @@
 // row left pending past the block's stale age, and its object; and
 // orphan_blobs, the items layer's OrphanReclaimer, which removes an
 // available blob no item has named past the block's stale age, its
-// object, and the content's source occurrences, sources, chunks, and
-// embeddings that nothing else names; outbox_messages, go-messaging's
+// object, the content's source occurrences, sources, chunks, and
+// embeddings that nothing else names, and its ingest records;
+// outbox_messages, go-messaging's
 // outbox retention, which removes the published outbox rows past the
 // block's age; inbox_messages, its inbox retention, which removes the
 // handled inbox rows past the block's age; and sessions, the chat layer's
 // Reclaimer, which removes a chat session idle past the block's age,
-// neither saved nor under a live lease, and its turns.
+// neither saved nor under a live lease, and its turns. The ingest
+// submitter is a [Members] value, the runtime's durable consumer, ingest,
+// of mikoshi.item.created, which hands each event's data to the ingest
+// service's Submit with its inbox claim; it orders itself after the
+// schema, and has no member, logging that ingest is off, when the ingest
+// node is nil.
 //
 // The request edge's readiness is a fresh node, so each Build's starts
 // unbound, ready for the Coordinator that Build's System is handed to. The

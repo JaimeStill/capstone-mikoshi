@@ -112,6 +112,25 @@ func (s *store) settle(ctx context.Context, n newItem, err error) (Item, error) 
 	return Item{}, err
 }
 
+func (s *store) hold(ctx context.Context, tx *sqlate.Tx, digest string) (bool, error) {
+	b, _, err := s.touchBlob.One(ctx, tx, query.Args{"sha256": digest})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return b.Status == blobAvailable, nil
+}
+
+func (s *store) open(ctx context.Context, digest string) (io.ReadCloser, error) {
+	b, err := s.objects.Get(ctx, blobKey(digest), storage.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return b.Body, nil
+}
+
 func reclaimUpTo(ctx context.Context, budget int, reclaim func(context.Context) (bool, error)) (more bool, err error) {
 	for range budget {
 		reclaimed, err := reclaim(ctx)
@@ -165,6 +184,9 @@ func (s *store) reclaimOrphaned(ctx context.Context, staleAge time.Duration) (bo
 			if err := s.dropChunks(ctx, tx, texts); err != nil {
 				return false, err
 			}
+		}
+		if _, err := s.deleteIngests.Exec(ctx, tx, args); err != nil {
+			return false, err
 		}
 		if _, err := s.dropOrphan.Exec(ctx, tx, args); err != nil {
 			return false, err

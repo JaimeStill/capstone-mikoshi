@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/JaimeStill/capstone-bunrei/client"
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/format/completions"
 
@@ -33,6 +34,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.SQL = g.Define("sql", n.newSQL)
 	n.Embedding = g.Define("embedding", n.newEmbedding)
 	n.Agent = g.Define("agent", n.newAgent)
+	n.Bunrei = g.Define("bunrei", n.newBunrei)
 }
 
 func (n *Nodes) newLifecycleConfig(s *graph.Scope) (lifecycle.Config, error) {
@@ -73,6 +75,14 @@ func (n *Nodes) newEmbedding(s *graph.Scope) (*ai.Client, error) {
 func (n *Nodes) newAgent(s *graph.Scope) (*ai.Client, error) {
 	cfg := s.Use(n.Config).Agent
 	return modelClient(cfg.BaseURL, cfg.Token, cfg.Timeout.Duration())
+}
+
+func (n *Nodes) newBunrei(s *graph.Scope) (*client.Client, error) {
+	cfg := s.Use(n.Config).Bunrei
+	if cfg.BaseURL == "" {
+		return nil, nil
+	}
+	return client.New(cfg.BaseURL, &http.Client{})
 }
 
 func modelClient(baseURL, token string, timeout time.Duration) (*ai.Client, error) {

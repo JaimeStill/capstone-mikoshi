@@ -57,7 +57,7 @@ func serviceOver(t *testing.T, history messaging.History, opts chat.Options, res
 	db := data.New(sqlate.Wrap(pool, sqltest.ReturningDialect{}), query.MustCatalog(query.Patterns()))
 	tree := contexts.New(db, items.FilterFields(db), nil)
 	events := recorder(t)
-	scope := items.New(db, nil, tree, events)
+	scope := items.New(db, nil, tree, events, "")
 	finder := search.New(db, scope, nil, slog.New(slog.DiscardHandler), search.Options{RRFK: 60, Candidates: 10, DefaultSize: 2, MaxSize: 3})
 	return chat.New(db, tree, scope, finder, events, history, opts), rec
 }

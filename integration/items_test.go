@@ -176,6 +176,7 @@ func TestItems_UploadInAppendsCreatesAFileItem(t *testing.T) {
 	want := items.Item{
 		ID: item.ID, Type: items.TypeFile, Name: "report.pdf", MediaType: "application/pdf",
 		SHA256: hexDigest(content), Size: int64(len(content)), Route: "document", Kind: &kind, CreatedAt: item.CreatedAt,
+		Ingest: "pending",
 	}
 	if !sameItem(t, item, want) {
 		t.Errorf("item = %+v, want %+v", item, want)
@@ -315,6 +316,7 @@ func TestItems_PostRecordCreatesARecordItem(t *testing.T) {
 	want := items.Item{
 		ID: item.ID, Type: items.TypeRecord, Name: "notes.json", MediaType: "application/json",
 		SHA256: hexDigest(content), Size: int64(len(content)), Route: "text", CreatedAt: item.CreatedAt,
+		Ingest: "pending",
 	}
 	if !sameItem(t, item, want) {
 		t.Errorf("item = %+v, want %+v", item, want)
@@ -451,7 +453,7 @@ func itemService(t *testing.T) (*items.Service, *pgtest.Database) {
 	t.Helper()
 	db := integration.Migrated(t)
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
-	s := items.New(d, integration.Objects(t, bucketName()), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t))
+	s := items.New(d, integration.Objects(t, bucketName()), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t), "")
 	if err := d.Verify(t.Context()); err != nil {
 		t.Fatalf("verify the items statements: %v", err)
 	}
@@ -1110,7 +1112,7 @@ func TestItems_AnAnalysisIsReadWithItsOriginAndOutlivesWhatItCites(t *testing.T)
 	c := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}}).Client()
 	stream := integration.Subscribe(t, items.ItemCreated.Type(), items.ContextItemAdded.Type())
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
-	s := items.New(d, integration.Objects(t, name), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t))
+	s := items.New(d, integration.Objects(t, name), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t), "")
 	if err := d.Verify(t.Context()); err != nil {
 		t.Fatalf("verify the items statements: %v", err)
 	}

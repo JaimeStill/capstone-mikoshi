@@ -62,7 +62,7 @@ func newSearchFixture(t *testing.T, emb search.Embedder) searchFixture {
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
 	events := integration.Recorder(t)
 	tree := contexts.New(d, items.FilterFields(d), events)
-	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
+	its := items.New(d, integration.Objects(t, bucketName()), tree, events, "")
 	logs := &bytes.Buffer{}
 	s := search.New(d, its, emb, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})), searchPolicy)
 	if err := d.Verify(t.Context()); err != nil {

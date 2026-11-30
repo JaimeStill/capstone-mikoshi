@@ -63,6 +63,7 @@ func (n *Nodes) newSchema(s *graph.Scope) (*Schema, error) {
 	s.Use(n.Items)
 	s.Use(n.Search)
 	s.Use(n.Chat)
+	s.Use(n.Ingest)
 
 	return &Schema{
 		Service: admin.New(s.Use(n.Database), sql.DB, migrator, sql.Catalog, admin.Options{

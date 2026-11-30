@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/JaimeStill/capstone-bunrei/client"
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/graph"
@@ -22,6 +23,7 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/ingest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/domain/uploads"
@@ -57,7 +59,10 @@ type Nodes struct {
 	// the database as the admin service and the domains see it; the
 	// embedding is go-ai's client of the embedding endpoint, and the agent
 	// its client of the agent endpoint the chat answers through, each nil
-	// when none is configured and joining no readiness check.
+	// when none is configured and joining no readiness check; the bunrei
+	// node is the client of Bunrei's API that ingest submits content
+	// through, nil when the bunrei block names no base URL, which turns
+	// ingest off.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
@@ -66,6 +71,7 @@ type Nodes struct {
 	SQL             *graph.Node[*data.Database]
 	Embedding       *graph.Node[*ai.Client]
 	Agent           *graph.Node[*ai.Client]
+	Bunrei          *graph.Node[*client.Client]
 
 	// Admin (admin.go): the gate is the process's quiesce gate, which the
 	// schema-changing admin verbs hold exclusively; the schema is
@@ -83,13 +89,16 @@ type Nodes struct {
 	// configured; the search service, hybrid search over the chunks of a
 	// context's items; and the chat service, the chat sessions of a
 	// context, the agent loop's session store, and the answers to a
-	// person's messages through the agent client.
+	// person's messages through the agent client; and the ingest service,
+	// the submission of each new content to Bunrei and the ingest records,
+	// nil when ingest is off.
 	Contexts *graph.Node[*contexts.Service]
 	Uploads  *graph.Node[*uploads.Service]
 	Items    *graph.Node[*items.Service]
 	Embedder *graph.Node[search.Embedder]
 	Search   *graph.Node[*search.Service]
 	Chat     *graph.Node[*chat.Service]
+	Ingest   *graph.Node[*ingest.Service]
 
 	// Reactors (reactors.go): the group each reactor joins with graph.In.
 	// A reactor is reached by no Use, so the group is one of [App.Roots],
@@ -100,11 +109,14 @@ type Nodes struct {
 	// go-messaging's Runtime over the broker, whose Recorder stamps the
 	// layer on every event a domain emits; it is no reactor itself, but
 	// builds the relay, the reactor that publishes the committed outbox
-	// rows to the broker.
-	Reactors *graph.Group
-	Sweeper  *graph.Node[*sweep.Sweeper]
-	Runtime  *graph.Node[*messaging.Runtime]
-	Relay    *graph.Node[*reactor.Reactor[event.Event]]
+	// rows to the broker. The ingest submitter is the durable consumer of
+	// mikoshi.item.created that hands each created item's content to the
+	// ingest service's submission, with no member when ingest is off.
+	Reactors        *graph.Group
+	Sweeper         *graph.Node[*sweep.Sweeper]
+	Runtime         *graph.Node[*messaging.Runtime]
+	Relay           *graph.Node[*reactor.Reactor[event.Event]]
+	IngestSubmitter *graph.Node[Members]
 
 	// The request edge (server.go).
 	Readiness *graph.Node[*lifecycle.Readiness]

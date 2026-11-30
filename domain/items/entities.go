@@ -27,10 +27,15 @@ const (
 // Item is one item as the read presents it: a named entry over the blob
 // its SHA-256 names. Route and Kind are docproc's route package's output
 // for the item's whole content, verbatim; Kind is nil when no signature
-// names one. Duration, in seconds, is nil until ingest fills it. Origin
-// is an analysis's origin, which the read by id alone presents, and is
-// nil for every other read and every other type. The json tags are the
-// scan contract: the read's columns carry the same names.
+// names one. Duration, in seconds, is nil until ingest fills it. Ingest
+// is the state of the content's ingest under the configured processing
+// profile: pending, running, completed, incomplete, failed, or cancelled,
+// pending when ingest has recorded none or is off; the reads, the creates,
+// and the covered read carry it, and the covered set a search scopes to
+// leaves it empty. Origin is an analysis's origin, which the read by id
+// alone presents, and is nil for every other read and every other type.
+// The json tags are the scan contract: the read's columns carry the same
+// names, and Ingest and Origin come from reads of their own.
 type Item struct {
 	ID        string    `json:"id"`
 	Type      Type      `json:"type"`
@@ -42,6 +47,7 @@ type Item struct {
 	Kind      *string   `json:"kind"`
 	Duration  *float64  `json:"duration"`
 	CreatedAt time.Time `json:"created_at"`
+	Ingest    string    `json:"ingest,omitempty"`
 	Origin    *Origin   `json:"origin,omitempty"`
 }
 

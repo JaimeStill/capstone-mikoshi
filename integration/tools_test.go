@@ -328,7 +328,7 @@ func historyOf(t *testing.T, db *pgtest.Database, contextID string) agent.Tool {
 	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
 	events := integration.Recorder(t)
 	tree := contexts.New(d, items.FilterFields(d), events)
-	its := items.New(d, integration.Objects(t, bucketName()), tree, events)
+	its := items.New(d, integration.Objects(t, bucketName()), tree, events, "")
 	s := chat.New(d, tree, its, search.New(d, its, nil, slog.New(slog.DiscardHandler), searchPolicy), events, integration.Broker(t), chatPolicy)
 	for _, tool := range s.Tools(contextID, toolSession, nil) {
 		if tool.Name == "history" {
