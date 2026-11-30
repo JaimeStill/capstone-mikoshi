@@ -71,8 +71,12 @@
 //
 // A file create is idempotent on its upload's id, which the item keeps
 // under a unique constraint, so a repeated or overlapping completion
-// returns the item the first created. A record or an analysis create is
-// idempotent on nothing.
+// returns the item the first created. A file item's identity is its
+// content and name: a completion whose SHA-256 and name match another
+// upload's file item returns that item, creates none, and reports the
+// match, read in the transaction that holds the content's blob row and
+// guarded by a unique index on the file items' SHA-256 and name. A record
+// or an analysis create is idempotent on nothing.
 //
 // A context covers the items referenced in every explicit context of its
 // subtree and the items each query context of the subtree selects from
@@ -86,7 +90,8 @@
 // to check a filter against.
 //
 // A reference is a row naming one explicit context and one item, placed
-// and withdrawn idempotently. Its context's kind never changes, so a
+// and withdrawn idempotently, and read to learn whether an item is placed
+// in a context. Its context's kind never changes, so a
 // reference reads the context before it writes and takes no tree lock: a
 // context deleted between the two fails the reference's foreign key, and
 // one deleted after it takes the reference with it, by the cascade from
@@ -110,7 +115,8 @@
 //   - [Service], built by [New] over a [Recorder] and the ingest profile:
 //     the reads, the covered read, the covered set a search scopes to, the
 //     file create, the record create, the analysis create, the delete, the
-//     reference's placing and withdrawing, and the content's hold and open.
+//     reference's read, placing, and withdrawing, and the content's hold
+//     and open.
 //   - [Recorder]: the recorder the layer emits its events through.
 //   - [ItemCreated] and [ItemDeleted], with [ItemData], its [OriginData],
 //     and [ItemDeletedData], each about the item's id, and
@@ -133,6 +139,7 @@
 //     commands' inputs, each validating itself.
 //   - [ErrValidation]: a refused input, a 400.
 //   - [ErrContextNotFound] and [ErrItemNotFound]: a reference's unknown
-//     context or item, a 404; [ErrQueryContext]: a reference to a query
-//     context, a 409.
+//     context or item, a 404; [ErrNotPlaced]: a reference's read of an
+//     item not placed in the context, a 404; [ErrQueryContext]: a reference
+//     to a query context, a 409.
 package items

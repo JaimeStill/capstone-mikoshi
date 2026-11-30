@@ -159,10 +159,15 @@ activity, which `signal-flow` adds.
   `./upload.js` uploader as a resumable upload under `/api/uploads`
   ([Items](items.md#uploads-and-files)). Its row shows the bytes sent and a cancel button, which
   aborts the upload's request and deletes the upload on the server. The completing response names
-  the file item the upload created; the app places it in the context with
-  `PUT /api/contexts/{id}/items/{item}`, and the list reads its page again. The config's
-  `uploadChunkSize`, when given, caps each append below the server's `max_append_size`. The
-  uploads belong to the page, not the view, so an upload goes on while another view shows.
+  the file item the upload created, or the existing file item of the same content and name; the
+  app reads the item's reference in the context with `GET /api/contexts/{id}/items/{item}`, places
+  it with a `PUT` on the same path when it isn't there, and the list reads its page again. The
+  config's `uploadChunkSize`, when given, caps each append below the server's `max_append_size`.
+  The uploads belong to the page, not the view, so an upload goes on while another view shows.
+- **Already in this context.** A file whose item the read finds placed in the context already
+  isn't placed again, and its row reads "Already in this context". The dropzone shows a message
+  only on a failed row, so the row is failed, as a waiting one is. The same file dropped on
+  another context's view is placed there and reads done.
 - **Resuming.** The stored queue
   ([`web/src/sdk/upload-queue.ts`](../web/src/sdk/upload-queue.ts)) keeps each unfinished upload
   in `sessionStorage`: its location, its file's name and size, its context, and, once completed,

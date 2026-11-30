@@ -53,8 +53,10 @@ export interface PageQuery {
 /** The items service over `client`: `find`, the item with id `id`, an analysis with its origin;
  * `content`, its content's bytes, as text when `as` is `text` and as a Blob when it is `blob`, as
  * the artifact viewer's `viewOf` asks for the item's media type; `covered`, one page of the items
- * the context with id `id` covers, in creation order; and `place`, the reference that places item
- * `item` in the explicit context with id `id`, which a query context refuses with a 409. */
+ * the context with id `id` covers, in creation order; `placed`, the read of the reference of item
+ * `item` in the context with id `id`, which answers no content when the item is placed there and
+ * a 404 when it is not; and `place`, the reference that places item `item` in the explicit context
+ * with id `id`, which a query context refuses with a 409. */
 export const items = (client: Client) =>
   ({
     find: (id: string, signal?: AbortSignal) =>
@@ -74,6 +76,11 @@ export const items = (client: Client) =>
         query: { page, size },
         signal,
       }),
+    placed: (id: string, item: string, signal?: AbortSignal) =>
+      client.get<undefined>(
+        `contexts/${encodeURIComponent(id)}/items/${encodeURIComponent(item)}`,
+        { signal },
+      ),
     place: (id: string, item: string, signal?: AbortSignal) =>
       client.put<undefined>(
         `contexts/${encodeURIComponent(id)}/items/${encodeURIComponent(item)}`,

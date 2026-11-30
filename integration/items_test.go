@@ -91,6 +91,11 @@ func uploadFile(t *testing.T, s *integration.Service, rt *counting, chunk int64,
 
 func completeUpload(t *testing.T, s *integration.Service, rt *counting, chunk int64, name, mediaType string, content []byte) (items.Item, http.Header) {
 	t.Helper()
+	return completeUploadAs(t, s, rt, chunk, name, mediaType, content, http.StatusCreated)
+}
+
+func completeUploadAs(t *testing.T, s *integration.Service, rt *counting, chunk int64, name, mediaType string, content []byte, status int) (items.Item, http.Header) {
+	t.Helper()
 	if rt == nil {
 		rt = &counting{}
 	}
@@ -109,8 +114,8 @@ func completeUpload(t *testing.T, s *integration.Service, rt *counting, chunk in
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.StatusCode != http.StatusCreated {
-		t.Fatalf("completing %s = %d %s, want 201", name, res.StatusCode, body)
+	if res.StatusCode != status {
+		t.Fatalf("completing %s = %d %s, want %d", name, res.StatusCode, body, status)
 	}
 	var item items.Item
 	if err := json.Unmarshal(body, &item); err != nil {
@@ -461,22 +466,23 @@ func TestItems_CompleteIsIdempotentOnTheUpload(t *testing.T) {
 	content := []byte("completed more than once\n")
 	file := items.CreateFile{UploadID: uuid.NewV4().String(), Name: "again.txt", MediaType: "text/plain", SHA256: hexDigest(content), Size: int64(len(content))}
 
-	first, err := s.CreateFile(t.Context(), file, bytes.NewReader(content))
+	first, _, err := s.CreateFile(t.Context(), file, bytes.NewReader(content))
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.CreateFile(t.Context(), file, bytes.NewReader(content))
+	again, _, err := s.CreateFile(t.Context(), file, bytes.NewReader(content))
 	if err != nil || again.ID != first.ID {
 		t.Errorf("repeated CreateFile = %+v, %v, want %s", again, err, first.ID)
 	}
 
 	overlapping := file
 	overlapping.UploadID = uuid.NewV4().String()
+	overlapping.Name = "overlapping.txt"
 	ids := make([]string, 8)
 	var wg sync.WaitGroup
 	for i := range ids {
 		wg.Go(func() {
-			item, err := s.CreateFile(context.Background(), overlapping, bytes.NewReader(content))
+			item, _, err := s.CreateFile(context.Background(), overlapping, bytes.NewReader(content))
 			if err != nil {
 				t.Errorf("CreateFile %d: %v", i, err)
 			}
@@ -492,6 +498,34 @@ func TestItems_CompleteIsIdempotentOnTheUpload(t *testing.T) {
 	}
 	if n := countRows(t, db, "SELECT COUNT(*) FROM blob"); n != 1 {
 		t.Errorf("blob rows = %d, want the one both uploads share", n)
+	}
+}
+
+func TestItems_CompletionsOfOneFileFromManyUploadsCreateOneItem(t *testing.T) {
+	s, db := itemService(t)
+	content := []byte("one file, many uploads\n")
+	ids := make([]string, 8)
+	matches := make([]bool, len(ids))
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() {
+			file := items.CreateFile{UploadID: uuid.NewV4().String(), Name: "racing.txt", MediaType: "text/plain", SHA256: hexDigest(content), Size: int64(len(content))}
+			item, matched, err := s.CreateFile(context.Background(), file, bytes.NewReader(content))
+			if err != nil {
+				t.Errorf("CreateFile %d: %v", i, err)
+			}
+			ids[i], matches[i] = item.ID, matched
+		})
+	}
+	wg.Wait()
+	if slices.ContainsFunc(ids, func(id string) bool { return id != ids[0] }) {
+		t.Errorf("CreateFile = %v, want one item", ids)
+	}
+	if n := slices.Index(matches, false); n < 0 || slices.Contains(matches[n+1:], false) {
+		t.Errorf("matches = %v, want every call but the one that created the item matched", matches)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM item"); n != 1 {
+		t.Errorf("items = %d, want 1", n)
 	}
 }
 
@@ -561,7 +595,8 @@ func TestItems_SchemaHoldsTheItemRules(t *testing.T) {
 		{"an item of another type", "cc_item_type", item(uuid.NewV7().String(), "note", digest, "NULL")},
 		{"an item over no blob", "fk_item_blob", item(uuid.NewV7().String(), "file", hexDigest([]byte("none")), "NULL")},
 		{"an item without a media type", "cc_item_media_type", strings.Replace(item(uuid.NewV7().String(), "file", digest, "NULL"), "'text/plain'", "''", 1)},
-		{"a second item for one upload", "uq_item_upload", item(uuid.NewV7().String(), "file", digest, "'u1'")},
+		{"a second item for one upload", "uq_item_upload", item(uuid.NewV7().String(), "record", digest, "'u1'")},
+		{"a second file item of one content and name", "uq_item_file", item(uuid.NewV7().String(), "file", digest, "'u2'")},
 		{"a blob in another status", "cc_blob_status", `INSERT INTO blob (sha256, size, status) VALUES ('` + hexDigest([]byte("x")) + `', 1, 'deleting')`},
 		{"a blob an item names deleted", "fk_item_blob", `DELETE FROM blob WHERE sha256 = '` + digest + `'`},
 	}
@@ -571,6 +606,72 @@ func TestItems_SchemaHoldsTheItemRules(t *testing.T) {
 			t.Errorf("%s = %v, want it refused by %s", r.name, err, r.constraint)
 		}
 	}
+
+	accepted := []struct {
+		name, query string
+	}{
+		{"a file item of one content under another name", strings.Replace(item(uuid.NewV7().String(), "file", digest, "'u3'"), "'n'", "'m'", 1)},
+		{"a record of one content and name", item(uuid.NewV7().String(), "record", digest, "NULL")},
+		{"a second record of one content and name", item(uuid.NewV7().String(), "record", digest, "NULL")},
+	}
+	for _, a := range accepted {
+		if _, err := db.Pool.ExecContext(ctx, a.query); err != nil {
+			t.Errorf("%s = %v, want it accepted", a.name, err)
+		}
+	}
+}
+
+func TestItems_AFileItemIsItsContentAndName(t *testing.T) {
+	db := integration.Database(t)
+	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
+	stream := integration.Subscribe(t, items.ItemCreated.Type())
+	content := []byte("the same notes, uploaded twice\n")
+
+	first := uploadFile(t, s, nil, 0, "notes.txt", "text/plain", content)
+	again, header := completeUploadAs(t, s, nil, 0, "notes.txt", "text/plain", content, http.StatusOK)
+	if !sameItem(t, again, first) {
+		t.Errorf("second completion = %+v, want the first upload's item %+v", again, first)
+	}
+	if loc := header.Get("Location"); loc != "/api/items/"+first.ID {
+		t.Errorf("Location = %q, want the existing item's", loc)
+	}
+	renamed := uploadFile(t, s, nil, 0, "renamed.txt", "text/plain", content)
+	if renamed.ID == first.ID || renamed.Name != "renamed.txt" {
+		t.Errorf("upload under another name = %+v, want an item of its own", renamed)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM item WHERE sha256 = $1", first.SHA256); n != 2 {
+		t.Errorf("items of the content = %d, want one per name, 2", n)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM upload"); n != 0 {
+		t.Errorf("uploads = %d, want the matched upload deleted too", n)
+	}
+
+	marker := postRecord(t, s.Client(), "marker")
+	counts := map[string]int{}
+	for _, e := range stream.Await(t, marker.ID) {
+		counts[e.Subject]++
+	}
+	if counts[first.ID] != 1 || counts[renamed.ID] != 1 {
+		t.Errorf("created events by item = %v, want one for %s and one for %s", counts, first.ID, renamed.ID)
+	}
+}
+
+func TestItems_ReferenceReadAnswersWhetherTheItemIsPlaced(t *testing.T) {
+	c := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
+	item := postRecord(t, c, "read")
+	folder := createContext(t, c, explicit(contexts.Root, "folder"))
+	path := referencePath(folder.ID, item.ID)
+
+	c.Get(t, path).Expect(t, http.StatusNotFound)
+	c.Put(t, path, nil).Expect(t, http.StatusNoContent)
+	if res := c.Get(t, path).Expect(t, http.StatusNoContent); len(res.Body) != 0 {
+		t.Errorf("body = %s, want none", res.Body)
+	}
+	c.Get(t, referencePath(contexts.Root, item.ID)).Expect(t, http.StatusNotFound)
+	c.Delete(t, path).Expect(t, http.StatusNoContent)
+	c.Get(t, path).Expect(t, http.StatusNotFound)
+	c.Get(t, referencePath(uuid.NewV7().String(), item.ID)).Expect(t, http.StatusNotFound)
+	c.Get(t, "/api/contexts/x/items/"+item.ID).Expect(t, http.StatusBadRequest)
 }
 
 func postRecord(t *testing.T, c *webtest.Client, name string) items.Item {

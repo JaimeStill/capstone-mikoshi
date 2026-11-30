@@ -1,16 +1,18 @@
 // The app's uploads: each file dropped or picked on a context's view, created and sent through
 // web-app-sdk's uploader under the API's uploads route, then, once the completing response names
-// the file item it created, placed in the context through the items service. One Uploads lives as
-// long as the page, so an upload goes on while another view shows. Each unfinished upload is kept
-// in the stored queue (sdk/upload-queue.ts) over sessionStorage from its creation until it is
-// placed: its location, its file's name and size, its context, and, once completed, its item. On
-// a context's view mounting, `attach` lists each of its stored uploads not running as waiting for
-// its file and places each completed one. A file given again with the name and size of one waiting
-// in the same context resumes it with the uploader's `open`, from the server's offset; the server
-// fails the completion of a different file with its problem. A cancel aborts the upload's request
-// and deletes it on the server. A refusal the server answers with a 4xx ends the upload and drops
-// it from the queue; a failure with no response or a 5xx keeps it, so the file given again resumes
-// it. The uploader's chunk size is the config's uploadChunkSize.
+// its file item, the one it created or the existing one of the same content and name, placed in the
+// context through the items service, unless the reference's read finds the item placed there
+// already, which the row says, its state failed, as the dropzone shows a message on no other state.
+// One Uploads lives as long as the page, so an upload goes on while another view shows. Each
+// unfinished upload is kept in the stored queue (sdk/upload-queue.ts) over sessionStorage from its
+// creation until it is placed: its location, its file's name and size, its context, and, once
+// completed, its item. On a context's view mounting, `attach` lists each of its stored uploads not
+// running as waiting for its file and places each completed one. A file given again with the name
+// and size of one waiting in the same context resumes it with the uploader's `open`, from the
+// server's offset; the server fails the completion of a different file with its problem. A cancel
+// aborts the upload's request and deletes it on the server. A refusal the server answers with a 4xx
+// ends the upload and drops it from the queue; a failure with no response or a 5xx keeps it, so the
+// file given again resumes it. The uploader's chunk size is the config's uploadChunkSize.
 // See ../../docs/items.md
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
@@ -28,6 +30,10 @@ import type { PendingUpload } from "./sdk/upload-queue.ts";
 /** What an upload waiting for its file says, its state failed, as the dropzone has no waiting
  * state. */
 export const WAITING = "Waiting for its file: drop or choose it again to resume.";
+
+/** What an upload whose item was already placed in its context says, its state failed, as the
+ * dropzone shows a message on no other state. */
+export const ALREADY = "Already in this context";
 
 /** The route, under the API's base, the uploader creates uploads at. */
 export const UPLOADS_PATH = "uploads";
@@ -184,6 +190,13 @@ export class Uploads extends EventTarget {
 
   async #place(run: Run, stored: PendingUpload, item: string): Promise<void> {
     const signal = run.abort?.signal;
+    const already = await items(api()).placed(stored.context, item, signal);
+    if (signal?.aborted) return;
+    if (already.ok) {
+      this.#queue.remove(stored.id);
+      this.#set(run, { state: "failed", sent: run.row.size, message: ALREADY });
+      return;
+    }
     const placed = await items(api()).place(stored.context, item, signal);
     if (signal?.aborted) return;
     if (!placed.ok) return this.#fail(run, placed.problem);

@@ -26,9 +26,11 @@
 // append at the offset, its Content-Digest checked, moves it, after the routes' appendDelay, and
 // one at another offset is the mismatching-offset 409; a DELETE cancels; and the completing append
 // checks the whole file against the creation's Repr-Digest, a mismatch the handler's 400 that fails
-// the upload, and otherwise answers 201 with the new file item, in no context, and its Location. A
-// reference places an item in an explicit context, a query context refusing it with a 409. Each
-// later client task adds the routes and fixtures its views read.
+// the upload, and otherwise answers 201 with the new file item, in no context, and its Location, or
+// 200 with the file item of the same SHA-256 and name and its Location when one exists. A reference
+// places an item in an explicit context, a query context refusing it with a 409, and its read
+// answers 204 when the item is placed in the context and 404 when it is not. Each later client task
+// adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 
@@ -660,6 +662,10 @@ export const MAX_APPEND_SIZE = 4 * 1024 * 1024;
 export const DIGEST_MISMATCH =
   "the whole file does not match the creation's Repr-Digest; the upload is failed";
 
+/** The detail of the 404 a reference's read answers when the item is not placed in the context, the
+ * items domain's. */
+export const NOT_PLACED = "the item is not placed in the context";
+
 /** The detail of the 409 a reference to a query context answers, the items domain's. */
 export const QUERY_PLACE =
   "a query context's contents are what its filter selects; no item is placed in one";
@@ -870,6 +876,16 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
       },
     },
     {
+      method: "GET",
+      path: "contexts/:id/items/:item",
+      answer: ({ id, item }) =>
+        found(id, (context) =>
+          placed.some((entry) => entry.item.id === item && entry.contexts.includes(context.id))
+            ? { status: 204 }
+            : problem(404, NOT_PLACED),
+        ),
+    },
+    {
       method: "PUT",
       path: "contexts/:id/items/:item",
       answer: ({ id, item }) =>
@@ -1010,6 +1026,19 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
         if (sha256(whole) !== upload.digest) {
           return { ...problem(400, DIGEST_MISMATCH), headers: { "upload-complete": "?1" } };
         }
+        const path = new URL(request.url ?? "/", "http://host").pathname;
+        const location = (id: string) => path.replace(/uploads\/[^/]+$/, `items/${id}`);
+        const match = placed.find(
+          ({ item }) =>
+            item.type === "file" && item.sha256 === upload.digest && item.name === upload.name,
+        );
+        if (match) {
+          return {
+            status: 200,
+            body: match.item,
+            headers: { "upload-complete": "?1", location: location(match.item.id) },
+          };
+        }
         const media = upload.type.split(";")[0].trim();
         const created: Item = {
           id: crypto.randomUUID(),
@@ -1025,14 +1054,10 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
           ingest: "pending",
         };
         placed.push({ item: created, contexts: [], content: whole });
-        const path = new URL(request.url ?? "/", "http://host").pathname;
         return {
           status: 201,
           body: created,
-          headers: {
-            "upload-complete": "?1",
-            location: path.replace(/uploads\/[^/]+$/, `items/${created.id}`),
-          },
+          headers: { "upload-complete": "?1", location: location(created.id) },
         };
       },
     },

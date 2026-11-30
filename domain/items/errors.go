@@ -16,6 +16,10 @@ var (
 	// 404.
 	ErrItemNotFound = errors.New("the item does not exist")
 
+	// ErrNotPlaced reports a reference read whose item is not placed in
+	// the context, a 404.
+	ErrNotPlaced = errors.New("the item is not placed in the context")
+
 	// ErrQueryContext reports a reference to a query context, whose
 	// contents its filter selects, so no item is placed in one, a 409.
 	ErrQueryContext = errors.New("a query context's contents are what its filter selects; no item is placed in one")

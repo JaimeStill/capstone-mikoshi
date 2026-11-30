@@ -42,8 +42,10 @@ adds the routes and fixtures its views read.
 - **Uploads.** The fixture implements enough of go-web-sdk's draft-16 resumable upload handler
   for web-app-sdk's uploader: a creation, a HEAD of the offset, appends at it, a cancel, and a
   completion. The completion checks the whole file against the creation's Repr-Digest, fails a
-  different file with the handler's 400, and otherwise creates a file item in no context. A
-  reference places an item in an explicit context and refuses a query context with 409.
+  different file with the handler's 400, answers 200 with the file item of the same SHA-256 and
+  name when one exists, and otherwise creates a file item in no context. A reference places an
+  item in an explicit context and refuses a query context with 409, and its read answers 204 when
+  the item is placed in the context and 404 when it is not.
 - **Isolation.** Each server holds its own copy of the tree, the items, and the uploads, so one
   test's changes never reach another's. A server may delay each append so a case can reload
   mid-upload.
