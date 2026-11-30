@@ -32,17 +32,17 @@ type handler struct {
 // serves its blob's bytes as a download named by the item, under its media
 // type and its SHA-256 as a strong ETag, answering a matching
 // If-None-Match with 304; downloads sets the connection's write deadline
-// for the content's size. The
-// record create is a POST of a JSON body named by its Content-Disposition
-// file name, read under records, whose limit bounds the body and whose rate
-// sets the connection's deadlines; it answers 201 with the item and a
-// Location of the request's path, then the item's id. logger records the
-// cause of every 5xx the group's error writer sends. Every refusal is a
-// problem response: a malformed id, a sort or filter, a cursor the read
-// did not issue, a record with no name or a body that is not JSON a 400,
-// an unknown item a 404, a body slower than the rate a 408, a body over
-// the limit a 413, and an unreachable database a 503. A zero records
-// or downloads Transfer is a wiring defect and panics.
+// for the content's size. The record create is a POST of a JSON body named
+// by its Content-Disposition file name, read under records, whose limit
+// bounds the body and whose rate sets the connection's deadlines; it
+// answers 201 with the item and a Location of the request's path, then the
+// item's id. logger records the cause of every 5xx the group's error
+// writer sends. Every refusal is a problem response: a malformed id, a
+// sort or filter, a cursor the read did not issue, a record with no name
+// or a body that is not JSON a 400, an unknown item a 404, a body slower
+// than the rate a 408, a body over the limit a 413, and an unreachable
+// database a 503. A zero records or downloads Transfer is a wiring defect
+// and panics.
 func Routes(service *Service, limits web.Limits, records, downloads web.Transfer, logger *slog.Logger) *web.Group {
 	downloads.Limit()
 	h := &handler{service: service, limits: limits, records: records, downloads: downloads, limit: records.Limit()}

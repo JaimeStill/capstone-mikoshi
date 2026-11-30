@@ -15,18 +15,18 @@
 // selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a page by
 // default, by page number or by the cursor each page with more after it returns. Each item has
 // content of its own, its size and SHA-256 that content's: a short Opus recording for the audio
-// (ghost-tape.ogg), an empty zip for the Word document, a one-page PDF, and text for the Markdown and
-// the JSON. The item read answers an item with an analysis's origin, which the paged reads leave
-// out, and the content read its bytes, under the headers go-web-sdk's WriteObject writes. The
-// analyses cover the origin's three kinds: a saved answer, an extraction, and two bound analyses
-// of one sub-agent, the second continuing the first, approved by a person and allowed by a rule. The uploads are
-// draft-16 resumable uploads as go-web-sdk's upload handler serves them, enough of the protocol for
-// web-app-sdk's uploader: a creation, its Repr-Digest required, answers 201 with the upload's
-// Location, offset 0, and an Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an append
-// at the offset, its Content-Digest checked, moves it, after the routes' appendDelay, and one at
-// another offset is the mismatching-offset 409; a DELETE cancels; and the completing append checks
-// the whole file against the creation's Repr-Digest, a mismatch the handler's 400 that fails the
-// upload, and otherwise answers 201 with the new file item, in no context, and its Location. A
+// (ghost-tape.ogg), an empty zip for the Word document, a one-page PDF, and text for the Markdown
+// and the JSON. The item read answers an item with an analysis's origin, which the paged reads
+// leave out, and the content read its bytes, under the headers go-web-sdk's WriteObject writes. The
+// analyses cover the origin's three kinds: a saved answer, an extraction, and two bound analyses of
+// one sub-agent, the second continuing the first, approved by a person and allowed by a rule. The
+// uploads are draft-16 resumable uploads as go-web-sdk's upload handler serves them, enough of the
+// protocol for web-app-sdk's uploader: a creation, its Repr-Digest required, answers 201 with the
+// upload's Location, offset 0, and an Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an
+// append at the offset, its Content-Digest checked, moves it, after the routes' appendDelay, and
+// one at another offset is the mismatching-offset 409; a DELETE cancels; and the completing append
+// checks the whole file against the creation's Repr-Digest, a mismatch the handler's 400 that fails
+// the upload, and otherwise answers 201 with the new file item, in no context, and its Location. A
 // reference places an item in an explicit context, a query context refusing it with a 409. Each
 // later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md

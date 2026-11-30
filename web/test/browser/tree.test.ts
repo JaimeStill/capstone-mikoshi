@@ -4,9 +4,9 @@
 // context that may have children, aria-selected on the selected context, and one row in the Tab
 // order. The arrow keys, Home, and End move between rows and expand and collapse them, and Enter
 // reads more or selects. Selecting a context, by Enter or a click, navigates to its view, whose
-// path shows and whose row is marked, the focus kept on the row; a click on a chevron expands without navigating. A deep link
-// and a reload expand the tree down to the selected context, reading further pages to reach it,
-// and mark it.
+// path shows and whose row is marked, the focus kept on the row; a click on a chevron expands
+// without navigating. A deep link and a reload expand the tree down to the selected context,
+// reading further pages to reach it, and mark it.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";

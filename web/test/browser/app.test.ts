@@ -2,12 +2,11 @@
 // root context's view at the base, with the config the shell writes inline, as #app-config, and no
 // config.json fetched, its path read from the fixture API at the config's apiBase; the not-found
 // view at any other path, its link back to the base taken by the router; and a deep link and a
-// reload, which the service answers with the shell, reach the right view. The page module draws
-// the foundation's application page, and its header and view sit inside the layout sheet's
-// gutters, off the viewport's edges, <main> reaching one gutter above the foot of a screen taller
-// than the view. Every asset loads, under the base, which the document's base
-// URI, the build's relative base, and the router's agree on, and every API read goes to the
-// apiBase.
+// reload, which the service answers with the shell, reach the right view. The page module draws the
+// foundation's application page, and its header and view sit inside the layout sheet's gutters, off
+// the viewport's edges, <main> reaching one gutter above the foot of a screen taller than the view.
+// Every asset loads, under the base, which the document's base URI, the build's relative base, and
+// the router's agree on, and every API read goes to the apiBase.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

@@ -5,8 +5,8 @@
 // modules, the theme and then the page, with blocking="render", ahead of the entry, each with its
 // CSS and a modulepreload for each chunk it imports, and carries the config inline, as #app-config.
 // The server is web-tooling's, on a free loopback port; its handler answers the fixture API
-// (api.ts), over a context tree of the server's own, under the API's base, the config's apiBase, and the build under the base, and the
-// server answers 404 for the rest.
+// (api.ts), over a context tree of the server's own, under the API's base, the config's apiBase,
+// and the build under the base, and the server answers 404 for the rest.
 
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";

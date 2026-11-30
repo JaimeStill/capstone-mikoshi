@@ -1,15 +1,15 @@
 // The routes: each mounts its view with its path params as attributes, `context` on every
 // context-scoped view, `session` on a session's, and `item` on an item's, by a deep link and again
 // after a reload; a path no route matches shows the not-found view. Each context-scoped view opens
-// with the context's path of names, read from the fixture API, and its tab row, the current view's link aria-current="page": context on
-// a context's view, search on its search, chat on its sessions and on one session, and none on an
-// item's; the signal-flow view has no tab row. Each view's placeholder names its view, its tasks,
-// and their elements. The side pane shows the selected context's path of names: "root" at the base
-// and when the first view has no context, the route's context's at a context-scoped view, and the
-// last one's at the signal-flow view. A nested explicit context and a query context show their
-// paths of names, and a context the API doesn't know shows its id, in the tab row and the side
-// pane. In the modal drawer, at 390px, following the side pane's link to the root
-// context closes the drawer.
+// with the context's path of names, read from the fixture API, and its tab row, the current view's
+// link aria-current="page": context on a context's view, search on its search, chat on its sessions
+// and on one session, and none on an item's; the signal-flow view has no tab row. Each view's
+// placeholder names its view, its tasks, and their elements. The side pane shows the selected
+// context's path of names: "root" at the base and when the first view has no context, the route's
+// context's at a context-scoped view, and the last one's at the signal-flow view. A nested explicit
+// context and a query context show their paths of names, and a context the API doesn't know shows
+// its id, in the tab row and the side pane. In the modal drawer, at 390px, following the side
+// pane's link to the root context closes the drawer.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
