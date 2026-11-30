@@ -128,6 +128,14 @@ no ingest record, or a service with ingest off, reads `pending`.
 of every item and of the items a context covers, return items in creation order, take `page` and
 `size` or the `cursor` the previous page returned, and refuse `sort` and `filter`.
 
+`GET /api/items/{id}/content` serves the item's content, the bytes of its blob, for a file, a
+record, or an analysis alike, through go-web-sdk's `WriteObject`. The response carries the item's
+media type, its size as `Content-Length`, its SHA-256 as a strong `ETag`, `X-Content-Type-Options:
+nosniff`, `Cache-Control: private, no-cache`, and a `Content-Disposition` that makes it a download
+named by the item. A request whose `If-None-Match` matches the `ETag` answers 304 with no body, and
+`HEAD` answers the headers alone. The connection's write deadline follows the server's
+`transfer_rate` for the content's size.
+
 `PUT /api/contexts/{id}/items/{item}` places an item in an explicit context, and `DELETE` on the
 same path withdraws it. Both answer 204 whether or not the reference was in place before. A
 query context's contents are what its filter selects, so a reference to one is refused with a
@@ -243,6 +251,7 @@ The routes mount under `/api`. Every refusal is a problem response.
 | `POST` | `/api/items` | Create a record from a JSON body named by `Content-Disposition`; 201 with the item and its `Location` |
 | `GET` | `/api/items` | One page of every item, in creation order |
 | `GET` | `/api/items/{id}` | The item, an analysis with its `origin` |
+| `GET`, `HEAD` | `/api/items/{id}/content` | The item's content as a download, with its SHA-256 as `ETag`; 304 on a matching `If-None-Match` |
 | `DELETE` | `/api/items/{id}` | Delete the item and its references; 204 |
 | `GET` | `/api/contexts/{id}/items` | One page of the items the context covers, in creation order |
 | `PUT` | `/api/contexts/{id}/items/{item}` | Place the item in the explicit context; 204 |

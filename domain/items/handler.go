@@ -18,15 +18,21 @@ import (
 )
 
 type handler struct {
-	service *Service
-	limits  web.Limits
-	records web.Transfer
-	limit   int64
+	service   *Service
+	limits    web.Limits
+	records   web.Transfer
+	downloads web.Transfer
+	limit     int64
 }
 
 // Routes builds the layer's route group, /items: the record create, the
 // read by id, the paged read of every item, under limits, and the delete
-// by id, which answers 204 once the item and its references are gone. The
+// by id, which answers 204 once the item and its references are gone, and
+// the read of an item's content, a GET or HEAD of /{id}/content, which
+// serves its blob's bytes as a download named by the item, under its media
+// type and its SHA-256 as a strong ETag, answering a matching
+// If-None-Match with 304; downloads sets the connection's write deadline
+// for the content's size. The
 // record create is a POST of a JSON body named by its Content-Disposition
 // file name, read under records, whose limit bounds the body and whose rate
 // sets the connection's deadlines; it answers 201 with the item and a
@@ -36,14 +42,16 @@ type handler struct {
 // did not issue, a record with no name or a body that is not JSON a 400,
 // an unknown item a 404, a body slower than the rate a 408, a body over
 // the limit a 413, and an unreachable database a 503. A zero records
-// Transfer is a wiring defect and panics.
-func Routes(service *Service, limits web.Limits, records web.Transfer, logger *slog.Logger) *web.Group {
-	h := &handler{service: service, limits: limits, records: records, limit: records.Limit()}
+// or downloads Transfer is a wiring defect and panics.
+func Routes(service *Service, limits web.Limits, records, downloads web.Transfer, logger *slog.Logger) *web.Group {
+	downloads.Limit()
+	h := &handler{service: service, limits: limits, records: records, downloads: downloads, limit: records.Limit()}
 	g := web.NewGroup("/items")
 	g.SetErrorWriter(web.NewErrorWriter(logger, status))
 	g.HandleErr("POST", "", h.create)
 	g.HandleErr("GET", "", h.list)
 	g.HandleErr("GET", "/{id}", h.find)
+	g.HandleErr("GET", "/{id}/content", h.content)
 	g.HandleErr("DELETE", "/{id}", h.delete)
 	return g
 }
@@ -143,6 +151,26 @@ func (h *handler) find(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *handler) content(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	item, err := h.service.Find(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if err := h.downloads.WidenDownload(w, item.Size); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Disposition", web.Attachment(item.Name))
+	w.Header().Set("Cache-Control", "private, no-cache")
+	o := web.Object{ContentType: item.MediaType, Size: item.Size, ETag: `"` + item.SHA256 + `"`}
+	return web.WriteObject(w, r, o, func() (io.ReadCloser, error) {
+		return h.service.Open(r.Context(), item.SHA256)
+	})
 }
 
 func (h *handler) delete(w http.ResponseWriter, r *http.Request) error {

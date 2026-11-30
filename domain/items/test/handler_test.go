@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -24,7 +25,7 @@ func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, fixture)
 	t.Helper()
 	f := service(t, responses...)
 	r := web.NewRouter()
-	r.Mount(web.NewModule(items.Routes(f.service, web.Limits{DefaultSize: 10, MaxSize: 100}, web.NewTransfer(recordLimit, 1<<20, time.Second), slog.New(slog.DiscardHandler))))
+	r.Mount(web.NewModule(items.Routes(f.service, web.Limits{DefaultSize: 10, MaxSize: 100}, web.NewTransfer(recordLimit, 1<<20, time.Second), web.NewTransfer(math.MaxInt64, 1<<20, time.Second), slog.New(slog.DiscardHandler))))
 	return r, f
 }
 

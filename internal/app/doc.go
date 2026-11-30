@@ -185,7 +185,9 @@
 // configuration's uploads block, the max-append-size as the limit of the
 // server block's Transfer, and the items layer's Completion as its
 // Complete, which answers with the item's Location under /api/items. The
-// items group's record create reads its body under that same Transfer.
+// items group's record create reads its body under that same Transfer, and
+// its content read writes under the server block's Transfer with no limit,
+// so the write deadline follows the content's size.
 //
 // A reactor runs for the process lifetime, driven by an occurrence (a
 // subscription, an interval, a wake on demand) rather than a caller, the

@@ -1306,3 +1306,72 @@ func TestItems_TheAnalysisMigrationsGoDownAndUp(t *testing.T) {
 		t.Errorf("an analysis item after the up = %v, want it held", err)
 	}
 }
+
+func TestItems_ContentServesTheBlob(t *testing.T) {
+	s := integration.Start(t, integration.Options{})
+	c := s.Client()
+	pdf := pdfOf(64<<10, "content")
+	record := []byte(`{"title": "naïve notes"}`)
+	cases := []struct {
+		kind        string
+		item        items.Item
+		content     []byte
+		disposition string
+	}{
+		{"a file", uploadFile(t, s, nil, 0, "report.pdf", "application/pdf", pdf), pdf, `attachment; filename="report.pdf"`},
+		{"a record", webtest.Decode[items.Item](t, c.Post(t, "/api/items", record, recordName("naïve.json")), http.StatusCreated), record,
+			`attachment; filename="na_ve.json"; filename*=UTF-8''na%C3%AFve.json`},
+	}
+	for _, k := range cases {
+		t.Run(k.kind, func(t *testing.T) {
+			path := "/api/items/" + k.item.ID + "/content"
+			etag := `"` + hexDigest(k.content) + `"`
+			want := map[string]string{
+				"Content-Type":           k.item.MediaType,
+				"Content-Length":         strconv.Itoa(len(k.content)),
+				"ETag":                   etag,
+				"X-Content-Type-Options": "nosniff",
+				"Content-Disposition":    k.disposition,
+			}
+
+			get := c.Get(t, path).Expect(t, http.StatusOK)
+			for name, value := range want {
+				if got := get.Header.Get(name); got != value {
+					t.Errorf("GET %s = %q, want %q", name, got, value)
+				}
+			}
+			if !bytes.Equal(get.Body, k.content) {
+				t.Errorf("GET body is %d bytes, want the item's %d", len(get.Body), len(k.content))
+			}
+
+			head := c.Do(t, http.MethodHead, path, nil).Expect(t, http.StatusOK)
+			for name, value := range want {
+				if got := head.Header.Get(name); got != value {
+					t.Errorf("HEAD %s = %q, want %q", name, got, value)
+				}
+			}
+			if len(head.Body) != 0 {
+				t.Errorf("HEAD body is %d bytes, want none", len(head.Body))
+			}
+
+			cached := c.Get(t, path, webtest.Header{Name: "If-None-Match", Value: etag}).Expect(t, http.StatusNotModified)
+			if got := cached.Header.Get("ETag"); got != etag || len(cached.Body) != 0 {
+				t.Errorf("304 ETag %q and %d body bytes, want %s and none", got, len(cached.Body), etag)
+			}
+			c.Get(t, path, webtest.Header{Name: "If-None-Match", Value: `"stale"`}).Expect(t, http.StatusOK)
+		})
+	}
+
+	refused := []struct {
+		path   string
+		status int
+	}{
+		{"/api/items/not-a-uuid/content", http.StatusBadRequest},
+		{"/api/items/" + uuid.NewV7().String() + "/content", http.StatusNotFound},
+	}
+	for _, r := range refused {
+		if p := c.Get(t, r.path).Problem(t, r.status); p.Instance != r.path {
+			t.Errorf("%s: instance %q, want the request's path", r.path, p.Instance)
+		}
+	}
+}
