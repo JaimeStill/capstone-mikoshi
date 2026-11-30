@@ -12,6 +12,7 @@ mise install       # the pinned tools; reads the network
 mise run install   # the pins and node_modules, from pnpm-lock.yaml; reads the network
 mise run check     # lint, types, the unit tier, the build, its size, and the browser tier
 mise run build     # build the app into dist/, which the service embeds
+mise run screenshots  # capture each route's page into screenshots/, after the build
 mise run currency  # report every tool, package, and layer pin behind its latest; reads the network
 ```
 
@@ -26,6 +27,29 @@ The client has no dev server or preview of its own: the service serves it. In th
 `mise run serve` builds the client, then runs the service, and `mise run dev` builds the client,
 then rebuilds it on each change with `vite build --watch` while air rebuilds and restarts the
 service.
+
+## Screenshots
+
+`mise run screenshots` builds the client, then runs web-tooling's `web-screenshots` bin over the
+capture description, [`scripts/screenshots.config.ts`](scripts/screenshots.config.ts): each route's
+page at 390px with text at 200% and at 1280px, light and dark, at the six profiles of
+web-foundation's `--all`, zen with regular space and mono type (the default), github, catppuccin,
+everforest, compact, and sans. The pages are served by the browser tier's shell server,
+`test/browser/support/build.ts`, so a run needs no Go, service, or stack. The captures go to
+`screenshots/`, which git ignores; the check never runs it.
+
+Arguments after `--` pass to the bin, so a review runs one set of settings at a time. A facet flag,
+`--palette`, `--space`, or `--type`, captures that one profile in place of `--all`; `--scheme`
+captures one scheme; `--page`, repeatable, the pages named; `--output` and `--dir` replace the
+output, and `--help` lists the pages and the facets' names:
+
+```sh
+mise run screenshots -- --help                     # the flags, the pages, and the facets
+mise run screenshots -- --palette catppuccin       # one palette, light and dark
+mise run screenshots -- --scheme dark              # every profile, dark only
+mise run screenshots -- --page root                # one page, every profile
+mise run screenshots -- --type sans --scheme light --page root
+```
 
 ## Config
 
@@ -49,7 +73,17 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   first paints: its header's buttons open the Help and Settings dialogs through invoker commands
   (`commandfor` and `command`), their `data-keys` bind ? and S through the foundation's `keys.js`,
   and each glyph is the markup of web-icons' module for its icon, as no build fills a page the
-  service renders. The router mounts each view in `<main>`.
+  service renders.
+- The page is two panes under the header. The side pane is web-components' `sl-drawer`, labelled
+  Contexts: docked at 48rem and wider, and below that a modal drawer that the header's side pane
+  button opens, by the custom invoker command `--show`, which `src/main.ts` answers, and Escape
+  closes. The drawer's module loads with the entry, so `src/app.css` keeps the drawer out of sight
+  until it is defined. The main pane is `<main>`, where the router mounts each view, across the
+  whole width between the gutters rather than the 80ch reading column.
+- A context's views open with its path and a tab row linking its context, search, and chat views
+  (`src/views/context-tabs.ts`); the skeleton reads no names, so the path is "root" for the root
+  context, the nil UUID, and the id for any other. Each placeholder, `src/placeholder.ts`, says
+  which view or pane it is, which later client task fills it, and which elements that task uses.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn

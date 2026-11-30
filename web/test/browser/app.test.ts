@@ -1,10 +1,10 @@
 // The build, served behind the shell NewClient renders, under the base its <base href> names: the
-// home view at the base, with the API base of the config the shell writes inline, as #app-config,
-// and no config.json fetched; the not-found view at any other path, its link back home taken by the
-// router; and a deep link and a reload, which the service answers with the shell, reach the right
-// view. The page module draws the foundation's application page, and its header and view sit inside
-// the layout sheet's gutters, off the viewport's edges. Every asset loads, under the base, which
-// the document's base URI, the build's relative base, and the router's agree on.
+// root context's view at the base, with the config the shell writes inline, as #app-config, and no
+// config.json fetched; the not-found view at any other path, its link back to the base taken by
+// the router; and a deep link and a reload, which the service answers with the shell, reach the
+// right view. The page module draws the foundation's application page, and its header and view sit
+// inside the layout sheet's gutters, off the viewport's edges. Every asset loads, under the base,
+// which the document's base URI, the build's relative base, and the router's agree on.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -77,21 +77,20 @@ function assertAllUnderBase({ responses, failures }: Logged): void {
   );
 }
 
-test("the base shows the home view, with the config's API base", async (t) => {
+test("the base shows the root context's view", async (t) => {
   const logged = await open(app.base, t);
   const { page } = logged;
-  await mounted(page, "app-home");
-  assert.deepEqual(await route(page), { path: app.base, tag: "app-home" });
+  await mounted(page, "app-context");
+  assert.deepEqual(await route(page), { path: app.base, tag: "app-context" });
   assert.equal(await page.evaluate("document.baseURI"), `${app.origin}${app.base}`);
-  assert.equal(await page.evaluate("document.querySelector('app-home code').textContent"), apiBase);
   assertAllUnderBase(logged);
 });
 
 test("the application page's header and view sit inside the layout's gutters", async (t) => {
   const { page } = await open(app.base, t);
-  await mounted(page, "app-home");
+  await mounted(page, "app-context");
   const gutters: Record<string, { left: number; right: number }> = await page.evaluate(`
-    Object.fromEntries(["header h1", "header .header-actions", "app-home h2"].map((selector) => {
+    Object.fromEntries(["header h1", "header .header-actions", "app-context h2"].map((selector) => {
       const box = document.querySelector(selector).getBoundingClientRect();
       return [selector, { left: box.left, right: document.documentElement.clientWidth - box.right }];
     }))`);
@@ -99,11 +98,14 @@ test("the application page's header and view sit inside the layout's gutters", a
     assert.ok(left > 0, `${selector} is flush against the left edge`);
     assert.ok(right > 0, `${selector} is flush against the right edge`);
   }
-  const main: { left: number; foot: number } = await page.evaluate(`(() => {
+  const main: { gutter: number; foot: number } = await page.evaluate(`(() => {
     const box = document.querySelector("main").getBoundingClientRect();
-    return { left: box.left, foot: window.innerHeight - box.bottom };
+    return {
+      gutter: parseFloat(getComputedStyle(document.body).paddingInlineStart),
+      foot: window.innerHeight - box.bottom,
+    };
   })()`);
-  assert.equal(main.foot, main.left, "<main> fills the screen to one gutter above its foot");
+  assert.equal(main.foot, main.gutter, "<main> fills the screen to one gutter above its foot");
 });
 
 test("a deep link to a path no route matches shows the not-found view, and a reload keeps it", async (t) => {
@@ -118,14 +120,14 @@ test("a deep link to a path no route matches shows the not-found view, and a rel
   assertAllUnderBase(logged);
 });
 
-test("the not-found view's link goes home through the router, and a reload there keeps home", async (t) => {
+test("the not-found view's link goes to the base through the router, and a reload there keeps it", async (t) => {
   const logged = await open(`${app.base}missing`, t);
   const { page } = logged;
   await mounted(page, "app-not-found");
   await page.evaluate("window.marker = true");
   await click(page, "app-not-found a");
-  await mounted(page, "app-home");
-  assert.deepEqual(await route(page), { path: app.base, tag: "app-home" });
+  await mounted(page, "app-context");
+  assert.deepEqual(await route(page), { path: app.base, tag: "app-context" });
   assert.equal(
     await page.evaluate("window.marker === true"),
     true,
@@ -133,7 +135,7 @@ test("the not-found view's link goes home through the router, and a reload there
   );
 
   await reload(page);
-  await mounted(page, "app-home");
-  assert.deepEqual(await route(page), { path: app.base, tag: "app-home" });
+  await mounted(page, "app-context");
+  assert.deepEqual(await route(page), { path: app.base, tag: "app-context" });
   assertAllUnderBase(logged);
 });

@@ -1,19 +1,39 @@
 // The page module, which the shell loads with blocking="render" after the theme module (theme.ts)
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
-// title and the Help and Settings buttons, <main>, where the router mounts each view, and the Help
-// and Settings dialogs. The glyphs are web-icons' modules, each its icon's <svg> markup, since the
-// service renders the page and no build fills a marker.
+// side pane's button, the title, and the Help and Settings buttons; the side pane, web-components'
+// sl-drawer labelled Contexts, holding the context tree's placeholder; <main>, the main pane,
+// where the router mounts each view; and the Help and Settings dialogs. The drawer's module loads
+// with the entry, so app.css keeps the drawer out of sight until it is defined. The entry opens the
+// drawer on the side pane's button's --show command; the button shows only below the drawer's dock,
+// 48rem. The glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders
+// the page and no build fills a marker.
 
 import gear from "@standards-lab/web-icons/octicon/gear-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
+import sidebar from "@standards-lab/web-icons/octicon/sidebar-expand-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
+
+import { placeholder } from "./placeholder.ts";
 
 const title = "Mikoshi";
 
 document.body.className = "page-app";
 document.body.innerHTML = `
   <header>
+    <button
+      type="button"
+      class="glyph-button panes-opener"
+      commandfor="contexts"
+      command="--show"
+      aria-label="Contexts"
+      aria-description=""
+      aria-haspopup="dialog"
+      interestfor="contexts-hint"
+    >
+      ${sidebar}
+    </button>
+    <div id="contexts-hint" class="glyph-hint" popover="hint" aria-hidden="true">Contexts</div>
     <h1>${title}</h1>
     <div class="header-actions">
       <button
@@ -46,6 +66,7 @@ document.body.innerHTML = `
       <div id="settings-hint" class="glyph-hint" popover="hint" aria-hidden="true">Settings</div>
     </div>
   </header>
+  <sl-drawer id="contexts" label="Contexts"></sl-drawer>
   <main></main>
   <dialog id="help" class="dialog-fit" aria-labelledby="help-title">
     <header class="dialog-header">
@@ -85,3 +106,11 @@ document.body.innerHTML = `
     </header>
     <sl-settings></sl-settings>
   </dialog>`;
+
+document.querySelector("#contexts")?.append(
+  placeholder({
+    view: "the context tree",
+    task: "items-client",
+    uses: ["the context-tree browser, a new element in web/src/components"],
+  }),
+);
