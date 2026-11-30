@@ -12,12 +12,13 @@ progress belong to [`domain/uploads`](../domain/uploads).
   `sha256/<hex>` in the bucket. Items with the same content share one blob.
 - An item is a named entry pointing at a blob. It keeps its type (`file`, `record`, or
   `analysis`), name, media type, the content's SHA-256 and size, docproc's route and kind for the
-  content, and a duration that stays null until `ingest` fills it.
+  content, and the content's duration, which [ingest](ingest.md#duration) fills.
 - An analysis keeps its origin in a row of its own, deleted with its item by cascade.
 - A reference places an item in an explicit context. One item may be referenced in many
   contexts.
-- `ingest` (planned) links a blob's hash to its chunks, through the chunks contract's source
-  occurrences, keyed by content.
+- [Ingest](ingest.md) links a blob's SHA-256 to its chunks, through the chunks contract's source
+  occurrences, keyed by content, and keeps one ingest record per content and processing
+  profile.
 
 ```text
 upload session ──completes──▶ blob ◀── item ◀── reference ──▶ context
@@ -118,7 +119,11 @@ the items read. A context deleted before the placing refuses the create.
 ## Reads, references, and covered items
 
 An item reads as its `id`, `type`, `name`, `media_type`, `sha256`, `size`, `route`, `kind` (null
-when no signature names one), `duration` (null until `ingest` fills it), and `created_at`.
+when no signature names one), `duration` (in seconds, null until the content's ingest completes with one;
+[Ingest](ingest.md#duration)), `created_at`, and `ingest`, the content's ingest state under the
+configured profile: `pending`, `running`, `completed`, `incomplete`, `failed`, or `cancelled`
+([Ingest](ingest.md#the-ingest-record)). The creates' responses carry `ingest` too; content with
+no ingest record, or a service with ingest off, reads `pending`.
 `GET /api/items/{id}` adds an analysis's `origin`; the paged reads leave it out. The paged reads,
 of every item and of the items a context covers, return items in creation order, take `page` and
 `size` or the `cursor` the previous page returned, and refuse `sort` and `filter`.
@@ -159,7 +164,8 @@ A create that finds the row pending, its own or one left behind, writes the obje
 that finds the row gone when it marks it starts over, up to three attempts. So an `available`
 row always has its object, and a reclaimer that locks a row to remove its content meets any
 create over it: the create either waits on the lock and starts over, or touched the row first,
-making it fresh, and the reclaimer passes it by.
+making it fresh, and the reclaimer passes it by. Ingest's writes keyed by the content touch and
+lock the row the same way, through `items.Service.Hold` ([Ingest](ingest.md#submission)).
 
 ## Reclamation
 
@@ -177,7 +183,7 @@ reserves, so two replicas never run one reclaimer at once. The sweeper is a read
 |-----------|-------|-----------------|----------|
 | `expired_uploads` | `uploads.Service.Reclaimer` | Uploads past their expiry, earliest first, and their chunks by cascade | `interval` 1m, `budget` 100 |
 | `pending_blobs` | `items.Service.PendingReclaimer` | Blob rows left `pending` past `stale_age` that no item names, and their objects | `interval` 5m, `budget` 100, `stale_age` 1h |
-| `orphan_blobs` | `items.Service.OrphanReclaimer` | `available` blobs no item names whose `updated_at` is past `stale_age`, their objects, and the content's records | `interval` 15m, `budget` 100, `stale_age` 24h |
+| `orphan_blobs` | `items.Service.OrphanReclaimer` | `available` blobs no item names whose `updated_at` is past `stale_age`, their objects, and the content's chunk and ingest records | `interval` 15m, `budget` 100, `stale_age` 24h |
 
 The blob reclaimers follow the blob protocol. Each unit is its own transaction that claims one
 row with `FOR UPDATE SKIP LOCKED`, passing over a row a create holds, deletes the object while it
@@ -186,8 +192,9 @@ the unit back and ends the pass.
 
 The orphaned blobs' reclaimer also removes what only that content leads to, between the object
 and the row: the source occurrences whose input is the blob's SHA-256, with their sources by
-cascade; the chunks no remaining source's text names; and the embeddings, in every space, that no
-remaining chunk's text names.
+cascade; the chunks no remaining source's text names; the embeddings, in every space, that no
+remaining chunk's text names; and the content's ingest records under every profile, with their
+batch headers and any kept upload.
 
 Each field has an override, `MIKOSHI_SWEEP_<RECLAIMER>_<FIELD>`, such as
 `MIKOSHI_SWEEP_ORPHAN_BLOBS_STALE_AGE`, and each value must be positive.
@@ -200,7 +207,8 @@ and published to the `MIKOSHI` stream once that transaction commits. A command t
 fails, or changes nothing emits nothing: a completion that returns an item an earlier or
 overlapping completion created, placing a reference already in place, and withdrawing one not in
 place answer as before and publish no event. Reads, the covered read, and the
-reclaimers emit nothing; a reclaimer removing an orphaned blob is not an item command.
+reclaimers emit nothing; a reclaimer removing an orphaned blob is not an item command. Ingest's
+content events are on the content, not the item ([Ingest](ingest.md#events)).
 
 | Type | Subject | Command | Data |
 |------|---------|---------|------|
@@ -209,7 +217,7 @@ reclaimers emit nothing; a reclaimer removing an orphaned blob is not an item co
 | `mikoshi.context.item.added` | The context's id | Place a reference, or an analysis create that places the analysis | `{"context_id", "item_id"}` |
 | `mikoshi.context.item.removed` | The context's id | Withdraw a reference | `{"context_id", "item_id"}` |
 
-A created item's data is the item as the read presents it, without `created_at`, its `type`
+A created item's data is the item as the read presents it, without `created_at` and `ingest`, its `type`
 `file`, `record`, or `analysis`. Only an analysis's data has `origin`: `{"context_id",
 "target_context_id", "session_id", "turn_seq", "model", "citations", "approval",
 "subagent_session_id", "continues"}`. `turn_seq` is absent for an extraction and a bound analysis;
