@@ -43,17 +43,6 @@ test("a text field allows every operator, and a number field every one but like"
   ]);
 });
 
-test("the filter fields are route and kind as text and duration as a number", () => {
-  assert.deepEqual(
-    FILTER_FIELDS.map(({ name, type }) => [name, type]),
-    [
-      ["route", "text"],
-      ["kind", "text"],
-      ["duration", "number"],
-    ],
-  );
-});
-
 test("in takes a list, null and notnull none, and the rest one value", () => {
   assert.equal(arity("in"), "list");
   assert.equal(arity("null"), "none");

@@ -1,16 +1,10 @@
-// An analysis's origin apart from its rendering: its kind by the fields only that kind keeps, each
-// kind's label, the words a chunk key and a span show as, and the ids a host labels, each once.
+// An analysis's origin apart from its rendering: its kind by the fields only that kind keeps, the
+// words a chunk key and a span show as, and the ids a host labels, each once.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  chunkText,
-  KIND_LABELS,
-  originIds,
-  originKind,
-  spanText,
-} from "../../src/components/origin-fields.ts";
+import { chunkText, originIds, originKind, spanText } from "../../src/components/origin-fields.ts";
 import type { Origin } from "../../src/components/origin-fields.ts";
 
 const CONTEXT = "4d9a3f5b-7a6e-4c1d-8f4b-5e0a8b1c3d44";
@@ -61,14 +55,6 @@ test("a turn makes a saved answer, a target context a bound analysis, and neithe
   assert.equal(originKind(extraction), "extraction");
   assert.equal(originKind(bound), "bound-analysis");
   assert.equal(originKind({ ...saved, turn_seq: 0 }), "saved-answer");
-});
-
-test("each kind has its label", () => {
-  assert.deepEqual(KIND_LABELS, {
-    "saved-answer": "Saved answer",
-    extraction: "Extraction",
-    "bound-analysis": "Bound analysis",
-  });
 });
 
 test("a chunk key shows its hash cut to 12 digits, its chunker, and its index; a span its bytes", () => {

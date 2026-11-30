@@ -4,10 +4,9 @@
 // and the main pane fills the row. At either width the main pane, the router's outlet, holds the
 // view across its whole width between the gutters, not the 80ch reading column, and Help and
 // Settings still open on ? and S. The side pane holds the selection, its actions, and the context
-// tree, and the root
-// context's view at the base shows the path "root", read from the fixture API, a tab row linking the root's context, search,
-// and chat views with the context link current, the upload's dropzone, and the placeholder for the
-// context view's activity.
+// tree, and the root context's view at the base shows the path "root", read from the fixture API, a
+// tab row linking the root's context, search, and chat views with the context link current, the
+// upload's dropzone, and the placeholder for the context view's activity.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -104,19 +103,22 @@ describe("at 1280px", () => {
 
   test("the side pane holds the selection, its actions, and the context tree, and no placeholder", async (t) => {
     const page = await open(1280, t);
-    const side: { order: string[]; tree: string | null; placeholder: boolean } =
+    const side: { shown: string[]; tree: string | null; placeholder: boolean } =
       await page.evaluate(`(() => {
         const drawer = document.querySelector("sl-drawer");
+        const shown = drawer.querySelectorAll("sl-context-path, button[commandfor], sl-context-tree");
         return {
-          order: [...drawer.children].map((child) => [child.localName, ...child.classList].join(".")),
+          shown: [...shown].map((part) => part.localName === "button" ? part.textContent : part.localName),
           tree: drawer.querySelector("sl-context-tree").shadowRoot.querySelector('[role="tree"]')?.getAttribute("aria-label") ?? null,
           placeholder: drawer.querySelector(".placeholder") !== null,
         };
       })()`);
-    assert.deepEqual(side.order, [
-      "div.context-selection",
-      "div.context-actions",
-      "p.context-actions-note.text-quiet-s",
+    assert.deepEqual(side.shown, [
+      "sl-context-path",
+      "New context",
+      "Rename",
+      "Move",
+      "Delete",
       "sl-context-tree",
     ]);
     assert.equal(side.tree, "Context tree");
