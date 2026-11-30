@@ -161,12 +161,39 @@ func (s *Service) Find(ctx context.Context, contextID, id string) (Transcript, e
 	if err != nil {
 		return Transcript{}, err
 	}
-	var session []protocol.Item
-	for i := range t.Turns {
-		session = append(session, t.Turns[i].Items...)
-		t.Turns[i].Citations = cite(answerText(t.Turns[i].Items), session)
-	}
+	citeTurns(t.Turns)
 	return t, nil
+}
+
+// FindChild returns the child session with the given id, a sub-agent of
+// the session with the given parent id within the context with the given
+// id, as the session read's children list it, with its turns, oldest
+// first, read in one transaction, each turn's citations resolved from the
+// child's items through that turn. A malformed id is ErrValidation; a
+// parent session that does not exist, belongs to another context, or is
+// itself a child, ErrSessionNotFound; and an id that names no child of
+// the parent, ErrSubagentNotFound.
+func (s *Service) FindChild(ctx context.Context, contextID, parent, id string) (ChildTranscript, error) {
+	if err := ids(contextID, parent); err != nil {
+		return ChildTranscript{}, err
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return ChildTranscript{}, fmt.Errorf("%w: child session id must be a UUID", ErrValidation)
+	}
+	t, err := s.store.childTranscript(ctx, contextID, parent, id)
+	if err != nil {
+		return ChildTranscript{}, err
+	}
+	citeTurns(t.Turns)
+	return t, nil
+}
+
+func citeTurns(turns []Turn) {
+	var session []protocol.Item
+	for i := range turns {
+		session = append(session, turns[i].Items...)
+		turns[i].Citations = cite(answerText(turns[i].Items), session)
+	}
 }
 
 // Save marks the session with the given id, within the context with the

@@ -96,10 +96,13 @@ type Decision struct {
 // path, then the session's id; the paged read of a context's sessions,
 // newest first, a GET of /{id}/sessions under limits; the read of one
 // session with its turns and its queued messages, a GET of
-// /{id}/sessions/{session}; and the save and unsave of a session, a PUT
-// and a DELETE of /{id}/sessions/{session}/saved, each answering 204
-// whether or not the session was saved before; and a person's message to
-// a session, a POST of /{id}/sessions/{session}/messages with a
+// /{id}/sessions/{session}; the read of a sub-agent's transcript, one
+// child session of the session as the session read's children list it,
+// with its turns, a GET of /{id}/sessions/{session}/children/{child}
+// answering 200 with the [ChildTranscript]; and the save and unsave of a
+// session, a PUT and a DELETE of /{id}/sessions/{session}/saved, each
+// answering 204 whether or not the session was saved before; and a
+// person's message to a session, a POST of /{id}/sessions/{session}/messages with a
 // [SendMessage] body, answering 200 with the answer's event stream
 // through stream, each [Event] an event of its name with its data as
 // JSON, or, while another answer holds the session, or the session holds
@@ -133,7 +136,8 @@ type Decision struct {
 // do not decide each pending call exactly once, or name a decision other
 // than approve or deny, or always on a denial, a 400, an unknown context,
 // session, turn, or rule, a session or rule of another context, or a
-// message's to that names no sub-agent of the session, a 404,
+// message's to or a transcript read's child that names no sub-agent of
+// the session, a 404,
 // and no configured agent or an unreachable database a 503.
 func Routes(service *Service, limits web.Limits, stream web.EventStream, items string, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, items: items, limits: limits, stream: stream, logger: logger}
@@ -142,6 +146,7 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 	g.HandleErr("POST", "/{id}/sessions", h.create)
 	g.HandleErr("GET", "/{id}/sessions", h.list)
 	g.HandleErr("GET", "/{id}/sessions/{session}", h.find)
+	g.HandleErr("GET", "/{id}/sessions/{session}/children/{child}", h.findChild)
 	g.HandleErr("PUT", "/{id}/sessions/{session}/saved", h.save)
 	g.HandleErr("DELETE", "/{id}/sessions/{session}/saved", h.unsave)
 	g.HandleErr("POST", "/{id}/sessions/{session}/messages", h.message)
@@ -281,6 +286,22 @@ func (h *handler) find(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	t, err := h.service.Find(r.Context(), contextID, id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, t)
+}
+
+func (h *handler) findChild(w http.ResponseWriter, r *http.Request) error {
+	contextID, id, err := sessionPath(r)
+	if err != nil {
+		return err
+	}
+	child, err := web.PathUUID(r, "child")
+	if err != nil {
+		return err
+	}
+	t, err := h.service.FindChild(r.Context(), contextID, id, child)
 	if err != nil {
 		return err
 	}

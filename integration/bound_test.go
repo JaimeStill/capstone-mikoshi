@@ -262,6 +262,27 @@ func TestChat_AStartStopsForApprovalAndItsApprovalStartsTheSubAgentWhoseAnalysis
 		t.Errorf("target's sessions = %+v, want the child session left out", listed.Items)
 	}
 	c.Get(t, sessionsOf(target.ID)+"/"+childID).Expect(t, http.StatusNotFound)
+	c.Put(t, sessionsOf(target.ID)+"/"+childID+"/saved", nil).Expect(t, http.StatusNotFound)
+
+	childPath := sessionsOf(source.ID) + "/" + session.ID + "/children/"
+	transcript := webtest.Decode[chat.ChildTranscript](t, c.Get(t, childPath+childID), http.StatusOK)
+	if !reflect.DeepEqual(transcript.Child, ch) {
+		t.Errorf("child read = %+v, want the session read's child %+v", transcript.Child, ch)
+	}
+	if len(transcript.Turns) != 1 {
+		t.Fatalf("child turns = %+v, want the sub-agent's one turn", transcript.Turns)
+	}
+	turn, err := json.Marshal(transcript.Turns[0].Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if transcript.Turns[0].Seq != 1 || !bytes.Contains(turn, []byte(boundFindings)) ||
+		transcript.Turns[0].Citations == nil || len(transcript.Turns[0].Citations) != 0 {
+		t.Errorf("child turns = %+v, want the sub-agent's one turn answering its findings, citing nothing", transcript.Turns)
+	}
+	c.Get(t, sessionsOf(target.ID)+"/"+session.ID+"/children/"+childID).Expect(t, http.StatusNotFound)
+	c.Get(t, childPath+session.ID).Expect(t, http.StatusNotFound)
+	c.Get(t, sessionsOf(target.ID)+"/"+childID+"/children/"+childID).Expect(t, http.StatusNotFound)
 
 	row := interactionRow(t, db, pending[0].ID)
 	item := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+itemID), http.StatusOK)

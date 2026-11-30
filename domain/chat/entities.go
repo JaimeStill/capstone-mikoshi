@@ -88,6 +88,14 @@ type Child struct {
 	EndedAt   *time.Time  `json:"ended_at"`
 }
 
+// ChildTranscript is a child session as the read of a sub-agent's
+// transcript presents it: the child as the session read's children list
+// it, with its turns, oldest first.
+type ChildTranscript struct {
+	Child
+	Turns []Turn `json:"turns"`
+}
+
 // Interaction is a tool call the policy asked a person to decide, as the
 // interaction_required event and the session read present it: its id,
 // minted when the answer stopped for it; the call's id, which a decision
