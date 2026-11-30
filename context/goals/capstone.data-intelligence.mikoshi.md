@@ -137,7 +137,9 @@ ships embedded in the service with no release.
 
 ## Progress
 
-slices 0/9 committed · standards — · spec — · editor —
+slices 1/9 committed · standards — · spec — · editor —
+- mid-build, architect: plan the upload as a dialog and the context activity as a drawer, both
+  from the Context tab, with search-client (pending edit).
 
 ## Decisions
 
@@ -277,7 +279,14 @@ slices 0/9 committed · standards — · spec — · editor —
 
 ## Pending edits
 
-- coordinator · context/web-client.md (the backlog entry's summary is at its budget): add webappgen findings from web-shell's inject: when the base is `/`, `mountClient` emits both the `/` not-found branch and the `Mount` branch and a dead `strings` import; inject doesn't add `client.go` to the composition root's `doc.go` layer list; the `# Written by webappgen` header its integration test requires conflicts with comments.md; the browser tier's `ENTRY` and `RENDER_BLOCKING` constants aren't tied to the Go package's `Entry` and `RenderBlocking`; the service's check builds the client twice, and ci.yml's check job builds it again; the root `currency` doesn't run the client's (`mise -C web run currency`), so the client's pins fall behind unreported. Add a go-web-sdk-template finding too: the template ships the older 84-line `scripts/currency.sh`, without the Dockerfile scans or HOLDS; sqlate's and go-database's shared script is current; go-web-sdk also runs the older 80-line script.
+- coordinator · context/web-client.md (its backlog summary is at budget), webappgen findings from
+  web-shell's inject: with base `/`, `mountClient` emits both the not-found and `Mount` branches
+  and a dead `strings` import; `client.go` is missing from the root's `doc.go` layer list; the
+  required `# Written by webappgen` header breaks comments.md; the browser tier's `ENTRY` and
+  `RENDER_BLOCKING` aren't tied to Go's `Entry` and `RenderBlocking`; the client builds twice in
+  the check and again in ci.yml; root `currency` skips `mise -C web run currency`. Also:
+  go-web-sdk-template and go-web-sdk ship older `scripts/currency.sh` (no Dockerfile scans or
+  HOLDS); sqlate's and go-database's are current.
 - coordinator · retro topic: settle how a document references another repository's document. lint-references can't resolve `context/chunks.md` in capstone-data-intelligence, so Mikoshi's migration headers link it by GitHub URL.
 - coordinator · retro topic: go-database's admin service checks statements in `Verify` only through a `Seeder`, so `POST /admin/database/schema/verify` checks no statements unless the service's seeder does. Mikoshi's `data.Seeder` checks none; Mikoshi checks its statements at startup instead (`data.Database.Verify`, docs/admin.md).
 - architecture · standards/go-elemental/principles/construction-and-execution.md: state the exception for an interface that must stay standard-library-only (go-web-sdk's `upload.Store.Create` takes six positional inputs after ctx, since a struct would make implementers import go-web-sdk).
@@ -303,10 +312,9 @@ slices 0/9 committed · standards — · spec — · editor —
 - coordinator · roadmap/shared-secrets-lint.toml: `repos` gain `capstone-mikoshi` (fourth copy).
 - coordinator · retro topic: sqlate's postgres native forms don't flag full-text search (`@@`,
   `ts_rank_cd`, `*_tsquery`, `to_tsvector`).
-- coordinator · retro topic: sqlate doesn't classify PostgreSQL's shutdown errors (57P01
-  terminating connection, 57P03 shutting down, an unexpected EOF on connect) as
-  `ErrConnectionFailed`, so during a database shutdown Mikoshi's reads briefly answer 500 instead
-  of 503: items' covered read under search, and likely items' and contexts' routes.
+- coordinator · retro topic: sqlate doesn't classify PostgreSQL's shutdown errors (57P01, 57P03,
+  an unexpected EOF on connect) as `ErrConnectionFailed`, so during a database shutdown Mikoshi's
+  reads (items' covered read, likely items' and contexts' routes) briefly answer 500, not 503.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `space-switch`: at the default
   depth (100 candidates, `ef_search` 100), the live tier read space 1's 3,978 rows through
   `ix_embedding_space_1` (5.1 ms); a smaller space may read by sequential scan and sort, and the
@@ -315,10 +323,9 @@ slices 0/9 committed · standards — · spec — · editor —
   and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item`, so
   Mikoshi's chat keeps its own Open Responses-shaped codec (`domain/chat/entities.go`), and
   `protocol.Usage` has no JSON tags.
-- go-web-sdk · next-minor list: `EventSender` refuses every send once the stream's context ends,
-  so a service can't send a final event at drain. Mikoshi's chat writes its shutdown `error`
-  itself with go-core's `sse.Encoder` after `Serve` returns (`domain/chat/handler.go`); a
-  final-event hook on `EventStream` would carry it.
+- go-web-sdk · next-minor list: `EventSender` refuses sends once the stream's context ends, so
+  Mikoshi's chat writes its shutdown `error` with go-core's `sse.Encoder` after `Serve` returns
+  (`domain/chat/handler.go`); a final-event hook on `EventStream` would carry it.
 - capstone-bunrei · goal record: override-library sharing is decided at whichever of `.bunrei`
   `prompts` and `.mikoshi` `agent-prompt` is planned first.
 - coordinator · retro topic: the chat's session create, save, unsave, and queue are state-changing public commands that emit no event, despite messaging.md's one-event rule.
@@ -336,24 +343,16 @@ slices 0/9 committed · standards — · spec — · editor —
   `contexts` names `share/operations-planning/exercise-quiet-harbor`, which the live move step
   relocates under `share`, so `.showcase` `demo-load` resolving that path after the steps fails.
   Name the path the context has after the move, or resolve the file's placement before the steps.
-- coordinator · roadmap/mikoshi-web-graduation.toml: the summary adds `sl-context-path`,
-  `sl-filter-editor`, `sl-analysis-origin`, the upload queue and stored flag (web-app-sdk), and
-  gaps: `sl-upload-dropzone` has no waiting state (a waiting upload shows as failed,
-  undismissable) and shows a message only on a failed row; `DocumentItem` has no note field (the
-  placement mark rides `content_type`); `sl-document-list`'s pagination overflows its pane at 390px
-  with 200% text; web-app-sdk's upload `Result` hides the completion's status, which Mikoshi's
-  placement read works around.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: add `search-client` after
-  `chat-client` (repos `capstone-mikoshi`; summary from the search-client Decisions; proof "In the
-  browser tier, a search shows only the selected context's matches under a facet."). The
-  `plan` session that follows this task applies it directly if it runs.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml, `chat-client`: drop search from
-  the summary; add the agent switch, the child transcript read, and the turns' citations; proof
-  reads "In the browser tier, a streamed answer cites items in the selected context; the live tier
-  saves a streamed answer from the session view."
-- coordinator · roadmap/mikoshi-web-graduation.toml: gaps — `sl-chat-thread` has no agent field
-  or citation rendering; `sl-composer` has no interrupt or `to` control; `sl-search-results`'
-  fixed prompt and whole-query marks; pieces to graduate: `sl-citations`, the agent switch, the
-  session stream service.
-- web-app-sdk · next-minor list: `Client.stream` discards a non-`text/event-stream` 2xx body as a
-  decode problem, so a route answering either a stream or JSON loses its 202 body.
+- coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path`,
+  `sl-filter-editor`, `sl-analysis-origin`, `sl-citations`, the agent switch, the session stream
+  service, and the upload queue and stored flag (web-app-sdk). Gaps: `sl-upload-dropzone` lacks a
+  waiting state and a non-failed message; `DocumentItem` lacks a note (placement rides
+  `content_type`); `sl-document-list`'s pagination overflows at 390px, 200% text; web-app-sdk's
+  upload `Result` hides the completion status; `sl-chat-thread` lacks an agent field and
+  citations; `sl-composer` lacks interrupt and `to`.
+- coordinator · mikoshi.toml: add `search-client` after `chat-client` (its Decisions; proof: a
+  search shows only the selected context's matches under a facet); `chat-client` drops search and
+  adds the agent switch, the child transcript read, and turn citations. Plan with search-client:
+  the upload as a dialog and the context's activity (`signal-flow`) as a drawer, both opened from
+  the Context tab.
+- web-app-sdk · next-minor list: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
