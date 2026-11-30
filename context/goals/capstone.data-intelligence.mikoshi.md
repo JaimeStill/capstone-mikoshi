@@ -137,7 +137,7 @@ ships embedded in the service with no release.
 
 ## Progress
 
-slices 5/9 committed · standards — · spec — · editor —
+slices 6/9 committed · standards — · spec — · editor —
 - mid-build, architect: plan with search-client a global Upload dialog (defaulting to the
   selected context, or root; target set in the dialog) and the event log's design (pending edit).
 
