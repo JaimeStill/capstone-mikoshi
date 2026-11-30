@@ -24,7 +24,13 @@ report, with no budget. The check needs no Go: its browser tier serves the build
 the routes the views read and the side pane's actions write over a small context tree in the
 dataset's names, each answer in the service's JSON shape and each refusal the service's problem
 document. Its covered-items read pages a handful of items, files of a few media types, a record,
-and an analysis, in every ingest state, three a page by default. Its uploads are enough of
+and analyses, in every ingest state, three a page by default. Each item has small content of its
+own, which sets its size and SHA-256: a short Opus recording for the audio
+(`test/browser/support/ghost-tape.ogg`), an empty zip for the Word document, a one-page PDF, and
+text for the Markdown and JSON. Its item read adds an analysis's origin, and its content read
+answers the bytes under the headers the service's content route writes. The analyses cover the
+origin's kinds: a saved answer, an extraction, and two bound analyses of one sub-agent, the second
+continuing the first, one approved by a person and one allowed by a rule. Its uploads are enough of
 go-web-sdk's draft-16 resumable upload handler for web-app-sdk's uploader: a creation, a HEAD of
 the offset, appends at it, a cancel, and a completion that checks the whole file against the
 creation's Repr-Digest, failing a different file with the handler's 400, and otherwise creates a
@@ -47,8 +53,10 @@ profiles of web-foundation's `--all`: zen with regular space and mono type (the 
 catppuccin, everforest, compact, and sans. The browser tier's shell server,
 `test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
 service, or stack, and each capture waits for the page's context paths to show, the side
-pane's context tree to finish reading, expanded down to the selected context, and a context
-view's list of items to finish reading its first page. The
+pane's context tree to finish reading, expanded down to the selected context, a context
+view's list of items to finish reading its first page, and an item view's content to finish
+reading and its origin's links to show their labels. The `item` page is a file's item view, an
+audio file in share/psyops, and the `analysis` page an analysis's, a bound analysis there. The
 captures go to `screenshots/`, which git ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
@@ -125,6 +133,22 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   uploader's `open`, from the server's offset; a different file fails with the server's problem.
   The dropzone is disabled until the context's path is read, and a query context's stays disabled,
   saying why. Below it, a placeholder stands for the context's activity.
+- An item's view (`src/views/item.ts`) reads the item through the items service's `find`,
+  `GET /api/items/{id}`, and shows its name and its type, media type, size, creation, and ingest
+  state over its content in web-components' `sl-artifact-viewer`. The content is read through the
+  service's `content`, `GET /api/items/{id}/content`, as text or as a Blob, whichever the viewer's
+  `viewOf` asks for the media type: Markdown, JSON, and other text as text, and audio, a PDF, or a
+  type the viewer doesn't know, a Word document's among them, as a Blob. A failed read of the item
+  or of its content shows the viewer's error state with the problem. An analysis's view also shows
+  its origin in `sl-analysis-origin` (`src/components/analysis-origin.ts`), a lit element that
+  fetches nothing: it takes the origin, the labels for its ids, and how to link them, and lists
+  each field its kind keeps. Its kind, by the fields only that kind keeps, and the words a chunk
+  key and a span show as are pure logic in `src/components/origin-fields.ts`, which the unit tier
+  tests. The view labels the origin's contexts by their paths and its cited and continued items by
+  their names as their reads arrive, and links a context to its view and an item to its view under
+  the context the citations were resolved in, a bound analysis's target and any other's context.
+  Below them, a placeholder stands for the analysis's versions, the item's stages, and the lineage
+  walk.
 - The side pane's context tree is `sl-context-tree` (`src/components/context-tree.ts`), a lit
   element that follows the WAI-ARIA tree pattern and fetches nothing: it takes nodes and the
   selected id, and sends `expand`, `collapse`, `select`, and `more` events carrying a node's id. Its
@@ -162,7 +186,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `import sheet from "./x.css" with { type: "css" }`, which Vite doesn't support:
   vite-plugin-standard-css-modules rewrites each such import in the layers' modules to a
   constructed `CSSStyleSheet`, and a plain `import "./x.css"` stays CSS Vite bundles. It rewrites
-  the app's own `src/components/` too, whose `sl-filter-editor` adopts the foundation's sheets. The plugin
+  the app's own `src/components/` too, whose `sl-filter-editor` and `sl-analysis-origin` adopt the
+  foundation's sheets. The plugin
   parses with `rolldown/utils`, which it doesn't declare, so `package.json` declares rolldown at
   the version Vite resolves.
 - The build targets es2024 for `src/main.ts`'s top-level await, which every browser the router

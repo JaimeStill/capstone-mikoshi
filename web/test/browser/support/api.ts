@@ -13,7 +13,13 @@
 // subtree, and a delete whose confirm isn't the count of the context's descendants, carrying the
 // count. The covered-items read answers from ITEMS, placed by reference in explicit contexts and
 // selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a page by
-// default, by page number or by the cursor each page with more after it returns. The uploads are
+// default, by page number or by the cursor each page with more after it returns. Each item has
+// content of its own, its size and SHA-256 that content's: a short Opus recording for the audio
+// (ghost-tape.ogg), an empty zip for the Word document, a one-page PDF, and text for the Markdown and
+// the JSON. The item read answers an item with an analysis's origin, which the paged reads leave
+// out, and the content read its bytes, under the headers go-web-sdk's WriteObject writes. The
+// analyses cover the origin's three kinds: a saved answer, an extraction, and two bound analyses
+// of one sub-agent, the second continuing the first, approved by a person and allowed by a rule. The uploads are
 // draft-16 resumable uploads as go-web-sdk's upload handler serves them, enough of the protocol for
 // web-app-sdk's uploader: a creation, its Repr-Digest required, answers 201 with the upload's
 // Location, offset 0, and an Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an append
@@ -27,7 +33,10 @@
 // See ../../../../docs/items.md
 
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+
+import type { Origin } from "../../../src/components/origin-fields.ts";
 
 /** The base the fixture API answers under unless a case names its own: the config's apiBase. */
 export const API = "/api/";
@@ -110,25 +119,88 @@ export interface Item {
   ingest: "pending" | "running" | "completed" | "incomplete" | "failed" | "cancelled";
 }
 
-/** A fixture item and the explicit contexts that reference it. */
+/** A fixture item, the explicit contexts that reference it, its content, and, for an analysis, its
+ * origin. */
 export interface Placed {
   item: Item;
   contexts: string[];
+  content: Buffer;
+  origin?: Origin;
 }
+
+const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
+
+const idOf = (n: number): string =>
+  `019a${n.toString(16).padStart(4, "0")}-7c3e-7a10-8b2d-4e5f6a7b8c${n.toString(16).padStart(2, "0")}`;
 
 const item = (
   n: number,
-  fields: Omit<Item, "id" | "sha256" | "created_at">,
+  fields: Omit<Item, "id" | "sha256" | "size" | "created_at">,
   contexts: Context[],
-): Placed => ({
-  item: {
-    id: `019a${n.toString(16).padStart(4, "0")}-7c3e-7a10-8b2d-4e5f6a7b8c${n.toString(16).padStart(2, "0")}`,
-    sha256: n.toString(16).padStart(2, "0").repeat(32),
-    created_at: `2026-11-0${n}T10:00:00Z`,
-    ...fields,
-  },
-  contexts: contexts.map(({ id }) => id),
+  content: Buffer | string,
+  origin?: Origin,
+): Placed => {
+  const bytes = Buffer.from(content);
+  return {
+    item: {
+      id: idOf(n),
+      sha256: sha256(bytes),
+      size: bytes.length,
+      created_at: `2026-11-${n.toString().padStart(2, "0")}T10:00:00Z`,
+      ...fields,
+    },
+    contexts: contexts.map(({ id }) => id),
+    content: bytes,
+    ...(origin && { origin }),
+  };
+};
+
+function onePagePDF(text: string): Buffer {
+  const stream = `BT /F1 24 Tf 72 720 Td (${text}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const at = pdf.length;
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return at;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += offsets.map((at) => `${at.toString().padStart(10, "0")} 00000 n \n`).join("");
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
+}
+
+const TAPE = readFileSync(new URL("ghost-tape.ogg", import.meta.url));
+
+const EMPTY_ZIP = Buffer.concat([Buffer.from("PK\x05\x06", "latin1"), Buffer.alloc(18)]);
+
+const chunk = (text: string, index = 0) => ({
+  source_text_sha256: sha256(Buffer.from(text)),
+  chunker: 1,
+  index,
 });
+
+/** The fixture sessions an analysis's origin names, by a name of their own. */
+export const SESSIONS = {
+  psyops: "7d4e9b2a-1c3f-4a5b-9d8e-6f7a8b9c0d1e",
+  intelligence: "8e5f0c3b-2d4a-4b6c-8e9f-7a8b9c0d1e2f",
+  share: "9f6a1d4c-3e5b-4c7d-9f0a-8b9c0d1e2f3a",
+  subagent: "a07b2e5d-4f6c-4d8e-8a1b-9c0d1e2f3a4b",
+};
+
+/** The approval the first bound analysis carries. */
+export const APPROVAL = {
+  decision_id: "b18c3f6e-5a7d-4e9f-9b2c-0d1e2f3a4b5c",
+  decided_at: "2026-11-09T09:58:12Z",
+  request_id: "c29d4a7f-6b8e-4f0a-8c3d-1e2f3a4b5c6d",
+};
 
 /** The fixture items, by a name of their own, in creation order: files of a few media types, a
  * record, and an analysis, in every ingest state, placed in share and its branches. tour covers
@@ -140,13 +212,13 @@ export const ITEMS = {
       type: "file",
       name: "ghost-tape-no-1.ogg",
       media_type: "audio/ogg",
-      size: 2_481_204,
       route: "audio",
       kind: "ogg",
       duration: 312.4,
       ingest: "completed",
     },
     [CONTEXTS.psyops],
+    TAPE,
   ),
   opord: item(
     2,
@@ -154,13 +226,13 @@ export const ITEMS = {
       type: "file",
       name: "opord-26-03-v1.docx",
       media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      size: 48_310,
       route: "office",
       kind: "zip",
       duration: null,
       ingest: "running",
     },
     [CONTEXTS.share],
+    EMPTY_ZIP,
   ),
   plan: item(
     3,
@@ -168,13 +240,13 @@ export const ITEMS = {
       type: "file",
       name: "collection-plan.pdf",
       media_type: "application/pdf",
-      size: 391_877,
       route: "document",
       kind: "pdf",
       duration: null,
       ingest: "failed",
     },
     [CONTEXTS.intelligence],
+    onePagePDF("Collection plan"),
   ),
   notes: item(
     4,
@@ -182,13 +254,13 @@ export const ITEMS = {
       type: "file",
       name: "field-notes.md",
       media_type: "text/markdown",
-      size: 6_142,
       route: "text",
       kind: null,
       duration: null,
       ingest: "pending",
     },
     [CONTEXTS.intelligence],
+    "# Field notes\n\nThe relay on the ridge went quiet at 0400.\n\n- Check the antenna mast.\n- Log the next contact.\n",
   ),
   contact: item(
     5,
@@ -196,13 +268,13 @@ export const ITEMS = {
       type: "record",
       name: "contact-report.json",
       media_type: "application/json",
-      size: 1_024,
       route: "text",
       kind: null,
       duration: null,
       ingest: "incomplete",
     },
     [CONTEXTS.intelligence],
+    '{"contact":"Kestrel","seen_at":"2026-11-05T03:40:00Z","location":{"grid":"38SMB 41234 56789"},"remarks":"Carried two radios."}',
   ),
   tape2: item(
     6,
@@ -210,13 +282,13 @@ export const ITEMS = {
       type: "file",
       name: "ghost-tape-no-2.ogg",
       media_type: "audio/ogg",
-      size: 1_760_512,
       route: "audio",
       kind: "ogg",
       duration: 188,
       ingest: "cancelled",
     },
     [CONTEXTS.psyops],
+    TAPE,
   ),
   summary: item(
     7,
@@ -224,13 +296,171 @@ export const ITEMS = {
       type: "analysis",
       name: "ghost-tapes-summary.md",
       media_type: "text/markdown",
-      size: 3_388,
       route: "text",
       kind: null,
       duration: null,
       ingest: "completed",
     },
     [CONTEXTS.psyops],
+    "# Ghost tapes\n\nBoth tapes play the same message in a different voice [h1] [h2].\n",
+    {
+      context_id: CONTEXTS.psyops.id,
+      session_id: SESSIONS.psyops,
+      turn_seq: 3,
+      model: "claude-sonnet-4-5",
+      system_prompt: "You answer from the context's items and cite each passage by its handle.",
+      messages: ["What do the ghost tapes say?", "Compare the two tapes."],
+      citations: [
+        {
+          handle: "h1",
+          occurrences: [
+            {
+              item_id: idOf(1),
+              source: "transcript",
+              chunk: chunk("ghost-tape-no-1 transcript"),
+              span: { start: 0, end: 412 },
+            },
+          ],
+        },
+        {
+          handle: "h2",
+          occurrences: [
+            {
+              item_id: idOf(6),
+              source: "transcript",
+              chunk: chunk("ghost-tape-no-2 transcript", 2),
+              span: { start: 1024, end: 1388 },
+            },
+          ],
+        },
+      ],
+    },
+  ),
+  entities: item(
+    8,
+    {
+      type: "analysis",
+      name: "contact-entities.json",
+      media_type: "application/json",
+      route: "text",
+      kind: null,
+      duration: null,
+      ingest: "completed",
+    },
+    [CONTEXTS.intelligence],
+    '{"people":["Kestrel"],"places":["the ridge"]}',
+    {
+      context_id: CONTEXTS.intelligence.id,
+      session_id: SESSIONS.intelligence,
+      model: "claude-haiku-4-5",
+      instruction: "List the people and places the notes and reports name.",
+      schema: {
+        type: "object",
+        properties: {
+          people: { type: "array", items: { type: "string" } },
+          places: { type: "array", items: { type: "string" } },
+        },
+        required: ["people", "places"],
+      },
+      citations: [
+        {
+          handle: "h1",
+          occurrences: [
+            {
+              item_id: idOf(4),
+              source: "output",
+              chunk: chunk("field-notes output"),
+              span: { start: 0, end: 96 },
+            },
+          ],
+        },
+        {
+          handle: "h2",
+          occurrences: [
+            {
+              item_id: idOf(5),
+              source: "output",
+              chunk: chunk("contact-report output"),
+              span: { start: 0, end: 118 },
+            },
+          ],
+        },
+      ],
+    },
+  ),
+  brief: item(
+    9,
+    {
+      type: "analysis",
+      name: "psyops-brief.md",
+      media_type: "text/markdown",
+      route: "text",
+      kind: null,
+      duration: null,
+      ingest: "completed",
+    },
+    [CONTEXTS.psyops],
+    "# Psyops brief\n\nThe first tape opens with a numbers station [h1].\n",
+    {
+      context_id: CONTEXTS.share.id,
+      target_context_id: CONTEXTS.psyops.id,
+      session_id: SESSIONS.share,
+      model: "claude-sonnet-4-5",
+      system_prompt: "You are a sub-agent over one context; answer the instruction from its items.",
+      instruction: "Brief me on the ghost tapes in psyops.",
+      citations: [
+        {
+          handle: "h1",
+          occurrences: [
+            {
+              item_id: idOf(1),
+              source: "transcript",
+              chunk: chunk("ghost-tape-no-1 transcript"),
+              span: { start: 0, end: 412 },
+            },
+          ],
+        },
+      ],
+      approval: APPROVAL,
+      subagent_session_id: SESSIONS.subagent,
+    },
+  ),
+  followup: item(
+    10,
+    {
+      type: "analysis",
+      name: "psyops-brief-2.md",
+      media_type: "text/markdown",
+      route: "text",
+      kind: null,
+      duration: null,
+      ingest: "completed",
+    },
+    [CONTEXTS.psyops],
+    "# Psyops brief, continued\n\nThe second tape repeats it, slower [h1].\n",
+    {
+      context_id: CONTEXTS.share.id,
+      target_context_id: CONTEXTS.psyops.id,
+      session_id: SESSIONS.share,
+      model: "claude-sonnet-4-5",
+      system_prompt: "You are a sub-agent over one context; answer the instruction from its items.",
+      instruction: "Now compare the second tape.",
+      citations: [
+        {
+          handle: "h1",
+          occurrences: [
+            {
+              item_id: idOf(6),
+              source: "transcript",
+              chunk: chunk("ghost-tape-no-2 transcript", 2),
+              span: { start: 1024, end: 1388 },
+            },
+          ],
+        },
+      ],
+      subagent_session_id: SESSIONS.subagent,
+      continues: idOf(9),
+    },
   ),
 } satisfies Record<string, Placed>;
 
@@ -278,10 +508,12 @@ export function selects(filter: NonNullable<Context["filter"]>, item: Item): boo
 }
 
 /** A response: its status, its JSON body, sent as a problem document when the status is 400 or
- * above, and none for a 204, and the headers it adds. */
+ * above, and none for a 204 or a 304, or its `bytes`, sent as they are under the headers it adds,
+ * and the headers it adds. */
 export interface Answer {
   status: number;
   body?: unknown;
+  bytes?: Buffer;
   headers?: Record<string, string>;
 }
 
@@ -445,8 +677,6 @@ const digestOf = (field: string | string[] | undefined): string | undefined => {
   return match ? Buffer.from(match[1], "base64").toString("hex") : undefined;
 };
 
-const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
-
 const ROUTES_BY_TYPE: Record<string, string> = { text: "text", audio: "audio", video: "video" };
 
 interface Upload {
@@ -599,6 +829,44 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
             },
           };
         });
+      },
+    },
+    {
+      method: "GET",
+      path: "items/:id",
+      answer: ({ id }) => {
+        const entry = placed.find((entry) => entry.item.id === id);
+        if (!entry) return problem(404);
+        return {
+          status: 200,
+          body: { ...entry.item, ...(entry.origin && { origin: entry.origin }) },
+        };
+      },
+    },
+    {
+      method: "GET",
+      path: "items/:id/content",
+      answer: ({ id }, request) => {
+        const entry = placed.find((entry) => entry.item.id === id);
+        if (!entry) return problem(404);
+        const { item, content } = entry;
+        const etag = `"${item.sha256}"`;
+        const headers = {
+          etag,
+          "cache-control": "private, no-cache",
+          "x-content-type-options": "nosniff",
+        };
+        if (request.headers["if-none-match"] === etag) return { status: 304, headers };
+        return {
+          status: 200,
+          bytes: content,
+          headers: {
+            ...headers,
+            "content-type": item.media_type,
+            "content-length": String(content.length),
+            "content-disposition": `attachment; filename="${item.name.replace(/["\\]/g, "\\$&")}"`,
+          },
+        };
       },
     },
     {
@@ -756,7 +1024,7 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
           created_at: new Date().toISOString(),
           ingest: "pending",
         };
-        placed.push({ item: created, contexts: [] });
+        placed.push({ item: created, contexts: [], content: whole });
         const path = new URL(request.url ?? "/", "http://host").pathname;
         return {
           status: 201,
@@ -909,8 +1177,13 @@ export function answerAPI(
 ): boolean {
   const url = new URL(request.url ?? "/", "http://host");
   if (!url.pathname.startsWith(base)) return false;
-  const send = ({ status, body, headers }: Answer) => {
-    if (status === 204) {
+  const send = ({ status, body, bytes, headers }: Answer) => {
+    if (bytes) {
+      response.writeHead(status, headers);
+      response.end(bytes);
+      return;
+    }
+    if (status === 204 || status === 304) {
       response.writeHead(status, { "cache-control": "no-store", ...headers });
       response.end();
       return;

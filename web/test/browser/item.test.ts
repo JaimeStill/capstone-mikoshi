@@ -1,0 +1,363 @@
+// An item's view under a context: its name as the heading over its metadata, then its content in
+// sl-artifact-viewer, read through the fixture API's content route as text or as a Blob, as the
+// viewer's viewOf asks for its media type, each fixture item's kind shown in its view: audio in
+// its element, a PDF in a frame, a Word document as the note with a download link, Markdown
+// rendered, and JSON formatted. A content read that fails, and an item the API doesn't know, show
+// the viewer's error state with the problem. An analysis shows its origin in sl-analysis-origin,
+// each field its kind keeps, its contexts labelled by their paths and its items by their names,
+// each a link: a context to its view and an item to its view under the context the citations were
+// resolved in, and following one navigates there. A file shows no origin.
+
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+
+import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
+
+import { APPROVAL, CONTEXTS, ITEMS, SESSIONS } from "./support/api.ts";
+import type { Placed } from "./support/api.ts";
+import { clickAt, mounted, openWith, route } from "./support/app.ts";
+import { serveBuild } from "./support/build.ts";
+import type { Served } from "./support/build.ts";
+
+let browser: Browser;
+let app: Served;
+
+before(async () => {
+  browser = await launch();
+  app = await serveBuild();
+});
+after(async () => {
+  await browser?.close();
+  await app?.stop();
+});
+
+async function open(
+  path: string,
+  t: { after(fn: () => Promise<void>): void },
+  prepare: (page: Page) => Promise<void> = async () => {},
+): Promise<Page> {
+  const page = await openWith(browser, "about:blank", async (page) => {
+    await page.cdp("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await prepare(page);
+  });
+  t.after(() => page.close());
+  await page.goto(`${app.origin}${app.base}${path}`);
+  await mounted(page, "app-item");
+  return page;
+}
+
+const VIEW = `document.querySelector("main > app-item")`;
+const VIEWER = `${VIEW}.querySelector("sl-artifact-viewer")`;
+const ORIGIN = `${VIEW}.querySelector("sl-analysis-origin")`;
+
+const itemPath = (context: string, { item }: Placed) => `contexts/${context}/items/${item.id}`;
+
+interface Viewed {
+  state: string;
+  name: string;
+  contentType: string;
+  content: "text" | "blob";
+  text: string | null;
+  sha256: string;
+  shown: string[];
+}
+
+async function viewed(page: Page): Promise<Viewed> {
+  await until(page, `${VIEWER}?.getAttribute("state") === "ready"`);
+  return page.evaluate(`(async () => {
+    const viewer = ${VIEWER};
+    await viewer.updateComplete;
+    const content = viewer.content;
+    const bytes = content instanceof Blob
+      ? await content.arrayBuffer()
+      : new TextEncoder().encode(content);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const root = viewer.shadowRoot;
+    const shown = [
+      ["audio", "audio"],
+      ["pdf", "iframe.pdf"],
+      ["unsupported", ".note.unsupported"],
+      ["download", "a.download"],
+      ["markdown", ".markdown"],
+      ["text", "pre.body"],
+    ].filter(([, selector]) => root.querySelector(selector)).map(([name]) => name);
+    return {
+      state: viewer.state,
+      name: viewer.name,
+      contentType: viewer.contentType,
+      content: content instanceof Blob ? "blob" : "text",
+      text: content instanceof Blob ? null : content,
+      sha256: [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+      shown,
+    };
+  })()`);
+}
+
+const PSYOPS = CONTEXTS.psyops.id;
+const INTELLIGENCE = CONTEXTS.intelligence.id;
+
+const kinds: [
+  name: string,
+  context: string,
+  placed: Placed,
+  content: "text" | "blob",
+  shown: string[],
+][] = [
+  ["audio", PSYOPS, ITEMS.tape1, "blob", ["audio"]],
+  ["a Word document", CONTEXTS.share.id, ITEMS.opord, "blob", ["unsupported", "download"]],
+  ["a PDF", INTELLIGENCE, ITEMS.plan, "blob", ["pdf"]],
+  ["Markdown", INTELLIGENCE, ITEMS.notes, "text", ["markdown"]],
+  ["a JSON record", INTELLIGENCE, ITEMS.contact, "text", ["text"]],
+  ["a Markdown analysis", PSYOPS, ITEMS.summary, "text", ["markdown"]],
+];
+
+describe("each item's content shows in the viewer", () => {
+  for (const [name, context, placed, as, shown] of kinds) {
+    test(`${name}, ${placed.item.media_type}, read as ${as === "text" ? "text" : "a Blob"}`, async (t) => {
+      const page = await open(itemPath(context, placed), t);
+      const { item, content } = placed;
+      const view = await viewed(page);
+      assert.deepEqual(view, {
+        state: "ready",
+        name: item.name,
+        contentType: item.media_type,
+        content: as,
+        text: as === "text" ? content.toString("utf8") : null,
+        sha256: item.sha256,
+        shown,
+      });
+      const head: { heading: string; meta: Record<string, string> } = await page.evaluate(`({
+        heading: ${VIEW}.querySelector("h2.item-name").textContent,
+        meta: Object.fromEntries([...${VIEW}.querySelectorAll(".item-meta > div")].map((row) =>
+          [row.dataset.field, row.querySelector("dd").textContent])),
+      })`);
+      assert.equal(head.heading, item.name);
+      assert.equal(head.meta["media-type"], item.media_type);
+      assert.equal(head.meta.ingest, item.ingest);
+      assert.equal(head.meta.type, item.type[0].toUpperCase() + item.type.slice(1));
+      assert.deepEqual(Object.keys(head.meta), ["type", "media-type", "size", "created", "ingest"]);
+    });
+  }
+});
+
+const errorNote = (page: Page): Promise<string> =>
+  page.evaluate(
+    `${VIEWER}.shadowRoot.querySelector(".note.error").textContent.replace(/\\s+/g, " ").trim()`,
+  );
+
+test("a content read that fails shows the viewer's error state with the problem", async (t) => {
+  const page = await open(itemPath(PSYOPS, ITEMS.summary), t, async (page) => {
+    page.on("Fetch.requestPaused", ({ requestId }: { requestId: string }) => {
+      const body = JSON.stringify({
+        type: "about:blank",
+        title: "Service Unavailable",
+        status: 503,
+        detail: "the database is unreachable",
+      });
+      void page
+        .cdp("Fetch.fulfillRequest", {
+          requestId,
+          responseCode: 503,
+          responseHeaders: [{ name: "content-type", value: "application/problem+json" }],
+          body: Buffer.from(body).toString("base64"),
+        })
+        .catch(() => {});
+    });
+    await page.cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/items/*/content" }] });
+  });
+  await until(page, `${VIEWER}?.getAttribute("state") === "error"`);
+  assert.equal(
+    await errorNote(page),
+    "Couldn't load this artifact. Service Unavailable: the database is unreachable",
+  );
+  assert.equal(
+    await page.evaluate(`${VIEW}.querySelector("h2.item-name").textContent`),
+    ITEMS.summary.item.name,
+  );
+});
+
+test("an item the API doesn't know shows the viewer's error state", async (t) => {
+  const page = await open(`contexts/${PSYOPS}/items/9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a`, t);
+  await until(page, `${VIEWER}?.getAttribute("state") === "error"`);
+  assert.equal(await errorNote(page), "Couldn't load this artifact. Not Found");
+  assert.equal(await page.evaluate(`${VIEW}.querySelector(".item-origin").hidden`), true);
+});
+
+test("a file shows no origin", async (t) => {
+  const page = await open(itemPath(PSYOPS, ITEMS.tape1), t);
+  await viewed(page);
+  assert.equal(await page.evaluate(`${VIEW}.querySelector(".item-origin").hidden`), true);
+  assert.equal(await page.evaluate(`${ORIGIN}`), null);
+});
+
+interface Field {
+  text: string;
+  links: { text: string; href: string }[];
+}
+
+async function origin(page: Page): Promise<Record<string, Field>> {
+  await until(
+    page,
+    `${ORIGIN}?.shadowRoot?.querySelector('[data-field="kind"]') &&
+      [...${ORIGIN}.shadowRoot.querySelectorAll("a")].every((link) =>
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent))`,
+  );
+  return page.evaluate(`Object.fromEntries([...${ORIGIN}.shadowRoot.querySelectorAll(".field")].map(
+    (field) => [field.dataset.field, {
+      text: field.querySelector("dd").textContent.replace(/\\s+/g, " ").trim(),
+      links: [...field.querySelectorAll("dd a")].map((link) => ({
+        text: link.textContent.trim(),
+        href: link.getAttribute("href"),
+      })),
+    }],
+  ))`);
+}
+
+const contextLink = (text: string, id: string) => ({ text, href: `contexts/${id}` });
+const itemLink = (context: string, { item }: Placed) => ({
+  text: item.name,
+  href: `contexts/${context}/items/${item.id}`,
+});
+
+test("a saved answer shows its kind, context, session and turn, model, messages, system prompt, and citations", async (t) => {
+  const page = await open(itemPath(PSYOPS, ITEMS.summary), t);
+  const fields = await origin(page);
+  const data = ITEMS.summary.origin!;
+  assert.deepEqual(Object.keys(fields), [
+    "kind",
+    "context",
+    "session",
+    "turn",
+    "model",
+    "messages",
+    "system-prompt",
+    "citations",
+  ]);
+  assert.equal(fields.kind.text, "Saved answer");
+  assert.deepEqual(fields.context.links, [contextLink("share/psyops", PSYOPS)]);
+  assert.equal(fields.session.text, SESSIONS.psyops);
+  assert.equal(fields.turn.text, "3");
+  assert.equal(fields.model.text, data.model);
+  for (const message of data.messages!) assert.ok(fields.messages.text.includes(message));
+  assert.ok(fields["system-prompt"].text.includes(data.system_prompt!));
+  assert.deepEqual(fields.citations.links, [
+    itemLink(PSYOPS, ITEMS.tape1),
+    itemLink(PSYOPS, ITEMS.tape2),
+  ]);
+  assert.ok(fields.citations.text.includes("h1"));
+  assert.ok(fields.citations.text.includes("h2"));
+  assert.ok(fields.citations.text.includes("transcript"));
+  const [first] = data.citations[0].occurrences;
+  assert.ok(
+    fields.citations.text.includes(`sha256:${first.chunk.source_text_sha256.slice(0, 12)}…`),
+  );
+  assert.ok(fields.citations.text.includes(`chunker 1, index 0, bytes 0–412`));
+  assert.ok(await page.evaluate(`${ORIGIN}.matches(":state(saved-answer)")`));
+});
+
+test("an extraction shows its instruction and schema, and no turn or messages", async (t) => {
+  const page = await open(itemPath(INTELLIGENCE, ITEMS.entities), t);
+  const fields = await origin(page);
+  const data = ITEMS.entities.origin!;
+  assert.deepEqual(Object.keys(fields), [
+    "kind",
+    "context",
+    "session",
+    "model",
+    "instruction",
+    "schema",
+    "citations",
+  ]);
+  assert.equal(fields.kind.text, "Extraction");
+  assert.deepEqual(fields.context.links, [contextLink("share/intelligence", INTELLIGENCE)]);
+  assert.equal(fields.instruction.text, data.instruction);
+  const schema: string = await page.evaluate(
+    `${ORIGIN}.shadowRoot.querySelector('[data-field="schema"] pre').textContent`,
+  );
+  assert.deepEqual(JSON.parse(schema), data.schema);
+  assert.deepEqual(fields.citations.links, [
+    itemLink(INTELLIGENCE, ITEMS.notes),
+    itemLink(INTELLIGENCE, ITEMS.contact),
+  ]);
+});
+
+test("a bound analysis shows its target context, sub-agent session, instruction, and approval", async (t) => {
+  const page = await open(itemPath(PSYOPS, ITEMS.brief), t);
+  const fields = await origin(page);
+  assert.deepEqual(Object.keys(fields), [
+    "kind",
+    "context",
+    "target-context",
+    "session",
+    "subagent-session",
+    "model",
+    "instruction",
+    "system-prompt",
+    "approval",
+    "citations",
+  ]);
+  assert.equal(fields.kind.text, "Bound analysis");
+  assert.deepEqual(fields.context.links, [contextLink("share", CONTEXTS.share.id)]);
+  assert.deepEqual(fields["target-context"].links, [contextLink("share/psyops", PSYOPS)]);
+  assert.equal(fields.session.text, SESSIONS.share);
+  assert.equal(fields["subagent-session"].text, SESSIONS.subagent);
+  assert.ok(fields.approval.text.startsWith("Approved"));
+  assert.ok(fields.approval.text.includes(`decision ${APPROVAL.decision_id}`));
+  assert.ok(fields.approval.text.endsWith(`request ${APPROVAL.request_id}`));
+  assert.equal(
+    await page.evaluate(
+      `${ORIGIN}.shadowRoot.querySelector('[data-field="approval"] time').getAttribute("datetime")`,
+    ),
+    APPROVAL.decided_at,
+  );
+  assert.deepEqual(fields.citations.links, [itemLink(PSYOPS, ITEMS.tape1)]);
+});
+
+test("a resumed bound analysis shows the analysis it continues, and that a rule allowed it", async (t) => {
+  const page = await open(itemPath(PSYOPS, ITEMS.followup), t);
+  const fields = await origin(page);
+  assert.equal(fields.approval.text, "None: a stored rule allowed the call.");
+  assert.deepEqual(fields.continues.links, [itemLink(PSYOPS, ITEMS.brief)]);
+  assert.deepEqual(fields.citations.links, [itemLink(PSYOPS, ITEMS.tape2)]);
+});
+
+async function follow(page: Page, field: string): Promise<void> {
+  const link = `${ORIGIN}.shadowRoot.querySelector('[data-field="${field}"] dd a')`;
+  await page.evaluate(`${link}.scrollIntoView({ block: "center" })`);
+  await clickAt(page, link);
+}
+
+test("an origin's item links open the item's view under the context, and its context links the context's view", async (t) => {
+  const page = await open(itemPath(PSYOPS, ITEMS.followup), t);
+  await origin(page);
+  await follow(page, "continues");
+  await until(page, `${VIEW}?.getAttribute("item") === ${JSON.stringify(ITEMS.brief.item.id)}`);
+  assert.deepEqual(await route(page), {
+    path: `${app.base}${itemPath(PSYOPS, ITEMS.brief)}`,
+    tag: "app-item",
+  });
+  await origin(page);
+  await follow(page, "citations");
+  await until(page, `${VIEW}?.getAttribute("item") === ${JSON.stringify(ITEMS.tape1.item.id)}`);
+  assert.equal((await route(page)).path, `${app.base}${itemPath(PSYOPS, ITEMS.tape1)}`);
+  assert.deepEqual((await viewed(page)).shown, ["audio"]);
+  await page.evaluate("history.back()");
+  await until(page, `${VIEW}?.getAttribute("item") === ${JSON.stringify(ITEMS.brief.item.id)}`);
+  await origin(page);
+  await follow(page, "context");
+  await mounted(page, "app-context");
+  assert.deepEqual(await route(page), {
+    path: `${app.base}contexts/${CONTEXTS.share.id}`,
+    tag: "app-context",
+  });
+  assert.equal(
+    await page.evaluate(`document.querySelector("main > app-context").getAttribute("context")`),
+    CONTEXTS.share.id,
+  );
+});

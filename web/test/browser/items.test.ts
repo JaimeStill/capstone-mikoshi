@@ -133,20 +133,22 @@ test("every ingest state shows in its tone", async (t) => {
 test("the list pages forward and back a page at a time", async (t) => {
   const page = await open("", t);
   await ready(page);
-  await clickAt(page, `${PAGINATION}.querySelector('[aria-label="Next page"]')`);
-  await until(page, `${ENTRIES}[0]?.item.id === ${JSON.stringify(ORDER[ITEMS_PAGE].id)}`);
-  assert.deepEqual(names(await shown(page)), names(ORDER.slice(ITEMS_PAGE, 2 * ITEMS_PAGE)));
-  assert.equal(await summary(page), `Showing 4–6 of ${ORDER.length}`);
-  await clickAt(page, `${PAGINATION}.querySelector('[aria-label="Next page"]')`);
-  await until(page, `${ENTRIES}[0]?.item.id === ${JSON.stringify(ORDER[2 * ITEMS_PAGE].id)}`);
-  assert.deepEqual(names(await shown(page)), names(ORDER.slice(2 * ITEMS_PAGE)));
-  assert.equal(
-    await page.evaluate(`${PAGINATION}.querySelector('[aria-label="Next page"]').disabled`),
-    true,
-  );
+  const NEXT = `${PAGINATION}.querySelector('[aria-label="Next page"]')`;
+  const showing = (from: number) =>
+    `Showing ${from + 1}–${Math.min(from + ITEMS_PAGE, ORDER.length)} of ${ORDER.length}`;
+  const last = Math.ceil(ORDER.length / ITEMS_PAGE) - 1;
+  for (let at = 1; at <= last; at++) {
+    const from = at * ITEMS_PAGE;
+    await clickAt(page, NEXT);
+    await until(page, `${ENTRIES}[0]?.item.id === ${JSON.stringify(ORDER[from].id)}`);
+    assert.deepEqual(names(await shown(page)), names(ORDER.slice(from, from + ITEMS_PAGE)));
+    assert.equal(await summary(page), showing(from));
+  }
+  assert.equal(await page.evaluate(`${NEXT}.disabled`), true);
+  const before = (last - 1) * ITEMS_PAGE;
   await clickAt(page, `${PAGINATION}.querySelector('[aria-label="Previous page"]')`);
-  await until(page, `${ENTRIES}[0]?.item.id === ${JSON.stringify(ORDER[ITEMS_PAGE].id)}`);
-  assert.equal(await summary(page), `Showing 4–6 of ${ORDER.length}`);
+  await until(page, `${ENTRIES}[0]?.item.id === ${JSON.stringify(ORDER[before].id)}`);
+  assert.equal(await summary(page), showing(before));
 });
 
 test("opening an item navigates to its item view under the context", async (t) => {

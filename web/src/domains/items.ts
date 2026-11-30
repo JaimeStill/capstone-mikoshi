@@ -1,13 +1,19 @@
-// The items domain's service over the API's items reads and references, as web-app-sdk's
+// The items domain's service over the API's items reads, content, and references, as web-app-sdk's
 // domain-service pattern writes one: each route a method returning the call's Result, holding no
 // state. It also maps an item to the document list's item: the app reads the API's shape and hands
-// the component its own, renaming nothing in the API.
+// the component its own, renaming nothing in the API. An analysis's origin is in the shape the
+// analysis origin element takes, which is the API's.
 // See ../../../docs/items.md
 
-import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
+import type { Client, Page, Result } from "@standards-lab/web-app-sdk/api.js";
 import type { Service } from "@standards-lab/web-app-sdk/service.js";
+import type { ArtifactContent } from "@standards-lab/web-components/artifact-viewer.js";
 import type { DocumentItem } from "@standards-lab/web-components/document-list.js";
 import type { StatusTone } from "@standards-lab/web-components/entry.js";
+
+import type { Origin } from "../components/origin-fields.ts";
+
+export type { Origin } from "../components/origin-fields.ts";
 
 /** An item's type: a file from an upload, a record from posted JSON, or an analysis. */
 export type ItemType = "file" | "record" | "analysis";
@@ -32,6 +38,11 @@ export interface Item {
   ingest: IngestState;
 }
 
+/** An item as its own read gives it: an analysis adds its `origin`. */
+export interface FoundItem extends Item {
+  origin?: Origin;
+}
+
 /** Which page a paged read asks for: its number, from 1, and its size, the service's default size
  * when absent. */
 export interface PageQuery {
@@ -39,11 +50,25 @@ export interface PageQuery {
   size?: number;
 }
 
-/** The items service over `client`: `covered`, one page of the items the context with id `id`
- * covers, in creation order; and `place`, the reference that places item `item` in the explicit
- * context with id `id`, which a query context refuses with a 409. */
+/** The items service over `client`: `find`, the item with id `id`, an analysis with its origin;
+ * `content`, its content's bytes, as text when `as` is `text` and as a Blob when it is `blob`, as
+ * the artifact viewer's `viewOf` asks for the item's media type; `covered`, one page of the items
+ * the context with id `id` covers, in creation order; and `place`, the reference that places item
+ * `item` in the explicit context with id `id`, which a query context refuses with a 409. */
 export const items = (client: Client) =>
   ({
+    find: (id: string, signal?: AbortSignal) =>
+      client.get<FoundItem>(`items/${encodeURIComponent(id)}`, { signal }),
+    content: (
+      id: string,
+      as: ArtifactContent,
+      signal?: AbortSignal,
+    ): Promise<Result<string | Blob>> => {
+      const path = `items/${encodeURIComponent(id)}/content`;
+      return as === "text"
+        ? client.get(path, { as: "text", signal })
+        : client.get<Blob>(path, { signal });
+    },
     covered: (id: string, { page, size }: PageQuery = {}, signal?: AbortSignal) =>
       client.get<Page<Item>>(`contexts/${encodeURIComponent(id)}/items`, {
         query: { page, size },

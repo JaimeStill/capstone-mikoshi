@@ -20,6 +20,12 @@
  *   .context-items  a context view's sl-document-list of the items it covers, a space below it.
  *   .context-upload a context view's sl-upload-dropzone, a space below it.
  *   .upload-note    why a context view's dropzone takes no files, in the muted text color.
+ *   .item-name      an item view's heading, its name, which wraps anywhere.
+ *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
+ *                   muted text color over its value.
+ *   .item-content   an item view's sl-artifact-viewer, at most 70% of the viewport tall, and that
+ *                   tall for a PDF, data-view="pdf", whose frame takes the height it is given.
+ *   .item-origin    an item view's section of an analysis's origin, a space above it.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color.
  *   .context-selection
  *                   the side pane's head: the selected context's path of names, .context-selected,
@@ -125,6 +131,40 @@
 
   .context-items,
   .context-upload {
+    margin-block-end: var(--space-m);
+  }
+
+  .item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2xs) var(--space-m);
+    margin-block: 0 var(--space-m);
+
+    & dt {
+      color: var(--fg-2);
+      font-size: var(--text-s);
+    }
+
+    & dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .item-name {
+    overflow-wrap: anywhere;
+  }
+
+  .item-content {
+    max-block-size: 70vh;
+    margin-block-end: var(--space-m);
+  }
+
+  .item-content[data-view="pdf"] {
+    block-size: 70vh;
+  }
+
+  .item-origin {
     margin-block-end: var(--space-m);
   }
 

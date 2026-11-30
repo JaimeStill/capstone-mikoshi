@@ -175,6 +175,40 @@ activity, which `signal-flow` adds.
   its filter selects. Every dropzone is disabled until the context's path is read, and one whose
   path can't be read says so.
 
+## The item view
+
+An item's view ([`web/src/views/item.ts`](../web/src/views/item.ts)), under its context's path
+and tab row, none of the tabs current, shows one item read through the items service from
+`GET /api/items/{id}` ([Items](items.md#reads-references-and-covered-items)): its name as the
+heading, then its type, media type, size, creation, and ingest state.
+
+- **The content.** Below them, web-components' `sl-artifact-viewer` shows the item's bytes, read
+  from `GET /api/items/{id}/content` as text or as a Blob, whichever the viewer's `viewOf` asks
+  for the media type. Markdown renders, JSON is formatted, and other text shows as it is; audio,
+  video, an image, and a PDF show natively from the Blob; and a type the viewer doesn't know, such
+  as a Word document, shows as text when its bytes are text and otherwise as a note with a link
+  that downloads it.
+- **The states.** The viewer says so while the item and its content are read. A refused or failed
+  read of either shows the viewer's error state with the problem.
+- **The origin.** An analysis's view adds its origin ([Items](items.md#analyses)) in
+  `sl-analysis-origin` ([`web/src/components/analysis-origin.ts`](../web/src/components/analysis-origin.ts)),
+  an element that fetches nothing. It lists the fields the origin's kind keeps: the kind, a saved
+  answer, an extraction, or a bound analysis, told apart by the fields only that kind keeps; the
+  context and a bound analysis's target context; the session, a saved answer's turn, and a bound
+  analysis's sub-agent session; the served model; a saved answer's messages, or an extraction's
+  instruction and schema, or a bound analysis's instruction; the system prompt, collapsed; a bound
+  analysis's approval, or that a stored rule allowed it; the analysis it continues; and each
+  citation's handle with its occurrences, each the cited item, the source's kind, the chunk's key,
+  and the span.
+- **The links.** Each context in the origin links to its view, labelled by its path once read, and
+  each cited or continued item to its item view, labelled by its name once read, under the context
+  the citations were resolved in: a bound analysis's target context, and any other analysis's
+  context. A label whose read fails shows the id.
+
+Below them, a placeholder stands for what later tasks add: an analysis's versions
+(`standing-analyses`), the item's stage timeline (`signal-flow`), and the walk to the source bytes
+(`lineage`).
+
 ## The views
 
 Each placeholder ([`web/src/placeholder.ts`](../web/src/placeholder.ts)) names its view, the
@@ -190,7 +224,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 |------|------|----------------------|----------|------|
 | The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | `sl-entry`'s `DirectoryItem` needs `status` and `updated_at`, which a context lacks ([Contexts](contexts.md#the-http-api)) |
 | A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | An item reads `media_type` and `ingest` where `DocumentItem` names `content_type` and `status`, which the app maps ([The context view](#the-context-view)); `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so |
-| An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its provenance. `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, the lineage walk | |
+| An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its provenance ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, `sl-analysis-origin`; the lineage walk | An origin names its contexts and items by id alone, so the view reads each context's path and each item to label its links |
 | Search, `/contexts/{context}/search` | `chat-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions | `sl-chat-thread`, `sl-composer`. New: the citations | No task names a home for a context's sessions activity, its saved and unsaved sessions ([Open questions](#open-questions)) |
 | A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The answer streamed through web-app-sdk's `Client.stream`, its tool calls and each sub-agent's tagged events; a message sent with `interrupt` or `to` a sub-agent; Escape cancelling it; `interaction_required` and the session's `pending` decided, "always allow" among them; saving an answer as an analysis; citations linked to items. `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, the lineage walk | The session read's `pending` lists the decided calls of sub-agents waiting for a slot, each with a `decision` field, which the client filters out before asking ([Chat](chat.md#the-stop)); no task names a home for the history tool's output ([Open questions](#open-questions)) |
@@ -241,7 +275,8 @@ its live files in the client, so each step lands on a view above:
 `mise -C web run screenshots` builds the client and captures every route's page at 1280px and at
 390px with text at 200%, light and dark, at web-foundation's six profiles: zen with regular space
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
-`root`, `context`, `search`, `chat`, `session`, `item`, and `signals`
+`root`, `context`, `search`, `chat`, `session`, `item`, a file's item view, `analysis`, a bound
+analysis's, and `signals`
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The browser tier's
 shell server serves them and answers `/api/` from fixtures, so a run needs no service or stack.
 
