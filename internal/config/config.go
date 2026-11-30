@@ -18,8 +18,8 @@ const envPrefix = "mikoshi"
 // Config is the service's root configuration: the library capability blocks
 // (the database, the object store, the messaging runtime, and its NATS
 // broker among them) plus the service-owned read, upload, sweep, and search
-// policies, the embedding endpoint, and the agent the chat answers
-// through. It embeds the lifecycle Coordinator's configuration by value
+// policies, the embedding endpoint, the agent the chat answers through,
+// and the ingest policy with the Bunrei service it submits content to. It embeds the lifecycle Coordinator's configuration by value
 // and untagged, so its shutdown_timeout is a top-level key and
 // ShutdownTimeout a promoted field; Config.Config is that lifecycle block,
 // the one the composition root hands the Coordinator.
@@ -38,6 +38,8 @@ type Config struct {
 	Search    SearchConfig     `json:"search"`
 	Embedding EmbeddingConfig  `json:"embedding"`
 	Agent     AgentConfig      `json:"agent"`
+	Ingest    IngestConfig     `json:"ingest"`
+	Bunrei    BunreiConfig     `json:"bunrei"`
 }
 
 // Merge overlays src's set fields onto the receiver, delegating each block
@@ -59,6 +61,8 @@ func (c *Config) Merge(src *Config) {
 	c.Search.Merge(&src.Search)
 	c.Embedding.Merge(&src.Embedding)
 	c.Agent.Merge(&src.Agent)
+	c.Ingest.Merge(&src.Ingest)
+	c.Bunrei.Merge(&src.Bunrei)
 }
 
 // Finalize finalizes each block under the same prefix, the lifecycle block
@@ -110,6 +114,12 @@ func (c *Config) Finalize(envPrefix string) error {
 	}
 	if err := c.Agent.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("agent: %w", err)
+	}
+	if err := c.Ingest.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("ingest: %w", err)
+	}
+	if err := c.Bunrei.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("bunrei: %w", err)
 	}
 	return nil
 }

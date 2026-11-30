@@ -98,5 +98,20 @@
     "extract_text_cap": 131072,
     "event_text_cap": 65536
   },
+  "ingest": {
+    "profile": "standard@v1",
+    "followers": 8,
+    "max_deliver": 5,
+    "ack_wait": "30s",
+    "backoff": ["30s", "2m", "10m"]
+  },
+  "bunrei": {
+    "base_url": "",
+    "nats": {
+      "name": "mikoshi",
+      "stream": "BUNREI_JOBS",
+      "prefix": "bunrei.job"
+    }
+  },
   "shutdown_timeout": "10s"
 }
