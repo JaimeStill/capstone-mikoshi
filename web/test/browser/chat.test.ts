@@ -12,6 +12,11 @@
 // occurrence's item under the session's context, and sl-citations lists each handle with every
 // occurrence, the item by its name and linked, its source kind and span, the same after a reload
 // as live, and a stored session's the same from its turns' citations.
+// While an answer streams, a message queued, plain or as an interrupt, shows in the Queued list until
+// the stream announces it, the interrupt joining the answer's second turn and the plain one the run
+// after it settles. The composer's stop control, and Escape while no modal dialog is open, cancel
+// the answer: the thread keeps what was committed, the messages it took show as queued, after a
+// reload too, and the next message's answer takes them ahead of its own.
 // Each case serves the build with fixtures of its own, the scripted answer held after its opening
 // text until the case releases it.
 
@@ -22,6 +27,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import {
+  API,
   ANSWER,
   ANSWER_CITATIONS,
   ANSWER_ERROR,
@@ -30,9 +36,10 @@ import {
   FAILING_MESSAGE,
   FAILING_TEXT,
   ITEMS,
+  QUEUED_ANSWER,
   TAPE_CITATIONS,
 } from "./support/api.ts";
-import { clickAt, mounted, openWith, reload } from "./support/app.ts";
+import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -476,5 +483,201 @@ test("a session that cites nothing shows no citations", async (t) => {
   assert.equal(
     await page.evaluate(`${SESSION_VIEW}.querySelector(".session-citations").hidden`),
     true,
+  );
+});
+
+async function draft(page: Page, message: string): Promise<void> {
+  const element = composer(SESSION_VIEW);
+  await page.evaluate(`${element}.updateComplete.then(() =>
+    ${element}.shadowRoot.querySelector("textarea").focus())`);
+  await page.cdp("Input.insertText", { text: message });
+  await until(page, `${element}.value === ${JSON.stringify(message)}`);
+}
+
+interface Waiting {
+  text: string;
+  interrupt: boolean;
+  id: boolean;
+}
+
+const waiting = (page: Page): Promise<Waiting[]> =>
+  page.evaluate(`[...${SESSION_VIEW}.querySelectorAll(".session-queued li")].map((entry) => ({
+    text: entry.querySelector(".queued-text").textContent,
+    interrupt: entry.querySelector(".queued-interrupt") !== null,
+    id: entry.dataset.id !== undefined,
+  }))`);
+
+const queuedShown = (page: Page, count: number): Promise<unknown> =>
+  until(
+    page,
+    `${SESSION_VIEW}.querySelectorAll(".session-queued li").length === ${count} &&
+      ${SESSION_VIEW}.querySelector(".session-queued").hidden === ${count === 0}`,
+  );
+
+async function serverQueues(page: Page, session: string, count: number): Promise<void> {
+  const read = `fetch("${API}contexts/${CONTEXT}/sessions/${session}")
+    .then((response) => response.json())
+    .then((body) => body.queued.length)`;
+  for (let tries = 0; tries < 400; tries++) {
+    if ((await page.evaluate(read)) === count) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`the session never held ${count} queued messages`);
+}
+
+const said = (items: Shown[]) => items.map(({ kind, text }) => [kind, text]);
+
+test("messages sent while an answer streams show as queued, then take their place as the stream announces them", async (t) => {
+  const { app, release } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+  );
+  const message = "What came in this week?";
+  await send(page, SESSION_VIEW, message);
+  await threadShows(page, `items[1]?.textContent.includes(${JSON.stringify(opening)})`);
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-queue").hidden`),
+    false,
+    "Queue message shows while the answer streams",
+  );
+
+  const plain = "Then list the transcripts.";
+  await draft(page, plain);
+  await clickAt(page, `${SESSION_VIEW}.querySelector(".session-queue")`);
+  await queuedShown(page, 1);
+  const interrupting = "Only the tapes, please.";
+  await draft(page, interrupting);
+  await clickAt(page, `${SESSION_VIEW}.querySelector(".session-interrupt")`);
+  await queuedShown(page, 2);
+  assert.deepEqual(await waiting(page), [
+    { text: plain, interrupt: false, id: false },
+    { text: interrupting, interrupt: true, id: false },
+  ]);
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.value`), "");
+  assert.equal(await text(page, "main > app-session .session-problem"), "");
+
+  release();
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  await queuedShown(page, 0);
+  const thread = [
+    ["user", message],
+    ["assistant", opening],
+    ["verbose", ""],
+    ["verbose", ""],
+    ["user", interrupting],
+    ["assistant", closing],
+    ["user", plain],
+    ["assistant", QUEUED_ANSWER],
+  ];
+  assert.deepEqual(said(withoutBodies(await shown(page))), thread);
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-queue").hidden`),
+    true,
+    "Queue message hides once the answer ends",
+  );
+
+  await reload(page);
+  await mounted(page, "app-session");
+  await threadShows(page, "items.length === 8");
+  assert.deepEqual(said(withoutBodies(await shown(page))), thread, "read back");
+  await queuedShown(page, 0);
+});
+
+test("the stop control cancels the answer: the thread keeps what was committed and its messages show as queued", async (t) => {
+  const { app, release } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+  );
+  const message = "Which tape is older?";
+  await send(page, SESSION_VIEW, message);
+  await threadShows(page, `items[1]?.textContent.includes(${JSON.stringify(opening)})`);
+  const plain = "And who recorded it?";
+  await draft(page, plain);
+  await clickAt(page, `${SESSION_VIEW}.querySelector(".session-queue")`);
+  await queuedShown(page, 1);
+
+  await clickAt(page, `${composer(SESSION_VIEW)}.shadowRoot.querySelector("button.action")`);
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  assert.equal(
+    await text(page, "main > app-session .session-status"),
+    "The answer stopped before it ended.",
+  );
+  assert.deepEqual(await shown(page), [], "nothing was committed");
+  assert.deepEqual(await waiting(page), [
+    { text: message, interrupt: false, id: true },
+    { text: plain, interrupt: false, id: false },
+  ]);
+
+  await serverQueues(page, CHATS.quiet.session.id, 2);
+  await reload(page);
+  await mounted(page, "app-session");
+  await queuedShown(page, 2);
+  assert.deepEqual(
+    (await waiting(page)).map(({ text, interrupt, id }) => ({ text, interrupt, id })),
+    [
+      { text: message, interrupt: false, id: true },
+      { text: plain, interrupt: false, id: true },
+    ],
+    "read back",
+  );
+
+  release();
+  const again = "Start over, then.";
+  await send(page, SESSION_VIEW, again);
+  await until(page, `${composer(SESSION_VIEW)}.busy === false && ${THREAD}.items.length === 7`);
+  await queuedShown(page, 0);
+  assert.deepEqual(said(withoutBodies(await shown(page))).slice(0, 4), [
+    ["user", message],
+    ["user", plain],
+    ["user", again],
+    ["assistant", opening],
+  ]);
+});
+
+test("Escape cancels a streaming answer, but not while a modal dialog is open", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+  );
+  const message = "How long is each tape?";
+  await send(page, SESSION_VIEW, message);
+  await threadShows(page, `items[1]?.textContent.includes(${JSON.stringify(opening)})`);
+
+  await page.evaluate(`document.querySelector("#help").showModal()`);
+  await until(page, `document.querySelector("#help").matches(":modal")`);
+  await press(page, "Escape");
+  await until(page, `!document.querySelector("#help").open`);
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), true, "still answering");
+  assert.equal(await text(page, "main > app-session .session-status"), "Answering…");
+
+  await page.evaluate(`${SESSION_VIEW}.querySelector("a").focus()`);
+  await press(page, "Escape");
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  assert.equal(
+    await text(page, "main > app-session .session-status"),
+    "The answer stopped before it ended.",
+  );
+  assert.deepEqual(await waiting(page), [{ text: message, interrupt: false, id: true }]);
+
+  await serverQueues(page, CHATS.quiet.session.id, 1);
+  await send(page, SESSION_VIEW, "Once more.");
+  await threadShows(page, `items.length === 3`);
+  await draft(page, "Never mind.");
+  await press(page, "Escape");
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.value`), "Never mind.");
+  assert.deepEqual(
+    (await waiting(page)).map(({ text }) => text),
+    [message, "Once more."],
+    "Escape in the composer cancels too",
   );
 });

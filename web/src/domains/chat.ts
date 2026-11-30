@@ -33,9 +33,26 @@ export interface Turn {
   citations: Citation[];
 }
 
-/** A session as its own read gives it, with its turns, oldest first. */
+/** A message queued on a session that no answer holding its lease has taken: its id, its text,
+ * whether it interrupts, and when it was queued, an RFC 3339 string. */
+export interface Queued {
+  id: string;
+  text: string;
+  interrupt: boolean;
+  queued_at: string;
+}
+
+/** A session as its own read gives it, with its turns, oldest first, and its queued messages, in
+ * the order they arrived. */
 export interface Transcript extends Session {
   turns: Turn[];
+  queued: Queued[];
+}
+
+/** A message to send: its text, and whether it interrupts the answer in progress. */
+export interface Message {
+  text: string;
+  interrupt: boolean;
 }
 
 /** Which page of sessions a read asks for: the cursor the last page returned, and the size, the
@@ -51,9 +68,10 @@ const sessionPath = (id: string, session: string) =>
   `${sessionsPath(id)}/${encodeURIComponent(session)}`;
 
 /** The chat service over `client`: `sessions`, one page of the sessions of the context with id
- * `id`, newest first; `create`, a new session under it; `find`, session `session` with its turns;
- * and `send`, message `text` to the session, resolving, once the response's headers arrive, to the
- * answer's event stream. */
+ * `id`, newest first; `create`, a new session under it; `find`, session `session` with its turns
+ * and queued messages; and `send`, a message to the session, resolving, once the response's
+ * headers arrive, to the answer's event stream, or to the decode problem of status 202 when the
+ * service queued the message, its body unread. */
 export const chat = (client: Client) =>
   ({
     sessions: (id: string, { cursor, size }: SessionsQuery = {}, signal?: AbortSignal) =>
@@ -62,8 +80,8 @@ export const chat = (client: Client) =>
       client.post<Session>(sessionsPath(id), undefined, { signal }),
     find: (id: string, session: string, signal?: AbortSignal) =>
       client.get<Transcript>(sessionPath(id, session), { signal }),
-    send: (id: string, session: string, text: string, signal?: AbortSignal) =>
-      client.stream(`${sessionPath(id, session)}/messages`, { text }, { signal }),
+    send: (id: string, session: string, { text, interrupt }: Message, signal?: AbortSignal) =>
+      client.stream(`${sessionPath(id, session)}/messages`, { text, interrupt }, { signal }),
   }) satisfies Service;
 
 /** The items a session's thread shows: each turn's, in order. */

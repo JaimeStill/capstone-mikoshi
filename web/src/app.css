@@ -51,6 +51,11 @@
  *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
  *   .session-thread a session view's sl-chat-thread, at most 60% of the viewport tall, so it
  *                   scrolls on its own and follows the newest item.
+ *   .session-queued a session view's section of its queued messages, each a wrapping row: its
+ *                   text, then, for an interrupting one, .queued-interrupt, a small label in the
+ *                   accent hook.
+ *   .session-actions
+ *                   a session view's row of send actions beside its composer, a space between them.
  *   .chat-problem, .session-problem
  *                   a chat view's alert, in the danger hook, var(--color-danger, var(--red)),
  *                   taking no room while it is empty.
@@ -294,6 +299,36 @@
 
   .session-thread {
     max-block-size: 60vh;
+  }
+
+  .session-queued {
+    margin-block: var(--space-s);
+
+    & ol {
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+
+    & li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3xs) var(--space-s);
+      align-items: baseline;
+      padding-block: var(--space-3xs);
+    }
+  }
+
+  .queued-interrupt {
+    color: var(--color-accent, var(--magenta));
+    font-size: var(--text-s);
+  }
+
+  .session-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+    margin-block: var(--space-xs) var(--space-s);
   }
 
   :is(.chat-problem, .session-problem) {

@@ -6,16 +6,24 @@
 // session's view, where its answer streams; a refused create shows its problem and gives the text
 // back to the composer. A session's view shows the session's turns in sl-chat-thread, verbose, so
 // each tool call and its output shows, and its composer sends a message whose answer streams after
-// them. Each `[hN]` an answer cites links to the view of the item of the handle's first occurrence,
-// under the session's context, and sl-citations lists each handle the session's answers cite with
-// its occurrences, each item named as its read arrives and linked to its view: from the turns'
+// them. Beside the composer, Send as interrupt sends the composer's text as an interrupting
+// message, and, while the answer streams, Queue message sends it plain, since the composer sends
+// nothing while busy. A message the service queues shows in the Queued list after the thread, an
+// interrupting one marked, until the answer's `message_started` takes it into the thread; the
+// session's read lists its queued messages the same way, so they show after a reload. Each `[hN]`
+// an answer cites links to the view of the item of the handle's first occurrence, under the
+// session's context, and sl-citations lists each handle the session's answers cite with its
+// occurrences, each item named as its read arrives and linked to its view: from the turns'
 // citations once the session is read, and from each committed turn's as the answer streams. The
 // answer belongs to the page: a session's view that mounts while the session's answer streams shows
 // the answer as it stands, and follows it, in place of reading the session. While the answer
-// streams, the status line says so and the composer is busy; an answer that fails shows its message
-// in an alert. The placeholder after the thread stands for what lineage adds. Their routes
-// set the context's id as the `context` attribute, and a session's route its id as `session`. They
-// render into light DOM, as the context view does. Loaded on the first visit to either.
+// streams, the status line says so and the composer is busy; its stop control, and Escape while no
+// modal dialog or drawer is open, cancel the answer, the thread keeping what was committed and the
+// messages the answer took back in the Queued list. An answer that fails shows its message in an
+// alert, as does a message the service refuses, its text given back to the composer. The
+// placeholder after the thread stands for what lineage adds. Their routes set the context's id as
+// the `context` attribute, and a session's route its id as `session`. They render into light DOM,
+// as the context view does. Loaded on the first visit to either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";
@@ -23,15 +31,17 @@ import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 import "@standards-lab/web-components/composer.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
+import { register } from "@standards-lab/web-foundation/keys.js";
 
 import { answers, sendMessage } from "../answers.ts";
 import { api, problemText } from "../api.ts";
 import "../components/citations.ts";
 import type { Citation } from "../components/citations.ts";
 import { chat, linkedItems, threadItems, turnCitations } from "../domains/chat.ts";
-import type { Session } from "../domains/chat.ts";
+import type { Message, Session } from "../domains/chat.ts";
 import { items } from "../domains/items.ts";
 import { placeholder } from "../placeholder.ts";
+import type { QueuedMessage } from "../sdk/answer.ts";
 import type { AnswerChangeDetail } from "../sdk/session-streams.ts";
 import { ROOT } from "../selection.ts";
 import { contextHref, contextTabs, itemHref } from "./context-tabs.ts";
@@ -50,6 +60,9 @@ export const ANSWERING = "Answering…";
 
 /** What a session's status line says once its answer has stopped before it ended. */
 export const STOPPED = "The answer stopped before it ended.";
+
+/** What the key binding that cancels a streaming answer is labelled. */
+export const STOP_LABEL = "Stop the answer";
 
 /** The href of session `session`'s view under context `context`, relative to the base:
  * `contexts/{context}/chat/{session}`. */
@@ -168,16 +181,41 @@ class AppChat extends HTMLElement {
       composer.value = text;
       return;
     }
-    sendMessage(context, created.data.id, text, []);
+    void sendMessage(context, created.data.id, { text, interrupt: false }, { items: [] });
     void go(sessionHref(context, created.data.id));
   }
 }
 
+function queuedEntry({ id, text, interrupt }: QueuedMessage): HTMLLIElement {
+  const entry = document.createElement("li");
+  entry.className = "queued-message";
+  if (id !== undefined) entry.dataset.id = id;
+  const said = document.createElement("span");
+  said.className = "queued-text";
+  said.textContent = text;
+  entry.append(said);
+  if (interrupt) {
+    const marked = document.createElement("span");
+    marked.className = "queued-interrupt";
+    marked.textContent = "Interrupt";
+    entry.append(" ", marked);
+  }
+  return entry;
+}
+
+type Display = (
+  shown: readonly ThreadItem[],
+  cites: readonly Citation[],
+  queued: readonly QueuedMessage[],
+) => void;
+
 class AppSession extends HTMLElement {
   #read?: AbortController;
   #listening?: AbortController;
+  #unbind?: () => void;
   #items: readonly ThreadItem[] = [];
   #cited: readonly Citation[] = [];
+  #queued: readonly QueuedMessage[] = [];
   #named = new Set<string>();
 
   connectedCallback() {
@@ -188,6 +226,14 @@ class AppSession extends HTMLElement {
     const thread = document.createElement("sl-chat-thread");
     thread.className = "session-thread";
     thread.verbose = true;
+    const waiting = document.createElement("section");
+    waiting.className = "session-queued";
+    waiting.hidden = true;
+    const waitingHeading = document.createElement("h2");
+    waitingHeading.textContent = "Queued";
+    const queuedList = document.createElement("ol");
+    queuedList.className = "queued-list";
+    waiting.append(waitingHeading, queuedList);
     const status = document.createElement("p");
     status.className = "session-status status-line";
     status.setAttribute("role", "status");
@@ -199,6 +245,18 @@ class AppSession extends HTMLElement {
     composer.label = "Message";
     composer.placeholder = "Ask a follow-up";
     composer.disabled = true;
+    const actions = document.createElement("div");
+    actions.className = "session-actions";
+    const queue = document.createElement("button");
+    queue.type = "button";
+    queue.className = "session-queue";
+    queue.textContent = "Queue message";
+    queue.hidden = true;
+    const interrupt = document.createElement("button");
+    interrupt.type = "button";
+    interrupt.className = "session-interrupt";
+    interrupt.textContent = "Send as interrupt";
+    actions.append(queue, interrupt);
     const cited = document.createElement("section");
     cited.className = "session-citations";
     cited.hidden = true;
@@ -211,9 +269,11 @@ class AppSession extends HTMLElement {
       contextTabs(context, "chat"),
       heading,
       thread,
+      waiting,
       status,
       alert,
       composer,
+      actions,
       cited,
       placeholder({
         view: "a chat session's lineage walk",
@@ -226,16 +286,27 @@ class AppSession extends HTMLElement {
     this.#listening = listening;
     this.#items = [];
     this.#cited = [];
+    this.#queued = [];
     this.#named = new Set();
-    const display = (shown: readonly ThreadItem[], cites: readonly Citation[]) => {
+    const sendable = () => {
+      const empty = composer.disabled || composer.value.trim() === "";
+      queue.disabled = empty;
+      interrupt.disabled = empty;
+    };
+    sendable();
+    const display: Display = (shown, cites, queued) => {
       this.#items = shown;
       this.#cited = cites;
+      this.#queued = queued;
       thread.items = linkedItems(shown, cites, (item) => itemHref(context, item));
+      queuedList.replaceChildren(...queued.map(queuedEntry));
+      waiting.hidden = queued.length === 0;
       citations.citations = cites;
       cited.hidden = cites.length === 0;
       this.#name(citations, listening.signal);
     };
     const shared = answers();
+    const stop = () => shared.abort(session);
     let following = false;
     const show = () => {
       const answer = shared.answer(session);
@@ -244,12 +315,16 @@ class AppSession extends HTMLElement {
       if (!following) return;
       this.#read?.abort();
       thread.removeAttribute("aria-busy");
-      display(answer.items, answer.citations);
+      display(answer.items, answer.citations, answer.queued);
       const streaming = answer.status === "streaming";
       composer.disabled = false;
       composer.busy = streaming;
+      queue.hidden = !streaming;
+      sendable();
       status.textContent = streaming ? ANSWERING : answer.status === "stopped" ? STOPPED : "";
       alert.textContent = answer.error?.message ?? "";
+      if (streaming) this.#unbind ??= register("Escape", STOP_LABEL, stop);
+      else this.#release();
     };
     shared.addEventListener(
       "change",
@@ -258,21 +333,59 @@ class AppSession extends HTMLElement {
       },
       { signal: listening.signal },
     );
+    const send = async (message: Message) => {
+      alert.textContent = "";
+      const refused = await sendMessage(context, session, message, {
+        items: this.#items,
+        citations: this.#cited,
+        queued: this.#queued,
+      });
+      if (refused === undefined || listening.signal.aborted) return;
+      alert.textContent = refused;
+      if (composer.value === "") composer.value = message.text;
+      sendable();
+    };
+    const sendDraft = (asInterrupt: boolean) => {
+      const text = composer.value;
+      if (composer.disabled || text.trim() === "") return;
+      composer.value = "";
+      sendable();
+      void send({ text, interrupt: asInterrupt });
+    };
     composer.addEventListener(
       "send",
       (event) => {
-        const { text } = (event as CustomEvent<SendDetail>).detail;
-        if (!sendMessage(context, session, text, this.#items, this.#cited)) composer.value = text;
+        sendable();
+        void send({ text: (event as CustomEvent<SendDetail>).detail.text, interrupt: false });
       },
       { signal: listening.signal },
     );
+    composer.addEventListener("input", sendable, { signal: listening.signal });
+    composer.addEventListener("stop", stop, { signal: listening.signal });
+    composer.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Escape" || !shared.streaming(session)) return;
+        event.preventDefault();
+        stop();
+      },
+      { signal: listening.signal },
+    );
+    queue.addEventListener("click", () => sendDraft(false), { signal: listening.signal });
+    interrupt.addEventListener("click", () => sendDraft(true), { signal: listening.signal });
     if (shared.streaming(session)) show();
-    else void this.#show(context, session, thread, status, alert, composer, display);
+    else void this.#show(context, session, thread, status, alert, composer, display, sendable);
   }
 
   disconnectedCallback() {
     this.#read?.abort();
     this.#listening?.abort();
+    this.#release();
+  }
+
+  #release(): void {
+    this.#unbind?.();
+    this.#unbind = undefined;
   }
 
   async #show(
@@ -282,7 +395,8 @@ class AppSession extends HTMLElement {
     status: HTMLElement,
     alert: HTMLElement,
     composer: HTMLElementTagNameMap["sl-composer"],
-    display: (shown: readonly ThreadItem[], cites: readonly Citation[]) => void,
+    display: Display,
+    sendable: () => void,
   ): Promise<void> {
     const read = new AbortController();
     this.#read = read;
@@ -296,8 +410,14 @@ class AppSession extends HTMLElement {
       alert.textContent = problemText(result.problem);
       return;
     }
-    display(threadItems(result.data.turns), turnCitations(result.data.turns));
+    const queued = result.data.queued.map(({ id, text, interrupt }) => ({
+      id,
+      text,
+      interrupt,
+    }));
+    display(threadItems(result.data.turns), turnCitations(result.data.turns), queued);
     composer.disabled = false;
+    sendable();
   }
 
   #name(citations: HTMLElementTagNameMap["sl-citations"], signal: AbortSignal): void {

@@ -1,16 +1,20 @@
 // A chat answer as its event stream builds it: the thread's items as they stood when the message
-// was sent, then each item the stream adds, in Open Responses' shape, and whether the answer is
-// still streaming, ended with `done`, failed, or stopped. `applyEvent` folds one event into an
-// answer and returns a new one, never changing the one it is given, so a view holding the answer
-// re-renders on each event. A person's message (`message_started`) adds a user message; text
+// was sent, then each item the stream adds, in Open Responses' shape, the messages queued behind
+// it, and whether the answer is still streaming, ended with `done`, failed, stopped, or was queued.
+// `applyEvent` folds one event into an answer and returns a new one, never changing the one it is
+// given, so a view holding the answer re-renders on each event. A person's message
+// (`message_started`) adds a user message and leaves the queue: the queued message of its id, else
+// the first queued with its text and no id, else the message sent to open the stream. Text
 // (`text_delta`) grows the assistant message in progress, or starts one; a tool call and its result
 // (`tool_call`, `tool_result`) add a function call and its output, the call completed once its
-// output arrives; and a committed turn (`turn_committed`) completes the message in progress and adds
-// the handles it cites to the answer's citations, those it started from first, each handle once.
-// `done` completes every item still in progress, and `error` marks them incomplete and keeps its reason
-// and message. An event whose data names an `agent` is a sub-agent's, which an answer doesn't hold
-// yet, and an event of a type the answer doesn't know is skipped, as is one whose data isn't a JSON
-// object.
+// output arrives; and a committed turn (`turn_committed`) completes the message in progress, commits
+// every item so far, and adds the handles it cites to the answer's citations, those it started from
+// first, each handle once. `done` completes every item still in progress, and `error` marks them
+// incomplete and keeps its reason and message. A stopped answer keeps only its committed items, and
+// the messages it took that no committed turn holds go back to the head of its queue, as the
+// service keeps them queued. An event whose data names an `agent` is a sub-agent's, which an answer
+// doesn't hold yet, and an event of a type the answer doesn't know is skipped, as is one whose data
+// isn't a JSON object.
 // See ../../../docs/chat.md
 
 /** An item's status: still being produced, finished, or stopped before finishing. */
@@ -45,8 +49,9 @@ export interface AnswerFunctionCallOutput {
 export type AnswerItem = AnswerMessage | AnswerFunctionCall | AnswerFunctionCallOutput;
 
 /** Whether an answer is still streaming, ended with `done`, ended with `error` or a failure to
- * read its stream, or stopped: aborted, or its stream ended with no event that ends it. */
-export type AnswerStatus = "streaming" | "done" | "failed" | "stopped";
+ * read its stream, stopped: aborted, or its stream ended with no event that ends it, or queued: the
+ * service queued the message sent to open it behind another answer. */
+export type AnswerStatus = "streaming" | "done" | "failed" | "stopped" | "queued";
 
 /** Why an answer failed: the `error` event's reason and message, or the client's own. */
 export interface AnswerError {
@@ -69,11 +74,32 @@ export interface AnswerCitation {
   occurrences: readonly AnswerOccurrence[];
 }
 
-/** An answer: its items, those it started from then those its stream added, the handles cited, its
- * status, and, once it has failed, why. */
+/** A person's message waiting in a session's queue: its id once the service has given one, its
+ * text, and whether it interrupts the answer in progress. */
+export interface QueuedMessage {
+  id?: string;
+  text: string;
+  interrupt: boolean;
+}
+
+/** The thread an answer starts from: its items, the handles they cite, and the messages queued. */
+export interface Thread<T> {
+  items: readonly T[];
+  citations?: readonly AnswerCitation[];
+  queued?: readonly QueuedMessage[];
+}
+
+/** An answer: its items, those it started from then those its stream added, how many of them are
+ * committed, the handles cited, the messages queued, the messages it took that no committed turn
+ * holds yet, the message sent to open its stream until the stream announces it, its status, and,
+ * once it has failed, why. */
 export interface Answer<T = AnswerItem> {
   items: readonly (T | AnswerItem)[];
+  committed: number;
   citations: readonly AnswerCitation[];
+  queued: readonly QueuedMessage[];
+  taken: readonly QueuedMessage[];
+  sent?: QueuedMessage;
   status: AnswerStatus;
   error?: AnswerError;
 }
@@ -84,13 +110,26 @@ export interface StreamEvent {
   data: string;
 }
 
-/** A streaming answer that starts from the thread's items `before` and the handles they cite,
- * `cited`. */
+/** A streaming answer that starts from `thread`, every item it holds committed, its stream opened
+ * by sending `sent`. */
 export function startAnswer<T>(
-  before: readonly T[],
-  cited: readonly AnswerCitation[] = [],
+  { items, citations = [], queued = [] }: Thread<T | AnswerItem>,
+  sent?: QueuedMessage,
 ): Answer<T> {
-  return { items: [...before], citations: [...cited], status: "streaming" };
+  return {
+    items: [...items],
+    committed: items.length,
+    citations: [...citations],
+    queued: [...queued],
+    taken: [],
+    ...(sent && { sent }),
+    status: "streaming",
+  };
+}
+
+/** The answer `answer` with `message` queued after the messages it holds queued. */
+export function queueMessage<T>(answer: Answer<T>, message: QueuedMessage): Answer<T> {
+  return { ...answer, queued: [...answer.queued, message] };
 }
 
 /** The citations `cited` followed by each of `more` whose handle `cited` doesn't hold, in order. */
@@ -153,6 +192,28 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 const completed = <T>(items: readonly (T | AnswerItem)[]): (T | AnswerItem)[] =>
   items.map((item) => (inProgress(item) ? { ...item, status: "completed" as const } : item));
 
+const unsent = <T>(answer: Answer<T>): Answer<T> => {
+  const rest = { ...answer };
+  delete rest.sent;
+  return rest;
+};
+
+const take = <T>(answer: Answer<T>, id: string | undefined, said: string): Answer<T> => {
+  const { queued, sent, taken } = answer;
+  const byId = id === undefined ? -1 : queued.findIndex((message) => message.id === id);
+  const at =
+    byId !== -1
+      ? byId
+      : queued.findIndex((message) => message.id === undefined && message.text === said);
+  if (at !== -1) {
+    const message = { ...queued[at], ...(id !== undefined && { id }) };
+    return { ...answer, queued: queued.toSpliced(at, 1), taken: [...taken, message] };
+  }
+  const own = sent?.text === said;
+  const message = { ...(id !== undefined && { id }), text: said, interrupt: own && sent.interrupt };
+  return { ...(own ? unsent(answer) : answer), taken: [...taken, message] };
+};
+
 /** The answer `answer` with the stream's `event` folded in. A streaming answer takes every event
  * it knows; an ended one is returned as it is. */
 export function applyEvent<T>(answer: Answer<T>, event: StreamEvent): Answer<T> {
@@ -169,13 +230,15 @@ export function applyEvent<T>(answer: Answer<T>, event: StreamEvent): Answer<T> 
   const { items } = answer;
   switch (event.type) {
     case "message_started": {
+      const id = typeof fields.id === "string" ? fields.id : undefined;
+      const said = text(fields.text);
       const message: AnswerMessage = {
         type: "message",
         role: "user",
-        content: [{ type: "input_text", text: text(fields.text) }],
-        ...(typeof fields.id === "string" && { id: fields.id }),
+        content: [{ type: "input_text", text: said }],
+        ...(id !== undefined && { id }),
       };
-      return { ...answer, items: [...completed(items), message] };
+      return { ...take(answer, id, said), items: [...completed(items), message] };
     }
     case "text_delta": {
       const delta = text(fields.delta);
@@ -223,6 +286,8 @@ export function applyEvent<T>(answer: Answer<T>, event: StreamEvent): Answer<T> 
       return {
         ...answer,
         items: completed(items),
+        committed: items.length,
+        taken: [],
         citations: mergeCitations(answer.citations, citationsOf(fields.citations)),
       };
     case "done":
@@ -237,18 +302,38 @@ export function applyEvent<T>(answer: Answer<T>, event: StreamEvent): Answer<T> 
   }
 }
 
-/** The streaming answer `answer` ended as `status`, failed or stopped, each item still in progress
- * marked incomplete, with `error` when it failed. An ended answer is returned as it is. */
+/** The streaming answer `answer` ended as `status`, with `error` when it failed. A failed answer
+ * marks each item still in progress incomplete. A stopped one keeps its committed items alone and
+ * queues the messages it took that no committed turn holds ahead of those queued. A queued one
+ * queues the message sent to open it after those queued. An ended answer is returned as it is. */
 export function endAnswer<T>(
   answer: Answer<T>,
-  status: "failed" | "stopped",
+  status: "failed" | "stopped" | "queued",
   error?: AnswerError,
 ): Answer<T> {
   if (answer.status !== "streaming") return answer;
-  return {
-    items: settled(answer.items, "incomplete"),
-    citations: answer.citations,
-    status,
-    ...(error && { error }),
-  };
+  const rest = unsent(answer);
+  switch (status) {
+    case "failed":
+      return {
+        ...rest,
+        items: settled(answer.items, "incomplete"),
+        status,
+        ...(error && { error }),
+      };
+    case "stopped":
+      return {
+        ...rest,
+        items: answer.items.slice(0, answer.committed),
+        queued: [...answer.taken, ...answer.queued],
+        taken: [],
+        status,
+      };
+    case "queued":
+      return {
+        ...rest,
+        queued: answer.sent ? [...answer.queued, answer.sent] : answer.queued,
+        status,
+      };
+  }
 }

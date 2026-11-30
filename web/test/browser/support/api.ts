@@ -33,10 +33,16 @@
 // answers 204 when the item is placed in the context and 404 when it is not. The sessions read
 // answers a context's sessions from CHATS, newest first, SESSIONS_PAGE a page by default, continued
 // by the cursor each page with more after it returns; a create answers 201 with a new session and
-// its Location; and a session's read answers it with its turns. A message to a session answers 200
-// with a text/event-stream of a scripted answer, ANSWER, which commits its two turns to the session
-// as it streams, the second citing ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then
-// ANSWER_ERROR. Each later client
+// its Location; and a session's read answers it with its turns and its queued messages. A message to
+// a session answers 200 with a text/event-stream of a scripted answer, ANSWER, which takes the
+// session's queued messages ahead of its own, commits its two turns to the session as it streams,
+// the second citing ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR.
+// While an answer holds the session, a message is queued and answers 202 with the queued message:
+// the answer takes the interrupting ones, announced with message_started, into its second turn, and
+// once it settles, each later message starts a run of QUEUED_ANSWER on the same stream. A client
+// that disconnects ends the answer: it commits nothing more, and the messages it took that no
+// committed turn holds go back to the head of the queue, as an answer that fails leaves them.
+// Each later client
 // task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
@@ -670,6 +676,17 @@ export const ANSWER_CITATIONS = [
   },
 ];
 
+/** The text of the run a queued message starts once the scripted answer settles. */
+export const QUEUED_ANSWER = "Taking up the queued message.";
+
+/** A queued message in the session read's shape. */
+export interface Queued {
+  id: string;
+  text: string;
+  interrupt: boolean;
+  queued_at: string;
+}
+
 /** The message whose answer the message route fails: the person's message, a little text, then
  * ANSWER_ERROR. */
 export const FAILING_MESSAGE = "Fail this answer.";
@@ -959,32 +976,93 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
     chat.session.active_at = at;
   };
 
-  async function* answer(chat: Chat, text: string): AsyncGenerator<Streamed> {
-    yield { event: "message_started", data: { id: crypto.randomUUID(), text } };
-    if (text === FAILING_MESSAGE) {
-      yield { event: "text_delta", data: { delta: FAILING_TEXT } };
-      yield { event: "error", data: ANSWER_ERROR };
-      return;
-    }
-    for (const delta of ANSWER.opening) yield { event: "text_delta", data: { delta } };
-    yield { event: "text_delta", data: { delta: ANSWER.subagent, agent: SESSIONS.subagent } };
-    await answerHold;
-    yield { event: "tool_call", data: ANSWER.call };
-    yield {
-      event: "tool_result",
-      data: { call_id: ANSWER.call.call_id, name: ANSWER.call.name, output: ANSWER.output },
+  const queues = new Map<string, Queued[]>();
+  const holding = new Set<string>();
+
+  const queueOf = (chat: Chat): Queued[] => {
+    const id = chat.session.id;
+    const queue = queues.get(id) ?? [];
+    queues.set(id, queue);
+    return queue;
+  };
+
+  const queuedMessage = (text: string, interrupt: boolean): Queued => ({
+    id: crypto.randomUUID(),
+    text,
+    interrupt,
+    queued_at: new Date().toISOString(),
+  });
+
+  const disconnected = (request: IncomingMessage): { gone: Promise<true>; stop(): void } => {
+    let mark = () => {};
+    const gone = new Promise<true>((resolve) => {
+      mark = () => resolve(true);
+    });
+    request.socket.once("close", mark);
+    return { gone, stop: () => request.socket.off("close", mark) };
+  };
+
+  async function* answer(
+    chat: Chat,
+    own: Queued,
+    gone: Promise<true>,
+    stop: () => void,
+  ): AsyncGenerator<Streamed> {
+    const queue = queueOf(chat);
+    const taken: Queued[] = [];
+    const started = (message: Queued): Streamed => {
+      taken.push(message);
+      return { event: "message_started", data: { id: message.id, text: message.text } };
     };
-    commit(chat, [
-      userMessage(text),
-      assistantMessage(ANSWER.opening.join("")),
-      functionCall(ANSWER.call.call_id, ANSWER.call.name, ANSWER.call.arguments),
-      functionOutput(ANSWER.call.call_id, ANSWER.output),
-    ]);
-    yield { event: "turn_committed", data: { call: 1, citations: [] } };
-    for (const delta of ANSWER.closing) yield { event: "text_delta", data: { delta } };
-    commit(chat, [assistantMessage(ANSWER.closing.join(""))], ANSWER_CITATIONS);
-    yield { event: "turn_committed", data: { call: 2, citations: ANSWER_CITATIONS } };
-    yield { event: "done", data: {} };
+    const takenMessages = () => taken.splice(0).map(({ text }) => userMessage(text));
+    let settled = false;
+    try {
+      for (const message of [...queue.splice(0), own]) yield started(message);
+      if (own.text === FAILING_MESSAGE) {
+        yield { event: "text_delta", data: { delta: FAILING_TEXT } };
+        yield { event: "error", data: ANSWER_ERROR };
+        return;
+      }
+      for (const delta of ANSWER.opening) yield { event: "text_delta", data: { delta } };
+      yield { event: "text_delta", data: { delta: ANSWER.subagent, agent: SESSIONS.subagent } };
+      if (await Promise.race([Promise.resolve(answerHold).then(() => false), gone])) return;
+      yield { event: "tool_call", data: ANSWER.call };
+      yield {
+        event: "tool_result",
+        data: { call_id: ANSWER.call.call_id, name: ANSWER.call.name, output: ANSWER.output },
+      };
+      commit(chat, [
+        ...takenMessages(),
+        assistantMessage(ANSWER.opening.join("")),
+        functionCall(ANSWER.call.call_id, ANSWER.call.name, ANSWER.call.arguments),
+        functionOutput(ANSWER.call.call_id, ANSWER.output),
+      ]);
+      yield { event: "turn_committed", data: { call: 1, citations: [] } };
+      const interrupting = queue.filter(({ interrupt }) => interrupt);
+      for (const message of interrupting) {
+        queue.splice(queue.indexOf(message), 1);
+        yield started(message);
+      }
+      for (const delta of ANSWER.closing) yield { event: "text_delta", data: { delta } };
+      commit(
+        chat,
+        [...takenMessages(), assistantMessage(ANSWER.closing.join(""))],
+        ANSWER_CITATIONS,
+      );
+      yield { event: "turn_committed", data: { call: 2, citations: ANSWER_CITATIONS } };
+      while (queue.length > 0) {
+        for (const message of queue.splice(0)) yield started(message);
+        yield { event: "text_delta", data: { delta: QUEUED_ANSWER } };
+        commit(chat, [...takenMessages(), assistantMessage(QUEUED_ANSWER)]);
+        yield { event: "turn_committed", data: { call: 1, citations: [] } };
+      }
+      settled = true;
+      yield { event: "done", data: {} };
+    } finally {
+      if (!settled) queue.unshift(...taken);
+      holding.delete(chat.session.id);
+      stop();
+    }
   }
 
   const read = ({ item, contexts }: Placed) => ({ ...item, contexts: [...contexts] });
@@ -1221,7 +1299,13 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
           if (!chat) return problem(404);
           return {
             status: 200,
-            body: { ...chat.session, turns: chat.turns, queued: [], pending: [], children: [] },
+            body: {
+              ...chat.session,
+              turns: chat.turns,
+              queued: queueOf(chat),
+              pending: [],
+              children: [],
+            },
           };
         }),
     },
@@ -1234,11 +1318,17 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
         if (typeof body.text !== "string" || body.text.trim() === "") {
           return problem(400, "invalid message: text must not be empty");
         }
-        const text = body.text;
+        const message = queuedMessage(body.text, body.interrupt === true);
         return found(id, (context) => {
           const chat = chatOf(context, sessionId);
           if (!chat) return problem(404);
-          return { status: 200, events: answer(chat, text) };
+          if (holding.has(chat.session.id)) {
+            queueOf(chat).push(message);
+            return { status: 202, body: message };
+          }
+          holding.add(chat.session.id);
+          const { gone, stop } = disconnected(request);
+          return { status: 200, events: answer(chat, message, gone, stop) };
         });
       },
     },

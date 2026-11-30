@@ -55,7 +55,13 @@ adds the routes and fixtures its views read.
   answer: the person's message, text deltas, a sub-agent's tagged text, a `history` call and its
   result, two `turn_committed`, the second citing `h3` and `h4`, occurrences of the two tapes in
   `share/psyops`, and `done`, each turn committed to the session, with its citations, as it
-  streams. The message `Fail this answer.` streams a little text and then an `error`.
+  streams. The message `Fail this answer.` streams a little text and then an `error`. The answer
+  takes the session's queued messages ahead of its own. While an answer holds the session, a
+  message is queued and answers 202 with the queued message, and the session's read lists it in
+  `queued`: the answer announces the interrupting ones with `message_started` ahead of its second
+  model call, and once it settles each other one starts a short run of its own on the same stream.
+  A client that disconnects ends the answer, and the messages it took that no committed turn holds
+  go back to the head of the queue, as they do when the answer fails.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, and the
   sessions, so one test's changes never reach another's. A server may delay each append so a case
   can reload mid-upload, and hold each scripted answer after its opening text until the case

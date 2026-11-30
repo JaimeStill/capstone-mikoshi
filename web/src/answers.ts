@@ -1,15 +1,16 @@
 // The page's chat answers: one SessionStreams (sdk/session-streams.ts) for as long as the page
 // lives, so an answer streams on while another view shows, and each message sent through the chat
-// service, its answer streamed into the session's answer from the thread's items as they stand and
-// the handles they cite.
+// service: while the session's answer streams it is queued behind it, and otherwise its answer
+// streams into the session's answer from the thread as it stands.
 // See ../../docs/chat.md
 
 import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 
 import { api } from "./api.ts";
 import { chat } from "./domains/chat.ts";
-import type { AnswerCitation } from "./sdk/answer.ts";
-import { SessionStreams } from "./sdk/session-streams.ts";
+import type { Message } from "./domains/chat.ts";
+import type { Thread } from "./sdk/answer.ts";
+import { SessionStreams, refusalText } from "./sdk/session-streams.ts";
 
 let shared: SessionStreams<ThreadItem> | undefined;
 
@@ -19,20 +20,18 @@ export function answers(): SessionStreams<ThreadItem> {
   return shared;
 }
 
-/** Sends message `text` to session `session` of context `context` and streams its answer into the
- * page's answers, after the thread's items `before` and the handles they cite, `cited`. Returns
- * false, sending nothing, while the session has an answer streaming. */
-export function sendMessage(
+/** Sends `message` to session `session` of context `context`. While the session's answer
+ * streams, the message is queued behind it; otherwise its answer streams into the page's answers
+ * from `thread`. Resolves to the text of the problem that refused the message, or undefined. */
+export async function sendMessage(
   context: string,
   session: string,
-  text: string,
-  before: readonly ThreadItem[],
-  cited: readonly AnswerCitation[] = [],
-): boolean {
-  return answers().start(
-    session,
-    before,
-    (signal) => chat(api()).send(context, session, text, signal),
-    cited,
-  );
+  message: Message,
+  thread: Thread<ThreadItem>,
+): Promise<string | undefined> {
+  const open = (signal: AbortSignal) => chat(api()).send(context, session, message, signal);
+  const shared = answers();
+  if (shared.start(session, thread, open, message)) return undefined;
+  const problem = await shared.queue(session, open, message);
+  return problem && refusalText(problem);
 }
