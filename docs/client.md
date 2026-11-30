@@ -1,0 +1,158 @@
+# Client
+
+The client is the browser app in [`web/`](../web/README.md), which the service embeds and serves
+at `/`. This page is its design: the layout every view shares, the routes, how the selected
+context reaches each view, which client task fills each view, and how the presentation walks the
+demo dataset through them. `client-design` built the frame with a placeholder in every view and
+pane; each later client task replaces placeholders and keeps the [table of views](#the-views)
+current. How the client is built, served, and checked is in its [README](../web/README.md).
+
+## The layout
+
+The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
+
+- **The header** holds the side pane's button, the title, and the Help (?) and Settings (S)
+  buttons, which open their dialogs.
+- **The side pane** is web-components' `sl-drawer`, labelled Contexts. It names the selected
+  context, links the root context, and holds the context tree. At 48rem and wider it is docked
+  beside the main pane. Below 48rem it is a modal drawer: the header's side pane button opens it,
+  by the invoker command `--show`, which [`web/src/main.ts`](../web/src/main.ts) answers, and
+  Escape closes it.
+- **The main pane** is `<main>`, the router's outlet. It spans the full width between the
+  gutters, not the 80ch reading column, so a tree, a thread, or a timeline has the room.
+
+A context's views open with the context's path, then a tab row linking its three views: context,
+search, and chat ([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The
+current view's link is marked `aria-current="page"`; an item's view marks none, as an item is none
+of the three. The skeleton reads no names, so the path shows "root" for the root context and the
+id for any other until `items-client` reads the context.
+
+## Routes
+
+The router is web-app-sdk's, over `<main>`, its base the document's `<base href>`, so every link
+is relative to the base. Each view loads on its first visit.
+
+| Path | View | Attributes |
+|------|------|------------|
+| `/` | The root context's view | none; the view reads the root |
+| `/contexts/{context}` | A context's view | `context` |
+| `/contexts/{context}/search` | The context's search | `context` |
+| `/contexts/{context}/chat` | The context's chat sessions | `context` |
+| `/contexts/{context}/chat/{session}` | One chat session | `context`, `session` |
+| `/contexts/{context}/items/{item}` | An item seen from the context | `context`, `item` |
+| `/signals` | The signal-flow view, across every context | none |
+
+Any other path shows the not-found view, which links back to the root context. A deep link or a
+reload of any route mounts the same view. Contexts and items are addressed by id: `NewClient`
+answers a last segment with an extension as an asset, never the shell.
+
+## The selection
+
+The selected context flows one way, from the URL to the views:
+
+1. A route's params are the mounted view's attributes of the same name: `context`, `session`,
+   and `item`. The root context is the nil UUID, `00000000-0000-0000-0000-000000000000`, and its
+   view, at the base, has no `context` attribute.
+2. On the router's `change` event, the entry selects the mounted view's context, the root at the
+   base, in the selection store, [`web/src/selection.ts`](../web/src/selection.ts). The store
+   lives outside the outlet, so it survives each navigation, and it dispatches `change` when the
+   context differs.
+3. The side pane names the selected context on the store's `change`. A view that spans every
+   context, `/signals`, selects none, so the side pane keeps the last context selected, or the
+   root when none was.
+4. Each navigation closes an open modal drawer, so following a link in it closes it.
+
+Nothing else sets the selection. The context tree that `items-client` builds changes it by
+navigating to the chosen context's view, so the URL stays the one source of the selected context.
+
+## The views
+
+Each placeholder ([`web/src/placeholder.ts`](../web/src/placeholder.ts)) names its view, the
+client task that fills it, the tasks that add to it, and the elements each uses. The table maps
+every view the design page (standards-lab's `docs/data-intelligence.md`, "Data contexts",
+"Events", and "The presentation") and the roadmap promise to its task. A new element lives in
+`web/src/components`, shaped to graduate into web-components (`mikoshi-web-graduation`); a
+stateful client service lives in `web/src/sdk`, shaped to graduate into web-app-sdk. The
+client's lint holds the layers' imports to one direction ([README](../web/README.md#how-its-built)).
+
+| View | Task | What the task builds | Elements | Gaps |
+|------|------|----------------------|----------|------|
+| The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser | `sl-entry`'s `DirectoryItem` needs `status` and `updated_at`, which a context lacks ([Contexts](contexts.md#the-http-api)) |
+| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list` | An item reads `media_type` and `ingest` where `DocumentItem` names `content_type` and `status` ([Items](items.md#reads-references-and-covered-items)) |
+| An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its provenance. `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, `sl-stage-timeline`. New: the analysis origin, the lineage walk | |
+| Search, `/contexts/{context}/search` | `chat-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
+| Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions | `sl-chat-thread`, `sl-composer`. New: the citations | No task names a home for a context's sessions activity, its saved and unsaved sessions ([Open](#open)) |
+| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The answer streamed through web-app-sdk's `Client.stream`, its tool calls and each sub-agent's tagged events; a message sent with `interrupt` or `to` a sub-agent; Escape cancelling it; `interaction_required` and the session's `pending` decided, "always allow" among them; saving an answer as an analysis; citations linked to items. `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations | The session read's `pending` lists the decided calls of sub-agents waiting for a slot, each with a `decision` field, which the client filters out before asking ([Chat](chat.md#the-stop)); no task names a home for the history tool's output ([Open](#open)) |
+| The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool, effect, and, where the tool declares one, an argument and its values, `start_subagent`'s target picked from the context tree. An "always allow" decided in `chat-client` shows as a rule | The context-tree browser, opened as `sl-settings` opens Settings | `rules-client` is added to the roadmap at `client-design`'s closeout, after `chat-client` |
+| The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | Each event crossing its layer live, the per-layer latency waterfall, and queue and retry pressure | `sl-event-log`, `sl-stage-timeline`. New: the latency waterfall | Its captures need live data ([The screenshot review](#the-screenshot-review)) |
+| The admin overlay, opened from the header | `admin-overlay` | Bunrei's prompt overrides per profile and stage; Mikoshi's agent prompt override (`agent-prompt`), each with its default and active override; the embedding spaces' status, activation, and rollback (`space-switch`) | Opened as `sl-settings` is, in the Settings and Help pattern | |
+| Not found | `client-design` | Says nothing lives at the path and links the root context | | |
+
+`event-relay`, `agent-prompt`, and `space-switch` have no view of their own: `event-relay` is the
+stream the live views read, and the other two are edited in the admin overlay.
+
+### Open
+
+Two homes are open, and this page decides neither:
+
+- **The history tool's output.** `chat-client` shows a session's tool calls, but no task names
+  how the `history` tool's output ([Chat](chat.md#the-history-tool)) shows in the thread.
+- **A context's sessions activity.** The chat sessions route is `chat-client`'s, but no task
+  names saving and unsaving a session ([Chat](chat.md#sessions)), or which sessions a context's
+  view lists.
+
+## The demo walk
+
+The presentation runs through the client over the demo dataset
+([dataset](https://github.com/JaimeStill/capstone-data-intelligence/blob/main/context/dataset.md)):
+three top-level explicit contexts, `tour`, `share` with its five branches, and `views`, whose
+query contexts filter on `route` and `duration`. Its live steps and live files are made in the
+client, so each lands on a view above:
+
+1. **The tree.** At `/`, the side pane shows `tour`, `share`, and `views`. Choosing a context
+   navigates to its view, which selects it.
+2. **The create.** In the side pane, the presenter creates `vlf-channel-shift` under
+   `share/intelligence` (`items-client`).
+3. **The rename.** `share/information-operations` is renamed `information-advantage`.
+4. **The move.** `share/operations-planning/exercise-quiet-harbor` moves under `share`.
+5. **The first upload.** Ghost Tape No. 10, `ghost-tape-no-10.ogg`, is dropped on `share/psyops`'s
+   view through `sl-upload-dropzone`. Its item view shows its stages advancing live
+   (`signal-flow`), and `/signals` shows each layer it crosses. The `audio` query context under
+   `views`, whose filter is `route` `eq` `audio`, selects it when its route is `audio`.
+6. **The second upload.** OPORD v2, `opord-26-03-v2.docx`, which supersedes OPORD v1, is dropped
+   on `exercise-quiet-harbor`'s view, the context the dataset places it in.
+7. **Search and chat.** The context's search and chat tabs find and cite what the uploads added,
+   inside the selected context alone (`chat-client`), and a citation walks back to the source
+   bytes (`lineage`).
+
+## The screenshot review
+
+`mise -C web run screenshots` builds the client and captures every route's page at 1280px and at
+390px with text at 200%, light and dark, at web-foundation's six profiles: zen with regular space
+and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
+`root`, `context`, `search`, `chat`, `session`, `item`, and `signals`
+([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The browser tier's
+shell server serves them, so a run needs no service or stack.
+
+A review runs one setting or page at a time through the flags after `--`: `--palette`,
+`--space`, or `--type` for one profile, `--scheme` for one scheme, and `--page`, repeatable, for
+the pages named. The client's README lists them ([Screenshots](../web/README.md#screenshots)).
+The captures go to `web/screenshots/`, which git ignores; they are never committed, and the check
+never runs the review.
+
+Each later client task adds its pages to the description. A page that needs live data, as the
+signal-flow view or an item's stage timeline does, needs a screenshot server that starts the
+service, which the shell server doesn't.
+
+## Rejected alternatives
+
+- A third pane docking the chat beside the view. The chat is one of a context's tabs.
+- View links in the side pane instead of a tab row.
+- `?context=` on flat routes instead of the context in the path.
+- Reading the live API in the skeleton. Each later task reads what its view needs.
+- Every palette × space × type combination, 16, for the review, instead of web-foundation's six
+  profiles.
+- Shoelace's `sl-tree` for the tree browser: its own styling works against the foundation's
+  sheets, and its `sl-` tags collide with web-components'.
+- A page per view instead of one reference page.
+- Folding the rules dialog into `chat-client`: it is its own task, `rules-client`.
