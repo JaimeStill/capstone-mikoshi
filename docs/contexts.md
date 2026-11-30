@@ -103,9 +103,9 @@ The children read takes `page` and `size`, or the `cursor` the previous page ret
 refuses `sort` and `filter`. A query context's children are an empty page.
 
 The path read answers a JSON array of contexts in the read's shape, the root first and the
-context last. It is one statement, a recursive walk up the parent references
-([`path.sql`](../domain/contexts/statements/path.sql)), which, like the other walks, discards a
-context it has visited.
+context last. One statement reads it, a recursive walk up the parent references
+([`path.sql`](../domain/contexts/statements/path.sql)), which discards a context it has already
+visited, as the other walks do.
 
 The items domain mounts its routes under the same prefix: `GET /api/contexts/{id}/items`, and
 `PUT` and `DELETE` on `/api/contexts/{id}/items/{item}` ([Items](items.md#the-http-api)).

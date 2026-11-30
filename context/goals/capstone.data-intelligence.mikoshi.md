@@ -145,7 +145,7 @@ Two-way. The task releases nothing. The two routes are additions any later task 
 
 ## Progress
 
-slices 9/9 committed · standards done (3 fixes) · spec done (no gaps) · editor running
+slices 9/9 committed · standards done (3 fixes) · spec done (no gaps) · editor done
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
@@ -192,8 +192,6 @@ slices 9/9 committed · standards done (3 fixes) · spec done (no gaps) · edito
 - browser-upload: web-app-sdk's own `./upload.js` is the draft-16 browser client, and
   `Client.upload` stays the one-request upload. Rejected: tus-js-client (it stops at draft-05 and
   sends no digests), and a method on `Client`.
-- browser-upload: the app keeps an upload's Location and resumes it after a reload with
-  `open(location, file)`; the handler's Repr-Digest check catches a different file.
 - browser-upload: web-app-sdk pins Go and a test-only Go module requiring go-web-sdk's upload
   release, whose handler is the client's interop peer. A draft revision moves go-web-sdk's
   `DraftRevision`, web-app-sdk's `DRAFT_REVISION`, and the module's requirement together.
@@ -275,34 +273,15 @@ slices 9/9 committed · standards done (3 fixes) · spec done (no gaps) · edito
   resolve it through covered items. Rejected: an event per item, the triggering item.
 - ingest: re-chunking and which chunker search reads are `space-switch`'s.
 
-- client-design: the context-tree browser, a `web/src/components` element `items-client`
-  builds, takes nodes, sends expand and select events, and fetches nothing.
-- rules-client: the tool-rules dialog is its own task after `chat-client` and before
-  `event-relay`, with the architect's summary and proof. The roadmap takes the task at
-  client-design's closeout. Rejected: folding the dialog into chat-client.
-- client-design: the closeout opens a `plan-capstone.data-intelligence.mikoshi` pull request on the
-  coordinator adding `rules-client` after `chat-client`, at the architect's direction.
-
-- items-client: an item's bytes are served by `GET /api/items/{id}/content` through go-web-sdk's
-  `WriteObject`, with the SHA-256 as ETag; later views (citations, lineage) link to it. Rejected:
-  giving the route its own task.
-- items-client: a context's path of names comes from `GET /api/contexts/{id}/path`, root first.
-  Rejected: the client walking `parent_id` with one GET per level.
-- items-client: the client's new elements are lit, at web-components' `lit` pin, which the
-  client's currency holds. Rejected: plain `HTMLElement`s (they wouldn't graduate unchanged).
-- items-client: the context-tree browser renders its own WAI-ARIA tree items, and `rules-client`
-  reuses it for picking a target. Rejected: an `sl-entry` per node (a context has no `status` or
-  `updated_at`), and Shoelace `sl-tree` (ruled out by client-design).
-- items-client: the client keeps an unfinished upload's Location in `sessionStorage`, and after a
-  reload the person drops the same file again; the server's Repr-Digest check catches a different
-  file. Rejected: keeping the File in IndexedDB.
-- items-client: the app maps an API shape to a component's item shape (an item's `media_type` and
-  `ingest` to `DocumentItem`'s `content_type` and `status`). Rejected: renaming the API's fields.
-- items-client: the browser tier and the screenshots answer `/api/` from fixtures, and each later
-  client task adds the fixtures its views read. Rejected: views left in their error state there.
-- items-client: the client's live tier is a `live` task in the client that reads `MIKOSHI_URL`,
-  skips when it is unset, and never runs in the check. Rejected: a case in the Go integration tier
-  (it has no browser driver).
+- items-client: the client's new elements are lit elements named with the `sl-` prefix they keep
+  in web-components. Rejected: plain `HTMLElement`s (they wouldn't graduate unchanged).
+- items-client: the client infers an origin's kind from its fields (`target_context_id` → bound
+  analysis, `turn_seq` → saved answer, else extraction), as the API sends no kind; a new origin
+  kind (`standing-analyses`) needs a field that tells it apart, or the origin gains a `kind`.
+- items-client: a waiting upload resumes only when the person drops the same file again.
+  Rejected: keeping the File in IndexedDB.
+- items-client: the app maps an API shape to a component's item shape, as `documentItem` does.
+  Rejected: renaming the API's fields.
 
 ## Pending edits
 
@@ -371,3 +350,6 @@ slices 9/9 committed · standards done (3 fixes) · spec done (no gaps) · edito
   `contexts` names `share/operations-planning/exercise-quiet-harbor`, which the live move step
   relocates under `share`, so `.showcase` `demo-load` resolving that path after the steps fails.
   Name the path the context has after the move, or resolve the file's placement before the steps.
+- coordinator · roadmap/mikoshi-web-graduation.toml: the summary adds `sl-context-path`,
+  `sl-filter-editor`, `sl-analysis-origin`, the upload queue (web-app-sdk), and a waiting state on
+  `sl-upload-dropzone` (a waiting upload shows as failed, undismissable).

@@ -128,13 +128,13 @@ no ingest record, or a service with ingest off, reads `pending`.
 of every item and of the items a context covers, return items in creation order, take `page` and
 `size` or the `cursor` the previous page returned, and refuse `sort` and `filter`.
 
-`GET /api/items/{id}/content` serves the item's content, the bytes of its blob, for a file, a
-record, or an analysis alike, through go-web-sdk's `WriteObject`. The response carries the item's
-media type, its size as `Content-Length`, its SHA-256 as a strong `ETag`, `X-Content-Type-Options:
-nosniff`, `Cache-Control: private, no-cache`, and a `Content-Disposition` that makes it a download
-named by the item. A request whose `If-None-Match` matches the `ETag` answers 304 with no body, and
-`HEAD` answers the headers alone. The connection's write deadline follows the server's
-`transfer_rate` for the content's size.
+`GET /api/items/{id}/content` serves the bytes of the item's blob, for a file, a record, or an
+analysis alike, through go-web-sdk's `WriteObject`. The response carries the item's media type,
+its size as `Content-Length`, its SHA-256 as a strong `ETag`,
+`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and a
+`Content-Disposition` that makes it a download named by the item. A request whose
+`If-None-Match` matches the `ETag` answers 304 with no body, and `HEAD` answers the headers alone.
+The server sets the connection's write deadline from its `transfer_rate` and the content's size.
 
 `PUT /api/contexts/{id}/items/{item}` places an item in an explicit context, and `DELETE` on the
 same path withdraws it. Both answer 204 whether or not the reference was in place before. A

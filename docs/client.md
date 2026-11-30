@@ -16,10 +16,9 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 - **The side pane** is web-components' `sl-drawer`, labelled Contexts. It names the selected
   context, links the root context, offers the actions on the selected context
   ([The context actions](#the-context-actions)), and holds the context tree
-  ([The context tree](#the-context-tree)). At 48rem and wider it is docked
-  beside the main pane. Below 48rem it is a modal drawer: the header's side pane button opens it,
-  by the invoker command `--show`, which [`web/src/main.ts`](../web/src/main.ts) answers, and
-  Escape closes it.
+  ([The context tree](#the-context-tree)). At 48rem and wider it is docked beside the main pane.
+  Below 48rem it is a modal drawer: the header's side pane button opens it, by the invoker command
+  `--show`, which [`web/src/main.ts`](../web/src/main.ts) answers, and Escape closes it.
 - **The main pane** is `<main>`, the router's outlet. It spans the full width between the
   gutters, not the 80ch reading column, so a tree, a thread, or a timeline has the room.
 
@@ -63,9 +62,9 @@ The URL sets the selected context, and the views read it:
    base, in the selection store, [`web/src/selection.ts`](../web/src/selection.ts). The store
    lives outside the outlet, so it survives each navigation, and it dispatches `change` when the
    context differs.
-3. The side pane shows the selected context's path of names on the store's `change`. A view that spans every
-   context, `/signals`, selects none, so the side pane keeps the last context selected, or the
-   root when none was.
+3. The side pane shows the selected context's path of names on the store's `change`. A view that
+   spans every context, `/signals`, selects none, so the side pane keeps the last context
+   selected, or the root when none was.
 4. Each navigation closes an open modal drawer, so following a link in it closes it.
 
 Nothing else sets the selection. The context tree changes it by navigating to the chosen
@@ -75,58 +74,61 @@ context's view, so the URL stays the one source of the selected context.
 
 The side pane's tree is `sl-context-tree`
 ([`web/src/components/context-tree.ts`](../web/src/components/context-tree.ts)), an element in
-the components layer that fetches nothing: it takes nodes, each a context's id, name, and kind,
-whether it may have children, is expanded, and has more children than it holds, and the selected
-id, and it sends `expand`, `collapse`, `select`, and `more` events, each carrying a node's id. It
-renders its own rows, not `sl-entry` or Shoelace's `sl-tree`, so a move dialog and a target
-picker can reuse it with nodes of their own.
+the components layer that fetches nothing. It takes the selected id and the nodes, each a
+context's id, name, and kind, and whether the node may have children, is expanded, and has more
+children than it holds. It sends `expand`, `collapse`, `select`, and `more` events, each carrying
+a node's id. It renders its own rows, not `sl-entry` or Shoelace's `sl-tree`, so a move dialog
+and a target picker can reuse it with nodes of their own.
 
 - **The pattern.** It follows the WAI-ARIA tree pattern: a `tree` of `treeitem`s, each expanded
   node's children in a `group`, `aria-expanded` on each explicit context, `aria-selected` on the
   selected one, and a roving tabindex, one row in the Tab order. Each row shows the context's
   name and kind, explicit or query; a query context has no children, so it doesn't expand.
-- **The keys.** Up and Down move between the rows shown, Home and End to the first and last; Right
-  expands a closed context or moves to an open one's first child; Left collapses an open context
-  or moves to its parent; Enter or Space selects a context, or reads more on a "more" row. A click
-  on a row's chevron expands or collapses it, and on the rest of the row selects it.
+- **The keys.** Up and Down move between the rows shown, and Home and End move to the first and
+  last. Right expands a closed context or moves to an open one's first child. Left collapses an
+  open context or moves to its parent. Enter or Space selects a context, or reads more on a "more"
+  row. A click on a row's chevron expands or collapses the row, and a click on the rest of the row
+  selects it.
 - **The reads.** The app ([`web/src/context-tree.ts`](../web/src/context-tree.ts)) starts the tree
   at the root context, expanded. Expanding a context reads the first page of its children,
-  `GET /api/contexts/{id}/children`, once; when more follow, a "more" row closes them, and
-  choosing it reads the next page from the last page's cursor.
-- **The selection.** Selecting a context navigates to its view, and the tree marks the selected
-  context on each selection, expanding down to it along the path the side pane read,
-  `GET /api/contexts/{id}/path`, reading further pages of an ancestor's children until the next
-  context down shows. So a deep link or a reload opens the tree at the selected context. A docked
+  `GET /api/contexts/{id}/children`, once. When more children follow, a "more" row ends the
+  children shown, and choosing it reads the next page from the last page's cursor.
+- **The selection.** Selecting a context navigates to its view. On each selection, the tree
+  expands down to the selected context and marks it. It follows the path the side pane read,
+  `GET /api/contexts/{id}/path`, and reads further pages of an ancestor's children until the next
+  context down shows, so a deep link or a reload opens the tree at the selected context. A docked
   tree keeps the focus on the chosen row; the modal drawer closes, as on any navigation.
 
 ## The context actions
 
 Under the selection, the side pane offers New context, Rename, Move, and Delete on the selected
-context ([`web/src/context-actions.ts`](../web/src/context-actions.ts)), each opening a native
-modal dialog in the Help and Settings pattern, a `.dialog-header` with its Close, over a form. They
-call the contexts service's create, rename, move, and delete ([Contexts](contexts.md#the-http-api)),
-and a refusal shows its problem in the dialog, which stays open.
+context ([`web/src/context-actions.ts`](../web/src/context-actions.ts)). Each opens a native
+modal dialog built as Help and Settings are, a `.dialog-header` with its Close button over a form.
+The actions call the contexts service's create, rename, move, and delete
+([Contexts](contexts.md#the-http-api)), and a refusal shows its problem in the dialog, which stays
+open.
 
 - **New context** creates an explicit or a query context under the selected explicit context. A
   query context's filter is written in `sl-filter-editor`
   ([`web/src/components/filter-editor.ts`](../web/src/components/filter-editor.ts)), whose
-  conditions name `route` and `kind`, text, and `duration`, a number, each field offering only the
-  operators its type allows, so `duration` has no `like`. A refused filter shows the server's
-  problem and marks each condition its detail names, `filter[<index>]`, as refused. The created
-  context's view opens. A query context is a leaf: with one selected, New context is disabled and
-  the side pane says why.
+  conditions name the text fields `route` and `kind` and the number field `duration`. Each field
+  offers only the operators its type allows, so `duration` has no `like`. A refused filter shows
+  the server's problem and marks as refused each condition the problem's detail names as
+  `filter[<index>]`. The created context's view opens. A query context is a leaf: with one
+  selected, New context is disabled and the side pane says why.
 - **Rename** renames the selected context.
 - **Move** moves it under a parent picked in a second `sl-context-tree`, over a
   `ContextTreeModel` of the dialog's own, read afresh each time it opens.
-- **Delete** deletes it. A context with descendants is refused with their count, which the dialog
-  shows, asking again; the repeat sends the count as `confirm`, and a count that changed comes back
-  and shows in its place. Once deleted, the parent's view opens.
+- **Delete** deletes it. The service refuses a context with descendants and names their count,
+  which the dialog shows as it asks again. The repeat sends the count as `confirm`; if the count
+  has changed, the service refuses again and the dialog shows the new count. Once the context is
+  deleted, the parent's view opens.
 
 The root offers New context alone. A sibling's name, a move into the context's own subtree, and a
-move under a query context each show the server's 409. After each change the tree shows it: the
-model places a context created, renamed, or moved by name among its parent's children read so far,
-or leaves it to a later page when it sorts past them, and drops a deleted context with its subtree.
-The side pane's path and the view's are read again.
+move under a query context each show the server's 409. After each change, the tree's model
+places a context created, renamed, or moved by name among its parent's children read so far, or
+leaves it to a later page when its name sorts past them, and drops a deleted context with its
+subtree. The side pane and the view then read their paths again.
 
 ## The context view
 
@@ -138,16 +140,16 @@ placed in each explicit context of its subtree and the items each query context 
 a query context's view lists what its filter selects.
 
 - **The items.** The app maps each item to the list's `DocumentItem` and renames nothing in the
-  API: its `media_type` is the content type and its `ingest` the status, in a tone the state sets,
-  `active` while `running`, `complete` once `completed`, `incomplete`, and `failed`, and muted
-  while `pending` or once `cancelled`.
-- **The pages.** The first page is read at the service's default size. The list's steps, page
-  number, and page size each read the page asked for, in creation order; the sizes offered are
-  the service's default and 10, 20, 50, and 100.
+  API: its `media_type` is the content type and its `ingest` the status. The status's tone follows
+  the state: `running` shows as `active`, `completed` as `complete`, `incomplete` and `failed` as
+  themselves, and `pending` and `cancelled` muted.
+- **The pages.** The first page is read at the service's default size, in creation order. The
+  list's step buttons, page number, and page size each read the page asked for. The list offers
+  the service's default size and 10, 20, 50, and 100.
 - **Opening.** Opening an item navigates to its item view under the context,
   `/contexts/{context}/items/{item}`, the root's id as the context at the base.
-- **The states.** While a page is read the list says so; a context that covers no items shows the
-  list's empty state, and a refused read its problem.
+- **The states.** The list says so while a page is read. A context that covers no items shows
+  the list's empty state, and a refused read shows its problem.
 
 Below the list, web-components' `sl-upload-dropzone` uploads files into the context
 ([`web/src/uploads.ts`](../web/src/uploads.ts)), and a placeholder stands for the context's
@@ -155,55 +157,60 @@ activity, which `signal-flow` adds.
 
 - **Uploading.** Each file dropped or picked is created and sent through web-app-sdk's
   `./upload.js` uploader as a resumable upload under `/api/uploads`
-  ([Items](items.md#uploads-and-files)), its row showing the bytes sent and a cancel, which aborts
-  the upload's request and deletes it on the server. The completing response names the file item
-  the upload created; the app places it in the context with
+  ([Items](items.md#uploads-and-files)). Its row shows the bytes sent and a cancel button, which
+  aborts the upload's request and deletes the upload on the server. The completing response names
+  the file item the upload created; the app places it in the context with
   `PUT /api/contexts/{id}/items/{item}`, and the list reads its page again. The config's
   `uploadChunkSize`, when given, caps each append below the server's `max_append_size`. The
   uploads belong to the page, not the view, so an upload goes on while another view shows.
-- **Resuming.** Each unfinished upload is kept in `sessionStorage`, by the stored queue
-  ([`web/src/sdk/upload-queue.ts`](../web/src/sdk/upload-queue.ts)): its location, its file's
-  name and size, its context, and, once completed, its item, and never the file's bytes. Every
-  read and write is guarded, so a storage that throws leaves uploads working, though not
-  resumable. When a context's view mounts, it lists each of the context's stored uploads as
-  waiting for its file and places each that completed before it was placed. A file given again
-  with a waiting upload's name and size resumes it with the uploader's `open`, from the server's
-  offset; the server checks the whole file against the creation's `Repr-Digest`, so a different
-  file fails with the server's problem. A refusal with a 4xx drops the upload from the queue; a
-  failure with no response or a 5xx keeps it, to resume.
-- **A query context.** Its dropzone is disabled, and says that a query context's items are what
-  its filter selects. Every dropzone is disabled until the context's path is read, and one whose
-  path can't be read says so.
+- **Resuming.** The stored queue
+  ([`web/src/sdk/upload-queue.ts`](../web/src/sdk/upload-queue.ts)) keeps each unfinished upload
+  in `sessionStorage`: its location, its file's name and size, its context, and, once completed,
+  its item, never the file's bytes. Every read and write is guarded, so a storage that throws
+  leaves uploads working, though not resumable. When a context's view mounts, it lists each of
+  the context's stored uploads as waiting for its file, and places each that completed but wasn't
+  placed. A file given again with a waiting upload's name and size resumes it with the uploader's
+  `open`, from the server's offset. The server checks the whole file against the creation's
+  `Repr-Digest`, so a different file fails with the server's problem. A 4xx refusal drops the
+  upload from the queue; a failure with no response or a 5xx keeps it, to resume.
+- **A query context.** Its dropzone is disabled and says that a query context's items are what
+  its filter selects. Every dropzone is disabled until the context's path is read, and a dropzone
+  whose context's path can't be read says so.
 
 ## The item view
 
 An item's view ([`web/src/views/item.ts`](../web/src/views/item.ts)), under its context's path
-and tab row, none of the tabs current, shows one item read through the items service from
+and tab row with no tab current, shows one item read through the items service from
 `GET /api/items/{id}` ([Items](items.md#reads-references-and-covered-items)): its name as the
 heading, then its type, media type, size, creation, and ingest state.
 
 - **The content.** Below them, web-components' `sl-artifact-viewer` shows the item's bytes, read
   from `GET /api/items/{id}/content` as text or as a Blob, whichever the viewer's `viewOf` asks
-  for the media type. Markdown renders, JSON is formatted, and other text shows as it is; audio,
-  video, an image, and a PDF show natively from the Blob; and a type the viewer doesn't know, such
-  as a Word document, shows as text when its bytes are text and otherwise as a note with a link
-  that downloads it.
+  for the media type. Markdown renders, JSON is formatted, and other text shows as it is. Audio,
+  video, an image, and a PDF show natively from the Blob. A type the viewer doesn't know, such as a
+  Word document, shows as text when its bytes are text, and otherwise as a note with a link that
+  downloads it.
 - **The states.** The viewer says so while the item and its content are read. A refused or failed
   read of either shows the viewer's error state with the problem.
 - **The origin.** An analysis's view adds its origin ([Items](items.md#analyses)) in
   `sl-analysis-origin` ([`web/src/components/analysis-origin.ts`](../web/src/components/analysis-origin.ts)),
-  an element that fetches nothing. It lists the fields the origin's kind keeps: the kind, a saved
-  answer, an extraction, or a bound analysis, told apart by the fields only that kind keeps; the
-  context and a bound analysis's target context; the session, a saved answer's turn, and a bound
-  analysis's sub-agent session; the served model; a saved answer's messages, or an extraction's
-  instruction and schema, or a bound analysis's instruction; the system prompt, collapsed; a bound
-  analysis's approval, or that a stored rule allowed it; the analysis it continues; and each
-  citation's handle with its occurrences, each the cited item, the source's kind, the chunk's key,
-  and the span.
-- **The links.** Each context in the origin links to its view, labelled by its path once read, and
-  each cited or continued item to its item view, labelled by its name once read, under the context
-  the citations were resolved in: a bound analysis's target context, and any other analysis's
-  context. A label whose read fails shows the id.
+  an element that fetches nothing. The origin's kind is a saved answer, an extraction, or a bound
+  analysis, which the element tells apart by the fields only that kind keeps. It lists the kind
+  and the fields the kind keeps:
+  - the context, and a bound analysis's target context;
+  - the session, a saved answer's turn, and a bound analysis's sub-agent session;
+  - the served model;
+  - a saved answer's messages, an extraction's instruction and schema, or a bound analysis's
+    instruction;
+  - the system prompt, collapsed;
+  - a bound analysis's approval, or that a stored rule allowed it;
+  - the analysis it continues;
+  - each citation's handle with its occurrences, each naming the cited item, the source's kind,
+    the chunk's key, and the span.
+- **The links.** Each context in the origin links to its view, labelled by its path once read.
+  Each cited or continued item links to its item view, labelled by its name once read, under the
+  context the citations were resolved in: a bound analysis's target context, or any other
+  analysis's context. A label whose read fails shows the id.
 
 Below them, a placeholder stands for what later tasks add: an analysis's versions
 (`standing-analyses`), the item's stage timeline (`signal-flow`), and the walk to the source bytes
@@ -224,7 +231,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 |------|------|----------------------|----------|------|
 | The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | |
 | A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so |
-| An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its provenance ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
+| An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
 | Search, `/contexts/{context}/search` | `chat-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions | `sl-chat-thread`, `sl-composer`. New: the citations | No task names a home for a context's sessions activity, its saved and unsaved sessions ([Open questions](#open-questions)) |
 | A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The answer streamed through web-app-sdk's `Client.stream`, its tool calls and each sub-agent's tagged events; a message sent with `interrupt` or `to` a sub-agent; Escape cancelling it; `interaction_required` and the session's `pending` decided, "always allow" among them; saving an answer as an analysis; citations linked to items. `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, the lineage walk | The session read's `pending` lists the decided calls of sub-agents waiting for a slot, each with a `decision` field, which the client filters out before asking ([Chat](chat.md#the-stop)); no task names a home for the history tool's output ([Open questions](#open-questions)) |
@@ -272,17 +279,17 @@ its live files in the client, so each step lands on a view above:
    bytes (`lineage`).
 
 The client's live tier ([README](../web/README.md#the-live-tier)), `mise -C web run live`, walks
-steps 2 to 6 through the client against a running Mikoshi over a freshly loaded tree, the Ghost
-Tape's upload interrupted by a reload and resumed, then saves a chat answer as an analysis and
-opens its item view, which shows the origin.
+steps 2 to 6 through the client against a running Mikoshi over a freshly loaded tree. It
+interrupts the Ghost Tape's upload with a reload and resumes it, then saves a chat answer as an
+analysis and opens its item view, which shows the origin.
 
 ## The screenshot review
 
 `mise -C web run screenshots` builds the client and captures every route's page at 1280px and at
 390px with text at 200%, light and dark, at web-foundation's six profiles: zen with regular space
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
-`root`, `context`, `search`, `chat`, `session`, `item`, a file's item view, `analysis`, a bound
-analysis's, and `signals`
+`root`, `context`, `search`, `chat`, `session`, `item` (a file's item view), `analysis` (a bound
+analysis's item view), and `signals`
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The browser tier's
 shell server serves them and answers `/api/` from fixtures, so a run needs no service or stack.
 
