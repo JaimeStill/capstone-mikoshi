@@ -279,6 +279,72 @@ func TestFollow_AFollowerStoppedMidJobResumesFromItsCursor(t *testing.T) {
 	}
 }
 
+func TestFollow_AFollowerKilledMidJobIsReplacedAndEndsAsAnUninterruptedRun(t *testing.T) {
+	f := startFollowing(t, "MIKOSHI_INGEST_ACK_WAIT=2s", "MIKOSHI_INGEST_NATS_QUEUE_STREAM=MIKOSHI_KILLED_WORK",
+		"MIKOSHI_INGEST_NATS_QUEUE_SUBJECT=mikoshi-killed.ingest", "MIKOSHI_INGEST_NATS_QUEUE_DEAD_LETTER=mikoshi-killed.dead")
+	f.bunrei.Started(t, f.job, 1, integration.StandardProfile())
+	entries := []messaging.Entry{f.batch(t, chunkTexts(t, 0, 2)...), f.batch(t, chunkTexts(t, 2, 4)...)}
+	f.events(t, ingest.BatchCommitted.Type(), 2)
+
+	f.s.Kill(t)
+	entries = append(entries, f.batch(t, chunkTexts(t, 4, 6)...), f.batch(t, chunkTexts(t, 6, 8)...))
+	completed := f.bunrei.Completed(t, f.job, integration.ManifestOf(t, entries...))
+	*f.s = *integration.Start(t, f.opts)
+
+	ingested := f.events(t, ingest.Ingested.Type(), 1)[0]
+	if ingested.Extensions["causationid"] != completed.Event.ID {
+		t.Errorf("ingested's causationid = %q, want the completed %s", ingested.Extensions["causationid"], completed.Event.ID)
+	}
+	committed := f.events(t, ingest.BatchCommitted.Type(), 4)
+	if got, want := causes(committed), ids(entries...); !slices.Equal(got, want) {
+		t.Errorf("causationids = %v, want each batch's once, in order: %v", got, want)
+	}
+	f.none(t, ingest.IngestEnded.Type())
+	if got, want := f.rows(t), (contentRows{occurrences: 2, sources: 2, chunks: 8, embeddings: 8, headers: 4}); got != want {
+		t.Errorf("rows = %+v, want an uninterrupted run's %+v", got, want)
+	}
+	if n := countRows(t, f.db, "SELECT COUNT(*) FROM ingest WHERE sha256 = $1 AND state = 'completed' AND error IS NULL AND follow_cursor = $2",
+		f.item.SHA256, int64(completed.Sequence)); n != 1 {
+		t.Errorf("completed records with the cursor at the completed event = %d, want 1", n)
+	}
+	if n := countRows(t, f.db, "SELECT COUNT(*) FROM messaging_inbox WHERE consumer = $1", ingest.Follower); n != 6 {
+		t.Errorf("inbox claims = %d, want the started, the four batches, and the completed once each", n)
+	}
+	if got := f.read(t, f.item.ID); got.Ingest != "completed" {
+		t.Errorf("read ingest = %q, want completed", got.Ingest)
+	}
+}
+
+func TestFollow_AnEmbeddingErrorIsStoredAndALaterVectorReplacesIt(t *testing.T) {
+	f := startFollowing(t)
+	texts := chunkTexts(t, 0, 2)
+	digest := hexDigest([]byte(texts[0]))
+	failing := batchOf(f.item.SHA256, texts...)
+	failing.Chunks[0].Vector, failing.Chunks[0].Error = "", "the embedding endpoint refused the input"
+	f.bunrei.Started(t, f.job, 1, integration.StandardProfile())
+	f.bunrei.Batch(t, f.job, failing)
+	f.events(t, ingest.BatchCommitted.Type(), 1)
+
+	if n := countRows(t, f.db, "SELECT COUNT(*) FROM embedding WHERE space = 1 AND chunk_text_sha256 = $1 AND embedding IS NULL AND error = $2",
+		digest, failing.Chunks[0].Error); n != 1 {
+		t.Errorf("error rows of the first chunk = %d, want 1", n)
+	}
+	if got, want := f.rows(t), (contentRows{occurrences: 2, sources: 2, chunks: 2, embeddings: 2, headers: 1}); got != want {
+		t.Errorf("rows = %+v, want %+v", got, want)
+	}
+
+	f.batch(t, texts[0])
+	f.events(t, ingest.BatchCommitted.Type(), 2)
+
+	if n := countRows(t, f.db, "SELECT COUNT(*) FROM embedding WHERE space = 1 AND chunk_text_sha256 = $1", digest); n != 1 {
+		t.Errorf("embeddings of the first chunk = %d, want 1", n)
+	}
+	if n := countRows(t, f.db, "SELECT COUNT(*) FROM embedding WHERE space = 1 AND chunk_text_sha256 = $1 AND error IS NULL AND vector_dims(embedding) = 1024",
+		digest); n != 1 {
+		t.Errorf("vector rows of the first chunk = %d, want the error replaced", n)
+	}
+}
+
 func TestFollow_AnUnregisteredSpaceFailsTheIngestAndCancelsTheJob(t *testing.T) {
 	f := startFollowing(t)
 	profile := integration.StandardProfile()

@@ -249,6 +249,9 @@ func TestCompletion_MediaDurationFillsEveryItemOverTheContent(t *testing.T) {
 		t.Errorf("the later item's create returns duration %v, want %v", later.Duration, mediaSeconds)
 	}
 	created := f.handled(t, later)
+	if subs := f.bunrei.Submissions(); len(subs) != 1 {
+		t.Errorf("submissions = %+v, want the completed content's first alone", subs)
+	}
 	var item items.ItemData
 	if err := json.Unmarshal(created.Data, &item); err != nil {
 		t.Fatal(err)

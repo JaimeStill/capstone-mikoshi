@@ -14,12 +14,17 @@
 // record, so content already submitted under the profile submits nothing;
 // and, for new content, Bunrei's submission, the record of the job it
 // queued, and the job's follow, enqueued on the follow queue under the
-// job's ID, so the queue stores a resubmission's follow once. Every
-// submission of one content under one profile names the same idempotency
-// ID, [SubmissionID], and carries no extraction. Content within Bunrei's
-// small-document limit, [SubmitLimit], goes as one Submit; larger content
-// is spooled from the object store to a temporary file and goes as
-// Bunrei's resumable upload, queued by CompleteUpload.
+// job's ID, so the queue stores a resubmission's follow once. A
+// submission carries no extraction. Content within Bunrei's small-document
+// limit, [SubmitLimit], goes as one Submit under the content's idempotency
+// ID, [SubmissionID], the same for every submission of one content under
+// one profile. Larger content is spooled from the object store to a
+// temporary file and goes as Bunrei's resumable upload, queued by
+// CompleteUpload; the completed upload is the submission's idempotency
+// key, kept, committed apart from the submission's transaction, before
+// CompleteUpload, so a redelivered submission completes the same upload
+// and Bunrei answers the first job. A new upload replaces a kept one only
+// when Bunrei no longer holds it.
 //
 // The follow queue's workers, which the composition root builds over
 // go-messaging's runtime under [Follower], hand each follow to
@@ -54,7 +59,9 @@
 // Bunrei job, the refusal of a submission Bunrei refused or the reason an
 // ingest ended, the follow's cursor, the space and chunker the job's latest
 // attempt resolved to, and the content's duration; beside it, one batch
-// header per committed batch. A job's record starts pending; a refused
+// header per committed batch; and, while a large content's submission is
+// in doubt, the upload it kept, deleted when the record is written or the
+// content's blob goes. A job's record starts pending; a refused
 // submission's is failed, and a failed ingest is never resubmitted. A
 // record never leaves a terminal state. Content with no record reads as
 // pending. The items domain reads each item's state from the records, gives

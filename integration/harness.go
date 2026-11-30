@@ -1,13 +1,16 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -305,6 +308,38 @@ func environment(t testing.TB, opts Options, addr, dsn, storageEndpoint, natsURL
 		"MIKOSHI_BUNREI_NATS_URL=" + natsURL,
 	}
 	return append(env, opts.Env...)
+}
+
+// Kill ends the service process with SIGKILL, as a replica that crashes
+// or is evicted ends, with no shutdown: it acknowledges no delivery and
+// releases nothing it holds, which lapses as the process's connections
+// drop or its deliveries' ack waits run out. It finds the process by the
+// server port in its environment under /proc, so it runs on Linux alone,
+// and waits for it to exit.
+func (s *Service) Kill(t testing.TB) {
+	t.Helper()
+	_, port, _ := net.SplitHostPort(s.addr)
+	want := []byte("MIKOSHI_SERVER_PORT=" + port)
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Fatalf("list processes: %v", err)
+	}
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		environ, err := os.ReadFile("/proc/" + e.Name() + "/environ")
+		if err != nil || !slices.ContainsFunc(bytes.Split(environ, []byte{0}), func(v []byte) bool { return bytes.Equal(v, want) }) {
+			continue
+		}
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+			t.Fatalf("kill process %d: %v", pid, err)
+		}
+		s.Wait(t)
+		return
+	}
+	t.Fatalf("no process serves %s", s.addr)
 }
 
 // Addr is the service's address, host:port.

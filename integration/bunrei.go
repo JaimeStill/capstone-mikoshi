@@ -74,13 +74,15 @@ const (
 
 // Submission is one request that would queue a job on a [Bunrei]: Via is
 // "submit" for a Submit, carrying its idempotency ID, or "upload" for a
-// CompleteUpload of an upload, its ID empty. The profile, name, media
+// CompleteUpload, carrying the upload it completes, its ID empty. The
+// profile, name, media
 // type, size, and SHA-256 are the submitted content's; Extract reports
 // whether the request asked any extraction; Job is the job it returned,
 // empty for a request the fake refused.
 type Submission struct {
 	Via       string
 	ID        string
+	Upload    string
 	Profile   string
 	Name      string
 	MediaType string
@@ -117,6 +119,7 @@ type Bunrei struct {
 	submissions []Submission
 	jobs        map[string]string
 	uploads     map[string]uploaded
+	completed   []string
 	cancelled   []string
 	sequences   map[string]int
 	last        map[string]uint64
@@ -383,6 +386,14 @@ func (b *Bunrei) submit(w http.ResponseWriter, r *http.Request) error {
 	return b.queue(w, s, cmd.ID)
 }
 
+// Uploads is the IDs of the resumable uploads completed so far, in their
+// order.
+func (b *Bunrei) Uploads() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.completed)
+}
+
 func (b *Bunrei) uploaded(w http.ResponseWriter, _ *http.Request, f upload.File, content io.Reader) error {
 	h := sha256.New()
 	n, err := io.Copy(h, content)
@@ -391,6 +402,7 @@ func (b *Bunrei) uploaded(w http.ResponseWriter, _ *http.Request, f upload.File,
 	}
 	b.mu.Lock()
 	b.uploads[f.ID] = uploaded{name: f.Name, mediaType: f.MediaType, sha256: hex.EncodeToString(h.Sum(nil)), size: n}
+	b.completed = append(b.completed, f.ID)
 	b.mu.Unlock()
 	return web.WriteJSON(w, http.StatusOK, client.Upload{ID: f.ID})
 }
@@ -407,7 +419,7 @@ func (b *Bunrei) complete(w http.ResponseWriter, r *http.Request) error {
 		return problem(w, client.ErrUploadNotFound, "no completed upload "+r.PathValue("upload"))
 	}
 	s := Submission{
-		Via: "upload", Profile: cmd.Profile, Name: u.name, MediaType: u.mediaType, Size: u.size, SHA256: u.sha256,
+		Via: "upload", Upload: r.PathValue("upload"), Profile: cmd.Profile, Name: u.name, MediaType: u.mediaType, Size: u.size, SHA256: u.sha256,
 		Extract: cmd.Extract != nil || cmd.Document != nil || cmd.Timeline != nil,
 	}
 	return b.queue(w, s, "upload/"+r.PathValue("upload"))

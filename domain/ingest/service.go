@@ -88,18 +88,24 @@ func SubmissionID(sha256, profile string) string {
 // nothing for content that is gone. Content with an ingest record under
 // the profile, ingested, in flight, or failed, submits nothing. Otherwise
 // it reads the content from the object store and submits it, with no
-// extraction, under [SubmissionID]: content within [SubmitLimit] as one
-// Submit, larger content spooled to a temporary file and sent as Bunrei's
-// resumable upload, then queued by CompleteUpload. The job Bunrei queues
-// is recorded pending, and its follow enqueued on the follow queue before
-// the transaction commits, under the job's ID as its event ID, so the
-// queue stores a resubmission's follow once; a follow that starts before
-// the commit waits on the blob row's hold. A submission Bunrei refuses as
-// invalid, too large, conflicting, or of an unknown profile is recorded
-// failed with the refusal, and never resubmitted. Any other error rolls
-// everything back, the claim included, for the event's redelivery to
-// submit again. Created data whose SHA-256 is not 64 lowercase hex digits
-// is refused with event.Permanent.
+// extraction. Content within [SubmitLimit] goes as one Submit under
+// [SubmissionID], so Bunrei answers a repeated Submit with the first job.
+// Larger content is spooled to a temporary file and sent as Bunrei's
+// resumable upload, and the completed upload is kept, committed apart
+// from the transaction, before CompleteUpload queues it; the upload is
+// the submission's idempotency key, so a submission that finds an upload
+// kept by one that rolled back completes that upload again, and Bunrei
+// answers the first job, uploading the content anew only when Bunrei no
+// longer holds the upload. The job Bunrei queues is recorded pending, the
+// kept upload deleted, and the job's follow enqueued on the follow queue
+// before the transaction commits, under the job's ID as its event ID, so
+// the queue stores a resubmission's follow once; a follow that starts
+// before the commit waits on the blob row's hold. A submission Bunrei
+// refuses as invalid, too large, conflicting, or of an unknown profile is
+// recorded failed with the refusal, and never resubmitted. Any other error
+// rolls everything back but a kept upload, the claim included, for the
+// event's redelivery to submit again. Created data whose SHA-256 is not
+// 64 lowercase hex digits is refused with event.Permanent.
 func (s *Service) Submit(ctx context.Context, c Created, claim Claim) error {
 	if !hexSHA256.MatchString(c.SHA256) {
 		return event.Permanent(fmt.Errorf("ingest: item %s: sha256 %q is not 64 lowercase hex digits", c.ID, c.SHA256))
@@ -117,7 +123,7 @@ func (s *Service) Submit(ctx context.Context, c Created, claim Claim) error {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return struct{}{}, err
 		}
-		r, err := s.submit(ctx, c)
+		r, err := s.submit(ctx, tx, c)
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -140,9 +146,9 @@ func (s *Service) enqueue(ctx context.Context, f Follow) error {
 	return nil
 }
 
-func (s *Service) submit(ctx context.Context, c Created) (Record, error) {
+func (s *Service) submit(ctx context.Context, tx *sqlate.Tx, c Created) (Record, error) {
 	r := Record{SHA256: c.SHA256, Profile: s.deps.Profile}
-	job, err := s.send(ctx, c)
+	job, err := s.send(ctx, tx, c)
 	if refused(err) {
 		r.State, r.Error = StateFailed, new(err.Error())
 		return r, nil
@@ -163,7 +169,17 @@ func refused(err error) bool {
 	return false
 }
 
-func (s *Service) send(ctx context.Context, c Created) (client.Job, error) {
+func (s *Service) send(ctx context.Context, tx *sqlate.Tx, c Created) (client.Job, error) {
+	kept, err := s.store.upload(ctx, tx, c.SHA256, s.deps.Profile)
+	switch {
+	case err == nil:
+		job, err := s.complete(ctx, kept)
+		if !errors.Is(err, client.ErrUploadNotFound) {
+			return job, err
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return client.Job{}, err
+	}
 	body, err := s.deps.Items.Open(ctx, c.SHA256)
 	if err != nil {
 		return client.Job{}, fmt.Errorf("ingest: open content %s: %w", c.SHA256, err)
@@ -201,5 +217,12 @@ func (s *Service) send(ctx context.Context, c Created) (client.Job, error) {
 	if err != nil {
 		return client.Job{}, err
 	}
+	if err := s.store.keep(ctx, c.SHA256, s.deps.Profile, upload); err != nil {
+		return client.Job{}, fmt.Errorf("ingest: keep upload %s of content %s: %w", upload, c.SHA256, err)
+	}
+	return s.complete(ctx, upload)
+}
+
+func (s *Service) complete(ctx context.Context, upload string) (client.Job, error) {
 	return s.deps.Bunrei.CompleteUpload(ctx, client.CompleteUpload{Upload: upload, Profile: s.deps.Profile})
 }

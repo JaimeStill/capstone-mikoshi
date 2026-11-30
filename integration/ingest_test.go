@@ -164,6 +164,64 @@ func TestIngest_LargeContentGoesThroughTheUpload(t *testing.T) {
 	}
 }
 
+func (f ingestFixture) exec(t *testing.T, statements ...string) {
+	t.Helper()
+	for _, q := range statements {
+		if _, err := f.db.Pool.ExecContext(t.Context(), q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
+func (f ingestFixture) outcome(t *testing.T, e event.Event, outcome string) {
+	t.Helper()
+	f.s.Await(t, "the "+outcome+" outcome of "+e.ID, func() bool {
+		for line := range strings.Lines(f.s.Output()) {
+			if strings.Contains(line, "event="+e.ID) && strings.Contains(line, "outcome="+outcome) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func TestIngest_ALargeSubmissionRolledBackAfterCompleteUploadCompletesTheSameUploadAgain(t *testing.T) {
+	f := startIngesting(t, integration.Options{})
+	f.exec(t,
+		`CREATE FUNCTION refuse_ingest() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the record is refused'; END $$`,
+		`CREATE TRIGGER refuse_ingest BEFORE INSERT ON ingest FOR EACH ROW EXECUTE FUNCTION refuse_ingest()`)
+	content := pdfOf(ingest.SubmitLimit+4096, t.Name())
+
+	file := uploadFile(t, f.s, nil, 0, "large.pdf", "application/pdf", content)
+	e := f.created.AwaitType(t, items.ItemCreated.Type(), file.ID)
+	f.outcome(t, e, "retried")
+	first := f.submissions(t, 1)[0]
+	if n := countRows(t, f.db, "SELECT COUNT(*) FROM ingest WHERE sha256 = $1", file.SHA256); n != 0 {
+		t.Fatalf("ingest records after the rollback = %d, want none", n)
+	}
+
+	f.exec(t, `DROP TRIGGER refuse_ingest ON ingest`)
+	integration.Redeliver(t, e)
+	f.handled(t, file)
+
+	subs := f.submissions(t, 2)
+	uploads := f.bunrei.Uploads()
+	if len(uploads) != 1 {
+		t.Fatalf("completed uploads = %v, want the content uploaded once", uploads)
+	}
+	for _, s := range subs {
+		if s.Via != "upload" || s.Upload != uploads[0] || s.Job != first.Job || s.SHA256 != file.SHA256 {
+			t.Errorf("submission = %+v, want CompleteUpload of upload %s answering job %s", s, uploads[0], first.Job)
+		}
+	}
+	if n := f.records(t, file.SHA256, "pending", first.Job); n != 1 {
+		t.Errorf("ingest records pending on job %s = %d, want 1", first.Job, n)
+	}
+	if n := countRows(t, f.db, "SELECT COUNT(*) FROM ingest_upload WHERE sha256 = $1", file.SHA256); n != 0 {
+		t.Errorf("kept uploads after the record = %d, want none", n)
+	}
+}
+
 func TestIngest_ARedeliveredItemCreatedSubmitsNothingNew(t *testing.T) {
 	f := startIngesting(t, integration.Options{})
 	record := f.postRecord(t, "once.json", `{"once":"`+t.Name()+`"}`)
@@ -171,14 +229,7 @@ func TestIngest_ARedeliveredItemCreatedSubmitsNothingNew(t *testing.T) {
 	f.submissions(t, 1)
 
 	integration.Redeliver(t, e)
-	f.s.Await(t, "the redelivery's repeat", func() bool {
-		for line := range strings.Lines(f.s.Output()) {
-			if strings.Contains(line, "event="+e.ID) && strings.Contains(line, "outcome=repeat") {
-				return true
-			}
-		}
-		return false
-	})
+	f.outcome(t, e, "repeat")
 
 	if got := f.bunrei.Submissions(); len(got) != 1 {
 		t.Errorf("submissions = %+v, want the first alone", got)

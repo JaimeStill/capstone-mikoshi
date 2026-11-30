@@ -31,7 +31,10 @@ type store struct {
 	spaceRows    query.Rows[spaceRow]
 	chunkerRows  query.Rows[int]
 	headerRows   query.Rows[headerRow]
+	uploadRows   query.Rows[string]
 	create       query.Statement
+	keepUpload   query.Statement
+	dropUpload   query.Statement
 	register     query.Statement
 	start        query.Statement
 	advance      query.Statement
@@ -67,7 +70,10 @@ func newStore(db *data.Database) *store {
 		spaceRows:    stmts.Statement("spaces").Scan(query.Scanner[spaceRow]()),
 		chunkerRows:  stmts.Statement("find_chunker").Scan(query.Scalar[int]),
 		headerRows:   stmts.Statement("list_batches").Scan(query.Scanner[headerRow]()),
+		uploadRows:   stmts.Statement("find_upload").Scan(query.Scalar[string]),
 		create:       stmts.Statement("create"),
+		keepUpload:   stmts.Statement("keep_upload"),
+		dropUpload:   stmts.Statement("drop_upload"),
 		register:     stmts.Statement("register_chunker"),
 		start:        stmts.Statement("start"),
 		advance:      stmts.Statement("advance"),
@@ -109,7 +115,19 @@ func (s *store) record(ctx context.Context, tx *sqlate.Tx, r Record) error {
 	if r.Error != nil {
 		args["error"] = *r.Error
 	}
-	_, err := s.create.Exec(ctx, tx, args)
+	if _, err := s.create.Exec(ctx, tx, args); err != nil {
+		return err
+	}
+	_, err := s.dropUpload.Exec(ctx, tx, query.Args{"sha256": r.SHA256, "profile": r.Profile})
+	return err
+}
+
+func (s *store) upload(ctx context.Context, tx *sqlate.Tx, sha256, profile string) (string, error) {
+	return s.uploadRows.One(ctx, tx, query.Args{"sha256": sha256, "profile": profile})
+}
+
+func (s *store) keep(ctx context.Context, sha256, profile, upload string) error {
+	_, err := s.keepUpload.Exec(ctx, s.db, query.Args{"sha256": sha256, "profile": profile, "upload_id": upload})
 	return err
 }
 
