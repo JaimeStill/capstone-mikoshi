@@ -1,13 +1,15 @@
 // The routes: each mounts its view with its path params as attributes, `context` on every
 // context-scoped view, `session` on a session's, and `item` on an item's, by a deep link and again
 // after a reload; a path no route matches shows the not-found view. Each context-scoped view opens
-// with the context's path and its tab row, the current view's link aria-current="page": context on
-// a context's view, search on its search, chat on its sessions and on one session, and none on an
-// item's; the signal-flow view has no tab row. Each view's placeholder names its view, its tasks,
-// and their elements. The side pane names the selected context: the root at the base and when the
-// first view has no context, the route's context at a context-scoped view, and the last one at the
-// signal-flow view. In the modal drawer, at 390px, following the side pane's link to the root
-// context closes the drawer.
+// with the context's path of names, read from the fixture API, and its tab row, the current view's
+// link aria-current="page": context on a context's view, search on its search, chat on its sessions
+// and on one session, and none on an item's; the signal-flow view has no tab row. Each view's
+// placeholder names its view, its tasks, and their elements. The side pane shows the selected
+// context's path of names: "root" at the base and when the first view has no context, the route's
+// context's at a context-scoped view, and the last one's at the signal-flow view. A nested explicit
+// context and a query context show their paths of names, and a context the API doesn't know shows
+// its id, in the tab row and the side pane. In the modal drawer, at 390px, selecting the tree's root
+// row opens the root context's view and closes the drawer.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -15,12 +17,14 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { click, mounted, openWith, reload, route } from "./support/app.ts";
+import { CONTEXTS } from "./support/api.ts";
+import { click, clickAt, mounted, openWith, reload, route, shownPath } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
 const ROOT = "00000000-0000-0000-0000-000000000000";
-const CONTEXT = "3f2c8a1e-5b7d-4c9a-8e6f-1a2b3c4d5e6f";
+const CONTEXT = CONTEXTS.psyops.id;
+const PATHS: Record<string, string> = { [ROOT]: "root", [CONTEXT]: "share/psyops" };
 const SESSION = "7d4e9b2a-1c3f-4a5b-9d8e-6f7a8b9c0d1e";
 const ITEM = "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e";
 
@@ -57,7 +61,7 @@ async function open(
 
 interface Shown {
   attributes: Record<string, string>;
-  path: string | null;
+  tabs: boolean;
   links: { text: string; href: string; current: string | null }[];
   placeholder: string;
 }
@@ -67,7 +71,7 @@ const shown = (page: Page): Promise<Shown> =>
     const view = document.querySelector("main").firstElementChild;
     return {
       attributes: Object.fromEntries([...view.attributes].map(({ name, value }) => [name, value])),
-      path: view.querySelector(".context-tabs .context-path")?.textContent ?? null,
+      tabs: view.querySelector(".context-tabs") !== null,
       links: [...view.querySelectorAll(".context-tabs nav a")].map((link) => ({
         text: link.textContent,
         href: link.href,
@@ -77,10 +81,10 @@ const shown = (page: Page): Promise<Shown> =>
     };
   })()`);
 
-async function selected(page: Page): Promise<string> {
-  await until(page, `document.querySelector("sl-drawer .context-selected")?.textContent !== ""`);
-  return page.evaluate(`document.querySelector("sl-drawer .context-selected").textContent`);
-}
+const SELECTED = "sl-drawer .context-selected sl-context-path";
+const VIEW_PATH = "main > * .context-tabs .context-path sl-context-path";
+
+const selected = (page: Page): Promise<string> => shownPath(page, SELECTED);
 
 async function go(page: Page, path: string, tag: string): Promise<void> {
   await page.evaluate(`void navigation.navigate(${JSON.stringify(`${app.base}${path}`)})`);
@@ -118,7 +122,7 @@ const routes: {
     tag: "app-context",
     attributes: { context: ROOT },
     current: "context",
-    says: ["the context view, a placeholder"],
+    says: ["the context view's activity, a placeholder"],
   },
   {
     name: "a context's view",
@@ -127,11 +131,8 @@ const routes: {
     attributes: { context: CONTEXT },
     current: "context",
     says: [
-      "the context view, a placeholder",
-      "items-client task fills it",
-      "sl-upload-dropzone",
-      "sl-document-list",
-      "signal-flow task adds to it",
+      "the context view's activity, a placeholder",
+      "signal-flow task fills it",
       "sl-event-log",
     ],
   },
@@ -141,7 +142,7 @@ const routes: {
     tag: "app-context",
     attributes: { context: ROOT },
     current: "context",
-    says: ["the context view, a placeholder"],
+    says: ["the context view's activity, a placeholder"],
   },
   {
     name: "a context's search",
@@ -195,11 +196,8 @@ const routes: {
     attributes: { context: CONTEXT, item: ITEM },
     current: null,
     says: [
-      "the item view, a placeholder",
-      "items-client task fills it",
-      "sl-artifact-viewer",
-      `the analysis origin, ${NEW}`,
-      "standing-analyses task adds to it",
+      "the item view's versions, stages, and lineage, a placeholder",
+      "standing-analyses task fills it",
       "the analysis's versions",
       "signal-flow task adds to it",
       "sl-stage-timeline",
@@ -220,12 +218,13 @@ describe("each context-scoped route", () => {
         const view = await shown(page);
         assert.deepEqual(view.attributes, attributes, attempt);
         const context = attributes.context;
-        assert.equal(view.path, context === ROOT ? "root" : context, attempt);
+        assert.ok(view.tabs, `${attempt}: a tab row`);
+        assert.equal(await shownPath(page, VIEW_PATH), PATHS[context], attempt);
         assert.deepEqual(view.links, tabs(context, current), attempt);
         for (const text of says) {
           assert.ok(view.placeholder.includes(text), `${attempt}: the placeholder says ${text}`);
         }
-        assert.equal(await selected(page), context === ROOT ? "root" : context, attempt);
+        assert.equal(await selected(page), PATHS[context], attempt);
       }
     });
   }
@@ -243,7 +242,7 @@ test("the signal-flow view mounts by a deep link and after a reload, with no tab
     );
     const view = await shown(page);
     assert.deepEqual(view.attributes, {}, attempt);
-    assert.equal(view.path, null, `${attempt}: no path`);
+    assert.equal(view.tabs, false, `${attempt}: no path`);
     assert.deepEqual(view.links, [], `${attempt}: no tab row`);
     for (const text of [
       "the signal-flow view, over event-relay's stream, a placeholder",
@@ -288,37 +287,66 @@ describe("the side pane's selection", () => {
     const page = await open("", t);
     await mounted(page, "app-context");
     await go(page, `contexts/${CONTEXT}/search`, "app-search");
-    assert.equal(await selected(page), CONTEXT);
+    assert.equal(await selected(page), "share/psyops");
     await go(page, "signals", "app-signals");
-    assert.equal(await selected(page), CONTEXT);
+    assert.equal(await selected(page), "share/psyops");
     await go(page, "no/such/page", "app-not-found");
-    assert.equal(await selected(page), CONTEXT);
+    assert.equal(await selected(page), "share/psyops");
     await go(page, "", "app-context");
     assert.equal(await selected(page), "root");
   });
 
-  test("in the modal drawer, following its link to the root context closes the drawer", async (t) => {
+  test("in the modal drawer, selecting the tree's root row opens the root and closes the drawer", async (t) => {
     const page = await open(`contexts/${CONTEXT}`, t, 390);
     await mounted(page, "app-context");
     await page.evaluate(`customElements.whenDefined("sl-drawer")`);
-    assert.equal(await selected(page), CONTEXT);
+    assert.equal(await selected(page), "share/psyops");
     await click(page, `body > header [commandfor="contexts"]`);
     await until(
       page,
       `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,
     );
+    const rootRow = `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[role="treeitem"] > .row .name')`;
+    await until(page, `${rootRow}?.textContent === "root"`);
     await until(
       page,
       `(() => {
-        const link = document.querySelector("sl-drawer .context-selection a");
-        const { x, y, width, height } = link.getBoundingClientRect();
-        return document.elementFromPoint(x + width / 2, y + height / 2) === link;
+        const { x, y, width, height } = ${rootRow}.getBoundingClientRect();
+        return width > 0 && document.elementFromPoint(x + width / 2, y + height / 2) === document.querySelector("sl-drawer .side-tree");
       })()`,
     );
-    await click(page, `sl-drawer .context-selection a`);
+    await clickAt(page, rootRow);
     await until(page, `location.pathname === ${JSON.stringify(app.base)}`);
     await mounted(page, "app-context");
     await until(page, `!document.querySelector("sl-drawer").open`);
+    assert.equal(await selected(page), "root");
+  });
+});
+
+describe("a context's path of names", () => {
+  for (const [name, id, path] of [
+    ["a nested explicit context", CONTEXTS.intelligence.id, "share/intelligence"],
+    ["a query context", CONTEXTS.audio.id, "views/audio"],
+    ["a top-level context", CONTEXTS.share.id, "share"],
+    ["a context the API doesn't know, by its id", SESSION, SESSION],
+  ]) {
+    test(`${name} shows in the tab row and the side pane by a deep link and after a reload`, async (t) => {
+      const page = await open(`contexts/${id}`, t);
+      for (const attempt of ["deep link", "reload"]) {
+        if (attempt === "reload") await reload(page);
+        await mounted(page, "app-context");
+        assert.equal(await shownPath(page, VIEW_PATH), path, `${attempt}: the tab row`);
+        assert.equal(await selected(page), path, `${attempt}: the side pane`);
+      }
+    });
+  }
+
+  test("follows a navigation from a nested context to the root", async (t) => {
+    const page = await open(`contexts/${CONTEXTS.intelligence.id}/chat`, t);
+    await mounted(page, "app-chat");
+    assert.equal(await selected(page), "share/intelligence");
+    await go(page, "", "app-context");
+    assert.equal(await shownPath(page, VIEW_PATH), "root");
     assert.equal(await selected(page), "root");
   });
 });

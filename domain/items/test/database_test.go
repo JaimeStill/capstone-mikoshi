@@ -154,10 +154,13 @@ func callsTo(rec *sqltest.Recorder, prefix string) []sqltest.Call {
 }
 
 func TestService_CreateFileWritesThePendingRowThenTheObjectThenMarksIt(t *testing.T) {
-	f := service(t, none(), none(), none(), affected(1), affected(1), itemRow(pdf, "document", "pdf"), eventWritten())
-	item, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf))
+	f := service(t, none(), none(), none(), affected(1), affected(1), none(), itemRow(pdf, "document", "pdf"), eventWritten())
+	item, matched, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if matched {
+		t.Error("CreateFile reported a match for the item it created")
 	}
 	if item.ID != itemID || item.Type != items.TypeFile || item.Route != "document" || item.Kind == nil || *item.Kind != "pdf" || item.Duration != nil {
 		t.Errorf("CreateFile = %+v", item)
@@ -165,7 +168,7 @@ func TestService_CreateFileWritesThePendingRowThenTheObjectThenMarksIt(t *testin
 	if want := time.Date(2026, 11, 27, 11, 0, 0, 0, time.UTC); item.CreatedAt != want {
 		t.Errorf("created_at = %v, want %v", item.CreatedAt, want)
 	}
-	sameOps(t, f.rec, q, begin, q, q, x, commit, begin, x, q, x, commit)
+	sameOps(t, f.rec, q, begin, q, q, x, commit, begin, x, q, q, x, commit)
 	if f.fake.Puts() != 1 || !bytes.Equal(stored(t, f, pdf), pdf) {
 		t.Errorf("puts = %d, want the content written once at its digest's key", f.fake.Puts())
 	}
@@ -200,11 +203,11 @@ func TestService_CreateFileWritesThePendingRowThenTheObjectThenMarksIt(t *testin
 }
 
 func TestService_CreateFileOverAvailableContentWritesNoObject(t *testing.T) {
-	f := service(t, none(), blob(pdf, "available"), itemRow(pdf, "document", "pdf"), eventWritten())
-	if _, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf)); err != nil {
+	f := service(t, none(), blob(pdf, "available"), none(), itemRow(pdf, "document", "pdf"), eventWritten())
+	if _, _, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf)); err != nil {
 		t.Fatal(err)
 	}
-	sameOps(t, f.rec, q, begin, q, q, x, commit)
+	sameOps(t, f.rec, q, begin, q, q, q, x, commit)
 	if f.fake.Puts() != 0 {
 		t.Errorf("puts = %d, want none for available content", f.fake.Puts())
 	}
@@ -214,11 +217,11 @@ func TestService_CreateFileOverAvailableContentWritesNoObject(t *testing.T) {
 }
 
 func TestService_CreateFileWritesAPendingBlobsObjectAgain(t *testing.T) {
-	f := service(t, none(), blob(pdf, "pending"), affected(1), itemRow(pdf, "document", "pdf"), eventWritten())
-	if _, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf)); err != nil {
+	f := service(t, none(), blob(pdf, "pending"), affected(1), none(), itemRow(pdf, "document", "pdf"), eventWritten())
+	if _, _, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf)); err != nil {
 		t.Fatal(err)
 	}
-	sameOps(t, f.rec, q, begin, q, commit, begin, x, q, x, commit)
+	sameOps(t, f.rec, q, begin, q, commit, begin, x, q, q, x, commit)
 	if f.fake.Puts() != 1 || !bytes.Equal(stored(t, f, pdf), pdf) {
 		t.Errorf("puts = %d, want the pending blob's object written", f.fake.Puts())
 	}
@@ -233,7 +236,7 @@ func (u unread) Read([]byte) (int, error) {
 
 func TestService_CreateFileRepeatedReturnsTheUploadsItem(t *testing.T) {
 	f := service(t, itemRow(pdf, "document", "pdf"))
-	item, err := f.service.CreateFile(t.Context(), file(pdf), unread{t})
+	item, _, err := f.service.CreateFile(t.Context(), file(pdf), unread{t})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,24 +255,67 @@ func TestService_CreateFileOverlappingReturnsTheItemTheOtherCreated(t *testing.T
 		responses []sqltest.Response
 		ops       []sqltest.Op
 	}{
-		{"over an available blob", []sqltest.Response{none(), blob(pdf, "available"), violation("uq_item_upload"), itemRow(pdf, "document", "pdf")},
-			[]sqltest.Op{q, begin, q, q, rollback, q}},
-		{"after writing the blob", []sqltest.Response{none(), blob(pdf, "pending"), affected(1), violation("uq_item_upload"), itemRow(pdf, "document", "pdf")},
-			[]sqltest.Op{q, begin, q, commit, begin, x, q, rollback, q}},
+		{"over an available blob", []sqltest.Response{none(), blob(pdf, "available"), none(), violation("uq_item_upload"), itemRow(pdf, "document", "pdf")},
+			[]sqltest.Op{q, begin, q, q, q, rollback, q}},
+		{"after writing the blob", []sqltest.Response{none(), blob(pdf, "pending"), affected(1), none(), violation("uq_item_upload"), itemRow(pdf, "document", "pdf")},
+			[]sqltest.Op{q, begin, q, commit, begin, x, q, q, rollback, q}},
+		{"caught by the index on content and name", []sqltest.Response{none(), blob(pdf, "available"), none(), violation("uq_item_file"), itemRow(pdf, "document", "pdf")},
+			[]sqltest.Op{q, begin, q, q, q, rollback, q}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := service(t, c.responses...)
-			item, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf))
+			item, matched, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if item.ID != itemID {
-				t.Errorf("CreateFile = %+v, want the item the other completion created", item)
+			if item.ID != itemID || matched {
+				t.Errorf("CreateFile = %+v, %t, want the item the other completion created, no match", item, matched)
 			}
 			sameOps(t, f.rec, c.ops...)
 			if last := f.rec.Calls()[len(f.rec.Calls())-1]; !strings.Contains(last.SQL, "WHERE upload_id = $1") || last.Args[0] != uploadID {
 				t.Errorf("last call = %+v, want the item read by upload id", last)
+			}
+		})
+	}
+}
+
+func TestService_CreateFileOfAnotherUploadsContentAndNameReturnsItsItem(t *testing.T) {
+	cases := []struct {
+		name      string
+		responses []sqltest.Response
+		ops       []sqltest.Op
+		puts      int64
+	}{
+		{"over available content", []sqltest.Response{none(), blob(pdf, "available"), itemRow(pdf, "document", "pdf")},
+			[]sqltest.Op{q, begin, q, q, commit}, 0},
+		{"after writing the blob", []sqltest.Response{none(), blob(pdf, "pending"), affected(1), itemRow(pdf, "document", "pdf")},
+			[]sqltest.Op{q, begin, q, commit, begin, x, q, commit}, 1},
+		{"caught by the index on content and name", []sqltest.Response{none(), blob(pdf, "available"), none(), violation("uq_item_file"), none(), itemRow(pdf, "document", "pdf")},
+			[]sqltest.Op{q, begin, q, q, q, rollback, q, q}, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := service(t, c.responses...)
+			item, matched, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if item.ID != itemID || !matched {
+				t.Errorf("CreateFile = %+v, %t, want the matching item, reported", item, matched)
+			}
+			sameOps(t, f.rec, c.ops...)
+			if f.fake.Puts() != c.puts {
+				t.Errorf("puts = %d, want %d", f.fake.Puts(), c.puts)
+			}
+			if n := len(outboxtest.Writes(f.rec)); n != 0 {
+				t.Errorf("events written = %d, want none", n)
+			}
+			lookups := slices.DeleteFunc(callsTo(f.rec, "SELECT id, type, name, media_type, sha256, size, route, kind, duration, created_at,"), func(c sqltest.Call) bool {
+				return !strings.Contains(c.SQL, "FROM item\nWHERE type = 'file'")
+			})
+			if len(lookups) == 0 || !slices.Equal(lookups[0].Args, []any{digest(pdf), "report.pdf", uploadID}) {
+				t.Errorf("lookups = %+v, want the file item read by digest and name, past this upload's", lookups)
 			}
 		})
 	}
@@ -284,17 +330,17 @@ func TestService_CreateFileStartsOverWhenTheBlobRowChanges(t *testing.T) {
 	}{
 		{"a row reclaimed while its object was written", []sqltest.Response{
 			none(), none(), none(), affected(1), affected(0),
-			none(), none(), affected(1), affected(1), itemRow(pdf, "document", "pdf"), eventWritten(),
-		}, []sqltest.Op{q, begin, q, q, x, commit, begin, x, rollback, begin, q, q, x, commit, begin, x, q, x, commit}, 2},
+			none(), none(), affected(1), affected(1), none(), itemRow(pdf, "document", "pdf"), eventWritten(),
+		}, []sqltest.Op{q, begin, q, q, x, commit, begin, x, rollback, begin, q, q, x, commit, begin, x, q, q, x, commit}, 2},
 		{"a row inserted concurrently", []sqltest.Response{
 			none(), none(), none(), violation("pk_blob"),
-			blob(pdf, "pending"), affected(1), itemRow(pdf, "document", "pdf"), eventWritten(),
-		}, []sqltest.Op{q, begin, q, q, x, rollback, begin, q, commit, begin, x, q, x, commit}, 1},
+			blob(pdf, "pending"), affected(1), none(), itemRow(pdf, "document", "pdf"), eventWritten(),
+		}, []sqltest.Op{q, begin, q, q, x, rollback, begin, q, commit, begin, x, q, q, x, commit}, 1},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := service(t, c.responses...)
-			item, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf))
+			item, _, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -316,7 +362,7 @@ func TestService_CreateFileGivesUpAfterThreeChanges(t *testing.T) {
 		responses = append(responses, none(), none(), affected(1), affected(0))
 	}
 	f := service(t, responses...)
-	if _, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf)); err == nil {
+	if _, _, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf)); err == nil {
 		t.Fatal("CreateFile succeeded although every attempt lost its blob row")
 	}
 	if f.fake.Puts() != 3 || len(callsTo(f.rec, "INSERT INTO item")) != 0 {
@@ -327,7 +373,7 @@ func TestService_CreateFileGivesUpAfterThreeChanges(t *testing.T) {
 func TestService_CreateFileFailedPutCreatesNoItem(t *testing.T) {
 	f := service(t, none(), none(), none(), affected(1))
 	f.fake.FailPut(storage.ErrUnavailable)
-	if _, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf)); !errors.Is(err, storage.ErrUnavailable) {
+	if _, _, err := f.service.CreateFile(t.Context(), file(pdf), bytes.NewReader(pdf)); !errors.Is(err, storage.ErrUnavailable) {
 		t.Errorf("CreateFile = %v, want the Put's failure", err)
 	}
 	sameOps(t, f.rec, q, begin, q, q, x, commit)
@@ -345,7 +391,7 @@ func TestService_CreateFileRefusesContentThatIsNotTheUploads(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := service(t, none())
-			_, err := f.service.CreateFile(t.Context(), c.command, bytes.NewReader(pdf))
+			_, _, err := f.service.CreateFile(t.Context(), c.command, bytes.NewReader(pdf))
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("CreateFile = %v, want a refusal naming %q", err, c.want)
 			}
@@ -371,7 +417,7 @@ func TestService_CreateFileValidatesBeforeTheStore(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := service(t)
-			if _, err := f.service.CreateFile(t.Context(), c.command, bytes.NewReader(nil)); !errors.Is(err, items.ErrValidation) {
+			if _, _, err := f.service.CreateFile(t.Context(), c.command, bytes.NewReader(nil)); !errors.Is(err, items.ErrValidation) {
 				t.Errorf("CreateFile = %v, want ErrValidation", err)
 			}
 			sameOps(t, f.rec)
@@ -495,9 +541,9 @@ func TestService_CreateFileRoutesTheWholeContent(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := service(t, none(), blob(c.content, "available"), itemRow(c.content, c.route, nil), eventWritten())
+			f := service(t, none(), blob(c.content, "available"), none(), itemRow(c.content, c.route, nil), eventWritten())
 			cmd := items.CreateFile{UploadID: uploadID, Name: c.fileName, MediaType: c.mediaType, SHA256: digest(c.content), Size: int64(len(c.content))}
-			if _, err := f.service.CreateFile(t.Context(), cmd, bytes.NewReader(c.content)); err != nil {
+			if _, _, err := f.service.CreateFile(t.Context(), cmd, bytes.NewReader(c.content)); err != nil {
 				t.Fatal(err)
 			}
 			insert := callsTo(f.rec, "INSERT INTO item")
@@ -671,6 +717,40 @@ func TestService_PlaceRepeatedChangesNothing(t *testing.T) {
 		t.Errorf("Place = %v, want the reference left in place", err)
 	}
 	sameOps(t, f.rec, q, begin, x, rollback)
+}
+
+func TestService_PlacedReadsTheReference(t *testing.T) {
+	reference := sqltest.Response{Columns: []string{"item_id"}, Rows: [][]driver.Value{{itemID}}}
+	for _, c := range []struct {
+		name     string
+		response sqltest.Response
+		want     bool
+	}{
+		{"in place", reference, true},
+		{"absent", none(), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := service(t, c.response)
+			placed, err := f.service.Placed(t.Context(), contextID, itemID)
+			if err != nil || placed != c.want {
+				t.Errorf("Placed = %t, %v, want %t", placed, err, c.want)
+			}
+			sameOps(t, f.rec, q)
+			if read := callsTo(f.rec, "SELECT item_id FROM context_item"); len(read) != 1 || read[0].Args[0] != contextID || read[0].Args[1] != itemID {
+				t.Errorf("reference read = %+v, want the context and the item", read)
+			}
+		})
+	}
+}
+
+func TestService_PlacedRefusesAMalformedID(t *testing.T) {
+	for _, ids := range [][2]string{{"x", itemID}, {contextID, "x"}} {
+		f := service(t)
+		if _, err := f.service.Placed(t.Context(), ids[0], ids[1]); !errors.Is(err, items.ErrValidation) {
+			t.Errorf("Placed(%q, %q) = %v, want ErrValidation", ids[0], ids[1], err)
+		}
+		sameOps(t, f.rec)
+	}
 }
 
 func TestService_PlaceRefusals(t *testing.T) {

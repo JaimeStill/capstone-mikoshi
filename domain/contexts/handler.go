@@ -22,7 +22,8 @@ type handler struct {
 }
 
 // Routes builds the layer's route group, /contexts: the create, the read
-// by id, the read of a context's children, paged under limits, the
+// by id, the read of a context's children, paged under limits, the read
+// of a context's path, its ancestors from the root down to it, the
 // rename, a PUT of the context's name, the move, a POST that sets the
 // context's parent and, optionally, its name, and the delete, which
 // removes the context's subtree and answers 204 when its confirm query
@@ -41,6 +42,7 @@ func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group
 	g.HandleErr("POST", "", h.create)
 	g.HandleErr("GET", "/{id}", h.find)
 	g.HandleErr("GET", "/{id}/children", h.children)
+	g.HandleErr("GET", "/{id}/path", h.path)
 	g.HandleErr("PUT", "/{id}", h.rename)
 	g.HandleErr("POST", "/{id}/move", h.move)
 	g.HandleErr("DELETE", "/{id}", h.delete)
@@ -86,6 +88,18 @@ func (h *handler) children(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusOK, web.NewPage(items, q, paging))
+}
+
+func (h *handler) path(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	chain, err := h.service.Path(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, chain)
 }
 
 func (h *handler) rename(w http.ResponseWriter, r *http.Request) error {

@@ -37,21 +37,21 @@ func TestCommands_EmitTheirEventInTheirTransaction(t *testing.T) {
 		data      map[string]any
 	}{
 		"create a file over new content": {
-			[]sqltest.Response{none(), none(), none(), affected(1), affected(1), itemRow(pdf, "document", "pdf"), eventWritten()},
+			[]sqltest.Response{none(), none(), none(), affected(1), affected(1), none(), itemRow(pdf, "document", "pdf"), eventWritten()},
 			func(s *items.Service) error {
-				_, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
+				_, _, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
 				return err
 			},
-			[]sqltest.Op{q, begin, q, q, x, commit, begin, x, q, x, commit},
+			[]sqltest.Op{q, begin, q, q, x, commit, begin, x, q, q, x, commit},
 			items.ItemCreated.Type(), itemID, fileData(pdf),
 		},
 		"create a file over available content": {
-			[]sqltest.Response{none(), blob(pdf, "available"), itemRow(pdf, "document", "pdf"), eventWritten()},
+			[]sqltest.Response{none(), blob(pdf, "available"), none(), itemRow(pdf, "document", "pdf"), eventWritten()},
 			func(s *items.Service) error {
-				_, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
+				_, _, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
 				return err
 			},
-			[]sqltest.Op{q, begin, q, q, x, commit},
+			[]sqltest.Op{q, begin, q, q, q, x, commit},
 			items.ItemCreated.Type(), itemID, fileData(pdf),
 		},
 		"create a record": {
@@ -137,26 +137,26 @@ func TestCommands_ThatChangeNothingEmitNothing(t *testing.T) {
 		"a repeated completion": {
 			[]sqltest.Response{itemRow(pdf, "document", "pdf")},
 			func(s *items.Service) error {
-				_, err := s.CreateFile(ctx, file(pdf), unread{t})
+				_, _, err := s.CreateFile(ctx, file(pdf), unread{t})
 				return err
 			},
 			[]sqltest.Op{q},
 		},
 		"an overlapping completion over available content": {
-			[]sqltest.Response{none(), blob(pdf, "available"), violation("uq_item_upload"), itemRow(pdf, "document", "pdf")},
+			[]sqltest.Response{none(), blob(pdf, "available"), none(), violation("uq_item_upload"), itemRow(pdf, "document", "pdf")},
 			func(s *items.Service) error {
-				_, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
+				_, _, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
 				return err
 			},
-			[]sqltest.Op{q, begin, q, q, rollback, q},
+			[]sqltest.Op{q, begin, q, q, q, rollback, q},
 		},
 		"an overlapping completion after writing the blob": {
-			[]sqltest.Response{none(), blob(pdf, "pending"), affected(1), violation("uq_item_upload"), itemRow(pdf, "document", "pdf")},
+			[]sqltest.Response{none(), blob(pdf, "pending"), affected(1), none(), violation("uq_item_upload"), itemRow(pdf, "document", "pdf")},
 			func(s *items.Service) error {
-				_, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
+				_, _, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
 				return err
 			},
-			[]sqltest.Op{q, begin, q, commit, begin, x, q, rollback, q},
+			[]sqltest.Op{q, begin, q, commit, begin, x, q, q, rollback, q},
 		},
 		"a placing of a reference in place": {
 			[]sqltest.Response{contextRow(contexts.KindExplicit), violation("pk_context_item")},
@@ -194,18 +194,18 @@ func TestCommands_ARefusedOrFailedCommandCommitsNoEvent(t *testing.T) {
 		"create a file, an invalid command": {
 			nil,
 			func(s *items.Service) error {
-				_, err := s.CreateFile(ctx, items.CreateFile{}, bytes.NewReader(pdf))
+				_, _, err := s.CreateFile(ctx, items.CreateFile{}, bytes.NewReader(pdf))
 				return err
 			},
 			nil,
 		},
 		"create a file, the event's write refused": {
-			[]sqltest.Response{none(), blob(pdf, "available"), itemRow(pdf, "document", "pdf"), refused},
+			[]sqltest.Response{none(), blob(pdf, "available"), none(), itemRow(pdf, "document", "pdf"), refused},
 			func(s *items.Service) error {
-				_, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
+				_, _, err := s.CreateFile(ctx, file(pdf), bytes.NewReader(pdf))
 				return err
 			},
-			[]sqltest.Op{q, begin, q, q, x, rollback},
+			[]sqltest.Op{q, begin, q, q, q, x, rollback},
 		},
 		"create a record, not JSON": {
 			nil,

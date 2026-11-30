@@ -1,38 +1,52 @@
 // The page module, which the shell loads with blocking="render" after the theme module (theme.ts)
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
-// side pane's button, the title, and the Help and Settings buttons; the side pane, web-components'
-// sl-drawer labelled Contexts, holding the selected context's name, which the entry fills, a link
-// to the root context, and the context tree's placeholder; <main>, the main pane,
-// where the router mounts each view; and the Help and Settings dialogs. The drawer's module loads
-// with the entry, so app.css keeps the drawer out of sight until it is defined. The entry opens the
-// drawer on the side pane's button's --show command; the button shows only below the drawer's dock,
-// 48rem. The glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders
-// the page and no build fills a marker.
+// Contexts button, which shows and collapses the side pane and is bound to C, the title, and the
+// Help and Settings buttons; the side pane, web-components' sl-drawer labelled Contexts, its head
+// a row of the selected context's path of names, an sl-context-path the entry fills, beside the
+// actions on the selected context, glyph buttons named New context, Rename, Move, and Delete, each
+// with its hint, opening its dialog by the show-modal command, disabled until the entry enables
+// them, and under it the context tree, an sl-context-tree the entry defines and fills; <main>, the
+// main pane, where the router mounts each view; the Help and Settings dialogs; and the dialog of
+// each action, a form the entry answers. Each dialog opens with focus on its first field, or on its
+// heading when it has no field the dialog can focus, never on its Close button. The body takes the
+// side pane's stored collapsed state (side-pane.ts) before first paint. The drawer's module loads
+// with the entry, so app.css keeps the drawer out of sight until it is defined. The glyphs are
+// web-icons' modules, each its icon's <svg> markup, since the service renders the page and no build
+// fills a marker.
 
+import moved from "@standards-lab/web-icons/octicon/file-moved-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
+import pencil from "@standards-lab/web-icons/octicon/pencil-16";
+import plus from "@standards-lab/web-icons/octicon/plus-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
 import sidebar from "@standards-lab/web-icons/octicon/sidebar-expand-16";
+import trash from "@standards-lab/web-icons/octicon/trash-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
-import { placeholder } from "./placeholder.ts";
+import { COLLAPSED_CLASS, NARROW, sideCollapsed } from "./side-pane.ts";
 
 const title = "Mikoshi";
+const collapsed = sideCollapsed.get();
+const expanded = !collapsed && !matchMedia(NARROW).matches;
 
-document.body.className = "page-app";
+document.body.className = collapsed ? `page-app ${COLLAPSED_CLASS}` : "page-app";
 document.body.innerHTML = `
   <header>
     <button
       type="button"
-      class="glyph-button panes-opener"
+      class="glyph-button"
       commandfor="contexts"
-      command="--show"
+      command="--toggle"
       aria-label="Contexts"
       aria-description=""
-      aria-haspopup="dialog"
+      aria-controls="contexts"
+      aria-expanded="${expanded}"
+      data-keys="c"
       interestfor="contexts-hint"
     >
       ${sidebar}
+      <span aria-hidden="true"><kbd>C</kbd></span>
     </button>
     <div id="contexts-hint" class="glyph-hint" popover="hint" aria-hidden="true">Contexts</div>
     <h1>${title}</h1>
@@ -68,9 +82,18 @@ document.body.innerHTML = `
     </div>
   </header>
   <sl-drawer id="contexts" label="Contexts">
-    <div class="context-selection">
-      <p>Selected: <strong class="context-selected"></strong></p>
-      <p><a href=".">Root context</a></p>
+    <div class="side-pane">
+      <div class="side-head">
+        <p class="context-selected"><span class="visually-hidden">Selected: </span><sl-context-path></sl-context-path></p>
+        <div class="context-actions" role="group" aria-label="Context actions">
+          ${action("create", "New context", plus)}
+          ${action("rename", "Rename", pencil)}
+          ${action("move", "Move", moved)}
+          ${action("delete", "Delete", trash)}
+        </div>
+      </div>
+      <p id="context-create-note" class="context-actions-note text-quiet-s" hidden>A query context is a leaf: no context is created under it.</p>
+      <sl-context-tree class="side-tree" label="Context tree"></sl-context-tree>
     </div>
   </sl-drawer>
   <main></main>
@@ -95,7 +118,7 @@ document.body.innerHTML = `
   </dialog>
   <dialog id="settings" class="dialog-wide" aria-labelledby="settings-title">
     <header class="dialog-header">
-      <h2 id="settings-title">Settings</h2>
+      <h2 id="settings-title" tabindex="-1" autofocus>Settings</h2>
       <button
         type="button"
         class="glyph-button"
@@ -111,16 +134,100 @@ document.body.innerHTML = `
       <div id="settings-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
     </header>
     <sl-settings></sl-settings>
-  </dialog>`;
+  </dialog>
+  ${dialog(
+    "context-create",
+    "New context",
+    `<p>Under <strong class="context-subject"><sl-context-path></sl-context-path></strong></p>
+      <div class="field">
+        <label for="context-create-name">Name</label>
+        <input id="context-create-name" name="name" required autocomplete="off" autofocus />
+      </div>
+      <fieldset class="context-kind">
+        <legend>Kind</legend>
+        <label><input type="radio" name="kind" value="explicit" checked /> Explicit</label>
+        <label><input type="radio" name="kind" value="query" /> Query</label>
+      </fieldset>
+      <sl-filter-editor hidden></sl-filter-editor>`,
+    "Create",
+  )}
+  ${dialog(
+    "context-rename",
+    "Rename context",
+    `<p>Rename <strong class="context-subject"><sl-context-path></sl-context-path></strong></p>
+      <div class="field">
+        <label for="context-rename-name">Name</label>
+        <input id="context-rename-name" name="name" required autocomplete="off" autofocus />
+      </div>`,
+    "Rename",
+  )}
+  ${dialog(
+    "context-move",
+    "Move context",
+    `<p>Move <strong class="context-subject"><sl-context-path></sl-context-path></strong> under the context chosen below.</p>
+      <sl-context-tree label="New parent"></sl-context-tree>
+      <p>New parent: <strong class="context-target"><sl-context-path fallback="none chosen"></sl-context-path></strong></p>`,
+    "Move",
+    "button-blue",
+    true,
+  )}
+  ${dialog(
+    "context-delete",
+    "Delete context",
+    `<p>Delete <strong class="context-subject"><sl-context-path></sl-context-path></strong>?</p>
+      <p class="context-descendants" hidden></p>`,
+    "Delete",
+    "button-red",
+    true,
+  )}`;
 
-document.querySelector("#contexts")?.append(
-  placeholder({
-    view: "the context tree",
-    fills: [
-      {
-        task: "items-client",
-        uses: ["the context-tree browser, a new element in web/src/components"],
-      },
-    ],
-  }),
-);
+function action(name: string, label: string, glyph: string) {
+  return `<button
+      type="button"
+      class="glyph-button"
+      data-action="${name}"
+      commandfor="context-${name}"
+      command="show-modal"
+      aria-label="${label}"
+      aria-description=""
+      interestfor="context-${name}-hint"
+      disabled
+    >
+      ${glyph}
+    </button>
+    <div id="context-${name}-hint" class="glyph-hint" popover="hint" aria-hidden="true">${label}</div>`;
+}
+
+function dialog(
+  id: string,
+  heading: string,
+  body: string,
+  submit: string,
+  hue = "button-blue",
+  headingFocus = false,
+) {
+  const focus = headingFocus ? ` tabindex="-1" autofocus` : "";
+  return `<dialog id="${id}" class="dialog-wide context-dialog" aria-labelledby="${id}-title">
+    <header class="dialog-header">
+      <h2 id="${id}-title"${focus}>${heading}</h2>
+      <button
+        type="button"
+        class="glyph-button"
+        commandfor="${id}"
+        command="close"
+        aria-label="Close"
+        aria-description=""
+        interestfor="${id}-close-hint"
+      >
+        ${x}
+        <span aria-hidden="true"><kbd>Esc</kbd></span>
+      </button>
+      <div id="${id}-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
+    </header>
+    <form class="context-form">
+      ${body}
+      <p class="context-problem" role="alert"></p>
+      <p class="context-form-actions"><button type="submit" class="button ${hue}">${submit}</button></p>
+    </form>
+  </dialog>`;
+}

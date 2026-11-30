@@ -34,22 +34,41 @@ const (
 // has recorded none or is off; the reads, the creates, and the covered read
 // carry it, and the covered set a search scopes to leaves it empty. Origin
 // is an analysis's origin, which the read by id alone presents, and is nil
-// for every other read and every other type. The json tags are the scan
-// contract: the read's columns carry the same names, and Ingest and Origin
-// come from reads of their own.
+// for every other read and every other type. Contexts are the ids of the
+// explicit contexts the item is placed in by reference, the earliest
+// reference first, empty for an item placed in none; every read and every
+// create carries them, read in the item's own query. The json tags are the
+// scan contract: the read's columns carry the same names, and Ingest and
+// Origin come from reads of their own.
 type Item struct {
-	ID        string    `json:"id"`
-	Type      Type      `json:"type"`
-	Name      string    `json:"name"`
-	MediaType string    `json:"media_type"`
-	SHA256    string    `json:"sha256"`
-	Size      int64     `json:"size"`
-	Route     string    `json:"route"`
-	Kind      *string   `json:"kind"`
-	Duration  *float64  `json:"duration"`
-	CreatedAt time.Time `json:"created_at"`
-	Ingest    string    `json:"ingest,omitempty"`
-	Origin    *Origin   `json:"origin,omitempty"`
+	ID        string     `json:"id"`
+	Type      Type       `json:"type"`
+	Name      string     `json:"name"`
+	MediaType string     `json:"media_type"`
+	SHA256    string     `json:"sha256"`
+	Size      int64      `json:"size"`
+	Route     string     `json:"route"`
+	Kind      *string    `json:"kind"`
+	Duration  *float64   `json:"duration"`
+	CreatedAt time.Time  `json:"created_at"`
+	Contexts  Placements `json:"contexts"`
+	Ingest    string     `json:"ingest,omitempty"`
+	Origin    *Origin    `json:"origin,omitempty"`
+}
+
+// Placements is an item's contexts: the ids of the explicit contexts it is
+// placed in, in the read's order.
+type Placements []string
+
+// Scan reads the placements from the JSON array the read aggregates.
+func (p *Placements) Scan(src any) error {
+	switch v := src.(type) {
+	case []byte:
+		return json.Unmarshal(v, (*[]string)(p))
+	case string:
+		return json.Unmarshal([]byte(v), (*[]string)(p))
+	}
+	return fmt.Errorf("items: cannot scan %T into an item's contexts", src)
 }
 
 // Origin is where an analysis came from: the context and the chat session

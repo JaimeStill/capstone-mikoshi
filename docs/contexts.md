@@ -94,12 +94,18 @@ The routes mount under `/api`. A context reads as its `id`, `parent_id` (null at
 | `POST` | `/api/contexts` | Create `{"parent_id", "name", "kind", "filter"}`; 201 with the context and its `Location` |
 | `GET` | `/api/contexts/{id}` | The context, the root's included |
 | `GET` | `/api/contexts/{id}/children` | One page of the context's direct children, ordered by name |
+| `GET` | `/api/contexts/{id}/path` | The context's ancestors, from the root down to the context itself; the root's path is the root alone |
 | `PUT` | `/api/contexts/{id}` | Rename to `{"name"}`; the context as renamed |
 | `POST` | `/api/contexts/{id}/move` | Move under `{"parent_id"}`, renaming when `"name"` is set; the context as moved |
 | `DELETE` | `/api/contexts/{id}?confirm=<count>` | Delete the context and its subtree; 204 |
 
 The children read takes `page` and `size`, or the `cursor` the previous page returned, and
 refuses `sort` and `filter`. A query context's children are an empty page.
+
+The path read answers a JSON array of contexts in the read's shape, the root first and the
+context last. One statement reads it, a recursive walk up the parent references
+([`path.sql`](../domain/contexts/statements/path.sql)), which discards a context it has already
+visited, as the other walks do.
 
 The items domain mounts its routes under the same prefix: `GET /api/contexts/{id}/items`, and
 `PUT` and `DELETE` on `/api/contexts/{id}/items/{item}` ([Items](items.md#the-http-api)).

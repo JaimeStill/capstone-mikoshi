@@ -221,7 +221,7 @@ func TestSweep_CreateRacingAPendingBlobPassNamesAnExistingObject(t *testing.T) {
 		wg.Go(func() {
 			<-start
 			var err error
-			if item, err = f.items.CreateFile(context.Background(), file, bytes.NewReader(content)); err != nil {
+			if item, _, err = f.items.CreateFile(context.Background(), file, bytes.NewReader(content)); err != nil {
 				t.Errorf("round %d: CreateFile = %v", round, err)
 			}
 		})
@@ -506,7 +506,7 @@ func TestSweep_CreateRacingAnOrphanedBlobPassNamesAnExistingObject(t *testing.T)
 		wg.Go(func() {
 			<-start
 			var err error
-			if item, err = f.items.CreateFile(context.Background(), file, bytes.NewReader(content)); err != nil {
+			if item, _, err = f.items.CreateFile(context.Background(), file, bytes.NewReader(content)); err != nil {
 				t.Errorf("round %d: CreateFile = %v", round, err)
 			}
 		})

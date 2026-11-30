@@ -1,16 +1,22 @@
 // mise run screenshots' capture description, which web-tooling's web-screenshots bin runs: each
-// route's page, the root context's view at the base and, for a fixed example context, session, and
-// item, a context's view, its search, its chat sessions, one session, and an item, then the
-// signal-flow view, each at 390px with 200% text and at 1280px, served by the browser tier's shell
-// server, which renders NewClient's shell over dist/ with no service.
+// route's page, the root context's view at the base and, for the fixture API's share/psyops, a
+// fixed example session, and two of its items, a context's view, its search, its chat sessions,
+// one session, a file's item view, and an analysis's, then the signal-flow view, each at 390px
+// with 200% text and at 1280px, served by the browser tier's shell server, which renders
+// NewClient's shell over dist/ and answers /api/ from fixtures, with no service. Each capture
+// waits for every context path in the side pane and the main pane to show, for the side pane's
+// context tree to finish reading, expanded down to the selected context, for a context view's
+// list of items to finish reading its first page, and for an item view's content to finish
+// reading and its origin's links to show their labels.
 // The facets are the foundation's, palette, space, and type, at zen, regular, and mono by default;
 // --all takes the four palettes, compact space, and sans type. The bin's flags choose the
 // profiles, pages, schemes, and output.
 // See README.md
 
-import { SETTLED } from "@standards-lab/web-tooling/browser.js";
+import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
 import type { DescribedState, Description, Step } from "@standards-lab/web-tooling/screenshots.js";
 
+import { CONTEXTS, ITEMS } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 
 const REGISTERED_PROFILES = `(() => {
@@ -18,9 +24,24 @@ const REGISTERED_PROFILES = `(() => {
   return { palette: store.color ?? [], space: store.space ?? [], type: store.type ?? [] };
 })()`;
 
+const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-context-path")].every((path) =>
+  path.matches(":state(named)"),
+) && [...document.querySelectorAll("sl-drawer .side-tree")].every((tree) =>
+  tree.shadowRoot?.querySelector('[aria-selected="true"]') && !tree.matches(":state(loading)"),
+) && [...document.querySelectorAll("main sl-document-list")].every((list) =>
+  list.getAttribute("state") === "ready",
+) && [...document.querySelectorAll("main sl-artifact-viewer")].every((viewer) =>
+  viewer.getAttribute("state") === "ready",
+) && [...document.querySelectorAll("main sl-analysis-origin")].every((origin) =>
+  origin.shadowRoot && [...origin.shadowRoot.querySelectorAll("a")].every((link) =>
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent),
+  ),
+)`;
+
 const textScale =
   (scale: number): Step =>
   async (page) => {
+    await until(page, PATHS_SHOWN);
     await page.cdp("Page.setFontSizes", {
       fontSizes: { standard: 16 * scale, fixed: 13 * scale },
     });
@@ -44,9 +65,10 @@ const layoutStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
-const CONTEXT = "3f2c8a1e-5b7d-4c9a-8e6f-1a2b3c4d5e6f";
+const CONTEXT = CONTEXTS.psyops.id;
 const SESSION = "7d4e9b2a-1c3f-4a5b-9d8e-6f7a8b9c0d1e";
-const ITEM = "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e";
+const ITEM = ITEMS.tape1.item.id;
+const ANALYSIS = ITEMS.brief.item.id;
 
 const pages: [name: string, caption: string, path: string][] = [
   ["root", "the root context's view", "."],
@@ -54,7 +76,8 @@ const pages: [name: string, caption: string, path: string][] = [
   ["search", "a context's search", `contexts/${CONTEXT}/search`],
   ["chat", "a context's chat sessions", `contexts/${CONTEXT}/chat`],
   ["session", "a chat session", `contexts/${CONTEXT}/chat/${SESSION}`],
-  ["item", "an item seen from a context", `contexts/${CONTEXT}/items/${ITEM}`],
+  ["item", "a file seen from a context", `contexts/${CONTEXT}/items/${ITEM}`],
+  ["analysis", "an analysis seen from a context", `contexts/${CONTEXT}/items/${ANALYSIS}`],
   ["signals", "the signal-flow view", "signals"],
 ];
 

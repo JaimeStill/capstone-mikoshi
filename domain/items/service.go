@@ -191,6 +191,13 @@ func (s *Service) matching(ctx context.Context, n contexts.Node) ([]string, erro
 // reads nothing, and of two calls for one upload that overlap, both
 // return the item one of them created.
 //
+// A file item's identity is its content and name: when another upload's
+// file item has c's SHA-256 and name, CreateFile returns that item, creates
+// none, and reports true; it reports false for an item the upload created.
+// The match is read in the transaction that would create the item, which
+// holds the content's blob row, and a unique index on the file items'
+// SHA-256 and name settles any create it misses to the existing item.
+//
 // It routes the whole content with docproc's route package, by its
 // signature and c's name and media type, and stores the content as the
 // blob its SHA-256 names, at sha256/<hex>, unless that blob is available
@@ -198,21 +205,22 @@ func (s *Service) matching(ctx context.Context, n contexts.Node) ([]string, erro
 // is marked available in the transaction that creates the item; when the
 // row is available, the item is created in the transaction that locks it.
 // The transaction that creates the item emits ItemCreated; a call that
-// returns an existing item emits nothing.
+// returns an existing item, the upload's or a match, emits nothing.
 // Content that is not c.Size bytes or does not match c.SHA256 is an error,
 // and a malformed command is ErrValidation.
-func (s *Service) CreateFile(ctx context.Context, c CreateFile, content io.Reader) (Item, error) {
+func (s *Service) CreateFile(ctx context.Context, c CreateFile, content io.Reader) (Item, bool, error) {
 	if err := c.Validate(); err != nil {
-		return Item{}, err
+		return Item{}, false, err
 	}
 	existing, err := s.store.byUpload(ctx, c.UploadID)
 	if !errors.Is(err, sql.ErrNoRows) {
-		return s.ingested(ctx)(existing, err)
+		item, err := s.ingested(ctx)(existing, err)
+		return item, false, err
 	}
 
 	tmp, err := os.CreateTemp("", "mikoshi-item-*")
 	if err != nil {
-		return Item{}, fmt.Errorf("items: hold the content: %w", err)
+		return Item{}, false, fmt.Errorf("items: hold the content: %w", err)
 	}
 	defer func() {
 		_ = tmp.Close()
@@ -221,20 +229,22 @@ func (s *Service) CreateFile(ctx context.Context, c CreateFile, content io.Reade
 	hash := sha256.New()
 	n, err := io.Copy(io.MultiWriter(tmp, hash), content)
 	if err != nil {
-		return Item{}, fmt.Errorf("items: hold the content: %w", err)
+		return Item{}, false, fmt.Errorf("items: hold the content: %w", err)
 	}
 	if n != c.Size {
-		return Item{}, fmt.Errorf("items: the content is %d bytes, not the %d its upload declared", n, c.Size)
+		return Item{}, false, fmt.Errorf("items: the content is %d bytes, not the %d its upload declared", n, c.Size)
 	}
 	if sum := hex.EncodeToString(hash.Sum(nil)); sum != c.SHA256 {
-		return Item{}, fmt.Errorf("items: the content's SHA-256 is %s, not the %s its upload declared", sum, c.SHA256)
+		return Item{}, false, fmt.Errorf("items: the content's SHA-256 is %s, not the %s its upload declared", sum, c.SHA256)
 	}
 
 	r, kind, err := sniff(tmp, n, c.Name, c.MediaType)
 	if err != nil {
-		return Item{}, err
+		return Item{}, false, err
 	}
-	return s.ingested(ctx)(s.store.createOver(ctx, newItem{CreateFile: c, itemType: TypeFile, route: r, kind: kind}, tmp))
+	item, matched, err := s.store.createOver(ctx, newItem{CreateFile: c, itemType: TypeFile, route: r, kind: kind}, tmp)
+	item, err = s.ingested(ctx)(item, err)
+	return item, matched, err
 }
 
 // CreateRecord creates a record item from content, a posted JSON value,
@@ -304,7 +314,8 @@ func (s *Service) createContent(ctx context.Context, n newItem, content []byte) 
 		return Item{}, err
 	}
 	n.route, n.kind = r, kind
-	return s.ingested(ctx)(s.store.createOver(ctx, n, body))
+	item, _, err := s.store.createOver(ctx, n, body)
+	return s.ingested(ctx)(item, err)
 }
 
 // Hold touches the row of the blob sha256 names in tx, as a create does,
@@ -343,6 +354,19 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("%w: id must be a UUID", ErrValidation)
 	}
 	return s.store.delete(ctx, id)
+}
+
+// Placed reports whether the item with the given id is placed in the
+// context with the given id by reference. A malformed id is ErrValidation;
+// an unknown context or item is not placed.
+func (s *Service) Placed(ctx context.Context, contextID, itemID string) (bool, error) {
+	if _, err := uuid.Parse(contextID); err != nil {
+		return false, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
+	}
+	if _, err := uuid.Parse(itemID); err != nil {
+		return false, fmt.Errorf("%w: item id must be a UUID", ErrValidation)
+	}
+	return s.store.placed(ctx, contextID, itemID)
 }
 
 // Place places the item with the given id in the explicit context with the

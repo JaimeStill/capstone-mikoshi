@@ -37,6 +37,10 @@ The tables are `upload` and `upload_chunk`
 [`0018_item_analysis`](../data/migrations/0018_item_analysis.up.sql) widens the item types to
 `analysis`, and its down is refused while analysis items exist. An item names its blob by a
 foreign key that does not cascade, so a blob an item names is never deleted.
+[`0036_item_file`](../data/migrations/0036_item_file.up.sql) makes each content and name unique
+among the file items. It fails on a development database that already holds two file items with
+one content and name; Mikoshi isn't deployed, so such a database is reset with `mise run db:reset`
+rather than repaired.
 
 ## Uploads and files
 
@@ -61,6 +65,16 @@ and media type, and keeps the route and kind on the item. It is idempotent on th
 which the item keeps under a unique constraint, so a repeated or overlapping completion answers
 with the item the first created. A completion that fails keeps the upload, so the client may
 repeat the completing request.
+
+A file item's identity is its content and name. When another upload's file item has the
+completion's SHA-256 and name, the completion answers 200 with that item and its `Location`,
+creates no item, and emits no event, and the handler deletes the upload as it does after a 201.
+The completion looks for the match in the transaction that would create the item. That
+transaction holds the content's blob row, so completions over one content take turns. If a create
+the lookup missed violates the unique index on the file items' SHA-256 and name
+([`0036_item_file`](../data/migrations/0036_item_file.up.sql)), the completion answers with the
+existing item instead. The same content under another name is an item of its own, over the same
+blob.
 
 ## Records
 
@@ -122,15 +136,29 @@ An item reads as its `id`, `type`, `name`, `media_type`, `sha256`, `size`, `rout
 when no signature names one), `duration` (in seconds, null until the content's ingest completes with one;
 [Ingest](ingest.md#duration)), `created_at`, and `ingest`, the content's ingest state under the
 configured profile: `pending`, `running`, `completed`, `incomplete`, `failed`, or `cancelled`
-([Ingest](ingest.md#the-ingest-record)). The creates' responses carry `ingest` too; content with
-no ingest record, or a service with ingest off, reads `pending`.
+([Ingest](ingest.md#the-ingest-record)), and `contexts`, the ids of the explicit contexts the item
+is placed in by reference. `contexts` lists the earliest reference first, orders references made
+at the same time by context id, and is `[]` for an item placed in none; each read aggregates it
+from `context_item` in the item's own query. The creates' responses carry `ingest` and `contexts`
+too. Content with no ingest record, or a service with ingest off, reads `pending`. A created
+item's `contexts` is empty, except an analysis's, which names the context the create placed it in.
 `GET /api/items/{id}` adds an analysis's `origin`; the paged reads leave it out. The paged reads,
 of every item and of the items a context covers, return items in creation order, take `page` and
 `size` or the `cursor` the previous page returned, and refuse `sort` and `filter`.
 
+`GET /api/items/{id}/content` serves the bytes of the item's blob, for a file, a record, or an
+analysis alike, through go-web-sdk's `WriteObject`. The response carries the item's media type,
+its size as `Content-Length`, its SHA-256 as a strong `ETag`,
+`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and a
+`Content-Disposition` that makes it a download named by the item. A request whose
+`If-None-Match` matches the `ETag` answers 304 with no body, and `HEAD` answers the headers alone.
+The server sets the connection's write deadline from its `transfer_rate` and the content's size.
+
 `PUT /api/contexts/{id}/items/{item}` places an item in an explicit context, and `DELETE` on the
-same path withdraws it. Both answer 204 whether or not the reference was in place before. A
-query context's contents are what its filter selects, so a reference to one is refused with a
+same path withdraws it. Both answer 204 whether or not the reference was in place before. `GET`
+on the same path reads the reference: 204 when the item is placed in the context by reference,
+and 404 when it is not, including when the context or the item is unknown. An item a query
+context selects is not placed in it, so the read answers 404 for it. A query context's contents are what its filter selects, so a reference to one is refused with a
 409. A reference reads its context before it writes, writes in a transaction of its own so its
 event commits with it ([Events](#events)), and takes no tree lock: a context's kind
 never changes, a context deleted between the read and the write fails the reference's foreign
@@ -205,8 +233,9 @@ Each command that changes an item or a reference emits one event, written to the
 transaction that makes the change ([`domain/items/messaging.go`](../domain/items/messaging.go)),
 and published to the `MIKOSHI` stream once that transaction commits. A command that is refused,
 fails, or changes nothing emits nothing: a completion that returns an item an earlier or
-overlapping completion created, placing a reference already in place, and withdrawing one not in
-place answer as before and publish no event. Reads, the covered read, and the
+overlapping completion created, a completion that returns another upload's file item of the same
+content and name, placing a reference already in place, and withdrawing one not in place answer as
+before and publish no event. Reads, the covered read, and the
 reclaimers emit nothing; a reclaimer removing an orphaned blob is not an item command. Ingest's
 content events are on the content, not the item ([Ingest](ingest.md#events)).
 
@@ -238,13 +267,15 @@ The routes mount under `/api`. Every refusal is a problem response.
 
 | Method | Path | What it does |
 |--------|------|--------------|
-| `POST` | `/api/uploads` | Create a resumable upload (draft-16); the completing request answers 201 with the file item |
+| `POST` | `/api/uploads` | Create a resumable upload (draft-16); the completing request answers 201 with the file item, or 200 with the file item of the same content and name |
 | `HEAD`, `PATCH`, `DELETE` | `/api/uploads/{id}` | Read an upload's offset, append to it, or cancel it |
 | `POST` | `/api/items` | Create a record from a JSON body named by `Content-Disposition`; 201 with the item and its `Location` |
 | `GET` | `/api/items` | One page of every item, in creation order |
 | `GET` | `/api/items/{id}` | The item, an analysis with its `origin` |
+| `GET`, `HEAD` | `/api/items/{id}/content` | The item's content as a download, with its SHA-256 as `ETag`; 304 on a matching `If-None-Match` |
 | `DELETE` | `/api/items/{id}` | Delete the item and its references; 204 |
 | `GET` | `/api/contexts/{id}/items` | One page of the items the context covers, in creation order |
+| `GET` | `/api/contexts/{id}/items/{item}` | 204 when the item is placed in the context, 404 when it is not |
 | `PUT` | `/api/contexts/{id}/items/{item}` | Place the item in the explicit context; 204 |
 | `DELETE` | `/api/contexts/{id}/items/{item}` | Withdraw the item's reference from the explicit context; 204 |
 
@@ -252,7 +283,8 @@ The items and reference routes refuse with:
 
 - 400: a malformed id; a `sort` or `filter` on a read; a cursor the read did not issue; a record
   with no name or a body that is not JSON.
-- 404: an unknown item, or a reference's unknown context or item.
+- 404: an unknown item, or a reference's unknown context or item; a reference's read of an item
+  not placed in the context.
 - 408: a record body slower than the transfer rate.
 - 409: a reference to a query context.
 - 413: a record body over `uploads.max_append_size`.

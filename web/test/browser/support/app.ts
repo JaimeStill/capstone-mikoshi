@@ -26,8 +26,14 @@ export const mounted = (page: Page, tag: string): Promise<unknown> =>
 
 /** Clicks the element `selector` finds, as a mouse does, at its center. */
 export async function click(page: Page, selector: string): Promise<void> {
+  await clickAt(page, `document.querySelector(${JSON.stringify(selector)})`);
+}
+
+/** Clicks the element the page expression `element` evaluates to, as a mouse does, at its center:
+ * an element inside a shadow root, say. */
+export async function clickAt(page: Page, element: string): Promise<void> {
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
-    const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    const box = (${element}).getBoundingClientRect();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   })()`);
   for (const type of ["mousePressed", "mouseReleased"]) {
@@ -36,9 +42,17 @@ export async function click(page: Page, selector: string): Promise<void> {
 }
 
 const KEYS = {
+  c: { key: "c", code: "KeyC", windowsVirtualKeyCode: 67, text: "c" },
   s: { key: "s", code: "KeyS", windowsVirtualKeyCode: 83, text: "s" },
   "?": { key: "?", code: "Slash", windowsVirtualKeyCode: 191, modifiers: 8, text: "?" },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
+  Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
+  ArrowUp: { key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 },
+  ArrowDown: { key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 },
+  ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 },
+  ArrowRight: { key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 },
+  Home: { key: "Home", code: "Home", windowsVirtualKeyCode: 36 },
+  End: { key: "End", code: "End", windowsVirtualKeyCode: 35 },
 };
 
 /** Presses and releases `name`, as a keyboard does, on the page's focused element. */
@@ -69,4 +83,11 @@ export async function openWith(
   await prepare(page);
   await page.goto(url);
   return page;
+}
+
+/** What the sl-context-path `selector` finds shows, once it shows anything: its shadow root's text. */
+export async function shownPath(page: Page, selector: string): Promise<string> {
+  const element = `document.querySelector(${JSON.stringify(selector)})`;
+  await until(page, `${element}?.matches(":state(named)")`);
+  return page.evaluate(`${element}.shadowRoot.textContent`);
 }

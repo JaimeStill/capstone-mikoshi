@@ -91,6 +91,11 @@ func uploadFile(t *testing.T, s *integration.Service, rt *counting, chunk int64,
 
 func completeUpload(t *testing.T, s *integration.Service, rt *counting, chunk int64, name, mediaType string, content []byte) (items.Item, http.Header) {
 	t.Helper()
+	return completeUploadAs(t, s, rt, chunk, name, mediaType, content, http.StatusCreated)
+}
+
+func completeUploadAs(t *testing.T, s *integration.Service, rt *counting, chunk int64, name, mediaType string, content []byte, status int) (items.Item, http.Header) {
+	t.Helper()
 	if rt == nil {
 		rt = &counting{}
 	}
@@ -109,8 +114,8 @@ func completeUpload(t *testing.T, s *integration.Service, rt *counting, chunk in
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.StatusCode != http.StatusCreated {
-		t.Fatalf("completing %s = %d %s, want 201", name, res.StatusCode, body)
+	if res.StatusCode != status {
+		t.Fatalf("completing %s = %d %s, want %d", name, res.StatusCode, body, status)
 	}
 	var item items.Item
 	if err := json.Unmarshal(body, &item); err != nil {
@@ -172,7 +177,7 @@ func TestItems_UploadInAppendsCreatesAFileItem(t *testing.T) {
 	want := items.Item{
 		ID: item.ID, Type: items.TypeFile, Name: "report.pdf", MediaType: "application/pdf",
 		SHA256: hexDigest(content), Size: int64(len(content)), Route: "document", Kind: &kind, CreatedAt: item.CreatedAt,
-		Ingest: "pending",
+		Contexts: items.Placements{}, Ingest: "pending",
 	}
 	if !sameItem(t, item, want) {
 		t.Errorf("item = %+v, want %+v", item, want)
@@ -312,7 +317,7 @@ func TestItems_PostRecordCreatesARecordItem(t *testing.T) {
 	want := items.Item{
 		ID: item.ID, Type: items.TypeRecord, Name: "notes.json", MediaType: "application/json",
 		SHA256: hexDigest(content), Size: int64(len(content)), Route: "text", CreatedAt: item.CreatedAt,
-		Ingest: "pending",
+		Contexts: items.Placements{}, Ingest: "pending",
 	}
 	if !sameItem(t, item, want) {
 		t.Errorf("item = %+v, want %+v", item, want)
@@ -461,22 +466,23 @@ func TestItems_CompleteIsIdempotentOnTheUpload(t *testing.T) {
 	content := []byte("completed more than once\n")
 	file := items.CreateFile{UploadID: uuid.NewV4().String(), Name: "again.txt", MediaType: "text/plain", SHA256: hexDigest(content), Size: int64(len(content))}
 
-	first, err := s.CreateFile(t.Context(), file, bytes.NewReader(content))
+	first, _, err := s.CreateFile(t.Context(), file, bytes.NewReader(content))
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.CreateFile(t.Context(), file, bytes.NewReader(content))
+	again, _, err := s.CreateFile(t.Context(), file, bytes.NewReader(content))
 	if err != nil || again.ID != first.ID {
 		t.Errorf("repeated CreateFile = %+v, %v, want %s", again, err, first.ID)
 	}
 
 	overlapping := file
 	overlapping.UploadID = uuid.NewV4().String()
+	overlapping.Name = "overlapping.txt"
 	ids := make([]string, 8)
 	var wg sync.WaitGroup
 	for i := range ids {
 		wg.Go(func() {
-			item, err := s.CreateFile(context.Background(), overlapping, bytes.NewReader(content))
+			item, _, err := s.CreateFile(context.Background(), overlapping, bytes.NewReader(content))
 			if err != nil {
 				t.Errorf("CreateFile %d: %v", i, err)
 			}
@@ -492,6 +498,34 @@ func TestItems_CompleteIsIdempotentOnTheUpload(t *testing.T) {
 	}
 	if n := countRows(t, db, "SELECT COUNT(*) FROM blob"); n != 1 {
 		t.Errorf("blob rows = %d, want the one both uploads share", n)
+	}
+}
+
+func TestItems_CompletionsOfOneFileFromManyUploadsCreateOneItem(t *testing.T) {
+	s, db := itemService(t)
+	content := []byte("one file, many uploads\n")
+	ids := make([]string, 8)
+	matches := make([]bool, len(ids))
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() {
+			file := items.CreateFile{UploadID: uuid.NewV4().String(), Name: "racing.txt", MediaType: "text/plain", SHA256: hexDigest(content), Size: int64(len(content))}
+			item, matched, err := s.CreateFile(context.Background(), file, bytes.NewReader(content))
+			if err != nil {
+				t.Errorf("CreateFile %d: %v", i, err)
+			}
+			ids[i], matches[i] = item.ID, matched
+		})
+	}
+	wg.Wait()
+	if slices.ContainsFunc(ids, func(id string) bool { return id != ids[0] }) {
+		t.Errorf("CreateFile = %v, want one item", ids)
+	}
+	if n := slices.Index(matches, false); n < 0 || slices.Contains(matches[n+1:], false) {
+		t.Errorf("matches = %v, want every call but the one that created the item matched", matches)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM item"); n != 1 {
+		t.Errorf("items = %d, want 1", n)
 	}
 }
 
@@ -561,7 +595,8 @@ func TestItems_SchemaHoldsTheItemRules(t *testing.T) {
 		{"an item of another type", "cc_item_type", item(uuid.NewV7().String(), "note", digest, "NULL")},
 		{"an item over no blob", "fk_item_blob", item(uuid.NewV7().String(), "file", hexDigest([]byte("none")), "NULL")},
 		{"an item without a media type", "cc_item_media_type", strings.Replace(item(uuid.NewV7().String(), "file", digest, "NULL"), "'text/plain'", "''", 1)},
-		{"a second item for one upload", "uq_item_upload", item(uuid.NewV7().String(), "file", digest, "'u1'")},
+		{"a second item for one upload", "uq_item_upload", item(uuid.NewV7().String(), "record", digest, "'u1'")},
+		{"a second file item of one content and name", "uq_item_file", item(uuid.NewV7().String(), "file", digest, "'u2'")},
 		{"a blob in another status", "cc_blob_status", `INSERT INTO blob (sha256, size, status) VALUES ('` + hexDigest([]byte("x")) + `', 1, 'deleting')`},
 		{"a blob an item names deleted", "fk_item_blob", `DELETE FROM blob WHERE sha256 = '` + digest + `'`},
 	}
@@ -570,6 +605,156 @@ func TestItems_SchemaHoldsTheItemRules(t *testing.T) {
 		if want := `constraint "` + r.constraint + `"`; err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s = %v, want it refused by %s", r.name, err, r.constraint)
 		}
+	}
+
+	accepted := []struct {
+		name, query string
+	}{
+		{"a file item of one content under another name", strings.Replace(item(uuid.NewV7().String(), "file", digest, "'u3'"), "'n'", "'m'", 1)},
+		{"a record of one content and name", item(uuid.NewV7().String(), "record", digest, "NULL")},
+		{"a second record of one content and name", item(uuid.NewV7().String(), "record", digest, "NULL")},
+	}
+	for _, a := range accepted {
+		if _, err := db.Pool.ExecContext(ctx, a.query); err != nil {
+			t.Errorf("%s = %v, want it accepted", a.name, err)
+		}
+	}
+}
+
+func TestItems_AFileItemIsItsContentAndName(t *testing.T) {
+	db := integration.Database(t)
+	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
+	stream := integration.Subscribe(t, items.ItemCreated.Type())
+	content := []byte("the same notes, uploaded twice\n")
+
+	first := uploadFile(t, s, nil, 0, "notes.txt", "text/plain", content)
+	again, header := completeUploadAs(t, s, nil, 0, "notes.txt", "text/plain", content, http.StatusOK)
+	if !sameItem(t, again, first) {
+		t.Errorf("second completion = %+v, want the first upload's item %+v", again, first)
+	}
+	if loc := header.Get("Location"); loc != "/api/items/"+first.ID {
+		t.Errorf("Location = %q, want the existing item's", loc)
+	}
+	renamed := uploadFile(t, s, nil, 0, "renamed.txt", "text/plain", content)
+	if renamed.ID == first.ID || renamed.Name != "renamed.txt" {
+		t.Errorf("upload under another name = %+v, want an item of its own", renamed)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM item WHERE sha256 = $1", first.SHA256); n != 2 {
+		t.Errorf("items of the content = %d, want one per name, 2", n)
+	}
+	if n := countRows(t, db, "SELECT COUNT(*) FROM upload"); n != 0 {
+		t.Errorf("uploads = %d, want the matched upload deleted too", n)
+	}
+
+	marker := postRecord(t, s.Client(), "marker")
+	counts := map[string]int{}
+	for _, e := range stream.Await(t, marker.ID) {
+		counts[e.Subject]++
+	}
+	if counts[first.ID] != 1 || counts[renamed.ID] != 1 {
+		t.Errorf("created events by item = %v, want one for %s and one for %s", counts, first.ID, renamed.ID)
+	}
+}
+
+func TestItems_ReferenceReadAnswersWhetherTheItemIsPlaced(t *testing.T) {
+	c := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}}).Client()
+	item := postRecord(t, c, "read")
+	folder := createContext(t, c, explicit(contexts.Root, "folder"))
+	path := referencePath(folder.ID, item.ID)
+
+	c.Get(t, path).Expect(t, http.StatusNotFound)
+	c.Put(t, path, nil).Expect(t, http.StatusNoContent)
+	if res := c.Get(t, path).Expect(t, http.StatusNoContent); len(res.Body) != 0 {
+		t.Errorf("body = %s, want none", res.Body)
+	}
+	c.Get(t, referencePath(contexts.Root, item.ID)).Expect(t, http.StatusNotFound)
+	c.Delete(t, path).Expect(t, http.StatusNoContent)
+	c.Get(t, path).Expect(t, http.StatusNotFound)
+	c.Get(t, referencePath(uuid.NewV7().String(), item.ID)).Expect(t, http.StatusNotFound)
+	c.Get(t, "/api/contexts/x/items/"+item.ID).Expect(t, http.StatusBadRequest)
+}
+
+func TestItems_ReadsCarryTheContextsTheItemIsPlacedIn(t *testing.T) {
+	name := integration.BucketName(t)
+	db := integration.Database(t)
+	s := integration.Start(t, integration.Options{Database: db, Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + name}})
+	c := s.Client()
+	content := []byte("placed twice\n")
+	file := uploadFile(t, s, nil, 0, "placed.txt", "text/plain", content)
+	record := postRecord(t, c, "placed")
+	loose := postRecord(t, c, "loose")
+	for _, created := range []items.Item{file, record, loose} {
+		if created.Contexts == nil || len(created.Contexts) != 0 {
+			t.Errorf("created %s with contexts %#v, want an empty list", created.Name, created.Contexts)
+		}
+	}
+	first := createContext(t, c, explicit(contexts.Root, "first"))
+	second := createContext(t, c, explicit(first.ID, "second"))
+	for _, ref := range []struct{ context, item string }{
+		{first.ID, file.ID}, {second.ID, file.ID}, {second.ID, record.ID},
+	} {
+		c.Put(t, referencePath(ref.context, ref.item), nil).Expect(t, http.StatusNoContent)
+	}
+	want := map[string][]string{
+		file.ID:   {first.ID, second.ID},
+		record.ID: {second.ID},
+		loose.ID:  {},
+	}
+
+	for id, places := range want {
+		res := c.Get(t, "/api/items/"+id).Expect(t, http.StatusOK)
+		var read struct {
+			Contexts []string `json:"contexts"`
+		}
+		if err := json.Unmarshal(res.Body, &read); err != nil {
+			t.Fatal(err)
+		}
+		if read.Contexts == nil || !slices.Equal(read.Contexts, places) {
+			t.Errorf("find %s: contexts = %#v in %s, want %v", id, read.Contexts, res.Body, places)
+		}
+	}
+	listed := webtest.Decode[web.Page[items.Item]](t, c.Get(t, "/api/items?size=10"), http.StatusOK)
+	coveredPage := webtest.Decode[web.Page[items.Item]](t, c.Get(t, coveredPath(contexts.Root)+"?size=10"), http.StatusOK)
+	for read, tc := range map[string]struct {
+		list []items.Item
+		want []string
+	}{
+		"list":    {listed.Items, []string{file.ID, record.ID, loose.ID}},
+		"covered": {coveredPage.Items, []string{file.ID, record.ID}},
+	} {
+		if got := itemIDs(tc.list); !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %v, want %v", read, got, tc.want)
+		}
+		for _, item := range tc.list {
+			if places, ok := want[item.ID]; !ok || !slices.Equal(item.Contexts, places) {
+				t.Errorf("%s %s: contexts = %v, want %v", read, item.ID, item.Contexts, places)
+			}
+		}
+	}
+	again, _ := completeUploadAs(t, s, nil, 0, "placed.txt", "text/plain", content, http.StatusOK)
+	if again.ID != file.ID || !slices.Equal(again.Contexts, want[file.ID]) {
+		t.Errorf("matched completion = %s with contexts %v, want %s with %v", again.ID, again.Contexts, file.ID, want[file.ID])
+	}
+
+	d := data.New(db.Session(), query.MustCatalog(query.Patterns()))
+	svc := items.New(d, integration.Objects(t, name), contexts.New(d, items.FilterFields(d), nil), integration.Recorder(t), "")
+	analysis, err := svc.CreateAnalysis(t.Context(), items.CreateAnalysis{
+		Name: "answer.md", MediaType: "text/markdown; charset=utf-8",
+		Origin: items.Origin{
+			ContextID: second.ID, SessionID: uuid.NewV7().String(), TurnSeq: new(1), Model: "model-a",
+			SystemPrompt: new("Answer."), Messages: []string{"Where?"},
+		},
+	}, []byte("# Here\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(analysis.Contexts, []string{second.ID}) {
+		t.Errorf("created analysis's contexts = %v, want its home %s", analysis.Contexts, second.ID)
+	}
+	c.Put(t, referencePath(first.ID, analysis.ID), nil).Expect(t, http.StatusNoContent)
+	read := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+analysis.ID), http.StatusOK)
+	if !slices.Equal(read.Contexts, []string{second.ID, first.ID}) || read.Origin == nil {
+		t.Errorf("analysis read = contexts %v origin %+v, want %s then %s, with its origin", read.Contexts, read.Origin, second.ID, first.ID)
 	}
 }
 
@@ -935,6 +1120,7 @@ func TestItems_DeleteRemovesTheItemAndItsReferences(t *testing.T) {
 		t.Errorf("references of the other item = %d, want its one", n)
 	}
 	read := webtest.Decode[items.Item](t, c.Get(t, "/api/items/"+kept.ID), http.StatusOK)
+	kept.Contexts = items.Placements{folder.ID}
 	if !sameItem(t, read, kept) {
 		t.Errorf("other item = %+v, want %+v", read, kept)
 	}
@@ -1304,5 +1490,74 @@ func TestItems_TheAnalysisMigrationsGoDownAndUp(t *testing.T) {
 	}
 	if err := analysis(); err != nil {
 		t.Errorf("an analysis item after the up = %v, want it held", err)
+	}
+}
+
+func TestItems_ContentServesTheBlob(t *testing.T) {
+	s := integration.Start(t, integration.Options{})
+	c := s.Client()
+	pdf := pdfOf(64<<10, "content")
+	record := []byte(`{"title": "naïve notes"}`)
+	cases := []struct {
+		kind        string
+		item        items.Item
+		content     []byte
+		disposition string
+	}{
+		{"a file", uploadFile(t, s, nil, 0, "report.pdf", "application/pdf", pdf), pdf, `attachment; filename="report.pdf"`},
+		{"a record", webtest.Decode[items.Item](t, c.Post(t, "/api/items", record, recordName("naïve.json")), http.StatusCreated), record,
+			`attachment; filename="na_ve.json"; filename*=UTF-8''na%C3%AFve.json`},
+	}
+	for _, k := range cases {
+		t.Run(k.kind, func(t *testing.T) {
+			path := "/api/items/" + k.item.ID + "/content"
+			etag := `"` + hexDigest(k.content) + `"`
+			want := map[string]string{
+				"Content-Type":           k.item.MediaType,
+				"Content-Length":         strconv.Itoa(len(k.content)),
+				"ETag":                   etag,
+				"X-Content-Type-Options": "nosniff",
+				"Content-Disposition":    k.disposition,
+			}
+
+			get := c.Get(t, path).Expect(t, http.StatusOK)
+			for name, value := range want {
+				if got := get.Header.Get(name); got != value {
+					t.Errorf("GET %s = %q, want %q", name, got, value)
+				}
+			}
+			if !bytes.Equal(get.Body, k.content) {
+				t.Errorf("GET body is %d bytes, want the item's %d", len(get.Body), len(k.content))
+			}
+
+			head := c.Do(t, http.MethodHead, path, nil).Expect(t, http.StatusOK)
+			for name, value := range want {
+				if got := head.Header.Get(name); got != value {
+					t.Errorf("HEAD %s = %q, want %q", name, got, value)
+				}
+			}
+			if len(head.Body) != 0 {
+				t.Errorf("HEAD body is %d bytes, want none", len(head.Body))
+			}
+
+			cached := c.Get(t, path, webtest.Header{Name: "If-None-Match", Value: etag}).Expect(t, http.StatusNotModified)
+			if got := cached.Header.Get("ETag"); got != etag || len(cached.Body) != 0 {
+				t.Errorf("304 ETag %q and %d body bytes, want %s and none", got, len(cached.Body), etag)
+			}
+			c.Get(t, path, webtest.Header{Name: "If-None-Match", Value: `"stale"`}).Expect(t, http.StatusOK)
+		})
+	}
+
+	refused := []struct {
+		path   string
+		status int
+	}{
+		{"/api/items/not-a-uuid/content", http.StatusBadRequest},
+		{"/api/items/" + uuid.NewV7().String() + "/content", http.StatusNotFound},
+	}
+	for _, r := range refused {
+		if p := c.Get(t, r.path).Problem(t, r.status); p.Instance != r.path {
+			t.Errorf("%s: instance %q, want the request's path", r.path, p.Instance)
+		}
 	}
 }

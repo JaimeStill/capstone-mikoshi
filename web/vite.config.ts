@@ -10,7 +10,7 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     standardCssModules({
-      include: ["**/node_modules/@standards-lab/**/*.js"],
+      include: ["**/node_modules/@standards-lab/**/*.js", "**/src/components/**/*.ts"],
       outputMode: "CSSStyleSheet",
     }),
   ],

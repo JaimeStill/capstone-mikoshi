@@ -2,8 +2,8 @@
 
 A web client on the standards-lab stack, written by webappgen into a Go web service, which embeds
 its build and serves it with go-web-sdk's `NewClient`. It takes each of the stack's layers,
-web-foundation, web-icons, web-components, and web-app-sdk, by its exact release tag and pins its
-toolchain with [mise](https://mise.jdx.dev).
+web-foundation, web-icons, web-components, and web-app-sdk, by its exact release tag. It takes
+`lit` at the release web-components pins, and pins its toolchain with [mise](https://mise.jdx.dev).
 
 ## Tasks
 
@@ -13,6 +13,7 @@ mise run install   # the pins and node_modules, from pnpm-lock.yaml; reads the n
 mise run check     # lint, types, the unit tier, the build, its size, and the browser tier
 mise run build     # build the app into dist/, which the service embeds
 mise run screenshots  # capture each route's page into screenshots/, after the build
+mise run live      # the demo walk against a running Mikoshi at MIKOSHI_URL; skips when it is unset
 mise run currency  # report every tool, package, and layer pin behind its latest; reads the network
 ```
 
@@ -20,8 +21,34 @@ Only `install` and `currency` read the network. No other task installs a missing
 `mise run install` when one is missing. The check, a file task in [`mise-tasks/`](mise-tasks/), runs
 the step scripts in `scripts/check/` in turn and stops at the first that fails. Its size step is a
 report, with no budget. The check needs no Go: its browser tier serves the build behind the shell
-`NewClient` renders. An agent (`MISE_ENV=agent`) also has a `check:<step>` task for each step script
-in `scripts/check/`.
+`NewClient` renders, and answers `/api/` from fixtures. An agent (`MISE_ENV=agent`) also has a
+`check:<step>` task for each step script in `scripts/check/`.
+
+The fixture API, `test/browser/support/api.ts`, fakes the routes the views read and the side
+pane's actions write, over a small context tree in the dataset's names. Each answer has the
+service's JSON shape, and each refusal is the service's problem document. Each later client task
+adds the routes and fixtures its views read.
+
+- **Contexts.** The children read pages two contexts at a time, so the root's three children take
+  two pages.
+- **Items.** The covered-items read pages a handful of items, three a page by default: files of a
+  few media types, a record, and analyses, in every ingest state. Each item has small content of
+  its own, which sets its size and SHA-256: a short Opus recording for the audio
+  (`test/browser/support/ghost-tape.ogg`), an empty zip for the Word document, a one-page PDF, and
+  text for the Markdown and JSON. The item read adds an analysis's origin, and the content read
+  answers the bytes under the headers the service's content route writes. The analyses cover the
+  origin's kinds: a saved answer, an extraction, and two bound analyses of one sub-agent, the
+  second continuing the first, one approved by a person and one allowed by a rule.
+- **Uploads.** The fixture implements enough of go-web-sdk's draft-16 resumable upload handler
+  for web-app-sdk's uploader: a creation, a HEAD of the offset, appends at it, a cancel, and a
+  completion. The completion checks the whole file against the creation's Repr-Digest, fails a
+  different file with the handler's 400, answers 200 with the file item of the same SHA-256 and
+  name when one exists, and otherwise creates a file item in no context. A reference places an
+  item in an explicit context and refuses a query context with 409, and its read answers 204 when
+  the item is placed in the context and 404 when it is not.
+- **Isolation.** Each server holds its own copy of the tree, the items, and the uploads, so one
+  test's changes never reach another's. A server may delay each append so a case can reload
+  mid-upload.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
 `mise run serve` builds the client, then runs the service, and `mise run dev` builds the client,
@@ -35,8 +62,13 @@ capture description, [`scripts/screenshots.config.ts`](scripts/screenshots.confi
 captures each route's page at 390px with text at 200% and at 1280px, light and dark, at the six
 profiles of web-foundation's `--all`: zen with regular space and mono type (the default), github,
 catppuccin, everforest, compact, and sans. The browser tier's shell server,
-`test/browser/support/build.ts`, serves the pages, so a run needs no Go, service, or stack. The
-captures go to `screenshots/`, which git ignores. The check never runs the screenshots.
+`test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
+service, or stack. Each capture waits until the page's context paths show, the side pane's
+context tree has finished reading and expanded down to the selected context, a context view's
+list has read its first page, and an item view has read its content and labelled its origin's
+links. The `item` page is the item view of an audio file in `share/psyops`, and the `analysis`
+page the item view of a bound analysis there. The captures go to `screenshots/`, which git
+ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -54,13 +86,63 @@ mise run screenshots -- --page root                # one page, every profile
 mise run screenshots -- --type sans --scheme light --page root
 ```
 
+## The live tier
+
+`mise run live` runs the demo walk, [`test/live/demo.test.ts`](test/live/demo.test.ts), in the
+pinned chrome-headless-shell against the client a running Mikoshi serves, at the address
+`MIKOSHI_URL` names, or `http://localhost:8080` when it is set but empty. It skips when
+`MIKOSHI_URL` is unset, which the unit tier proves, and the check never runs it. The browser
+reaches only the loopback, so the Mikoshi must run on this host.
+
+It reads capstone-data-intelligence's dataset definition and the live files:
+
+- The definition is `dataset/dataset.json` in that repository's checkout beside this one, unless
+  `DATASET_DEFINITION` names another.
+- The live files come from the dataset's cache, as `dataset source fetch` fills it: `.cache`
+  beside the definition, unless `DATASET_CACHE` names another.
+
+Over the tree `dataset tree load` leaves, it:
+
+1. Performs the definition's live steps in the side pane's dialogs, each opened by its action's
+   accessible name: creates `share/intelligence/vlf-channel-shift`, renames
+   `share/information-operations` to `information-advantage`, and moves
+   `share/operations-planning/exercise-quiet-harbor` under `share`.
+2. Uploads each live file on the view of its context, at the path the context has after the
+   steps, so OPORD v2 goes to `share/exercise-quiet-harbor`, and checks the context covers an
+   item with the file's SHA-256 and name: a new one, or the one an earlier run created, which the
+   upload's completion names. A script the DevTools Protocol adds to each new document rewrites
+   `#app-config` once the document is parsed, before the app's modules run, to set an
+   `uploadChunkSize` of 1 MiB, below the Ghost Tape's 3,228,201 bytes; the service's configuration
+   is unchanged. The protocol's request interception holds the Ghost Tape's third append while the
+   page reloads, so the server has the first two. The view lists the upload as waiting for its
+   file, and picking the same file again finishes it.
+3. Creates a session in `share`, the context covering both uploads, sends a message, reads the
+   answer's stream to its `done`, saves the session's last turn as the analysis `live-answer.md`,
+   and opens its item view, which shows its origin: a saved answer, its context, session, and turn.
+
+A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
+names what is already there. To run it:
+
+```sh
+mise run db:up                       # in the service's root: PostgreSQL, SeaweedFS, and NATS
+mise run serve                       # in the service's root, with AI_GATEWAY_TOKEN from fnox
+mise run dataset -- tree load        # in capstone-data-intelligence, MIKOSHI_URL as below
+MIKOSHI_URL=http://localhost:8080 mise -C web run live
+```
+
+Before a second run, `mise run dataset -- tree reset`, then `tree load`, in
+capstone-data-intelligence. The uploaded items and the saved analysis stay in the service, so a
+second run's uploads resolve to the items the first created and place them in the reloaded tree.
+
 ## Config
 
 The service writes the app's config, `{"apiBase": "<URL>"}`, into the shell as its `#app-config`
 element, a `<script type="application/json">`: the API the app calls, a URL or a path resolved
 against the page's base. The app reads it once, at start. The service takes it from the
 `clientAPIBase` constant in its `internal/app/client.go`, which webappgen wrote from `--api-base`
-as `/api/`.
+as `/api/`. The config may also set `uploadChunkSize`, a positive integer: the most bytes one
+append of an upload carries. Without it, an append carries as much as the server's
+`max_append_size` allows.
 
 ## Deploy
 
@@ -73,21 +155,59 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 
 - `NewClient` renders the shell from the build's manifest, `dist/.vite/manifest.json`, with an
   empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
-  first paints: its header's buttons open the Help and Settings dialogs through invoker commands
-  (`commandfor` and `command`), their `data-keys` bind ? and S through the foundation's `keys.js`,
-  and each glyph is the markup of web-icons' module for its icon, as no build fills a page the
-  service renders.
-- The page is two panes under the header ([Client](../docs/client.md#the-layout)). The side pane
-  is web-components' `sl-drawer`, labelled Contexts. It is docked at 48rem and wider; below that
-  it is a modal drawer, which the header's side pane button opens by the custom invoker command
-  `--show`, answered in `src/main.ts`, and Escape closes. The drawer's module loads with the
-  entry, so `src/app.css` hides the drawer until it is defined. The main pane is `<main>`, where
-  the router mounts each view. It spans the whole width between the gutters, not the 80ch
-  reading column.
-- A context's views open with its path and a tab row linking its context, search, and chat views
-  (`src/views/context-tabs.ts`). The skeleton reads no names, so the path is "root" for the root
-  context, the nil UUID, and the id for any other. Each placeholder, `src/placeholder.ts`, names
-  its view or pane, the later client task that fills it, and the elements that task uses.
+  first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
+  Help and Settings open their dialogs, and Contexts shows and hides the side pane. Their
+  `data-keys` bind C, ?, and S through the foundation's `keys.js`, and Help's `sl-shortcuts` lists
+  the keys. Each glyph is the markup of web-icons' module for its icon, as no build fills a page
+  the service renders.
+- The page is two panes under the header, held to the viewport
+  ([Client](../docs/client.md#the-layout) says how they scroll and collapse). The side pane is
+  web-components' `sl-drawer`, labelled Contexts, docked at 48rem and wider and a modal drawer
+  below. `src/side-pane.ts` answers the Contexts button's custom invoker command `--toggle`. The
+  collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`), which the page
+  module applies before first paint. The drawer's module loads with the entry, so `src/app.css`
+  hides the drawer until it is defined. The main pane is `<main>`, where the router mounts each view. It spans the whole width
+  between the gutters, not the 80ch reading column.
+- A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
+  context, search, and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
+  context's path too. The tab row and the side pane each read `GET /api/contexts/{id}/path`
+  through the contexts service, `src/domains/contexts.ts`, over web-app-sdk's client, which
+  `src/api.ts` makes from the config's `apiBase`. The path shows in `sl-context-path`, a lit
+  element in `src/components`: "root" for the root context, and the id for a context whose path
+  can't be read.
+- Each placeholder, `src/placeholder.ts`, names its view or pane, the later client task that
+  fills it, and the elements that task uses.
+- The side pane's context tree ([Client](../docs/client.md#the-context-tree)) is
+  `sl-context-tree` (`src/components/context-tree.ts`), a lit element that follows the WAI-ARIA
+  tree pattern and fetches nothing: it takes nodes and the selected id, and sends `expand`,
+  `collapse`, `select`, and `more` events carrying a node's id. Its rows and keys are pure logic
+  in `src/components/tree-rows.ts`, which the unit tier tests. The app's `ContextTreeModel`
+  (`src/context-tree.ts`) holds the contexts read so far and reads a context's children a page at
+  a time through the contexts service's `children`. The entry starts the tree with the root
+  expanded, navigates to a context's view on `select`, and on each selection expands the tree
+  down to the selected context and marks it.
+- The side pane's actions ([Client](../docs/client.md#the-context-actions)),
+  `src/context-actions.ts`, are glyph buttons in the side pane's head. They act on the selected
+  context through the contexts service's create, rename, move, and delete, each in a native dialog that `src/page.ts` draws. New context writes a
+  query context's filter in `sl-filter-editor` (`src/components/filter-editor.ts`), whose fields
+  and each field type's operators are pure logic in `src/components/filter-conditions.ts`. Move
+  picks the new parent in a second `sl-context-tree` over a `ContextTreeModel` of its own.
+- A context's view ([Client](../docs/client.md#the-context-view)) reads its items through the
+  items service, `src/domains/items.ts`. The service's `documentItem`, a pure function the unit
+  tier tests, maps each item to `sl-document-list`'s `DocumentItem`. The view's
+  `sl-upload-dropzone` hands each file to the page's uploads, `src/uploads.ts`, which send it with
+  web-app-sdk's `./upload.js` uploader and place the file item it creates through the items
+  service's `place`. `UploadQueue` (`src/sdk/upload-queue.ts`) keeps each unfinished upload in
+  `sessionStorage`. The dropzone has no waiting state, so an upload waiting for its file shows in
+  the dropzone's failed state with a message. A file whose item is already placed in the context
+  shows as done, and the view's status line says so.
+- An item's view ([Client](../docs/client.md#the-item-view)), `src/views/item.ts`, reads the item
+  through the items service's `find` and its content through the service's `content`, and shows
+  them in web-components' `sl-artifact-viewer`. An analysis's view also shows its origin in
+  `sl-analysis-origin` (`src/components/analysis-origin.ts`), a lit element that fetches nothing:
+  it takes the origin, the labels for its ids, and how to link them. The origin's kind, inferred
+  from the fields only that kind keeps, and the words a chunk key and a span show as are pure
+  logic in `src/components/origin-fields.ts`, which the unit tier tests.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn
@@ -100,12 +220,15 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `import sheet from "./x.css" with { type: "css" }`, which Vite doesn't support:
   vite-plugin-standard-css-modules rewrites each such import in the layers' modules to a
   constructed `CSSStyleSheet`, and a plain `import "./x.css"` stays CSS Vite bundles. The plugin
-  parses with `rolldown/utils`, which it doesn't declare, so `package.json` declares rolldown at
-  the version Vite resolves.
+  also rewrites the app's own `src/components/`, whose `sl-filter-editor` and `sl-analysis-origin`
+  adopt the foundation's sheets. The plugin parses with `rolldown/utils`, which it doesn't
+  declare, so `package.json` declares rolldown at the version Vite resolves.
 - The build targets es2024 for `src/main.ts`'s top-level await, which every browser the router
   needs supports.
 - `mise run currency` holds typescript to typescript-eslint's peer range and rolldown to vite's
-  dependency range, so the build runs on the rolldown that vite is tested with.
+  dependency range, so the build runs on the rolldown that vite is tested with. It holds lit to
+  the release the installed web-components depends on, so the app's elements run on the same lit
+  as web-components' elements.
 - `pnpm-workspace.yaml`'s `minimumReleaseAge: 0` turns off pnpm's day-long wait on a new release,
   so a frozen install of a lockfile pinning a release under a day old doesn't fail. The layers,
   `github:` dependencies at the top level, need no setting: pnpm guards only a git dependency
@@ -119,8 +242,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one
   direction. `src/components/` holds elements bound for web-components and imports only itself,
   lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
-  web-app-sdk and imports only itself. The app, the rest of `src/`, imports itself, both layers,
-  and the dependencies `package.json` declares. The `layers` table in `eslint.config.js` defines
+  web-app-sdk, among them the stored queue of unfinished uploads and the side pane's stored
+  collapse flag, and imports only itself. The app, the rest of `src/`, imports itself, both
+  layers, and the dependencies `package.json` declares. The `layers` table in `eslint.config.js` defines
   the rule, and `test/unit/layers.test.ts` proves it by linting a tree of allowed and forbidden
   imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's

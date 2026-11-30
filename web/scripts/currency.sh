@@ -31,6 +31,9 @@ pins=$(node -p '
 pin_of() {
   node -p 'require("./package.json").devDependencies[process.argv[1]]' "$1"
 }
+installed_dependency() {
+  node -p 'require("./node_modules/" + process.argv[1] + "/package.json").dependencies[process.argv[2]]' "$1" "$2"
+}
 while read -r package pin; do
   if [[ $pin == github:* ]]; then
     spec=${pin#github:}
@@ -41,13 +44,17 @@ while read -r package pin; do
     continue
   fi
   case $package in
-    # typescript is held to the newest version typescript-eslint's peer range accepts, and
-    # rolldown to the newest vite's dependency range accepts, so the build runs the one vite tests.
+    # typescript is held to the newest version typescript-eslint's peer range accepts, rolldown to
+    # the newest vite's dependency range accepts, so the build runs the one vite tests, and lit to
+    # the release the pinned web-components depends on, so the app's elements run the lit its do.
     typescript)
       latest=$(newest typescript "$(pnpm view "typescript-eslint@$(pin_of typescript-eslint)" peerDependencies.typescript)")
       ;;
     rolldown)
       latest=$(newest rolldown "$(pnpm view "vite@$(pin_of vite)" dependencies.rolldown)")
+      ;;
+    lit)
+      latest=$(installed_dependency @standards-lab/web-components lit)
       ;;
     *)
       latest=$(pnpm view "$package" version)

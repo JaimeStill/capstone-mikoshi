@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/go-web-sdk/upload"
 	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
@@ -24,7 +26,7 @@ func routes(t *testing.T, responses ...sqltest.Response) (http.Handler, fixture)
 	t.Helper()
 	f := service(t, responses...)
 	r := web.NewRouter()
-	r.Mount(web.NewModule(items.Routes(f.service, web.Limits{DefaultSize: 10, MaxSize: 100}, web.NewTransfer(recordLimit, 1<<20, time.Second), slog.New(slog.DiscardHandler))))
+	r.Mount(web.NewModule(items.Routes(f.service, web.Limits{DefaultSize: 10, MaxSize: 100}, web.NewTransfer(recordLimit, 1<<20, time.Second), web.NewTransfer(math.MaxInt64, 1<<20, time.Second), slog.New(slog.DiscardHandler))))
 	return r, f
 }
 
@@ -140,6 +142,55 @@ func TestReferenceRoutes_PlaceAndWithdrawAnswerNoContent(t *testing.T) {
 	}
 }
 
+func TestReferenceRoutes_ReadAnswersWhetherTheItemIsPlaced(t *testing.T) {
+	path := "/contexts/" + contextID + "/items/" + itemID
+	h, _ := referenceRoutes(t, sqltest.Response{Columns: []string{"item_id"}, Rows: [][]driver.Value{{itemID}}})
+	if res := serve(h, http.MethodGet, path); res.Code != http.StatusNoContent || res.Body.Len() != 0 {
+		t.Errorf("status = %d (body %s), want 204 with no body", res.Code, res.Body)
+	}
+	h, _ = referenceRoutes(t, none())
+	res := serve(h, http.MethodGet, path)
+	var p web.Problem
+	if err := json.Unmarshal(res.Body.Bytes(), &p); err != nil || res.Code != http.StatusNotFound || p.Detail != items.ErrNotPlaced.Error() {
+		t.Errorf("status = %d (body %s), want a 404 saying the item is not placed", res.Code, res.Body)
+	}
+}
+
+func complete(t *testing.T, responses ...sqltest.Response) *httptest.ResponseRecorder {
+	t.Helper()
+	f := service(t, responses...)
+	rec := httptest.NewRecorder()
+	file := upload.File{ID: uploadID, Name: "report.pdf", MediaType: "application/pdf", Digest: digest(pdf), Length: int64(len(pdf))}
+	if err := items.Completion(f.service, "/api/items")(rec, httptest.NewRequest(http.MethodPatch, "/api/uploads/"+uploadID, nil), file, bytes.NewReader(pdf)); err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func TestCompletion_AnswersTheCreatedItem201AndAMatch200(t *testing.T) {
+	cases := []struct {
+		name      string
+		responses []sqltest.Response
+		status    int
+	}{
+		{"a created item", []sqltest.Response{none(), blob(pdf, "available"), none(), itemRow(pdf, "document", "pdf"), eventWritten()}, http.StatusCreated},
+		{"the upload's own item", []sqltest.Response{itemRow(pdf, "document", "pdf")}, http.StatusCreated},
+		{"another upload's item of the same content and name", []sqltest.Response{none(), blob(pdf, "available"), itemRow(pdf, "document", "pdf")}, http.StatusOK},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := complete(t, c.responses...)
+			var got items.Item
+			if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if res.Code != c.status || got.ID != itemID || res.Header().Get("Location") != "/api/items/"+itemID {
+				t.Errorf("status = %d, item %s, Location %q, want %d with the item and its Location", res.Code, got.ID, res.Header().Get("Location"), c.status)
+			}
+		})
+	}
+}
+
 func TestReferenceRoutes_CoveredAnswersAPageOfItems(t *testing.T) {
 	h, _ := referenceRoutes(t, subtree([]driver.Value{contextID, "explicit", nil}), sqltest.WithTotal(page(itemID), 1))
 	res := serve(h, http.MethodGet, "/contexts/"+contextID+"/items?size=5")
@@ -167,6 +218,7 @@ func TestReferenceRoutes_Refusals(t *testing.T) {
 	}{
 		{"a malformed context id", http.MethodPut, "/contexts/x/items/" + itemID, nil, http.StatusBadRequest, ""},
 		{"a malformed item id", http.MethodDelete, "/contexts/" + contextID + "/items/x", nil, http.StatusBadRequest, ""},
+		{"a reference read of a malformed id", http.MethodGet, "/contexts/x/items/" + itemID, nil, http.StatusBadRequest, ""},
 		{"an unknown context", http.MethodPut, path, []sqltest.Response{none()}, http.StatusNotFound, items.ErrContextNotFound.Error()},
 		{"an unknown item", http.MethodPut, path, []sqltest.Response{contextRow(contexts.KindExplicit), foreignKey("fk_context_item_item")}, http.StatusNotFound, items.ErrItemNotFound.Error()},
 		{"a context deleted after its read", http.MethodPut, path, []sqltest.Response{contextRow(contexts.KindExplicit), foreignKey("fk_context_item_context")}, http.StatusNotFound, items.ErrContextNotFound.Error()},

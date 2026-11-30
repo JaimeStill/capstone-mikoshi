@@ -1,29 +1,32 @@
 // The build, served behind the shell NewClient renders, under the base its <base href> names: the
 // root context's view at the base, with the config the shell writes inline, as #app-config, and no
-// config.json fetched; the not-found view at any other path, its link back to the base taken by
-// the router; and a deep link and a reload, which the service answers with the shell, reach the
-// right view. The page module draws the foundation's application page, and its header and view sit
-// inside the layout sheet's gutters, off the viewport's edges. Every asset loads, under the base,
-// which the document's base URI, the build's relative base, and the router's agree on.
+// config.json fetched, its path read from the fixture API at the config's apiBase; the not-found
+// view at any other path, its link back to the base taken by the router; and a deep link and a
+// reload, which the service answers with the shell, reach the right view. The page module draws the
+// foundation's application page, and its header and view sit inside the layout sheet's gutters, off
+// the viewport's edges, <main> reaching one gutter above the foot of a screen taller than the view.
+// Every asset loads, under the base, which the document's base URI, the build's relative base, and
+// the router's agree on, and every API read goes to the apiBase.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { launch } from "@standards-lab/web-tooling/browser.js";
+import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { click, mounted, openWith, reload, route } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
-const apiBase = "https://api.example.com/v1/";
+const apiBase = "/v1/";
+const ROOT = "00000000-0000-0000-0000-000000000000";
 
 let browser: Browser;
 let app: Served;
 
 before(async () => {
   browser = await launch();
-  app = await serveBuild({ config: { apiBase } });
+  app = await serveBuild({ config: { apiBase }, api: apiBase });
 });
 after(async () => {
   await browser?.close();
@@ -62,8 +65,9 @@ function assertAllUnderBase({ responses, failures }: Logged): void {
     [],
   );
   const base = `${app.origin}${app.base}`;
+  const api = `${app.origin}${apiBase}`;
   assert.deepEqual(
-    responses.filter(({ url }) => !url.startsWith(base)),
+    responses.filter(({ url }) => !url.startsWith(base) && !url.startsWith(api)),
     [],
   );
   assert.deepEqual(
@@ -81,6 +85,14 @@ test("the base shows the root context's view", async (t) => {
   const logged = await open(app.base, t);
   const { page } = logged;
   await mounted(page, "app-context");
+  await until(
+    page,
+    `document.querySelector("sl-drawer sl-context-path")?.matches(":state(named)")`,
+  );
+  assert.ok(
+    logged.responses.some(({ url }) => url === `${app.origin}${apiBase}contexts/${ROOT}/path`),
+    "the root's path read at the apiBase",
+  );
   assert.deepEqual(await route(page), { path: app.base, tag: "app-context" });
   assert.equal(await page.evaluate("document.baseURI"), `${app.origin}${app.base}`);
   assertAllUnderBase(logged);
@@ -88,6 +100,12 @@ test("the base shows the root context's view", async (t) => {
 
 test("the application page's header and view sit inside the layout's gutters", async (t) => {
   const { page } = await open(app.base, t);
+  await page.cdp("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 1600,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
   await mounted(page, "app-context");
   const gutters: Record<string, { left: number; right: number }> = await page.evaluate(`
     Object.fromEntries(["header h1", "header .header-actions", "app-context h2"].map((selector) => {

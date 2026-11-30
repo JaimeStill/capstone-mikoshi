@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"uuid"
 
 	"github.com/standards-lab/go-core/event"
@@ -27,6 +28,7 @@ type store struct {
 	stmts     *query.Statements
 	findRows  query.Rows[Context]
 	named     query.Rows[Context]
+	ancestors query.Rows[Context]
 	children  query.Projection[Context]
 	create    query.Returning[Context]
 	rename    query.Returning[Context]
@@ -46,6 +48,7 @@ func newStore(db *data.Database, events *Recorder) *store {
 		stmts:     stmts,
 		findRows:  stmts.Statement("find").Scan(scan),
 		named:     stmts.Statement("child_named").Scan(scan),
+		ancestors: stmts.Statement("path").Scan(scan),
 		children:  stmts.Statement("children").Project(scan),
 		create:    stmts.Statement("create").Returning(scan),
 		rename:    stmts.Statement("rename").Returning(scan),
@@ -81,6 +84,30 @@ func (s *store) resolve(ctx context.Context, names []string) (Context, error) {
 		}
 		return at, err
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+}
+
+func (s *store) path(ctx context.Context, id string) ([]Context, error) {
+	rows, err := s.ancestors.All(ctx, s.db, query.Args{"id": id})
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]Context, len(rows))
+	for _, c := range rows {
+		byID[c.ID] = c
+	}
+	var chain []Context
+	for at, ok := byID[id]; ok && len(chain) < len(rows); {
+		chain = append(chain, at)
+		if at.ParentID == nil {
+			break
+		}
+		at, ok = byID[*at.ParentID]
+	}
+	if len(chain) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	slices.Reverse(chain)
+	return chain, nil
 }
 
 func (s *store) listChildren(ctx context.Context, parentID string, q web.Query) ([]Context, web.Paging, error) {

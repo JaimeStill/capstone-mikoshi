@@ -20,6 +20,7 @@ const (
 
 	constraintBlobKey    = "pk_blob"
 	constraintItemUpload = "uq_item_upload"
+	constraintItemFile   = "uq_item_file"
 )
 
 type blobStatus string
@@ -37,22 +38,23 @@ func blobKey(digest string) string {
 }
 
 type claim struct {
-	item  Item
-	write bool
+	item    Item
+	matched bool
+	write   bool
 }
 
-func (s *store) createOver(ctx context.Context, n newItem, content io.ReaderAt) (Item, error) {
+func (s *store) createOver(ctx context.Context, n newItem, content io.ReaderAt) (Item, bool, error) {
 	for range blobAttempts {
-		item, err := s.attempt(ctx, n, content)
+		item, matched, err := s.attempt(ctx, n, content)
 		if errors.Is(err, errBlobRaced) {
 			continue
 		}
-		return item, err
+		return item, matched, err
 	}
-	return Item{}, errBlobContended
+	return Item{}, false, errBlobContended
 }
 
-func (s *store) attempt(ctx context.Context, n newItem, content io.ReaderAt) (Item, error) {
+func (s *store) attempt(ctx context.Context, n newItem, content io.ReaderAt) (Item, bool, error) {
 	args := query.Args{"sha256": n.SHA256, "size": n.Size}
 	c, err := s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (claim, error) {
 		b, _, err := s.touchBlob.One(ctx, tx, args)
@@ -67,49 +69,58 @@ func (s *store) attempt(ctx context.Context, n newItem, content io.ReaderAt) (It
 		case b.Status != blobAvailable:
 			return claim{write: true}, nil
 		}
-		item, err := s.insert(ctx, tx, q, n)
-		return claim{item: item}, err
+		item, matched, err := s.insert(ctx, tx, q, n)
+		return claim{item: item, matched: matched}, err
 	}), nil)
 	if err != nil {
 		return s.settle(ctx, n, err)
 	}
 	if !c.write {
-		return c.item, nil
+		return c.item, c.matched, nil
 	}
 
 	body := io.NewSectionReader(content, 0, n.Size)
 	if _, err := s.objects.Put(ctx, blobKey(n.SHA256), body, storage.PutOptions{Size: n.Size}); err != nil {
-		return Item{}, err
+		return Item{}, false, err
 	}
 
-	item, err := s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Item, error) {
+	c, err = s.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (claim, error) {
 		marked, err := s.markBlob.Exec(ctx, tx, args)
 		if err != nil {
-			return Item{}, err
+			return claim{}, err
 		}
 		if marked == 0 {
-			return Item{}, errBlobRaced
+			return claim{}, errBlobRaced
 		}
-		return s.insert(ctx, tx, q, n)
+		item, matched, err := s.insert(ctx, tx, q, n)
+		return claim{item: item, matched: matched}, err
 	}), nil)
 	if err != nil {
 		return s.settle(ctx, n, err)
 	}
-	return item, nil
+	return c.item, c.matched, nil
 }
 
-func (s *store) settle(ctx context.Context, n newItem, err error) (Item, error) {
+func (s *store) settle(ctx context.Context, n newItem, err error) (Item, bool, error) {
 	if c, ok := errors.AsType[*sqlate.ConstraintError](err); ok {
 		switch c.Constraint {
 		case constraintItemUpload:
-			return s.byUpload(ctx, n.UploadID)
+			item, err := s.byUpload(ctx, n.UploadID)
+			return item, false, err
+		case constraintItemFile:
+			item, err := s.byUpload(ctx, n.UploadID)
+			if !errors.Is(err, sql.ErrNoRows) {
+				return item, false, err
+			}
+			item, err = s.byFile(ctx, s.db, n)
+			return item, err == nil, err
 		case constraintBlobKey:
-			return Item{}, errBlobRaced
+			return Item{}, false, errBlobRaced
 		case constraintReferenceContext:
-			return Item{}, fmt.Errorf("%w: %s", ErrContextNotFound, n.origin.ContextID)
+			return Item{}, false, fmt.Errorf("%w: %s", ErrContextNotFound, n.origin.ContextID)
 		}
 	}
-	return Item{}, err
+	return Item{}, false, err
 }
 
 func (s *store) hold(ctx context.Context, tx *sqlate.Tx, digest string) (bool, error) {

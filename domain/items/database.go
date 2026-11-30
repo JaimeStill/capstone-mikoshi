@@ -33,6 +33,8 @@ type store struct {
 	findRows      query.Rows[Item]
 	originRows    query.Rows[originRow]
 	uploadRows    query.Rows[Item]
+	fileRows      query.Rows[Item]
+	referenceRows query.Rows[string]
 	list          query.Projection[Item]
 	covered       query.Projection[Item]
 	create        query.Returning[Item]
@@ -71,6 +73,8 @@ func newStore(db *data.Database, objects *storage.Store, events *Recorder, profi
 		findRows:      stmts.Statement("find").Scan(scan),
 		originRows:    stmts.Statement("analysis").Scan(query.Scanner[originRow]()),
 		uploadRows:    stmts.Statement("find_upload").Scan(scan),
+		fileRows:      stmts.Statement("find_file").Scan(scan),
+		referenceRows: stmts.Statement("find_reference").Scan(query.Scalar[string]),
 		list:          stmts.Statement("list").Project(scan),
 		covered:       stmts.Statement("covered").Project(scan),
 		create:        stmts.Statement("create").Returning(scan),
@@ -286,6 +290,18 @@ func (s *store) byUpload(ctx context.Context, uploadID string) (Item, error) {
 	return s.uploadRows.One(ctx, s.db, query.Args{"upload_id": uploadID})
 }
 
+func (s *store) byFile(ctx context.Context, sess sqlate.Session, n newItem) (Item, error) {
+	return s.fileRows.One(ctx, sess, query.Args{"sha256": n.SHA256, "name": n.Name, "upload_id": n.UploadID})
+}
+
+func (s *store) placed(ctx context.Context, contextID, itemID string) (bool, error) {
+	_, err := s.referenceRows.One(ctx, s.db, query.Args{"context_id": contextID, "item_id": itemID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (s *store) page(ctx context.Context, q web.Query) ([]Item, web.Paging, error) {
 	return read(ctx, s.db, s.list, q)
 }
@@ -357,7 +373,16 @@ type newItem struct {
 	place    bool
 }
 
-func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n newItem) (Item, error) {
+func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n newItem) (Item, bool, error) {
+	if n.itemType == TypeFile {
+		existing, err := s.byFile(ctx, tx, n)
+		if err == nil {
+			return existing, true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return Item{}, false, err
+		}
+	}
 	args := query.Args{
 		"id":         uuid.NewV7().String(),
 		"type":       string(n.itemType),
@@ -378,30 +403,32 @@ func (s *store) insert(ctx context.Context, tx *sqlate.Tx, q *event.Queue, n new
 	}
 	created, _, err := s.create.One(ctx, tx, args)
 	if err != nil {
-		return Item{}, err
+		return Item{}, false, err
 	}
+	created.Contexts = Placements{}
 	if n.origin == nil {
 		raiseCreated(ctx, q, created)
-		return created, nil
+		return created, false, nil
 	}
 	origin, err := originArgs(created.ID, *n.origin)
 	if err != nil {
-		return Item{}, err
+		return Item{}, false, err
 	}
 	if _, err := s.createOrigin.Exec(ctx, tx, origin); err != nil {
-		return Item{}, err
+		return Item{}, false, err
 	}
 	created.Origin = n.origin
 	raiseCreated(ctx, q, created)
 	if !n.place {
-		return created, nil
+		return created, false, nil
 	}
 	home := n.origin.home()
 	if _, err := s.placeRef.Exec(ctx, tx, query.Args{"context_id": home, "item_id": created.ID}); err != nil {
-		return Item{}, err
+		return Item{}, false, err
 	}
 	raiseReference(ctx, q, ContextItemAdded, home, created.ID)
-	return created, nil
+	created.Contexts = Placements{home}
+	return created, false, nil
 }
 
 const (

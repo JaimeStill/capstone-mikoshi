@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"math"
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-core/graph"
@@ -127,7 +128,7 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	itemService := s.Use(n.Items)
 	transfer := cfg.Server.Transfer(*cfg.Uploads.MaxAppendSize)
 	api.Mount(contexts.Routes(s.Use(n.Contexts), reads, logger))
-	api.Mount(items.Routes(itemService, reads, transfer, logger))
+	api.Mount(items.Routes(itemService, reads, transfer, cfg.Server.Transfer(math.MaxInt64), logger))
 	api.Mount(items.ReferenceRoutes(itemService, reads, logger))
 	api.Mount(search.Routes(s.Use(n.Search), logger))
 	api.Mount(chat.Routes(s.Use(n.Chat), reads, cfg.Server.EventStream(web.EventStreamOptions{}), itemsPath, logger))
