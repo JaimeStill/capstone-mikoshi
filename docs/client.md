@@ -128,6 +128,30 @@ model places a context created, renamed, or moved by name among its parent's chi
 or leaves it to a later page when it sorts past them, and drops a deleted context with its subtree.
 The side pane's path and the view's are read again.
 
+## The context view
+
+A context's view ([`web/src/views/context.ts`](../web/src/views/context.ts)), under its path and
+tab row, lists the items the context covers in web-components' `sl-document-list`, read through
+the items service ([`web/src/domains/items.ts`](../web/src/domains/items.ts)) from
+`GET /api/contexts/{id}/items` ([Items](items.md#reads-references-and-covered-items)): the items
+placed in each explicit context of its subtree and the items each query context there selects, so
+a query context's view lists what its filter selects.
+
+- **The items.** The app maps each item to the list's `DocumentItem` and renames nothing in the
+  API: its `media_type` is the content type and its `ingest` the status, in a tone the state sets,
+  `active` while `running`, `complete` once `completed`, `incomplete`, and `failed`, and muted
+  while `pending` or once `cancelled`.
+- **The pages.** The first page is read at the service's default size. The list's steps, page
+  number, and page size each read the page asked for, in creation order; the sizes offered are
+  the service's default and 10, 20, 50, and 100.
+- **Opening.** Opening an item navigates to its item view under the context,
+  `/contexts/{context}/items/{item}`, the root's id as the context at the base.
+- **The states.** While a page is read the list says so; a context that covers no items shows the
+  list's empty state, and a refused read its problem.
+
+Below the list, a placeholder stands for the upload, which `items-client` adds, and the context's
+activity, which `signal-flow` adds.
+
 ## The views
 
 Each placeholder ([`web/src/placeholder.ts`](../web/src/placeholder.ts)) names its view, the
@@ -142,7 +166,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | View | Task | What the task builds | Elements | Gaps |
 |------|------|----------------------|----------|------|
 | The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | `sl-entry`'s `DirectoryItem` needs `status` and `updated_at`, which a context lacks ([Contexts](contexts.md#the-http-api)) |
-| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | An item reads `media_type` and `ingest` where `DocumentItem` names `content_type` and `status` ([Items](items.md#reads-references-and-covered-items)) |
+| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | An item reads `media_type` and `ingest` where `DocumentItem` names `content_type` and `status`, which the app maps ([The context view](#the-context-view)) |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its provenance. `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, the lineage walk | |
 | Search, `/contexts/{context}/search` | `chat-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions | `sl-chat-thread`, `sl-composer`. New: the citations | No task names a home for a context's sessions activity, its saved and unsaved sessions ([Open questions](#open-questions)) |

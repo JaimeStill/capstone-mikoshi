@@ -26,6 +26,12 @@ export function contextHref(id: string, view: ContextView): string {
   return id === ROOT ? "." : `contexts/${id}`;
 }
 
+/** The href of item `item`'s view under context `context`, relative to the base:
+ * `contexts/{context}/items/{item}`. */
+export function itemHref(context: string, item: string): string {
+  return `contexts/${context}/items/${item}`;
+}
+
 const reads = new WeakMap<ContextPath, AbortController>();
 
 /** Shows context `id`'s path of names in `element`: clears it, then reads the path and shows its

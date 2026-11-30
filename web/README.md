@@ -23,7 +23,9 @@ report, with no budget. The check needs no Go: its browser tier serves the build
 `NewClient` renders, and answers `/api/` from fixtures (`test/browser/support/api.ts`), a fake of
 the routes the views read and the side pane's actions write over a small context tree in the
 dataset's names, each answer in the service's JSON shape and each refusal the service's problem
-document. Each server holds its own copy of the tree, so one test's changes never reach another's. Each later client task adds the routes and fixtures its views read. An agent (`MISE_ENV=agent`) also has a `check:<step>` task for each step script
+document. Its covered-items read pages a handful of items, files of a few media types, a record,
+and an analysis, in every ingest state, three a page by default. Each server holds its own copy of
+the tree and the items, so one test's changes never reach another's. Each later client task adds the routes and fixtures its views read. An agent (`MISE_ENV=agent`) also has a `check:<step>` task for each step script
 in `scripts/check/`.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
@@ -39,8 +41,9 @@ captures each route's page at 390px with text at 200% and at 1280px, light and d
 profiles of web-foundation's `--all`: zen with regular space and mono type (the default), github,
 catppuccin, everforest, compact, and sans. The browser tier's shell server,
 `test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
-service, or stack, and each capture waits for the page's context paths to show and the side
-pane's context tree to finish reading, expanded down to the selected context. The
+service, or stack, and each capture waits for the page's context paths to show, the side
+pane's context tree to finish reading, expanded down to the selected context, and a context
+view's list of items to finish reading its first page. The
 captures go to `screenshots/`, which git ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
@@ -92,6 +95,15 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
   context, search, and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
   context's path too.
+- A context's view lists the items the context covers in web-components' `sl-document-list`, a
+  page at a time, through the items service, `src/domains/items.ts`, which reads
+  `GET /api/contexts/{id}/items`, the first page at the service's default size and each page or
+  page size the list asks for in its place. The service's `documentItem` maps each item to the
+  list's `DocumentItem`, a pure function the unit tier tests: its `media_type` is the content type
+  and its `ingest` the status, toned `active` while running, `complete` once completed,
+  `incomplete`, and `failed`, and muted while pending or once cancelled. Opening an item navigates
+  to its item view under the context. A context that covers none shows the list's empty state.
+  Below the list, a placeholder stands for the upload and the context's activity.
 - The side pane's context tree is `sl-context-tree` (`src/components/context-tree.ts`), a lit
   element that follows the WAI-ARIA tree pattern and fetches nothing: it takes nodes and the
   selected id, and sends `expand`, `collapse`, `select`, and `more` events carrying a node's id. Its

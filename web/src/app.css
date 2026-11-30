@@ -17,6 +17,7 @@
  *   .context-tabs   a context view's head: its path, .context-path, over the tab row, a nav of
  *                   links, the current one, aria-current="page", underlined in the accent hook,
  *                   var(--color-accent, var(--magenta)).
+ *   .context-items  a context view's sl-document-list of the items it covers, a space below it.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color.
  *   .context-selection
  *                   the side pane's head: the selected context's path of names, .context-selected,
@@ -118,6 +119,10 @@
       color: var(--fg);
       border-block-end-color: var(--color-accent, var(--magenta));
     }
+  }
+
+  .context-items {
+    margin-block-end: var(--space-m);
   }
 
   .placeholder {

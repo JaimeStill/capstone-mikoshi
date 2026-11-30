@@ -4,7 +4,8 @@
 // view at any other path, its link back to the base taken by the router; and a deep link and a
 // reload, which the service answers with the shell, reach the right view. The page module draws
 // the foundation's application page, and its header and view sit inside the layout sheet's
-// gutters, off the viewport's edges. Every asset loads, under the base, which the document's base
+// gutters, off the viewport's edges, <main> reaching one gutter above the foot of a screen taller
+// than the view. Every asset loads, under the base, which the document's base
 // URI, the build's relative base, and the router's agree on, and every API read goes to the
 // apiBase.
 
@@ -100,6 +101,12 @@ test("the base shows the root context's view", async (t) => {
 
 test("the application page's header and view sit inside the layout's gutters", async (t) => {
   const { page } = await open(app.base, t);
+  await page.cdp("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 1600,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
   await mounted(page, "app-context");
   const gutters: Record<string, { left: number; right: number }> = await page.evaluate(`
     Object.fromEntries(["header h1", "header .header-actions", "app-context h2"].map((selector) => {

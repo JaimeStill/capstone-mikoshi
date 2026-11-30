@@ -11,8 +11,12 @@
 // contexts domain's among them: a filter refused with its failing conditions' indexes in the
 // detail, a sibling's name, a create or a move under a query context, a move into the context's own
 // subtree, and a delete whose confirm isn't the count of the context's descendants, carrying the
-// count. Each later client task adds the routes and fixtures its views read.
+// count. The covered-items read answers from ITEMS, placed by reference in explicit contexts and
+// selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a page by
+// default, by page number or by the cursor each page with more after it returns. Each later client
+// task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
+// See ../../../../docs/items.md
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -81,6 +85,188 @@ export const CONTEXTS = {
 
 /** How many contexts a page of the children read holds. */
 export const CHILDREN_PAGE = 2;
+
+/** An item in the paged reads' shape. */
+export interface Item {
+  id: string;
+  type: "file" | "record" | "analysis";
+  name: string;
+  media_type: string;
+  sha256: string;
+  size: number;
+  route: string;
+  kind: string | null;
+  duration: number | null;
+  created_at: string;
+  ingest: "pending" | "running" | "completed" | "incomplete" | "failed" | "cancelled";
+}
+
+/** A fixture item and the explicit contexts that reference it. */
+export interface Placed {
+  item: Item;
+  contexts: string[];
+}
+
+const item = (
+  n: number,
+  fields: Omit<Item, "id" | "sha256" | "created_at">,
+  contexts: Context[],
+): Placed => ({
+  item: {
+    id: `019a${n.toString(16).padStart(4, "0")}-7c3e-7a10-8b2d-4e5f6a7b8c${n.toString(16).padStart(2, "0")}`,
+    sha256: n.toString(16).padStart(2, "0").repeat(32),
+    created_at: `2026-11-0${n}T10:00:00Z`,
+    ...fields,
+  },
+  contexts: contexts.map(({ id }) => id),
+});
+
+/** The fixture items, by a name of their own, in creation order: files of a few media types, a
+ * record, and an analysis, in every ingest state, placed in share and its branches. tour covers
+ * none, and views' audio query context selects the audio. */
+export const ITEMS = {
+  tape1: item(
+    1,
+    {
+      type: "file",
+      name: "ghost-tape-no-1.ogg",
+      media_type: "audio/ogg",
+      size: 2_481_204,
+      route: "audio",
+      kind: "ogg",
+      duration: 312.4,
+      ingest: "completed",
+    },
+    [CONTEXTS.psyops],
+  ),
+  opord: item(
+    2,
+    {
+      type: "file",
+      name: "opord-26-03-v1.docx",
+      media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      size: 48_310,
+      route: "office",
+      kind: "zip",
+      duration: null,
+      ingest: "running",
+    },
+    [CONTEXTS.share],
+  ),
+  plan: item(
+    3,
+    {
+      type: "file",
+      name: "collection-plan.pdf",
+      media_type: "application/pdf",
+      size: 391_877,
+      route: "document",
+      kind: "pdf",
+      duration: null,
+      ingest: "failed",
+    },
+    [CONTEXTS.intelligence],
+  ),
+  notes: item(
+    4,
+    {
+      type: "file",
+      name: "field-notes.md",
+      media_type: "text/markdown",
+      size: 6_142,
+      route: "text",
+      kind: null,
+      duration: null,
+      ingest: "pending",
+    },
+    [CONTEXTS.intelligence],
+  ),
+  contact: item(
+    5,
+    {
+      type: "record",
+      name: "contact-report.json",
+      media_type: "application/json",
+      size: 1_024,
+      route: "text",
+      kind: null,
+      duration: null,
+      ingest: "incomplete",
+    },
+    [CONTEXTS.intelligence],
+  ),
+  tape2: item(
+    6,
+    {
+      type: "file",
+      name: "ghost-tape-no-2.ogg",
+      media_type: "audio/ogg",
+      size: 1_760_512,
+      route: "audio",
+      kind: "ogg",
+      duration: 188,
+      ingest: "cancelled",
+    },
+    [CONTEXTS.psyops],
+  ),
+  summary: item(
+    7,
+    {
+      type: "analysis",
+      name: "ghost-tapes-summary.md",
+      media_type: "text/markdown",
+      size: 3_388,
+      route: "text",
+      kind: null,
+      duration: null,
+      ingest: "completed",
+    },
+    [CONTEXTS.psyops],
+  ),
+} satisfies Record<string, Placed>;
+
+/** How many items a page of the covered-items read holds unless the read names a size. */
+export const ITEMS_PAGE = 3;
+
+const ITEMS_MAX = 100;
+
+function like(value: string, pattern: string): boolean {
+  const source = [...pattern]
+    .map((c) => (c === "%" ? ".*" : c === "_" ? "." : c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+    .join("");
+  return new RegExp(`^${source}$`, "s").test(value);
+}
+
+/** Whether `item` meets every condition of `filter`, as the items read evaluates a query
+ * context's filter over its fields `route`, `kind`, and `duration`. */
+export function selects(filter: NonNullable<Context["filter"]>, item: Item): boolean {
+  return filter.every(({ field, op, value }) => {
+    const have = item[field as "route" | "kind" | "duration"];
+    if (op === "null") return have === null;
+    if (op === "notnull") return have !== null;
+    if (have === null) return false;
+    const want = value as string | number;
+    switch (op) {
+      case "eq":
+        return have === want;
+      case "ne":
+        return have !== want;
+      case "gt":
+        return have > want;
+      case "ge":
+        return have >= want;
+      case "lt":
+        return have < want;
+      case "le":
+        return have <= want;
+      case "like":
+        return like(String(have), String(want));
+      case "in":
+        return (value as unknown[]).includes(have);
+    }
+    return false;
+  });
+}
 
 /** A response: its status, its JSON body, sent as a problem document when the status is 400 or
  * above, and none for a 204, and the headers it adds. */
@@ -235,6 +421,20 @@ export function fixtureRoutes(): Route[] {
   const taken = (parent: string, name: string, self?: string) =>
     childrenOf(parent).some((sibling) => sibling.name === name && sibling.id !== self);
 
+  const placed: Placed[] = Object.values(ITEMS).map((entry) => structuredClone(entry));
+
+  const covered = (context: Context): Item[] => {
+    const subtree = [context, ...descendantsOf(context.id)];
+    const explicit = new Set(subtree.filter((c) => c.kind === "explicit").map(({ id }) => id));
+    const filters = subtree.flatMap(({ filter }) => (filter ? [filter] : []));
+    return placed
+      .filter(
+        ({ item, contexts }) =>
+          contexts.some((id) => explicit.has(id)) || filters.some((f) => selects(f, item)),
+      )
+      .map(({ item }) => item);
+  };
+
   return [
     {
       method: "GET",
@@ -272,6 +472,66 @@ export function fixtureRoutes(): Route[] {
             },
           };
         }),
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/items",
+      answer: ({ id }, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        for (const name of ["sort", "filter"]) {
+          if (query.has(name)) {
+            return problem(
+              400,
+              "invalid item request: a context's items are read in creation order and take no sort or filter",
+            );
+          }
+        }
+        const number = (name: string, max: number): number | string | undefined => {
+          const value = query.get(name);
+          if (value === null || value === "") return undefined;
+          const n = /^\d+$/.test(value) ? Number(value) : NaN;
+          return n >= 1 && n <= max
+            ? n
+            : `query ${name}=${JSON.stringify(value)}: must be an integer from 1 to ${max}`;
+        };
+        const page = number("page", Number.MAX_SAFE_INTEGER);
+        const size = number("size", ITEMS_MAX);
+        if (typeof page === "string") return problem(400, page);
+        if (typeof size === "string") return problem(400, size);
+        const cursor = query.get("cursor") || null;
+        if (cursor !== null && page !== undefined) {
+          return problem(
+            400,
+            `query cursor=${JSON.stringify(cursor)}: cannot be combined with page`,
+          );
+        }
+        return found(id, (context) => {
+          const all = covered(context);
+          const per = size ?? ITEMS_PAGE;
+          let from = ((page ?? 1) - 1) * per;
+          if (cursor !== null) {
+            const after = /^after:(.+)$/s.exec(cursor)?.[1];
+            const at = all.findIndex((entry) => entry.id === after);
+            if (at === -1) return problem(400, "cursor: not one the read issued");
+            from = at + 1;
+          }
+          const items = all.slice(from, from + per);
+          const more = from + per < all.length;
+          return {
+            status: 200,
+            body: {
+              items,
+              ...(cursor === null && { page: page ?? 1 }),
+              size: per,
+              ...((items.length > 0 || (cursor === null && (page ?? 1) === 1)) && {
+                total: all.length,
+              }),
+              more,
+              ...(more && { next: `after:${items.at(-1)?.id}` }),
+            },
+          };
+        });
+      },
     },
     {
       method: "POST",

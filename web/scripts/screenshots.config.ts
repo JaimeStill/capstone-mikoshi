@@ -4,7 +4,8 @@
 // and an item, then the signal-flow view, each at 390px with 200% text and at 1280px, served by
 // the browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/
 // from fixtures, with no service. Each capture waits for every context path in the side pane and the
-// main pane to show and for the side pane's context tree to finish reading, expanded down to the selected context.
+// main pane to show, for the side pane's context tree to finish reading, expanded down to the
+// selected context, and for a context view's list of items to finish reading its first page.
 // The facets are the foundation's, palette, space, and type, at zen, regular, and mono by default;
 // --all takes the four palettes, compact space, and sans type. The bin's flags choose the
 // profiles, pages, schemes, and output.
@@ -25,6 +26,8 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
   path.matches(":state(named)"),
 ) && [...document.querySelectorAll("sl-drawer > sl-context-tree")].every((tree) =>
   tree.shadowRoot?.querySelector('[aria-selected="true"]') && !tree.matches(":state(loading)"),
+) && [...document.querySelectorAll("main sl-document-list")].every((list) =>
+  list.getAttribute("state") === "ready",
 )`;
 
 const textScale =

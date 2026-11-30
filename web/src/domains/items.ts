@@ -1,0 +1,81 @@
+// The items domain's service over the API's items reads, as web-app-sdk's domain-service pattern
+// writes one: each route a method returning the call's Result, holding no state. It also maps an
+// item to the document list's item: the app reads the API's shape and hands the component its
+// own, renaming nothing in the API.
+// See ../../../docs/items.md
+
+import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
+import type { Service } from "@standards-lab/web-app-sdk/service.js";
+import type { DocumentItem } from "@standards-lab/web-components/document-list.js";
+import type { StatusTone } from "@standards-lab/web-components/entry.js";
+
+/** An item's type: a file from an upload, a record from posted JSON, or an analysis. */
+export type ItemType = "file" | "record" | "analysis";
+
+/** The content's ingest state under the configured profile. */
+export type IngestState =
+  "pending" | "running" | "completed" | "incomplete" | "failed" | "cancelled";
+
+/** An item as the paged reads give it: `kind` null when no signature names one, `duration` in
+ * seconds, null until ingest fills it, and `created_at` an RFC 3339 string. */
+export interface Item {
+  id: string;
+  type: ItemType;
+  name: string;
+  media_type: string;
+  sha256: string;
+  size: number;
+  route: string;
+  kind: string | null;
+  duration: number | null;
+  created_at: string;
+  ingest: IngestState;
+}
+
+/** Which page a paged read asks for: its number, from 1, and its size, the service's default size
+ * when absent. */
+export interface PageQuery {
+  page?: number;
+  size?: number;
+}
+
+/** The items service over `client`: `covered`, one page of the items the context with id `id`
+ * covers, in creation order. */
+export const items = (client: Client) =>
+  ({
+    covered: (id: string, { page, size }: PageQuery = {}, signal?: AbortSignal) =>
+      client.get<Page<Item>>(`contexts/${encodeURIComponent(id)}/items`, {
+        query: { page, size },
+        signal,
+      }),
+  }) satisfies Service;
+
+const TONES: Record<IngestState, StatusTone | null> = {
+  pending: null,
+  running: "active",
+  completed: "complete",
+  incomplete: "incomplete",
+  failed: "failed",
+  cancelled: null,
+};
+
+/** The tone an ingest state shows in: `running` active, `completed` complete, `incomplete`
+ * incomplete, and `failed` failed; `pending`, `cancelled`, and any state the client doesn't know
+ * stay muted, null. */
+export function ingestTone(state: string): StatusTone | null {
+  return Object.hasOwn(TONES, state) ? TONES[state as IngestState] : null;
+}
+
+/** The document list's item for `item`: its media type as the content type and its ingest state as
+ * the status, toned by the state. */
+export function documentItem(item: Item): DocumentItem {
+  return {
+    id: item.id,
+    name: item.name,
+    content_type: item.media_type,
+    size: item.size,
+    created_at: item.created_at,
+    status: item.ingest,
+    status_tone: ingestTone(item.ingest),
+  };
+}
