@@ -145,7 +145,7 @@ Two-way. The task releases nothing. The two routes are additions any later task 
 
 ## Progress
 
-slices 8/9 committed · standards — · spec — · editor —
+slices 9/9 committed · standards running · spec — · editor —
 - decided, slice 1: downloads get their own Transfer (unlimited size at `transfer_rate`), so the
   write deadline widens for a file's real size; the content route sends `Cache-Control: private,
   no-cache`, as go-web-service's does.
@@ -170,6 +170,10 @@ slices 8/9 committed · standards — · spec — · editor —
   answer, else extraction), since the API sends no kind; Origin types sit in the components layer
   and the items domain re-exports them; the host supplies labels and link builders; cited items
   link under the context the citations resolved in.
+- decided, slice 9: the live walk sets `uploadChunkSize` with a script CDP adds before each
+  document loads, holds the third append through a reload with CDP Fetch interception, and refuses
+  a tree that isn't freshly loaded; `MIKOSHI_URL` set but empty means `http://localhost:8080`.
+  Proof run passed 6/6 twice against a local Mikoshi.
 
 ## Decisions
 
