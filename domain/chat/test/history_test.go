@@ -380,6 +380,10 @@ func (f failing) Scan(context.Context, messaging.ScanOptions) iter.Seq2[messagin
 	return func(yield func(messaging.Entry, error) bool) { yield(messaging.Entry{}, f.err) }
 }
 
+func (f failing) FollowStream(context.Context, messaging.StreamFollowOptions) iter.Seq2[messaging.Entry, error] {
+	return func(yield func(messaging.Entry, error) bool) { yield(messaging.Entry{}, f.err) }
+}
+
 func (f failing) Get(context.Context, uint64) (messaging.Entry, error) {
 	return messaging.Entry{}, f.err
 }
