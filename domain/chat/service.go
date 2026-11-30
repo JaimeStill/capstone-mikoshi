@@ -149,14 +149,24 @@ func (s *Service) Sessions(ctx context.Context, contextID string, q web.Query) (
 }
 
 // Find returns the session with the given id, within the context with the
-// given id, with its turns, oldest first, read in one transaction. A
+// given id, with its turns, oldest first, read in one transaction, each
+// turn's citations resolved from the session's items through that turn. A
 // malformed id is ErrValidation, and a session that does not exist, or
 // belongs to another context, ErrSessionNotFound.
 func (s *Service) Find(ctx context.Context, contextID, id string) (Transcript, error) {
 	if err := ids(contextID, id); err != nil {
 		return Transcript{}, err
 	}
-	return s.store.transcript(ctx, contextID, id)
+	t, err := s.store.transcript(ctx, contextID, id)
+	if err != nil {
+		return Transcript{}, err
+	}
+	var session []protocol.Item
+	for i := range t.Turns {
+		session = append(session, t.Turns[i].Items...)
+		t.Turns[i].Citations = cite(answerText(t.Turns[i].Items), session)
+	}
+	return t, nil
 }
 
 // Save marks the session with the given id, within the context with the

@@ -13,6 +13,7 @@ import (
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 )
 
 const sessionsPath = "/contexts/" + contextID + "/sessions"
@@ -86,7 +87,7 @@ func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
 	if string(got["id"]) != `"`+sessionID+`"` {
 		t.Errorf("id = %s, want the session's", got["id"])
 	}
-	want := `[{"seq":1,"items":[{"type":"function_call_output","call_id":"c","output":"x"}],"created_at":"2026-11-28T12:00:00Z"}]`
+	want := `[{"seq":1,"items":[{"type":"function_call_output","call_id":"c","output":"x"}],"created_at":"2026-11-28T12:00:00Z","citations":[]}]`
 	if string(got["turns"]) != want {
 		t.Errorf("turns = %s, want %s", got["turns"], want)
 	}
@@ -104,6 +105,35 @@ func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
 		`"started_at":"2026-11-28T12:00:00Z","ended_at":null}]`
 	if string(got["children"]) != wantChildren {
 		t.Errorf("children = %s, want %s", got["children"], wantChildren)
+	}
+}
+
+func TestRoutes_FindResolvesEachTurnsCitationsAsTurnCommittedDoes(t *testing.T) {
+	h, _ := routes(t, sessionRows(sessionID),
+		turnRows(priorSearch(t), userTurn("where?", "North [h1] [h9], again [h1]."), userTurn("and?", "Still north [h1].")),
+		queuedRows(), pendingRows(), childList())
+	res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID)
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
+	}
+	var got struct {
+		Turns []map[string]json.RawMessage `json:"turns"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Turns) != 3 {
+		t.Fatalf("turns = %d, want 3", len(got.Turns))
+	}
+	cited, err := json.Marshal([]chat.Citation{{Handle: "h1", Occurrences: []search.Occurrence{occurrence}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`[]`, string(cited), string(cited)}
+	for i, w := range want {
+		if string(got.Turns[i]["citations"]) != w {
+			t.Errorf("turn %d citations = %s, want %s", i+1, got.Turns[i]["citations"], w)
+		}
 	}
 }
 

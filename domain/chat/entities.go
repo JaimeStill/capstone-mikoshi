@@ -25,12 +25,16 @@ type Session struct {
 }
 
 // Turn is one committed model call of a session: its place in the
-// session, from 1, its items in session order, and when it was committed.
-// The json tags are the scan contract.
+// session, from 1, its items in session order, when it was committed, and
+// its citations, resolved from the session's items through this turn as
+// its turn_committed resolved them, empty when its answer text cites
+// nothing. The json tags are the scan contract; no column fills
+// Citations, which the read resolves after the scan.
 type Turn struct {
-	Seq       int64     `json:"seq"`
-	Items     Items     `json:"items"`
-	CreatedAt time.Time `json:"created_at"`
+	Seq       int64      `json:"seq"`
+	Items     Items      `json:"items"`
+	CreatedAt time.Time  `json:"created_at"`
+	Citations []Citation `json:"citations"`
 }
 
 // Transcript is a session with its turns, oldest first, the messages

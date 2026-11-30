@@ -129,7 +129,9 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `DELETE` | `/api/contexts/{id}/rules/{rule}` | Remove the rule; 204 |
 
 A session reads as `{"id", "context_id", "saved", "created_at", "active_at"}`; the read of one
-session adds `turns`, each `{"seq", "items", "created_at"}`; `queued`, each queued message
+session adds `turns`, each `{"seq", "items", "created_at", "citations"}`, its citations those
+its `turn_committed` carried, resolved again from the session's turns through it, `[]` for a
+turn that cites nothing ([Citations](#citations)); `queued`, each queued message
 `{"id", "text", "interrupt", "queued_at"}`; and `pending`, the calls the session waits on a
 decision for, each `{"id", "call_id", "name", "arguments"}` ([The stop](#the-stop)); and
 `children`, its sub-agents ([Sub-agents](#statuses-and-the-session-read)). The page of
