@@ -137,9 +137,9 @@ ships embedded in the service with no release.
 
 ## Progress
 
-slices 1/9 committed · standards — · spec — · editor —
-- mid-build, architect: plan the upload as a dialog and the context activity as a drawer, both
-  from the Context tab, with search-client (pending edit).
+slices 2/9 committed · standards — · spec — · editor —
+- mid-build, architect: plan with search-client a global Upload dialog (defaulting to the
+  selected context, or root; target set in the dialog) and the event log's design (pending edit).
 
 ## Decisions
 
@@ -353,6 +353,6 @@ slices 1/9 committed · standards — · spec — · editor —
 - coordinator · mikoshi.toml: add `search-client` after `chat-client` (its Decisions; proof: a
   search shows only the selected context's matches under a facet); `chat-client` drops search and
   adds the agent switch, the child transcript read, and turn citations. Plan with search-client:
-  the upload as a dialog and the context's activity (`signal-flow`) as a drawer, both opened from
-  the Context tab.
+  a global Upload dialog targeting the selected context (root if none), changeable in it; and the
+  context's activity log's design (`signal-flow`).
 - web-app-sdk · next-minor list: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
