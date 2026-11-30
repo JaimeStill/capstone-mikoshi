@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
+- **State:** building
 - **Task:** chat-client
 - **Branch:** chat-client
 
@@ -138,6 +138,9 @@ ships embedded in the service with no release.
 ## Progress
 
 slices 9/9 committed · standards done (77fa8ae, 6375744) · spec: no gaps · editor done
+- redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
+  the space / full-width input + send; save session on demand; save-as-analysis as an agent tool;
+  the answer renders wrong; Enter sends, Shift+Enter newlines. Back to PLAN on this branch.
 - mid-build, architect: plan with search-client a global Upload dialog (defaulting to the
   selected context, or root; target set in the dialog) and the event log's design (pending edit).
 
