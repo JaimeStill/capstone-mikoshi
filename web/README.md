@@ -110,15 +110,15 @@ adds the routes and fixtures its views read.
   until the case releases it, so a case can navigate mid-answer.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
-`mise run serve` builds the client, then runs the service, and `mise run dev` builds the client,
-then rebuilds it on each change with `vite build --watch` while air rebuilds and restarts the
-service.
+`mise run serve` builds the client, then runs the service. `mise run dev` runs air, which on each
+change to the client's sources or the service's Go builds the client (`mise -C web run build`),
+then the service, and restarts it.
 
 ## Screenshots
 
 `mise run screenshots` builds the client, then runs web-tooling's `web-screenshots` bin over the
 capture description, [`scripts/screenshots.config.ts`](scripts/screenshots.config.ts). The bin
-captures each route's page at 390px with text at 200% and at 1280px, light and dark, at the six
+captures each route's page at 390px and at 1280px, text at 100%, light and dark, at the six
 profiles of web-foundation's `--all`: zen with regular space and mono type (the default), github,
 catppuccin, everforest, compact, and sans. The browser tier's shell server,
 `test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
@@ -179,15 +179,16 @@ Over the tree `dataset tree load` leaves, it:
    accessible name: creates `share/intelligence/vlf-channel-shift`, renames
    `share/information-operations` to `information-advantage`, and moves
    `share/operations-planning/exercise-quiet-harbor` under `share`.
-2. Uploads each live file on the view of its context, at the path the context has after the
-   steps, so OPORD v2 goes to `share/exercise-quiet-harbor`, and checks the context covers an
+2. Uploads each live file from the header's Upload dialog, opened on the view of its context, at
+   the path the context has after the steps, so OPORD v2 goes to `share/exercise-quiet-harbor`, and
+   checks the context covers an
    item with the file's SHA-256 and name: a new one, or the one an earlier run created, which the
    upload's completion names. A script the DevTools Protocol adds to each new document rewrites
    `#app-config` once the document is parsed, before the app's modules run, to set an
    `uploadChunkSize` of 1 MiB, below the Ghost Tape's 3,228,201 bytes; the service's configuration
    is unchanged. The protocol's request interception holds the Ghost Tape's third append while the
-   page reloads, so the server has the first two. The view lists the upload as waiting for its
-   file, and picking the same file again finishes it.
+   page reloads, so the server has the first two. The dialog, opened again, lists the upload as
+   waiting for its file, and picking the same file again finishes it.
 3. Presses Enter in the composer of `share`'s chat sessions view, `share` being the context
    covering both uploads, to send a short message that creates a session and opens its view. There
    the answer streams to its `done`: the composer is no longer busy, and the view shows no status
@@ -236,8 +237,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - `NewClient` renders the shell from the build's manifest, `dist/.vite/manifest.json`, with an
   empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
   first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
-  Help and Settings open their dialogs, and Contexts shows and hides the side pane. Notices opens
-  the notices popover by `popovertarget`. Their `data-keys` bind T, N, ?, and S through the
+  Upload, Help, and Settings open their dialogs, and Contexts shows and hides the side pane.
+  Notices opens the notices popover by `popovertarget`. Their `data-keys` bind T, U, N, ?, and S
+  through the
   foundation's `keys.js`, and Help's `sl-shortcuts` lists the keys. Each glyph is the markup of
   web-icons' module for its icon, as no build fills a page the service renders.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
@@ -282,13 +284,15 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   over a `ContextTreeModel` of its own.
 - A context's view ([Client](../docs/client.md#the-context-view)) reads its items through the
   items service, `src/domains/items.ts`. The service's `documentItem`, a pure function the unit
-  tier tests, maps each item to `sl-document-list`'s `DocumentItem`. The view's
-  `sl-upload-dropzone` hands each file to the page's uploads, `src/uploads.ts`, which send it with
-  web-app-sdk's `./upload.js` uploader and place the file item it creates through the items
-  service's `place`. `UploadQueue` (`src/sdk/upload-queue.ts`) keeps each unfinished upload in
-  `sessionStorage`. The dropzone has no waiting state, so an upload waiting for its file shows in
-  the dropzone's failed state with a message. A file whose item is already placed in the context
-  shows as done, and the view's status line says so.
+  tier tests, maps each item to `sl-document-list`'s `DocumentItem`.
+- The Upload dialog ([Client](../docs/client.md#the-upload-dialog)), `src/upload-dialog.ts`, picks
+  its target context in an `sl-context-tree` of its own. Its `sl-upload-dropzone` hands each file
+  to the page's uploads, `src/uploads.ts`, which send it with web-app-sdk's `./upload.js` uploader
+  and place the file item it creates through the items service's `place`. `UploadQueue`
+  (`src/sdk/upload-queue.ts`) keeps each unfinished upload in `sessionStorage`. The dropzone has
+  no waiting state, so an upload waiting for its file shows in the dropzone's failed state with a
+  message. A file whose item is already placed in the target shows as done, and the dialog's
+  status line says so.
 - An item's view ([Client](../docs/client.md#the-item-view)), `src/views/item.ts`, reads the item
   through the items service's `find` and its content through the service's `content`, and shows
   them in web-components' `sl-artifact-viewer`. An analysis's view also shows its origin in
@@ -300,9 +304,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   context's sessions and a session's turns through the chat service, `src/domains/chat.ts`, and
   show the turns in web-components' `sl-chat-thread` with an `sl-composer`. Their own elements, in
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
-  - **Layout and keys.** A session's view is a work column the main pane's height, sized by a
-    container query on `<main>` (`.session-work` in `src/app.css`). It stacks the toolbar, the
-    thread (`.session-thread`), held to the height left it so its frame is the view's only scroll,
+  - **Layout and keys.** A session's view is a `.fixed-rows` column the main pane's height
+    (`.session-work` in `src/app.css`). It stacks the toolbar, the thread (`.session-thread`),
+    held to the height left it so its frame is the view's only region,
     the status bar, the queued strip, and the composer. The agent's decisions sit in the thread's
     `after` slot, and the thread follows its own end. The citations and the answers to save open
     in dialogs from the toolbar. `sl-composer` binds no key, so the views bind Enter, Shift+Enter,

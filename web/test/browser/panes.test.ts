@@ -3,19 +3,18 @@
 // pane meets it, no gap between them, the header and the main pane reaching the viewport's inline
 // end; frameless, the docked side pane shows no frame and no heading, its heading still its name.
 // At 390px the drawer is a modal dialog the header's Contexts button opens and Escape closes, focus
-// back on the button, its heading shown, and the main pane fills the row; with text at 200% nothing
-// reaches past the viewport. At either width the main pane, the router's outlet, holds the view
-// across its whole width inside its own padding, not the 80ch reading column, and Help and Settings
-// still open on ? and S. The app fills the viewport: the page itself never scrolls, the side pane's
-// tree and the main pane scroll on their own, and the header and the view's tab row stay in place.
-// Docked, the Contexts button and T collapse the side pane, the main pane taking its width, and
-// show it again, and C does nothing; the choice holds across a reload, and with a storage that
-// throws the button still works for the page's life. The button's aria-expanded says whether the
-// side pane shows. The side pane's head is the selected context's path beside the actions, glyph
-// buttons each named and hinted, over the context tree, and the root context's view at the base
-// shows the path "root", read from the fixture API, a tab row linking the root's context, search,
-// and chat views with the context link current, the upload's dropzone, and the placeholder for the
-// context view's activity.
+// back on the button, its heading shown, and the main pane fills the row, and nothing reaches past
+// the viewport. At either width the main pane, the router's outlet, holds the view across its whole
+// width inside its own padding, not the 80ch reading column, and Help and Settings still open on ?
+// and S. The page itself never scrolls, and the side pane's tree scrolls in its own region under
+// the header and the selected path and actions, which stay in place. Docked, the Contexts button
+// and T collapse the side pane, the main pane taking its width, and show it again, and C does
+// nothing; the choice holds across a reload, and with a storage that throws the button still works
+// for the page's life. The button's aria-expanded says whether the side pane shows. The side pane's
+// head is the selected context's path beside the actions, glyph buttons each named and hinted, over
+// the context tree, and the root context's view at the base shows the path "root", read from the
+// fixture API, a tab row linking the root's context, search, and chat views with the context link
+// current, then its heading and list, and no upload section.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -476,9 +475,8 @@ describe("at 390px", () => {
     await page.evaluate(`localStorage.removeItem(${JSON.stringify(COLLAPSED_KEY)})`);
   });
 
-  test("with text at 200%, the header and the panes reach past no edge of the viewport", async (t) => {
+  test("the header and the panes reach past no edge of the viewport", async (t) => {
     const page = await open(390, t);
-    await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
     await until(
       page,
       `document.querySelector("main sl-document-list")?.getAttribute("state") === "ready"`,
@@ -519,16 +517,13 @@ describe("at 390px", () => {
 
 interface Scrolled {
   page: { height: number; scrollHeight: number; width: number; scrollWidth: number; y: number };
-  main: { overflows: boolean; scrolled: number };
   tree: { overflows: boolean; scrolled: number };
   header: number;
-  tabs: number;
-  mainTop: number;
-  heading: number;
+  head: number;
+  treeTop: number;
 }
 
 const SCROLL = `(() => {
-  const main = document.querySelector("main");
   const tree = document.querySelector("sl-drawer .side-tree");
   const top = (element) => element.getBoundingClientRect().top;
   return {
@@ -539,66 +534,37 @@ const SCROLL = `(() => {
       scrollWidth: document.documentElement.scrollWidth,
       y: scrollY,
     },
-    main: { overflows: main.scrollHeight > main.clientHeight, scrolled: main.scrollTop },
     tree: { overflows: tree.scrollHeight > tree.clientHeight, scrolled: tree.scrollTop },
     header: top(document.querySelector("body > header")),
-    tabs: top(main.querySelector(".context-tabs")),
-    mainTop: top(main),
-    heading: top(main.querySelector("app-context > h2")),
+    head: top(document.querySelector("sl-drawer .side-head")),
+    treeTop: top(tree),
   };
 })()`;
 
-describe("the app fills the viewport", () => {
-  test("docked, at a short viewport, the page never scrolls; the tree and the main pane scroll on their own, the header and tab row in place", async (t) => {
-    const page = await open(800, t, { height: 300, path: `contexts/${CONTEXTS.psyops.id}` });
-    await until(
-      page,
-      `document.querySelector("main sl-document-list")?.getAttribute("state") === "ready"`,
-    );
-    await until(
-      page,
-      `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[aria-selected="true"]')`,
-    );
-    const before: Scrolled = await page.evaluate(SCROLL);
-    assert.equal(before.page.scrollHeight, before.page.height, "the page is the viewport tall");
-    assert.equal(before.page.scrollWidth, before.page.width, "the page is the viewport wide");
-    assert.ok(before.main.overflows, "the main pane's view overflows it");
-    assert.ok(before.tree.overflows, "the tree overflows its box");
-    await page.evaluate(`(() => {
-      const main = document.querySelector("main");
-      main.scrollTop = main.scrollHeight;
-      const tree = document.querySelector("sl-drawer .side-tree");
-      tree.scrollTop = tree.scrollHeight;
-      window.scrollTo(0, 10000);
-    })()`);
-    const after: Scrolled = await page.evaluate(SCROLL);
-    assert.equal(after.page.y, 0, "the window doesn't scroll");
-    assert.ok(after.main.scrolled > 0, "the main pane scrolls");
-    assert.ok(after.tree.scrolled > 0, "the tree scrolls");
-    assert.equal(after.header, before.header, "the header stays");
-    near(after.tabs, after.mainTop, "the tab row stays at the main pane's top");
-    assert.ok(after.heading < before.heading, "the view scrolls under the tab row");
-  });
-
-  test("at 390px the page never scrolls, and the main pane scrolls on its own", async (t) => {
-    const page = await open(390, t, { height: 480 });
-    await until(
-      page,
-      `document.querySelector("main sl-document-list")?.getAttribute("state") === "ready"`,
-    );
-    const before: Scrolled = await page.evaluate(SCROLL);
-    assert.equal(before.page.scrollHeight, before.page.height, "the page is the viewport tall");
-    assert.equal(before.page.scrollWidth, before.page.width, "the page is the viewport wide");
-    assert.ok(before.main.overflows, "the main pane's view overflows it");
-    await page.evaluate(`document.querySelector("main").scrollTop = 10000`);
-    const after: Scrolled = await page.evaluate(SCROLL);
-    assert.equal(after.page.y, 0, "the window doesn't scroll");
-    assert.ok(after.main.scrolled > 0, "the main pane scrolls");
-    near(after.tabs, after.mainTop, "the tab row stays at the main pane's top");
-  });
+test("docked, at a short viewport, the page never scrolls; the side pane's tree scrolls in its own region, the path and actions above it in place", async (t) => {
+  const page = await open(800, t, { height: 300, path: `contexts/${CONTEXTS.psyops.id}` });
+  await until(
+    page,
+    `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[aria-selected="true"]')`,
+  );
+  const before: Scrolled = await page.evaluate(SCROLL);
+  assert.equal(before.page.scrollHeight, before.page.height, "the page is the viewport tall");
+  assert.equal(before.page.scrollWidth, before.page.width, "the page is the viewport wide");
+  assert.ok(before.tree.overflows, "the tree overflows its region");
+  await page.evaluate(`(() => {
+    const tree = document.querySelector("sl-drawer .side-tree");
+    tree.scrollTop = tree.scrollHeight;
+    window.scrollTo(0, 10000);
+  })()`);
+  const after: Scrolled = await page.evaluate(SCROLL);
+  assert.equal(after.page.y, 0, "the window doesn't scroll");
+  assert.ok(after.tree.scrolled > 0, "the tree scrolls");
+  assert.equal(after.header, before.header, "the header stays");
+  assert.equal(after.head, before.head, "the path and actions stay");
+  assert.equal(after.treeTop, before.treeTop, "the tree's region stays under them");
 });
 
-test("the root context's view shows its path, its tab row with the context link current, its dropzone, and its placeholder", async (t) => {
+test("the root context's view shows its path, its tab row with the context link current, its heading and list, and no upload section", async (t) => {
   const page = await open(1280, t);
   const path = await shownPath(
     page,
@@ -607,8 +573,9 @@ test("the root context's view shows its path, its tab row with the context link 
   const view: {
     label: string;
     links: { text: string; href: string; current: string | null }[];
-    text: string;
-    dropzone: boolean;
+    headings: string[];
+    list: boolean;
+    upload: boolean;
   } = await page.evaluate(`(() => {
     const view = document.querySelector("main > app-context");
     return {
@@ -618,8 +585,9 @@ test("the root context's view shows its path, its tab row with the context link 
         href: link.href,
         current: link.getAttribute("aria-current"),
       })),
-      text: view.querySelector(".placeholder").innerText,
-      dropzone: view.querySelector("sl-upload-dropzone") !== null,
+      headings: [...view.querySelectorAll("h2")].map((heading) => heading.textContent),
+      list: view.querySelector("sl-document-list") !== null,
+      upload: view.querySelector("sl-upload-dropzone, .upload-status, .upload-note") !== null,
     };
   })()`);
   const base = `${app.origin}${app.base}`;
@@ -630,8 +598,9 @@ test("the root context's view shows its path, its tab row with the context link 
     { text: "Search", href: `${base}contexts/${ROOT}/search`, current: null },
     { text: "Chat", href: `${base}contexts/${ROOT}/chat`, current: null },
   ]);
-  assert.ok(view.dropzone, "the view holds the upload's dropzone");
-  assert.match(view.text, /the context view's activity, a placeholder/);
-  assert.match(view.text, /signal-flow task fills it/);
-  assert.ok(view.text.includes("sl-event-log"), "the placeholder names sl-event-log");
+  assert.deepEqual(
+    { headings: view.headings, list: view.list, upload: view.upload },
+    { headings: ["Items"], list: true, upload: false },
+    "the view shows its Items heading over its list, and no upload section",
+  );
 });

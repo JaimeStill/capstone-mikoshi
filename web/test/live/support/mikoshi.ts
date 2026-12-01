@@ -2,8 +2,10 @@
 // contexts' tree walked by path of names, and a context's covered items. Every call goes to the
 // service's /api with no credentials, and a refusal rejects with the problem's title and detail.
 
-/** The address the live tier runs against, without a trailing slash: MIKOSHI_URL, or
- * http://localhost:8080 when it is set but empty; undefined when it is unset, and the tier skips. */
+/**
+ * The address the live tier runs against, without a trailing slash: MIKOSHI_URL, or
+ * http://localhost:8080 when it is set but empty; undefined when it is unset, and the tier skips.
+ */
 export function target(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const url = env.MIKOSHI_URL;
   if (url === undefined) return undefined;

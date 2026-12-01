@@ -4,8 +4,8 @@
   "type": "module",
   "dependencies": {
     "@standards-lab/web-app-sdk": "github:standards-lab/web-app-sdk#v0.3.0",
-    "@standards-lab/web-components": "github:standards-lab/web-components#v0.3.0",
-    "@standards-lab/web-foundation": "github:standards-lab/web-foundation#v0.4.0",
+    "@standards-lab/web-components": "github:standards-lab/web-components#v0.4.0",
+    "@standards-lab/web-foundation": "github:standards-lab/web-foundation#v0.5.1",
     "@standards-lab/web-icons": "github:standards-lab/web-icons#v0.1.0",
     "lit": "3.3.3"
   },
@@ -18,7 +18,7 @@
     "eslint-import-resolver-typescript": "4.4.5",
     "eslint-plugin-boundaries": "7.4.5",
     "eslint-plugin-import-x": "4.18.1",
-    "globals": "17.14.0",
+    "globals": "17.15.0",
     "prettier": "3.10.1",
     "rolldown": "1.3.4",
     "typescript": "6.0.3",

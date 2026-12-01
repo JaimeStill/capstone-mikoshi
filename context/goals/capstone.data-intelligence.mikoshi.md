@@ -28,7 +28,7 @@
 20. [x] items-client
 21. [x] chat-client
 22. [x] web-regions
-23. [ ] scroll-regions
+23. [x] scroll-regions
 24. [ ] search-client
 25. [ ] rules-client
 26. [ ] relay-race
@@ -45,100 +45,134 @@
 37. [ ] image
 38. [ ] foundation-notes
 
-## Task brief · capstone.data-intelligence.mikoshi · web-regions
+## Task brief · capstone.data-intelligence.mikoshi · scroll-regions
 
 **Problem**
 
-The web stack has no scroll regions. A `page-app` page grows past the viewport and the whole
-document scrolls. A long dialog scrolls with its header and actions inside it. `sl-pagination`,
-`sl-document-list`, and `sl-search-results` grow as tall as their content, so a host can't keep its
-tools in view. Mikoshi works around all of this in its own layer, and scroll-regions needs the
-libraries to do it instead. The narrow case tests 200% text instead of a sensible narrow layout.
-Nothing checks comment width, or where every example dialog puts focus when it opens. The
-service-app dev loop runs two watchers.
+web-foundation v0.5.0 and web-components v0.4.0 now provide scroll regions, the dialog column,
+and `sl-drawer`'s `initial-focus`. Mikoshi still pins v0.4.0 and v0.3.0 and holds its page to the
+viewport with its own rules: a 100dvh body, a scrolling `main`, sticky tabs with negative
+margins, container-query heights in the session view, and fixed vh boxes. Its dialogs scroll with
+their headers and actions inside them. Two of them open on a heading even though the person opens
+them to choose or edit something. The context view keeps an upload section that is to become a
+dialog. The tests still use 200% text. No layout test covers each view, and no test checks focus
+across every dialog. Nothing checks comment width, and the dev loop runs two watchers.
+
+The redirect at BRIEF found that a hidden element inside a scroll region is placed against the
+page, and a region's scroll chains to the page: web-foundation's `.scroll-frame` is no
+positioning reference and contains no scroll, and a `page-app` root can scroll.
 
 **Behaviors**
 
-1. In web-foundation, a `page-app` page is exactly the viewport's height and never scrolls. Its
-   header stays in place, and `main` is the region that scrolls. A `page-prose` page keeps the
-   document's scroll and its current layout.
-2. `.fixed-rows` is a flex column that fills main's height. Each child keeps its own height, and
-   any `.scroll-frame` child takes the remaining height and scrolls inside it. Several frames share
-   that height. A `.fixed-rows` also works nested inside a `.scroll-frame`.
-3. A dialog holding a `.dialog-body` becomes a column: its `.dialog-header` stays fixed at the top,
-   the `.dialog-body` scrolls, and the `.dialog-actions` row stays fixed at the foot. A `<form>`
-   that wraps the body and the actions joins the column. A `.dialog-body` with `.scroll-frame`
-   children doesn't scroll itself; it holds the frames, and each scrolls on its own. A dialog
-   without these classes keeps today's layout.
-4. In web-components, `sl-pagination`, `sl-document-list`, and `sl-search-results` fill a host
-   whose height is held and scroll inside it. Their summary, status line, and pagination controls
-   stay in view. When the host's height isn't held, each is as tall as its content.
-5. web-components v0.4.0 pins web-foundation v0.5.0 and declares the peer `^0.5.0`.
-6. In web-components, every example dialog opens on its first control that edits or chooses,
-   through `autofocus`, or else on its heading. Focus never opens on Close.
-7. web-components' check fails on any comment line in tracked TS, JS, CSS, shell, or TOML files
-   that is longer than 100 columns, naming the file and line. `#MISE` lines are skipped.
-8. In web-foundation and web-components, the narrow case is 390px at text 100%, and no element
-   overflows its container there. The browser tests and screenshot widths use it; no case uses
-   200% text.
-9. webappgen's starter takes web-foundation v0.5.0 and web-components v0.4.0. Its Help and Settings
-   dialogs adopt `.dialog-body` and `.dialog-actions`, and any view with fixed rows adopts
-   `.fixed-rows`.
-10. The service-app dev loop no longer runs `vite build --watch`. Air builds the client before each
-    `go build` and watches the client's sources. The starter README describes this loop.
+1. The page never scrolls, in any view, at 1280px or at 390px with text at 100%. Nothing
+   overflows its container at 390px. Mikoshi's own viewport and scroll rules are gone in favor of
+   web-foundation v0.5.0's `page-app`, and each view's fixed rows sit in `.fixed-rows` around its
+   `.scroll-frame` regions.
+2. The Contexts side pane's tree scrolls in its own region, and the path and actions above it stay
+   in view.
+3. The context view's path, tabs, and heading stay fixed, and `sl-document-list` is its only
+   region. A long list scrolls inside that region, and its summary, status line, and page controls
+   stay in view. The view has no upload section and no activity placeholder.
+4. The session view's agent row, status line, alert, and composer stay fixed, and
+   `sl-chat-thread` is the region. The queued-message strip is a fixed row capped at a quarter of
+   the view, and it scrolls on its own. docs/client.md names this as the exception to equal
+   shares.
+5. The chat sessions view keeps its composer fixed, and the sessions list is its region. The item
+   view keeps its tabs fixed, and one region holds the item's name, metadata, viewer, and origin.
+   The search, signals, and not-found views each have one region.
+6. Each of the nine dialogs has a fixed header, a scrolling `.dialog-body`, and a fixed
+   `.dialog-actions` row where it has actions. The nine are Help, Settings, New context, Rename,
+   Move, Delete, Citations, Answers, and Upload. Move's and Upload's trees each scroll as a frame
+   inside the body.
+7. Each dialog opens on its first control that edits or chooses, through `autofocus` or the
+   element's own focus on open, or else on its heading. Focus never opens on Close.
+   - Help: the heading
+   - Settings: the checked radio
+   - New context and Rename: the Name field
+   - Move: the tree's current row
+   - Delete: the heading
+   - Citations: the heading
+   - Answers: the first unsaved answer's name field, or the heading when every answer is saved
+   - Upload: the target tree's current row
+
+   Below 48rem, the modal Contexts drawer opens on the side tree's current row through
+   `initial-focus`.
+8. An Upload button in the header opens the Upload dialog. Its target is the selected context,
+   or the root when the selected context is a query context or couldn't be read. The person can
+   change the target in the dialog. The dialog holds `sl-upload-dropzone` with the target's
+   uploads and their status line. A query-context target is refused with today's reason. Uploads
+   keep running after the dialog closes and resume as they do today. Each placed item appears in
+   the target's list.
+9. The browser tier has a layout test for each view at 390px and 1280px: the page doesn't scroll,
+   and a long list scrolls inside its region with its toolbar in view. It also has a focus test
+   over all nine dialogs and the modal drawer. No case or screenshot uses 200% text. Screenshots
+   are taken at 390px and 1280px.
+10. The root check runs `scripts/check/comments.sh`, copied unchanged from web-components. It
+    fails on any comment line over 100 columns in tracked TS, JS, CSS, shell, or TOML files, and
+    names the file and line. Existing long lines are rewrapped.
+11. The dev loop no longer runs `vite build --watch`. Air builds the client before each `go build`
+    and watches the client's sources. README.md and web/README.md describe this loop.
+12. STANDARDS.md gains a Design section that points to web-elemental's `stable-layout`,
+    `app-keys`, `dialog-focus`, `scroll-regions`, and `focused-workspaces` pages. docs/client.md's
+    focus rule reads "first editing or choosing control, else heading".
+13. In web-foundation v0.5.1, `.scroll-frame` and a `page-app` page's `main` are positioned, so
+    an absolutely positioned descendant, such as a `.visually-hidden` heading, is placed and
+    clipped inside the region, and the document stays the viewport's height.
+14. Each of those regions sets `overscroll-behavior: contain`: scrolling past a region's end
+    leaves its outer region and the page where they were.
+15. A `page-app` page's root hides its overflow, so the window can't be scrolled.
+16. Mikoshi pins web-foundation v0.5.1, and the session view's decisions section is labelled by
+    its visually hidden "Decisions" heading again; the layout case at 390px, 1280px, and
+    1700×1390 still passes.
 
 **Test seams**
 
-- web-foundation's browser tests on `dist/`. Each removed declaration must still change a case.
-- web-components' browser tests on `dist/`, plus the new comment-width step's own cases.
-- webappgen's starter check (unit and browser) and the service-app config goldens, run through the
-  integration tests on each kind.
+- The web client's browser tier (web/test/browser) against its fixture API, at 390px and 1280px.
+- The root `mise run check`, including the new comments step.
+- web-foundation's browser tier on `dist/`, a case per behavior 13–15, each failing without its
+  rule.
 
 **Slices**
 
-1. **web-foundation current:** node 26.14.0, pnpm 12.25.1, globals 17.15.0.
-2. **web-components current:** pnpm 12.25.1, globals 17.15.0.
-3. **webappgen current:** node 26.14.0, pnpm 12.25.1, and the starter's globals 17.15.0 and
-   web-components v0.3.0.
-4. **The application page held to the viewport** (behaviors 1 and 8, web-foundation), with the
-   narrow case moved to 390px at text 100%, screenshot widths included.
-5. **`.fixed-rows`** (behavior 2), with cases for several frames sharing the height and for nesting
-   inside a frame.
-6. **The dialog column** (behavior 3), with cases where a form wraps the body and actions and where
-   frames sit inside the body. The example pages show it.
-7. **Inner scroll regions** (behavior 4), plus web-components' narrow case (behavior 8).
-8. **The dialog-focus test** (behavior 6).
-9. **The comment-width lint** (behavior 7). Existing comment lines over 100 columns are rewrapped.
-10. **Checkpoint after SHIP tags web-foundation v0.5.0**, on `web-regions`: web-components' pin and
-    peer move to v0.5.0 (behavior 5). The example dialogs adopt the column, and the tests and
-    screenshots are retaken.
-11. **The dev loop** (behavior 10).
-12. **Checkpoint after SHIP tags web-components v0.4.0**, on `web-regions`: the starter takes both
-    releases and adopts the dialog column and `.fixed-rows` (behavior 9). The starter's tests and
-    the integration tests pass.
+1. **capstone-mikoshi current:**
+   - Go and tools: age 1.4.0, marathon 0.26.0, aws-sdk-go-v2 v1.49.0 with its credentials and s3
+     modules, and mise-action v5.5.0
+   - Web: node 26.14.0, pnpm 12.25.1, globals 17.15.0, web-foundation v0.5.0, and web-components
+     v0.4.0
+
+   Done when both currency commands exit 0 and the check passes.
+2. **Regions** (behaviors 1–5 and 9's layout half): remove Mikoshi's own viewport rules, add the
+   layout test per view, and move the narrow case to 390px at text 100%.
+3. **The Upload dialog** (behavior 8): the header button and the dialog. The context view keeps
+   only its list.
+4. **The dialog column and focus** (behaviors 6, 7, and 9's focus half), including the drawer's
+   `initial-focus`.
+5. **The comment-width step** (behavior 10).
+6. **The dev loop** (behavior 11).
+7. **Design standards** (behavior 12).
+8. **web-foundation current:** marathon 0.26.0, chrome-headless-shell 158.0.8127.91, and
+   mise-action v5.5.0.
+9. **The regions fix** (behaviors 13–15), with its CHANGELOG entry under 0.5.1, Fixed.
+10. **Checkpoint after SHIP tags web-foundation v0.5.1**, on `scroll-regions`: Mikoshi's pin
+    moves and the heading returns (behavior 16).
 
 **Out of scope**
 
-- The web-elemental `scroll-regions` page. The session runs a retro at closeout, after SHIP, to
-  write it.
-- Mikoshi's client: its regions, dialogs, layout tests, lint, and dev loop belong to
-  scroll-regions.
-- The pagination and composer rows as named fixes: neither overflows at 390px at text 100%. If the
-  narrow case finds an overflow in BUILD, it gets fixed then.
-- web-icons. Its web-foundation pin moves when its own currency reports it.
-- Moving the comment-width lint into one shared home.
-- The narrow layout (narrow-layout).
+- Search itself (search-client), and where the activity log goes (signal-flow).
+- The narrow layout's one-view-at-a-time workspace (narrow-layout).
+- Re-keying fnox's age recipients to post-quantum keys.
+- Graduating `sl-answer-saves`' focus on open, and correcting the `dialog-focus` page's citation.
+  Both go to the goal record's pending edits.
+- web-components' and webappgen's pins, which move by their own currency.
 
 **Door**
 
-One-way for the three tags, which consumers outside these repositories install. Everything else
-is two-way.
+One-way for the web-foundation `v0.5.1` tag, which consumers outside these repositories install.
+Everything else is two-way.
 
 **Release**
 
-- web-foundation `v0.5.0`
-- web-components `v0.4.0`
-- webappgen `v0.4.0`
+- web-foundation `v0.5.1`
 
 ## Decisions
 
@@ -151,7 +185,6 @@ is two-way.
   Bunrei's stages through Mikoshi; `ingest` re-raises none of them. Rejected: re-raising each
   stage event into Mikoshi's stream (an outbox row per `inference`).
 - store: each embedding space is registered by its own migration, so adding a space means a Mikoshi release. Rejected: runtime registration issuing DDL outside the migration history.
-- store: currency is sqlate's shared script, verbatim.
 - store: the schema check caches its readiness for a few seconds, so `/readyz` trails an out-of-band schema change by that long.
 - browser-upload: web-app-sdk's own `./upload.js` is the draft-16 browser client, and
   `Client.upload` stays the one-request upload. Rejected: tus-js-client (it stops at draft-05 and
@@ -229,7 +262,6 @@ is two-way.
   replay of the created, moved, added, removed, and deleted events after the latest reset shows
   its id entering. A context the retained stream never placed is out of scope (a miss), as is an
   item only a query filter selected.
-- context-history: one call's scan has no cap.
 
 - ingest: a failed or cancelled ingest stays so and is never resubmitted; a retry route is
   backlog.
@@ -247,8 +279,6 @@ is two-way.
   `signal-flow`'s).
 - chat-client: rejected resuming an ended sub-agent from a person's message; only the main
   agent's `relay_to_subagent` resumes one.
-- chat-client: rejected a session view of sections in one scrolling column; its other tools open
-  on demand.
 - chat-client: rejected `save_analysis` alone (the Answers dialog stays), saving the latest
   answer by reference, and ask by default.
 - chat-client: rejected a send-mode toggle, and the composer's keys in web-components.
@@ -263,9 +293,6 @@ is two-way.
 - chat-client: rejected `--purple`, `--orange`, and web-foundation's default as the accent for
   now, and an edge bar on the tree's selected row.
 - chat-client: rejected plain text for a person's messages, and collapsing the status line.
-- scroll-regions: content that scrolls sits in its own region, from web-foundation v0.5.0 and
-  web-components v0.4.0, so adjacent tools stay in view; all eight of Mikoshi's dialogs take the
-  dialog column. Rejected: dialog-only regions; an opt-in v0.4.1.
 - search-client: search is a `role="search"` field in the header between the title and the
   actions, bound to `/`; the tab row is Context and Chat. Rejected: a Search tab.
 - search-client: results stay at `/contexts/{context}/search`, `q` and the facets in the URL
@@ -273,14 +300,16 @@ is two-way.
 - search-client: hits show in `sl-search-results`, one match per hit and item, id
   `<text_sha256>/<item_id>`; facets are written in `sl-filter-editor`, extended with a time type
   and per-field operators and values. Rejected: a local hits element, a new facet element.
-- web-regions owns the web stack's releases (web-foundation v0.5.0, web-components v0.4.0,
-  webappgen). Rejected: a separate web-stack goal; library checkpoints inside scroll-regions.
-- search-client carries the global Upload dialog; signal-flow settles the activity log's design.
+- signal-flow settles the activity log's design.
 
 - web-regions: the narrow width is 390px at text 100% across the stack, Mikoshi included; the wide
   width stays 1280px. Rejected: 320px (at 100% or 200%), and any 200% text case.
-- web-regions: consumers copy web-components' comment-width check step,
-  `scripts/check/comments.sh`.
+
+- scroll-regions: the context view's only region is the items list; the global Upload dialog
+  moved here from search-client, which keeps only search. Rejected: the upload section as fixed
+  rows under the list until search-client.
+- scroll-regions: web-foundation v0.5.1's regions are positioned and contain their scroll, and a
+  `page-app` root hides its overflow. Rejected: the positioning fix alone.
 
 ## Pending edits
 
@@ -314,7 +343,12 @@ is two-way.
   the notices and session stream services, upload queue, and stored flag (web-app-sdk). Gaps:
   `sl-upload-dropzone` lacks a waiting state and a non-failed message; `DocumentItem` lacks a note
   (placement rides `content_type`); web-app-sdk's upload `Result` hides the completion status;
-  `sl-chat-thread` lacks an agent field, citations, and per-item actions; `sl-composer` binds no key and lacks `to`.
+  `sl-chat-thread` lacks an agent field, citations, and per-item actions; `sl-composer` binds no key and lacks `to`. `sl-answer-saves` focuses its first unsaved name
+  field on open.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: scroll-regions' summary gains
+  the global Upload dialog; search-client's loses it.
+- architecture · standards/web-elemental/principles/dialog-focus.md: re-cite Mikoshi at
+  scroll-regions' merge (Move and Answers opened on headings at `47edd2f`).
 - coordinator · docs/data-intelligence.md, "The presentation": `.showcase` `acceptance` owns the
   scripted recovery; `.mikoshi` `admin-overlay` covers Bunrei's pending prompt-tuning backlog
   edit, which Bunrei's sync drops.

@@ -1,9 +1,9 @@
 // The app's context tree over a fake children route paging two contexts at a time: expanding reads
 // a context's first page once, reading more reads the next from the cursor, a query context and an
 // explicit context with no children don't expand, a failed read closes the context again, and
-// revealing a path expands each ancestor, reading pages until the next context down shows. A context
-// created, renamed, or moved takes its place by name among its parent's children read, or waits
-// for a later read, and a context deleted leaves with its subtree.
+// revealing a path expands each ancestor, reading pages until the next context down shows. A
+// context created, renamed, or moved takes its place by name among its parent's children read, or
+// waits for a later read, and a context deleted leaves with its subtree.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

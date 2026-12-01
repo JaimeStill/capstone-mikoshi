@@ -11,8 +11,9 @@ it, and each client task keeps the [table of views](#the-views) current. The cli
 
 The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 
-- **The header** holds the Contexts (T) button, the title, and the Notices (N), Help (?), and
-  Settings (S) buttons. Help and Settings open their dialogs, and Help lists the four keys.
+- **The header** holds the Contexts (T) button, the title, and the Upload (U), Notices (N), Help
+  (?), and Settings (S) buttons. Upload, Help, and Settings open their dialogs, and Help lists the
+  five keys.
 - **The Notices button**, a bell glyph button, or N, opens the notices popover, under the button
   at its end. The popover lists the page's notices, each a link, and says "No notices." while there
   are none; following a link closes it and navigates. While notices are held, a small count sits
@@ -30,7 +31,8 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
   with a hint ([The context actions](#the-context-actions)). Under
   the head is the context tree ([The context tree](#the-context-tree)), whose root row selects the
   root context. At 48rem and wider the side pane is docked beside the main pane. Below 48rem it is
-  a modal drawer, which Escape closes.
+  a modal drawer, which opens with focus on the tree's current row, through `sl-drawer`'s
+  `initial-focus`, and which Escape closes.
 - **The Contexts button**, or T (for tree), sends the invoker command `--toggle`, which
   [`web/src/side-pane.ts`](../web/src/side-pane.ts) answers. When the side pane is docked, the
   command collapses it, and the main pane takes its width, or shows it again; below 48rem, the
@@ -43,17 +45,24 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 - **The main pane** is `<main>`, the router's outlet. It spans the full width inside its own
   padding, not the 80ch reading column, so a tree, a thread, or a timeline has the room.
 
-The app fills the viewport, and the page itself never scrolls: the side pane's tree and the main
-pane each scroll on their own, and the header and a view's tab row stay in place. The header and
-the panes meet the viewport's edges, and the docked side pane meets the header and the main pane
-with no gap, only a hairline in the border color under the header and between the panes. Inside
-them, `--page-gutter`, `--space-xs` below 48rem and `--space-s` at 48rem and wider, pads the
-header's inline ends and the main pane, so a view's content never touches the pane's edge. A
-view's tab row takes the padding above it as its own, so it sticks at the main pane's top. The
-header's padding and the space between its items are small, and the side pane's head and the
-tree's rows inset their text a little from the pane's edge, so the panes take the room. Each
-dialog opens with focus on its first field, or on its heading when it has none, never on its Close
-button, whose hint would then show.
+The app fills the viewport, and the page never scrolls; the main pane scrolls only when a
+session view is too short to give its thread four lines. Each view, and the
+side pane, is a column of fixed rows held to its pane's height, web-foundation's `.fixed-rows`,
+around its regions, each a `.scroll-frame` that scrolls inside. The regions share the height the
+rows leave equally; the one exception is a session view's queued strip, which is capped at a
+quarter of the view ([A session's view](#a-sessions-view)). The side pane's one region is its
+tree, and the header and a view's path and tab row stay in place. The header and the panes meet
+the viewport's edges, and the docked side pane meets the header and the main pane with no gap,
+only a hairline in the border color under the header and between the panes. Inside them,
+`--page-gutter`, `--space-xs` below 48rem and `--space-s` at 48rem and wider, pads the header's
+inline ends and the main pane, so a view's content never touches the pane's edge. The header's
+padding and the space between its items are small, and the side pane's head and the tree's rows
+inset their text a little from the pane's edge, so the panes take the room.
+
+Each dialog is web-foundation's dialog column: a fixed header with its heading and Close button,
+a body that scrolls, and, in a dialog with actions, a fixed row of them. Each opens with focus on
+its first control that edits or chooses, such as a field, the checked radio, or a tree's current
+row, else on its heading, never on its Close button, whose hint would then show.
 
 The client's accent is each palette's cyan, not web-foundation's default magenta:
 [`web/src/app.css`](../web/src/app.css) sets web-foundation's `--color-accent` hook, which marks
@@ -146,10 +155,11 @@ The side pane's head offers New context, Rename, Move, and Delete on the selecte
 beside its path ([`web/src/context-actions.ts`](../web/src/context-actions.ts)). Each is a glyph
 button showing web-icons' plus, pencil, file-moved, or trash, named by its `aria-label`, which
 shows in a hint on hover and keyboard focus. Each opens a native modal dialog built as Help and
-Settings are, a `.dialog-header` with its Close button over a form. New context and Rename open
-with focus on their Name field, Move and Delete on their heading. The actions call the contexts service's create, rename, move, and delete
-([Contexts](contexts.md#the-http-api)), and a refusal shows its problem in the dialog, which stays
-open.
+Settings are, a `.dialog-header` with its Close button over a form whose body sits over an actions
+row with its submit button. New context and Rename open with focus on their Name field, Move on its
+tree's current row, and Delete on its heading. The actions call the contexts service's create,
+rename, move, and delete ([Contexts](contexts.md#the-http-api)), and a refusal shows its problem in
+the dialog, which stays open.
 
 - **New context** creates an explicit or a query context under the selected explicit context. A
   query context's filter is written in `sl-filter-editor`
@@ -181,7 +191,9 @@ tab row, lists the items the context covers in web-components' `sl-document-list
 the items service ([`web/src/domains/items.ts`](../web/src/domains/items.ts)) from
 `GET /api/contexts/{id}/items` ([Items](items.md#reads-references-and-covered-items)): the items
 placed in each explicit context of its subtree and the items each query context there selects, so
-a query context's view lists what its filter selects.
+a query context's view lists what its filter selects. The list is the view's only region: its
+entries scroll inside it, and its summary, status line, and page controls stay in view. Files are
+uploaded from the header's [Upload dialog](#the-upload-dialog).
 
 - **The items.** The app maps each item to the list's `DocumentItem` and renames nothing in the
   API: its `media_type` is the content type and its `ingest` the status. The status's tone follows
@@ -203,38 +215,46 @@ a query context's view lists what its filter selects.
 - **The states.** The list says so while a page is read. A context that covers no items shows
   the list's empty state, and a refused read shows its problem.
 
-Below the list, web-components' `sl-upload-dropzone` uploads files into the context
-([`web/src/uploads.ts`](../web/src/uploads.ts)), and a placeholder stands for the context's
-activity, which `signal-flow` adds.
+## The Upload dialog
 
+The header's Upload button, or U, opens the Upload dialog
+([`web/src/upload-dialog.ts`](../web/src/upload-dialog.ts)), where web-components'
+`sl-upload-dropzone` uploads files into a target context
+([`web/src/uploads.ts`](../web/src/uploads.ts)).
+
+- **The target.** The dialog names the target by its path, over an `sl-context-tree` of its own.
+  It opens on the selected context, or on the root when the selected context is a query context
+  or its path isn't read yet or can't be read. The tree marks the target and opens with focus on
+  its row. Choosing another context in the tree makes it the target once its path is read.
 - **Uploading.** Each file dropped or picked is created and sent through web-app-sdk's
   `./upload.js` uploader as a resumable upload under `/api/uploads`
   ([Items](items.md#uploads-and-files)). Its row shows the bytes sent and a cancel button, which
   aborts the upload's request and deletes the upload on the server. The completing response names
   the file item the upload created, or the existing file item of the same content and name
   ([Items](items.md#uploads-and-files)). The app reads whether that item is placed in the context
-  with `GET /api/contexts/{id}/items/{item}`, places it with a `PUT` on the same path when it
-  isn't, and the list reads its page again. The
-  config's `uploadChunkSize`, when given, caps each append below the server's `max_append_size`.
-  The uploads belong to the page, not the view, so an upload goes on while another view shows.
-- **Already in this context.** A file whose item is already placed in the context isn't placed
-  again. Its row shows done, as nothing failed, and the view's status line under the dropzone,
+  with `GET /api/contexts/{id}/items/{item}` and places it with a `PUT` on the same path when it
+  isn't; a context view showing that context then reads its page again. The config's
+  `uploadChunkSize`, when given, caps each append below the server's `max_append_size`. The
+  uploads belong to the page, not the dialog, so closing the dialog leaves them running.
+- **Already in this context.** A file whose item is already placed in the target isn't placed
+  again. Its row shows done, as nothing failed, and the dialog's status line under the dropzone,
   `role="status"`, says "<name> is already in this context", since the dropzone shows a message
-  only on a failed row. The same file dropped on another context's view is placed there and its
-  row shows done.
+  only on a failed row. The same file uploaded into another context is placed there and its row
+  shows done.
 - **Resuming.** The stored queue
   ([`web/src/sdk/upload-queue.ts`](../web/src/sdk/upload-queue.ts)) keeps each unfinished upload
   in `sessionStorage`: its location, its file's name and size, its context, and, once completed,
   its item, never the file's bytes. Every read and write is guarded, so a storage that throws
-  leaves uploads working, though not resumable. When a context's view mounts, it lists each of
-  the context's stored uploads as waiting for its file, and places each that completed but wasn't
-  placed. A file given again with a waiting upload's name and size resumes it with the uploader's
-  `open`, from the server's offset. The server checks the whole file against the creation's
-  `Repr-Digest`, so a different file fails with the server's problem. A 4xx refusal drops the
-  upload from the queue; a failure with no response or a 5xx keeps it, to resume.
-- **A query context.** Its dropzone is disabled and says that a query context's items are what
-  its filter selects. Every dropzone is disabled until the context's path is read, and a dropzone
-  whose context's path can't be read says so.
+  leaves uploads working, though not resumable. When a context's view mounts, it places each of
+  the context's stored uploads that completed but wasn't placed. When a context becomes the
+  dialog's target, the dialog lists each of its stored uploads that waits for its file. A file
+  given again with a waiting upload's name and size resumes it with the uploader's `open`, from
+  the server's offset. The server checks the whole file against the creation's `Repr-Digest`, so
+  a different file fails with the server's problem. A 4xx refusal drops the upload from the
+  queue; a failure with no response or a 5xx keeps it, to resume.
+- **A refused target.** The dropzone is disabled until the target's path is read. For a query
+  context, it stays disabled, and a note under it says that a query context's items are what its
+  filter selects; for a context whose path can't be read, the note says so.
 
 ## The item view
 
@@ -308,15 +328,15 @@ row, its work column holds:
 [composer: the field, the full width but the control]       [Send | Stop]
 ```
 
-The column is the main pane's height, sized by a container query on `<main>`, so the main pane
-doesn't scroll for it. The thread takes the height the other rows leave, and its frame is the
-view's only scroll: the frame fills that height from the first message on, its border whole, and
-its scrollbar runs the frame's full height inside the border. The agent's decisions sit in the
-thread's `after` slot, inside the frame after the items, so the calls waiting read as the thread's
-end and scroll with it. The thread follows its own end: a message the person sent brings the
-frame there, an arriving answer, and the decisions as they grow, are followed while the reader is
-at the end, and a reader who scrolled up keeps their place. Where the other rows leave the thread
-less than four lines, the column grows past the pane and the pane scrolls.
+The column is a `.fixed-rows` column the main pane's height. The thread takes the height the
+other rows leave, and its frame is the view's only region: the frame fills that height from the
+first message on, its border whole, and its scrollbar runs the frame's full height inside the
+border. The agent's decisions sit in the thread's `after` slot, inside the frame after the items,
+so the calls waiting read as the thread's end and scroll with it. The thread follows its own end:
+a message the person sent brings the frame there, an arriving answer, and the decisions as they
+grow, are followed while the reader is at the end, and a reader who scrolled up keeps their place.
+Where the other rows leave the thread less than four lines, the column grows past the pane and the
+pane scrolls. The queued strip is at most a quarter of the view's height and scrolls on its own.
 
 The status bar sits directly under the thread's frame, `--space-3xs` from the rows on either side,
 and is one line of the small type tall in every state. At its inline start, the status line says
@@ -327,18 +347,18 @@ context's usage; it stays empty until then. The alert and the ended agent's note
 while they have something to say; the note sits with the composer it disables.
 
 The citations and the answers to save open in modal dialogs from the toolbar, not below the
-column, so the pane doesn't scroll for any session at 1280×720. At 390px with 200% text no part of
-the view, nor of either dialog, reaches past the pane or the dialog sideways; `sl-composer` scrolls
-sideways on its own there ([Gaps](#gaps-in-the-chat-views)). The composer is padded by
-web-foundation's `--focus-reach` on every side, so its scroll never clips the focused field's
-outline. The view's parts:
+column, so the pane doesn't scroll for any session at 1280×720. At 390px no part of the view, nor
+of either dialog, reaches past the pane or the dialog sideways. The composer is padded by
+web-foundation's `--focus-reach` on every side, so the focused field's outline shows whole. The
+view's parts:
 
 - **The toolbar's actions.** At the toolbar's end, after the saved analysis's link while a
   sub-agent with one shows, sit three glyph buttons, each with its hint, in this order: Citations,
   Answers, and the save toggle. Citations shows while the agent shown cites anything, and Answers
   while the main agent shows and has committed answer text; each is hidden otherwise. Each opens
-  its dialog by the `show-modal` command, focus on the dialog's heading, and Escape or Close closes
-  it. Following a link in either dialog closes it and navigates.
+  its dialog by the `show-modal` command, and Escape or Close closes it. Citations opens with focus
+  on its heading, and Answers on the first unsaved answer's name field, or on its heading when
+  every answer is saved. Following a link in either dialog closes it and navigates.
 - **Saving the session.** The save toggle is a bookmark glyph button, `aria-pressed` true and the
   bookmark filled while the session is saved, from the read's `saved`. Its hint says what unsaved
   means: "Save session — an unsaved session expires once idle 30 days", or, while saved, "Unsave
@@ -427,7 +447,7 @@ outline. The view's parts:
   share/psyops · finished"), an agent with a decision waiting marked " · decision waiting" at the
   end (`agentOption`, [`web/src/domains/chat.ts`](../web/src/domains/chat.ts)). The view changes the
   options in place as events arrive, so the agent chosen and the select's focus stay; the browser's
-  own select narrows to the toolbar at 390px with 200% text, cutting long option text short. The
+  own select narrows to the toolbar at 390px, cutting long option text short. The
   view learns the sub-agents from the stream's `subagent_started`, `subagent_paused`,
   `subagent_finished`, and `message_redirected`, or from the read's `children`. The view shows one
   agent's thread at a time and keeps the agent shown in the `agent` query parameter, so a reload
@@ -478,8 +498,6 @@ never streams, so its keys are the first column's.
   ([Chat](chat.md#the-stop)).
 - `sl-composer` binds no key and sends nothing while busy, so the views bind Enter, Ctrl+Enter, and
   Escape, and queue or interrupt from the composer's text themselves.
-- `sl-composer`'s field keeps 12ch with its control beside it, wider than the main pane at 390px
-  with 200% text, so the composer scrolls sideways on its own there.
 - `sl-chat-thread` has no queued state, so the view lists queued messages apart. The 202's body,
   the queued message's id, is lost until web-app-sdk returns a non-stream 2xx body from
   `Client.stream`.
@@ -511,11 +529,12 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | View | Task | What the task builds | Elements | Gaps |
 |------|------|----------------------|----------|------|
 | The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | |
-| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers; the upload through web-app-sdk's `./upload.js`, resumed after a reload. `signal-flow` adds the context's activity | `sl-upload-dropzone`, `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so, and only a failed row shows a message; `DocumentItem` has no note field, so the placement mark rides `content_type`; `sl-document-list`'s pagination overflows its pane at 390px with 200% text |
+| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers. `signal-flow` adds the context's activity | `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `DocumentItem` has no note field, so the placement mark rides `content_type` |
+| The Upload dialog, opened from the header | `items-client`, then `scroll-regions` | The upload into a target context picked in its tree, through web-app-sdk's `./upload.js`, resumed after a reload ([The Upload dialog](#the-upload-dialog)) | `sl-upload-dropzone`, the context-tree browser | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so, and only a failed row shows a message |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
 | Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions, newest first, a page at a time, a saved one marked; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
-| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; saving the session, and its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the answer saves, `sl-answer-saves`; the lineage walk | Ten, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
+| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; saving the session, and its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the answer saves, `sl-answer-saves`; the lineage walk | Nine, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
 | The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool, effect, and, where the tool declares one, an argument and its values, `start_subagent`'s target picked from the context tree. An "always allow" decided in `chat-client` shows as a rule | The context-tree browser, opened as `sl-settings` opens Settings | |
 | The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | Each event crossing its layer live, the per-layer latency waterfall, and queue and retry pressure | `sl-event-log`, `sl-stage-timeline`. New: the latency waterfall | Its captures need live data ([The screenshot review](#the-screenshot-review)) |
 | The admin overlay, opened from the header | `admin-overlay` | Bunrei's prompt overrides per profile and stage; Mikoshi's agent prompt override (`agent-prompt`), each with its default and active override; the embedding spaces' status, activation, and rollback (`space-switch`) | Opened as `sl-settings` is, in the Settings and Help pattern | |
@@ -546,13 +565,14 @@ its live files in the client, so each step lands on a view above:
    `share/intelligence` (`items-client`).
 3. **The rename.** `share/information-operations` is renamed `information-advantage`.
 4. **The move.** `share/operations-planning/exercise-quiet-harbor` moves under `share`.
-5. **The first upload.** Ghost Tape No. 10, `ghost-tape-no-10.ogg`, is dropped on `share/psyops`'s
-   view through `sl-upload-dropzone`. Its item view shows its stages advancing live
-   (`signal-flow`), and `/signals` shows each layer it crosses. The `audio` query context under
-   `views`, whose filter is `route` `eq` `audio`, selects it when its route is `audio`.
+5. **The first upload.** Ghost Tape No. 10, `ghost-tape-no-10.ogg`, is dropped into
+   `share/psyops` in the Upload dialog, opened on that context's view. Its item view shows its
+   stages advancing live (`signal-flow`), and `/signals` shows each layer it crosses. The `audio`
+   query context under `views`, whose filter is `route` `eq` `audio`, selects it when its route is
+   `audio`.
 6. **The second upload.** OPORD v2, `opord-26-03-v2.docx`, which supersedes OPORD v1, is dropped
-   on `exercise-quiet-harbor`'s view, the context the dataset places it in, which the move has
-   made `share/exercise-quiet-harbor`.
+   into `exercise-quiet-harbor`, the context the dataset places it in, which the move has made
+   `share/exercise-quiet-harbor`.
 7. **Search and chat.** The context's search and chat tabs find and cite what the uploads added,
    inside the selected context alone (`search-client`, `chat-client`), and a citation walks back to
    the source bytes (`lineage`). In `share`'s chat tab, the presenter's first message, sent with
@@ -570,7 +590,7 @@ structure, not its words.
 ## The screenshot review
 
 `mise -C web run screenshots` builds the client and captures every route's page at 1280px and at
-390px with text at 200%, light and dark, at web-foundation's six profiles: zen with regular space
+390px, text at 100%, light and dark, at web-foundation's six profiles: zen with regular space
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
 `root`, `context`, `search`, `chat`, `session` (a saved session's turns, citations, and answer to
 save), `session-agents` (a session with a paused sub-agent in the agent select, waiting on decisions

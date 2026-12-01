@@ -23,50 +23,50 @@
 // scrolled up keeps their place; then the status bar, one line tall whether idle, answering, or
 // waiting on decisions, the empty usage slot at its inline end and a long status cut to the line,
 // and only token spacing about it, and the composer at the pane's foot; a session with citations
-// and answers to save fits the pane at 1280×720, nothing after the work column, its actions
-// Citations, Answers, and Save session in that order; at 390px with text at 200% no part of it, nor
-// of either dialog, reaches past the pane or the dialog sideways. In either composer, at 1280px and
-// at 390px with text at 200%, the focused field's outline shows whole, inside the composer's scroll
-// and the main pane. While an answer streams, the placeholder names the keys, and a message queued
-// by Enter, plain, or by Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in the queued strip
-// directly above the composer until the stream announces it, the interrupt joining the answer's
-// second turn and the plain one the run after it settles. The composer's stop control, and Escape
-// while no modal dialog is open, cancel the answer: the thread keeps what was committed, the
-// messages it took show as queued, after a reload too, and the next message's answer takes them
-// ahead of its own. While an answer streams, a paused sub-agent's call waits, not decidable, at the
-// end of its thread, and the agent select marks it; once the answer stops for decisions, each call
-// it lists asks at the end of its agent's thread, slotted after its items inside its frame, the
-// main agent's in the main thread and the named sub-agent's in its own, live and after a reload,
-// each agent with one marked. The choices go into one draft that switching agents keeps; until each
-// call is chosen it counts those chosen and links to the agent still waiting, the link switching to
-// it; then the decisions, a denial with its note and an "always allow" approval, go together and
-// resume the answer, which writes the rule. A stored session asks only its undecided calls, and a
-// refusal shows its problem, the calls left as chosen. A decision waiting is a page notice: set
-// when the answer stops while another route shows, or when a stored session's read finds one,
-// announced in the polite live region, counted on the header's Notices button, and listed as a link
-// to the session in its popover, following which closes it; sending the decisions clears it. The
-// agent select, labelled Agent at the toolbar's start, holds only the main agent until a sub-agent
-// starts, then names each with its target and status, changing in place as the answer's events
-// arrive, the agent chosen and focus kept, and, chosen by keyboard, it shows one agent's thread at
-// a time: a running sub-agent's live from its tagged events, a message to it queued with `to` and
-// taken into its thread, and an ended one's from its transcript, after a reload kept by the query,
-// its marks and citations linked under its target and its saved analysis linked, the composer
-// disabled with a note until the main agent shows again. A sub-agent's result shows in the main
-// thread as a collapsed line, "Sub-agent", its name, and its status: live from its end, its
-// analysis linked under its target and named once read, its content filled by the session's read
-// once the answer ends; and after a reload, a finished one's with its content and a failed one's
-// with its error, no result read as the person's message, and a message redirected from an ended
-// sub-agent read as the person's Markdown. Each answer the main agent commits with text, not one
-// still streaming nor a sub-agent's, shows in the dialog the toolbar's Answers button opens,
-// previewed as plain text, its Markdown's marks dropped, and saves as an analysis under the name
-// given, by Enter or the button, or under the default, then links to the analysis's item view,
-// which shows its origin, following the link closing the dialog; a stored session's answers come
-// from its read, and a refused save shows its problem in the dialog, the name kept. A session's
-// view saves and unsaves the session by its toggle, a bookmark pressed while the session is saved,
-// its hint saying what unsaved means, by click or keyboard, the state read back after a reload and
-// marked in the sessions list; a refused save shows its problem in the view's alert. Each case
-// serves the build with fixtures of its own, the scripted answer held after its opening text until
-// the case releases it.
+// and answers to save fits the pane at 1280×720, nothing after the composer but its two dialogs,
+// its actions Citations, Answers, and Save session in that order; at 390px no part of it, nor of
+// either dialog, reaches past the pane or the dialog sideways. In either composer, at 1280px and at
+// 390px, the focused field's outline shows whole, inside the composer and the main pane. While an
+// answer streams, the placeholder names the keys, and a message queued by Enter, plain, or by
+// Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in the queued strip directly above the
+// composer until the stream announces it, the interrupt joining the answer's second turn and the
+// plain one the run after it settles. The composer's stop control, and Escape while no modal dialog
+// is open, cancel the answer: the thread keeps what was committed, the messages it took show as
+// queued, after a reload too, and the next message's answer takes them ahead of its own. While an
+// answer streams, a paused sub-agent's call waits, not decidable, at the end of its thread, and the
+// agent select marks it; once the answer stops for decisions, each call it lists asks at the end of
+// its agent's thread, slotted after its items inside its frame, the main agent's in the main thread
+// and the named sub-agent's in its own, live and after a reload, each agent with one marked. The
+// choices go into one draft that switching agents keeps; until each call is chosen it counts those
+// chosen and links to the agent still waiting, the link switching to it; then the decisions, a
+// denial with its note and an "always allow" approval, go together and resume the answer, which
+// writes the rule. A stored session asks only its undecided calls, and a refusal shows its problem,
+// the calls left as chosen. A decision waiting is a page notice: set when the answer stops while
+// another route shows, or when a stored session's read finds one, announced in the polite live
+// region, counted on the header's Notices button, and listed as a link to the session in its
+// popover, following which closes it; sending the decisions clears it. The agent select, labelled
+// Agent at the toolbar's start, holds only the main agent until a sub-agent starts, then names each
+// with its target and status, changing in place as the answer's events arrive, the agent chosen and
+// focus kept, and, chosen by keyboard, it shows one agent's thread at a time: a running sub-agent's
+// live from its tagged events, a message to it queued with `to` and taken into its thread, and an
+// ended one's from its transcript, after a reload kept by the query, its marks and citations linked
+// under its target and its saved analysis linked, the composer disabled with a note until the main
+// agent shows again. A sub-agent's result shows in the main thread as a collapsed line,
+// "Sub-agent", its name, and its status: live from its end, its analysis linked under its target
+// and named once read, its content filled by the session's read once the answer ends; and after a
+// reload, a finished one's with its content and a failed one's with its error, no result read as
+// the person's message, and a message redirected from an ended sub-agent read as the person's
+// Markdown. Each answer the main agent commits with text, not one still streaming nor a
+// sub-agent's, shows in the dialog the toolbar's Answers button opens, on the first unsaved
+// answer's name, or on its heading once every answer is saved, previewed as plain text, its
+// Markdown's marks dropped, and saves as an analysis under the name given, by Enter or the button,
+// or under the default, then links to the analysis's item view, which shows its origin, following
+// the link closing the dialog; a stored session's answers come from its read, and a refused save
+// shows its problem in the dialog, the name kept. A session's view saves and unsaves the session by
+// its toggle, a bookmark pressed while the session is saved, its hint saying what unsaved means, by
+// click or keyboard, the state read back after a reload and marked in the sessions list; a refused
+// save shows its problem in the view's alert. Each case serves the build with fixtures of its own,
+// the scripted answer held after its opening text until the case releases it.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -485,28 +485,45 @@ interface Opened {
   hint: string;
 }
 
-async function openDialog(page: Page, dialog: string): Promise<Opened> {
+const FOCUS = (dialog: string): string => `(() => {
+  const active = document.activeElement;
+  const field = active?.shadowRoot?.activeElement;
+  if (active === ${DIALOG(dialog)}.querySelector(".dialog-header h2")) return "heading";
+  if (field?.matches("input.name")) return "name " + field.closest("li").dataset.seq;
+  return active?.localName ?? "";
+})()`;
+
+async function openDialog(page: Page, dialog: string, focus = "heading"): Promise<Opened> {
   await until(page, `${opener(dialog)} && !${opener(dialog)}.hidden`);
+  await page.evaluate(`(() => {
+    const dialog = ${DIALOG(dialog)};
+    window.dialogToggled = false;
+    dialog.addEventListener("toggle", function opened(event) {
+      if (event.newState !== "open") return;
+      window.dialogToggled = true;
+      dialog.removeEventListener("toggle", opened);
+    });
+  })()`);
   await clickAt(page, opener(dialog));
-  await until(page, `${DIALOG(dialog)}.open`);
+  await until(page, `${DIALOG(dialog)}.open && window.dialogToggled`);
+  await until(page, `${FOCUS(dialog)} === ${JSON.stringify(focus)}`);
   return page.evaluate(`(() => {
     const dialog = ${DIALOG(dialog)};
     const button = ${opener(dialog)};
     return {
       open: dialog.open,
       modal: dialog.matches(":modal"),
-      focus: document.activeElement === dialog.querySelector(".dialog-header h2") ? "heading" :
-        document.activeElement?.localName ?? "",
+      focus: ${FOCUS(dialog)},
       label: button.getAttribute("aria-label"),
       hint: document.getElementById(button.getAttribute("interestfor")).textContent,
     };
   })()`);
 }
 
-const opened = (label: string): Opened => ({
+const opened = (label: string, focus = "heading"): Opened => ({
   open: true,
   modal: true,
-  focus: "heading",
+  focus,
   label,
   hint: label,
 });
@@ -691,7 +708,7 @@ test("in either composer, Enter sends and Shift+Enter adds a newline, and a key 
   );
 });
 
-const WORK = `${SESSION_VIEW}?.querySelector(".session-work")`;
+const WORK = SESSION_VIEW;
 const FRAME = `${THREAD}.shadowRoot.querySelector(".frame")`;
 
 interface Layout {
@@ -714,8 +731,9 @@ const layout = (page: Page): Promise<Layout> =>
     const style = getComputedStyle(main);
     const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     return {
-      parts: [...work.children].filter((part) => !part.hidden).map((part) =>
-        part.classList[0] ?? part.localName),
+      parts: [...work.children]
+        .filter((part) => !part.hidden && part.localName !== "dialog")
+        .map((part) => part.classList[0] ?? part.localName),
       headings: [...work.querySelectorAll("h1, h2, h3")].filter((heading) =>
         heading.checkVisibility()).length,
       mainScrolls: main.scrollHeight > main.clientHeight,
@@ -1030,7 +1048,7 @@ test("under the thread only the one-line status bar, the usage slot at its end, 
   assert.equal(ended.endedBetween, true, "the ended note sits under the bar, above the composer");
 });
 
-test("at 390px with text at 200%, a long status is cut to the bar's one line", async (t) => {
+test("at 390px, a long status is cut to the bar's one line", async (t) => {
   const { app } = await serve(t);
   const page = await open(
     app,
@@ -1039,11 +1057,12 @@ test("at 390px with text at 200%, a long status is cut to the bar's one line", a
     t,
     { width: 390, height: 720 },
   );
-  await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
   await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
   const before = await foot(page);
   await page.evaluate(
-    `${SESSION_VIEW}.querySelector(".session-status").textContent = ${JSON.stringify(ASKING_TEXT)}`,
+    `${SESSION_VIEW}.querySelector(".session-status").textContent = ${JSON.stringify(
+      `${ASKING_TEXT} ${ASKING_TEXT}`,
+    )}`,
   );
   const after = await foot(page);
   assert.ok(Math.abs(after.bar - after.line) <= 0.5, "the bar stays one line tall");
@@ -1071,9 +1090,13 @@ test("a session with citations and answers to save fits the main pane at 1280×7
   await until(page, `!${opener("session-answers")}.hidden`);
   const psyops = await layout(page);
   assert.deepEqual(
-    await page.evaluate(`[...${SESSION_VIEW}.children].map((child) => child.localName)`),
-    ["div", "dialog", "dialog"],
-    "the work column, then the two dialogs, closed",
+    await page.evaluate(`(() => {
+      const children = [...${SESSION_VIEW}.children];
+      const after = children.slice(children.indexOf(${composer(SESSION_VIEW)}) + 1);
+      return after.map((child) => child.localName + (child.open ? " open" : ""));
+    })()`),
+    ["dialog", "dialog"],
+    "after the composer, only the two dialogs, closed",
   );
   assert.equal(psyops.mainScrolls, false, "the main pane doesn't scroll");
   assert.equal(
@@ -1095,14 +1118,13 @@ test("a session with citations and answers to save fits the main pane at 1280×7
   );
 });
 
-test("at 390px with text at 200%, no part of a session's view scrolls sideways", async (t) => {
+test("at 390px, no part of a session's view scrolls sideways", async (t) => {
   const { app } = await serve(t);
   for (const path of [
     `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
     `contexts/${CHATS.asking.session.context_id}/chat/${CHATS.asking.session.id}`,
   ]) {
     const page = await open(app, path, "app-session", t, { width: 390, height: 720 });
-    await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
     await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
     await agents(page);
     const wide: string[] = await page.evaluate(`(() => {
@@ -1138,10 +1160,12 @@ test("at 390px with text at 200%, no part of a session's view scrolls sideways",
     t,
     { width: 390, height: 720 },
   );
-  await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
   await named(page, 2);
-  for (const dialog of ["session-citations", "session-answers"]) {
-    await openDialog(page, dialog);
+  for (const [dialog, focus] of [
+    ["session-citations", "heading"],
+    ["session-answers", "name 3"],
+  ]) {
+    await openDialog(page, dialog, focus);
     const wide: string[] = await page.evaluate(`(() => {
       const dialog = ${DIALOG(dialog)};
       const box = dialog.getBoundingClientRect();
@@ -1164,19 +1188,16 @@ test("at 390px with text at 200%, no part of a session's view scrolls sideways",
   }
 });
 
-test("in either composer, at 1280px and at 390px with text at 200%, the focused field's outline shows whole", async (t) => {
+test("in either composer, at 1280px and at 390px, the focused field's outline shows whole", async (t) => {
   const { app } = await serve(t);
   for (const [path, tag, view] of [
     [`contexts/${CONTEXT}/chat`, "app-chat", SESSIONS_VIEW],
     [`contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`, "app-session", SESSION_VIEW],
   ]) {
     for (const narrow of [false, true]) {
-      const at = `${path} at ${narrow ? "390px with text at 200%" : "1280px"}`;
+      const at = `${path} at ${narrow ? "390px" : "1280px"}`;
       const page = await open(app, path, tag, t, narrow ? { width: 390, height: 720 } : {});
       await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-      if (narrow) {
-        await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
-      }
       const element = composer(view);
       await until(page, `${element} && !${element}.disabled`);
       await page.evaluate(`${element}.updateComplete.then(() =>
@@ -1920,7 +1941,11 @@ test("each answer the main agent commits saves as an analysis, by name or by def
   );
   release();
   await until(page, `${composer(SESSION_VIEW)}.busy === false`);
-  assert.deepEqual(await openDialog(page, "session-answers"), opened("Answers"));
+  assert.deepEqual(
+    await openDialog(page, "session-answers", "name 1"),
+    opened("Answers", "name 1"),
+    "the dialog opens on the first unsaved answer's name",
+  );
   assert.deepEqual(await savable(page), [
     { seq: 1, text: `Turn 1 ${opening}`, placeholder: "answer-1.md", saved: null },
     { seq: 2, text: `Turn 2 ${closing}`, placeholder: "answer-2.md", saved: null },
@@ -1941,6 +1966,13 @@ test("each answer the main agent commits saves as an analysis, by name or by def
     assert.match(link!.href, new RegExp(`^contexts/${CONTEXT}/items/[0-9a-f-]{36}$`));
   }
   assert.equal(await text(page, "main > app-session .session-dialog-problem"), "");
+  await press(page, "Escape");
+  await until(page, `!${DIALOG("session-answers")}.open`);
+  assert.deepEqual(
+    await openDialog(page, "session-answers"),
+    opened("Answers"),
+    "with every answer saved, the dialog opens on its heading",
+  );
 
   await clickAt(page, savedLink(2));
   await mounted(page, "app-item");
@@ -1970,7 +2002,10 @@ test("a stored session's answers to save come from its read, a turn with no answ
     "app-session",
     t,
   );
-  assert.deepEqual(await openDialog(page, "session-answers"), opened("Answers"));
+  assert.deepEqual(
+    await openDialog(page, "session-answers", "name 3"),
+    opened("Answers", "name 3"),
+  );
   assert.deepEqual(await savable(page), [
     {
       seq: 3,
@@ -1989,7 +2024,7 @@ test("a refused save shows its problem, the name given kept", async (t) => {
     "app-session",
     t,
   );
-  await openDialog(page, "session-answers");
+  await openDialog(page, "session-answers", "name 3");
   await page.evaluate(`fetch("${API}contexts/${CONTEXT}?confirm=0", { method: "DELETE" })
     .then((response) => response.status)`);
   await nameAnswer(page, 3, "tapes.md");

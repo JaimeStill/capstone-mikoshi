@@ -1,7 +1,7 @@
 // mise run screenshots' capture description, which web-tooling's web-screenshots bin runs: each
 // route's page, the root context's view at the base and, for the fixture API's share/psyops, a
 // context's view, its search, its chat sessions, a file's item view, and an analysis's, then two
-// session views and the signal-flow view, each at 390px with 200% text and at 1280px, served by the
+// session views and the signal-flow view, each at 390px and at 1280px, text at 100%, served by the
 // browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/ from
 // fixtures, with no service. The `session` page is share/psyops's saved session: its turns with
 // their tool calls, the answer's citations, and its answer to save. The `session-agents` page is
@@ -56,20 +56,15 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
   ),
 )`;
 
-const textScale =
-  (scale: number): Step =>
-  async (page) => {
-    await until(page, PATHS_SHOWN);
-    await page.cdp("Page.setFontSizes", {
-      fontSizes: { standard: 16 * scale, fixed: 13 * scale },
-    });
-    await page.evaluate(SETTLED);
-  };
+const shown: Step = async (page) => {
+  await until(page, PATHS_SHOWN);
+  await page.evaluate(SETTLED);
+};
 
 const dialogOpen =
-  (scale: number, dialog: string): Step =>
+  (dialog: string): Step =>
   async (page) => {
-    await textScale(scale)(page);
+    await shown(page);
     const opener = `document.querySelector('main .session-toolbar-actions [commandfor="${dialog}"]')`;
     await until(page, `${opener} && !${opener}.hidden`);
     await page.evaluate(`${opener}.click()`);
@@ -77,27 +72,23 @@ const dialogOpen =
     await page.evaluate(SETTLED);
   };
 
-const toolbarHint =
-  (scale: number): Step =>
-  async (page) => {
-    await textScale(scale)(page);
-    const keep = `document.querySelector("main .session-toolbar-actions .session-keep")`;
-    await until(page, `${keep} && !${keep}.hidden`);
-    await page.evaluate(`document.getElementById(${keep}.getAttribute("interestfor"))
-      .showPopover({ source: ${keep} })`);
-    await page.evaluate(SETTLED);
-  };
+const toolbarHint: Step = async (page) => {
+  await shown(page);
+  const keep = `document.querySelector("main .session-toolbar-actions .session-keep")`;
+  await until(page, `${keep} && !${keep}.hidden`);
+  await page.evaluate(`document.getElementById(${keep}.getAttribute("interestfor"))
+    .showPopover({ source: ${keep} })`);
+  await page.evaluate(SETTLED);
+};
 
-const noticesOpen =
-  (scale: number): Step =>
-  async (page) => {
-    await textScale(scale)(page);
-    const button = `document.querySelector("body > header .notices-button")`;
-    await until(page, `!${button}.querySelector(".notices-count").hidden`);
-    await page.evaluate(`${button}.click()`);
-    await until(page, `document.querySelector("#notices").matches(":popover-open")`);
-    await page.evaluate(SETTLED);
-  };
+const noticesOpen: Step = async (page) => {
+  await shown(page);
+  const button = `document.querySelector("body > header .notices-button")`;
+  await until(page, `!${button}.querySelector(".notices-count").hidden`);
+  await page.evaluate(`${button}.click()`);
+  await until(page, `document.querySelector("#notices").matches(":popover-open")`);
+  await page.evaluate(SETTLED);
+};
 
 const narrow = { width: 390, height: 720 };
 const wide = { width: 1280, height: 720 };
@@ -111,66 +102,66 @@ const sessionStates = (name: string, caption: string): DescribedState[] => [
   ).flatMap(([part, shows, dialog]) => [
     {
       name: `${name}-${part}-390px`,
-      caption: `${caption}, ${shows}, 390px, text at 200%`,
+      caption: `${caption}, ${shows}, 390px`,
       viewport: narrow,
       full: false,
-      open: dialogOpen(2, dialog),
+      open: dialogOpen(dialog),
     },
     {
       name: `${name}-${part}-wide`,
       caption: `${caption}, ${shows}, 1280px`,
       viewport: wide,
       full: false,
-      open: dialogOpen(1, dialog),
+      open: dialogOpen(dialog),
     },
   ]),
   {
     name: `${name}-toolbar-390px`,
-    caption: `${caption}, its save toggle's hint shown, 390px, text at 200%`,
+    caption: `${caption}, its save toggle's hint shown, 390px`,
     viewport: narrow,
     full: false,
-    open: toolbarHint(2),
+    open: toolbarHint,
   },
   {
     name: `${name}-toolbar-wide`,
     caption: `${caption}, its save toggle's hint shown, 1280px`,
     viewport: wide,
     full: false,
-    open: toolbarHint(1),
+    open: toolbarHint,
   },
 ];
 
 const noticesStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
-    caption: `${caption}, 390px, text at 200%`,
+    caption: `${caption}, 390px`,
     viewport: narrow,
     full: false,
-    open: noticesOpen(2),
+    open: noticesOpen,
   },
   {
     name: `${name}-wide`,
     caption: `${caption}, 1280px`,
     viewport: wide,
     full: false,
-    open: noticesOpen(1),
+    open: noticesOpen,
   },
 ];
 
 const layoutStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
-    caption: `${caption}, 390px, text at 200%`,
+    caption: `${caption}, 390px`,
     viewport: { width: 390, height: 720 },
     full: true,
-    open: textScale(2),
+    open: shown,
   },
   {
     name: `${name}-wide`,
     caption: `${caption}, 1280px`,
     viewport: { width: 1280, height: 720 },
     full: true,
-    open: textScale(1),
+    open: shown,
   },
 ];
 

@@ -8,8 +8,9 @@
 // and an item to its view under the context the origin's citations were resolved in, a bound
 // analysis's target and any other's context. A failed read of the item or its content shows the
 // viewer's error state with the problem. The placeholder after them stands for what
-// standing-analyses, signal-flow, and lineage add. Its route sets the context's id as the
-// `context` attribute and the item's as `item`. It renders into light DOM, as the context view
+// standing-analyses, signal-flow, and lineage add. The tab row is the view's fixed row, and the
+// rest, from the heading on, its one region, scrolling inside. Its route sets the context's id as
+// the `context` attribute and the item's as `item`. It renders into light DOM, as the context view
 // does. Loaded on its first visit.
 
 import "@standards-lab/web-components/artifact-viewer.js";
@@ -84,8 +85,9 @@ class AppItem extends HTMLElement {
     const origin = document.createElement("section");
     origin.className = "item-origin";
     origin.hidden = true;
-    this.replaceChildren(
-      contextTabs(context),
+    const region = document.createElement("div");
+    region.className = "view-region scroll-frame";
+    region.append(
       heading,
       viewer,
       origin,
@@ -98,6 +100,8 @@ class AppItem extends HTMLElement {
         ],
       }),
     );
+    this.classList.add("fixed-rows");
+    this.replaceChildren(contextTabs(context), region);
     void this.#show(id, heading, viewer, origin);
   }
 

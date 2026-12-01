@@ -53,6 +53,9 @@ export const defaultName = (seq: number): string => `answer-${seq}.md`;
  * trimmed, absent when blank. While `busy`, no answer can be saved. The names given stay until
  * their answer leaves `answers`, so a host that was refused shows them as they were. With no
  * answers it shows nothing.
+ *
+ * In a dialog that marks nothing `autofocus`, it focuses the first unsaved answer's name field as
+ * the dialog opens.
  */
 export class AnswerSaves extends LitElement {
   static styles = [
@@ -127,6 +130,8 @@ export class AnswerSaves extends LitElement {
   declare busy: boolean;
   declare protected names: ReadonlyMap<number, string>;
 
+  #dialog: HTMLDialogElement | null = null;
+
   constructor() {
     super();
     this.answers = [];
@@ -134,6 +139,25 @@ export class AnswerSaves extends LitElement {
     this.busy = false;
     this.names = new Map();
   }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.#dialog = this.closest("dialog");
+    this.#dialog?.addEventListener("toggle", this.#toggled);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#dialog?.removeEventListener("toggle", this.#toggled);
+    this.#dialog = null;
+  }
+
+  #toggled = async (event: Event): Promise<void> => {
+    if ((event as ToggleEvent).newState !== "open") return;
+    if (this.#dialog?.querySelector("[autofocus]")) return;
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLInputElement>("input.name")?.focus();
+  };
 
   protected willUpdate(changed: PropertyValues<this>): void {
     if (!changed.has("answers")) return;

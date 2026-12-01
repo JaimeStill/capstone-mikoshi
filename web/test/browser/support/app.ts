@@ -46,6 +46,7 @@ const KEYS = {
   t: { key: "t", code: "KeyT", windowsVirtualKeyCode: 84, text: "t" },
   n: { key: "n", code: "KeyN", windowsVirtualKeyCode: 78, text: "n" },
   s: { key: "s", code: "KeyS", windowsVirtualKeyCode: 83, text: "s" },
+  u: { key: "u", code: "KeyU", windowsVirtualKeyCode: 85, text: "u" },
   "?": { key: "?", code: "Slash", windowsVirtualKeyCode: 191, modifiers: 8, text: "?" },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
   Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
@@ -96,7 +97,9 @@ export async function openWith(
   return page;
 }
 
-/** What the sl-context-path `selector` finds shows, once it shows anything: its shadow root's text. */
+/**
+ * What the sl-context-path `selector` finds shows, once it shows anything: its shadow root's text.
+ */
 export async function shownPath(page: Page, selector: string): Promise<string> {
   const element = `document.querySelector(${JSON.stringify(selector)})`;
   await until(page, `${element}?.matches(":state(named)")`);

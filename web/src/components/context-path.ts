@@ -43,7 +43,9 @@ export class ContextPath extends LitElement {
     this.fallback = "";
   }
 
-  /** What the element shows: the path, "root" for the root, or `fallback` while `names` is unset. */
+  /**
+   * What the element shows: the path, "root" for the root, or `fallback` while `names` is unset.
+   */
   get text(): string {
     if (this.names === undefined) return this.fallback;
     return this.names.length === 0 ? ROOT_LABEL : this.names.join("/");
