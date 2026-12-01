@@ -564,6 +564,7 @@ class AppSession extends HTMLElement {
     asking.setAttribute("aria-labelledby", "session-decisions-title");
     const askingHeading = document.createElement("h2");
     askingHeading.id = "session-decisions-title";
+    askingHeading.className = "visually-hidden";
     askingHeading.textContent = "Decisions";
     const decisions = document.createElement("sl-call-decisions");
     asking.append(askingHeading, decisions);
