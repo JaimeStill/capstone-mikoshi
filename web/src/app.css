@@ -52,9 +52,10 @@
  *   .context-actions-note
  *                   why New context is unavailable, under the head, inset as the head is.
  *   .side-tree      the side pane's sl-context-tree, a .scroll-frame, the column's one region.
- *   .context-tabs   a context view's head: its path, .context-path, over the tab row, a nav of
- *                   links, the current one, aria-current="page", underlined in the accent hook,
- *                   var(--color-accent), a space below it; a fixed row of its view.
+ *   .context-tabs   a context view's head: its path, .context-path, its line held while the path
+ *                   is read, over the tab row, a nav of links, the current one,
+ *                   aria-current="page", underlined in the accent hook, var(--color-accent), a
+ *                   space below it; a fixed row of its view.
  *   .view-region    a view's .scroll-frame region, padded by --focus-reach, so the frame never
  *                   clips a focused control's outline.
  *   .context-items  a context view's sl-document-list of the items it covers, the view's region:
@@ -340,6 +341,7 @@
     margin-block: 0 var(--space-s);
 
     & .context-path {
+      min-block-size: 1lh;
       margin-block: 0 var(--space-2xs);
       color: var(--fg-2);
       overflow-wrap: anywhere;
