@@ -11,9 +11,17 @@ it, and each client task keeps the [table of views](#the-views) current. The cli
 
 The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 
-- **The header** holds the Contexts (T) button, the title, and the Upload (U), Notices (N), Help
-  (?), and Settings (S) buttons. Upload, Help, and Settings open their dialogs, and Help lists the
-  five keys.
+- **The header** holds the Contexts (T) button, the title, the search field (/), and the Upload
+  (U), Notices (N), Help (?), and Settings (S) buttons. Upload, Help, and Settings open their
+  dialogs, and Help lists the six keys.
+- **The search field** is a `role="search"` form between the title and the actions
+  ([`web/src/header-search.ts`](../web/src/header-search.ts)). At 48rem and wider it takes the
+  width the title and the actions leave; below 48rem it takes a full-width row of its own under
+  them. Its placeholder names the selected context's path, as "Search share/psyops", or says
+  "Search" alone while the path is read or when it can't be. A `/` hint shows inside the field's
+  box until the field is focused or holds text. `/` focuses the field, unless focus is already in
+  a text field, where `/` is text. Escape leaves the field and keeps its text. Enter searches the
+  selected context ([The search view](#the-search-view)); a blank query does nothing.
 - **The Notices button**, a bell glyph button, or N, opens the notices popover, under the button
   at its end. The popover lists the page's notices, each a link, and says "No notices." while there
   are none; following a link closes it and navigates. While notices are held, a small count sits
@@ -62,7 +70,10 @@ inset their text a little from the pane's edge, so the panes take the room.
 Each dialog is web-foundation's dialog column: a fixed header with its heading and Close button,
 a body that scrolls, and, in a dialog with actions, a fixed row of them. Each opens with focus on
 its first control that edits or chooses, such as a field, the checked radio, or a tree's current
-row, else on its heading, never on its Close button, whose hint would then show.
+row, else on its heading, never on its Close button, whose hint would then show. The client has
+ten dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, a session's Citations and
+Answers, and a search's Filters, which opens on its first condition's field select, or on Add
+condition when it holds none.
 
 The client's accent is each palette's cyan, not web-foundation's default magenta:
 [`web/src/app.css`](../web/src/app.css) sets web-foundation's `--color-accent` hook, which marks
@@ -70,12 +81,14 @@ what is current, active, or in progress, to `--cyan` on the root, and the hook i
 component's shadow root. The accent marks the current tab, the notices count, a saved session, an
 interrupting queued message, and the selected row of the context tree.
 
-A context's views open with the context's path, then a tab row linking its three views: context,
-search, and chat ([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The
-current view's link is marked `aria-current="page"`; an item's view marks none, as an item is none
-of the three. The path is the context's path of names, such as `share/psyops`, read through
-`GET /api/contexts/{id}/path` ([Contexts](contexts.md#the-http-api)); the root context's is
-"root". The side pane's head shows the selected context's path the same way.
+A context's views open with the context's path, then a tab row with two tabs, Context and Chat
+([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The current view's tab is
+marked `aria-current="page"`; an item's view and the search view mark neither. The header's
+search field, not a tab, opens the search view. The path is the context's path of names, such as
+`share/psyops`, read through `GET /api/contexts/{id}/path`
+([Contexts](contexts.md#the-http-api)); the root context's is "root". The path's line keeps one
+line's height while the path is read, so the rows under it don't move when it arrives. The side
+pane's head shows the selected context's path the same way.
 
 ## Routes
 
@@ -294,6 +307,73 @@ heading, then its type, media type, size, creation, and ingest state.
 Below them, a placeholder stands for what later tasks add: an analysis's versions
 (`standing-analyses`), the item's stage timeline (`signal-flow`), and the walk to the source bytes
 (`lineage`).
+
+## The search view
+
+`/contexts/{context}/search` ([`web/src/views/search.ts`](../web/src/views/search.ts)) searches
+the context's subtree ([Search](search.md)) for the URL's `q`, narrowed by the URL's filters, each
+a `field[op]=value` parameter as the API takes it. Under the context's path and tab row, with no
+tab current, its fixed rows are:
+
+- a toolbar holding the Search heading and a Filters button, the count of the applied filters
+  over the button's corner;
+- a one-line summary of the applied filters, such as `route eq audio · created_at ge 2026-01-01
+  00:00`, a time shown in local time;
+- the lexical-only row, one line tall even when empty.
+
+The summary and the lexical-only row cut their text with an ellipsis and hold the whole text in
+their `title`. The view's one region is web-components' `sl-search-results`, whose matches scroll
+inside it. The view's logic is in [`web/src/domains/search.ts`](../web/src/domains/search.ts).
+
+- **Searching.** On the search view, a query from the header's search field keeps the applied
+  filters; from any other view, it opens `/contexts/{context}/search?q=…` with no filters. Each submitted query and each Apply in the
+  Filters dialog adds a history entry, so Back returns to the previous search. The view reads the
+  URL again on each history change, abandoning a read still running. With no `q`, it sends no
+  request and `sl-search-results` shows its prompt; the Filters button stays enabled. A search
+  sends `q` and the filters to `GET /api/contexts/{id}/search` at the service's default size.
+- **The matches.** Each hit becomes one match per distinct item it occurs in. The match's id is
+  `<text_sha256>/<item_id>`, and its field is `content`. Its name is the item's name: the view
+  reads each distinct item once (`GET /api/items/{id}`), names an item whose read fails by its id,
+  and shows the matches once the names are read. Its snippet is about 200 characters of the hit's
+  text, whitespace collapsed, around the query's first occurrence, found case-insensitively, or
+  from the text's start when the query doesn't occur. The snippet is cut at word edges, with an
+  ellipsis at each cut end. Opening a match opens its item's view under the context.
+- **Lexical only.** When the semantic ranking didn't run, the lexical-only row names why, in one
+  plain phrase per reason code, such as "Lexical only: no embedding endpoint". Otherwise the row
+  is empty.
+- **Refusals.** A refused search shows its problem's detail in `sl-search-results`' error state.
+  When the Filters dialog next opens, it marks refused each condition the problem names, as
+  `field[op]` or as `filter[<i>]`.
+- **The Filters dialog.** The Filters button opens the dialog, web-foundation's dialog column. Its
+  body holds an `sl-filter-editor` over the search's fields, loaded from the URL's filters, and its
+  fixed action row holds Apply. Apply writes the conditions into the URL and keeps `q`; two `in`
+  conditions on one field join into one parameter. Apply is refused while a condition lacks its
+  value or repeats another's field and operator, `in` aside, and the editor marks that condition
+  with its reason. Closing without Apply changes nothing.
+
+The editor offers only the operators that narrow each field:
+
+| Field | Operators | Value |
+|-------|-----------|-------|
+| `type` | `eq`, `ne`, `in` | A select of `file`, `record`, and `analysis`; `in` takes checkboxes |
+| `source` | `eq`, `ne`, `in` | A select of `output`, `metadata`, `vision`, and `transcript`; `in` takes checkboxes |
+| `route` | `eq`, `ne`, `like`, `in` | Free text; a single value suggests docproc's eleven routes |
+| `kind` | `eq`, `ne`, `like`, `in`, `null`, `notnull` | Free text |
+| `duration` | `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `in`, `null`, `notnull` | A number |
+| `created_at` | `gt`, `ge`, `lt`, `le` | A date and time in the browser's zone, sent as a UTC RFC 3339 instant and shown back in local time ([`web/src/components/local-time.ts`](../web/src/components/local-time.ts)) |
+
+The other fields take `in`'s list as comma-separated text, and `null` and `notnull` take no
+value. The New context dialog's query-context filter keeps its fields and operators
+([The context actions](#the-context-actions)).
+
+### Gaps in the search view
+
+- The view reads one set of hits at the service's default size, with no paging.
+- For `mikoshi-web-graduation`: `SearchMatch` (`id`, `name`, `field` `name` or `content`,
+  `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences
+  ([Search](search.md#hits)), so a match carries no source kind or score.
+- For `mikoshi-web-graduation`: `sl-search-results` marks the whole query in a snippet as one
+  phrase, not each of its words.
 
 ## The chat views
 
@@ -532,7 +612,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers. `signal-flow` adds the context's activity | `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `DocumentItem` has no note field, so the placement mark rides `content_type` |
 | The Upload dialog, opened from the header | `items-client`, then `scroll-regions` | The upload into a target context picked in its tree, through web-app-sdk's `./upload.js`, resumed after a reload ([The Upload dialog](#the-upload-dialog)) | `sl-upload-dropzone`, the context-tree browser | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so, and only a failed row shows a message |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
-| Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context, narrowed by filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
+| Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context from the header's search field, on Enter, each query and each Apply a history entry; one match per hit and item; the filters edited in the Filters dialog ([The search view](#the-search-view)). `lineage` adds a match's walk to the source bytes | `sl-search-results`, `sl-filter-editor`. New: the lineage walk | Three, two for `mikoshi-web-graduation` ([Gaps in the search view](#gaps-in-the-search-view)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions, newest first, a page at a time, a saved one marked; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
 | A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; saving the session, and its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the answer saves, `sl-answer-saves`; the lineage walk | Nine, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
 | The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool, effect, and, where the tool declares one, an argument and its values, `start_subagent`'s target picked from the context tree. An "always allow" decided in `chat-client` shows as a rule | The context-tree browser, opened as `sl-settings` opens Settings | |
@@ -573,9 +653,9 @@ its live files in the client, so each step lands on a view above:
 6. **The second upload.** OPORD v2, `opord-26-03-v2.docx`, which supersedes OPORD v1, is dropped
    into `exercise-quiet-harbor`, the context the dataset places it in, which the move has made
    `share/exercise-quiet-harbor`.
-7. **Search and chat.** The context's search and chat tabs find and cite what the uploads added,
-   inside the selected context alone (`search-client`, `chat-client`), and a citation walks back to
-   the source bytes (`lineage`). In `share`'s chat tab, the presenter's first message, sent with
+7. **Search and chat.** The header's search field and the context's chat tab find and cite what
+   the uploads added, inside the selected context alone (`search-client`, `chat-client`), and a
+   citation walks back to the source bytes (`lineage`). In `share`'s chat tab, the presenter's first message, sent with
    Enter, starts a session and opens its view. There the presenter asks about the uploads, again
    with Enter in the composer; the answer streams with its citations linked to their items, and
    the presenter saves it from the Answers dialog as an analysis, whose item view shows its origin.
@@ -592,8 +672,9 @@ structure, not its words.
 `mise -C web run screenshots` builds the client and captures every route's page at 1280px and at
 390px, text at 100%, light and dark, at web-foundation's six profiles: zen with regular space
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
-`root`, `context`, `search`, `chat`, `session` (a saved session's turns, citations, and answer to
-save), `session-agents` (a session with a paused sub-agent in the agent select, waiting on decisions
+`root`, `context`, `search` (a context's search under a filter on the items' creation, its
+matches named and its filter summed up), `chat`, `session` (a saved session's turns, citations,
+and answer to save), `session-agents` (a session with a paused sub-agent in the agent select, waiting on decisions
 in the main thread), `session-subagent-decisions` (the same session's paused sub-agent's thread, its
 call waiting as a decision there), `session-results` (a session's main thread with a finished and
 a failed sub-agent's result lines and a message redirected from the ended one), `notices` (the
@@ -601,7 +682,9 @@ notices popover open, listing a decision waiting), `item` (a file's item view), 
 bound analysis's item view), and `signals`
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The `session` page
 adds viewport captures at each width with the Citations dialog open, with the Answers dialog open,
-and with the save toggle's hint shown, which a full-page capture doesn't reach. The browser tier's
+and with the save toggle's hint shown, which a full-page capture doesn't reach. The `search` page
+adds viewport captures at each width with the Filters dialog open, and full-page captures at each
+width of a search the fixture answers lexical-only. The browser tier's
 shell server serves them and answers `/api/` from fixtures, so a run needs no service or stack.
 
 A review runs one profile, scheme, or page at a time through the flags after `--`, which the
@@ -625,3 +708,11 @@ service, which the shell server doesn't.
   sheets, and its `sl-` tags collide with web-components'.
 - A page per view instead of one reference page.
 - Folding the rules dialog into `chat-client`: it is its own task, `rules-client`.
+- A Search tab in a context's tab row, instead of the header's search field.
+- A flat `/search?context=` route for the results, instead of `/contexts/{context}/search`.
+- Searching as the person types: each search embeds the query, so the view searches on Enter.
+- A More control or always the maximum size: the view reads the default size.
+- Filters edited inline or in a second region, instead of the Filters dialog.
+- A local element for the hits, or a new filter element, instead of `sl-search-results` and
+  `sl-filter-editor`.
+- An item name on the search API's occurrence, instead of reading each item's name.

@@ -302,8 +302,8 @@ default to `allow`, so with no rule stored they run without approval; `start_sub
 to `ask` ([Tool rules](#tool-rules)).
 
 - **`search`** runs [search](search.md) over the context, with the query, an optional size, and
-  optional filters, the item filters and the source filter search takes. Its output is the hits,
-  each with its handle, its text, and its occurrences.
+  optional `filters`, any of search's item and source filters ([Filters](search.md#filters)). Its
+  output is the hits, each with its handle, its text, and its occurrences.
 - **`list`** pages the items the context covers
   ([Items](items.md#reads-references-and-covered-items)), in creation order, with an optional
   cursor and size, the size bounded by the `reads` block.
