@@ -575,8 +575,10 @@ and mono type (the default), github, catppuccin, everforest, compact, and sans. 
 `root`, `context`, `search`, `chat`, `session` (a saved session's turns, citations, and answer to
 save), `session-agents` (a session with a paused sub-agent in the agent select, waiting on decisions
 in the main thread), `session-subagent-decisions` (the same session's paused sub-agent's thread, its
-call waiting as a decision there), `notices` (the notices popover open, listing a decision waiting),
-`item` (a file's item view), `analysis` (a bound analysis's item view), and `signals`
+call waiting as a decision there), `session-results` (a session's main thread with a finished and
+a failed sub-agent's result lines and a message redirected from the ended one), `notices` (the
+notices popover open, listing a decision waiting), `item` (a file's item view), `analysis` (a
+bound analysis's item view), and `signals`
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The `session` page
 adds viewport captures at each width with the Citations dialog open, with the Answers dialog open,
 and with the save toggle's hint shown, which a full-page capture doesn't reach. The browser tier's

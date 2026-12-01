@@ -134,11 +134,13 @@ calls, the answer's citations, and the answer to save. The `session-agents` page
 each with a decision waiting marked, and the main agent's call to decide at the end of its thread.
 The `session-subagent-decisions` page is the same session showing a paused sub-agent's thread, its
 call to decide at the thread's end, and the `notices` page the same session with the header's
-notices popover open, listing the decision waiting. The `session` page adds viewport captures at
-each width of its dialogs open and its toolbar: `-citations-390px` and `-citations-wide`, the
-Citations dialog; `-answers-390px` and `-answers-wide`, the Answers dialog; and `-toolbar-390px`
-and `-toolbar-wide`, the save toggle's hint shown. The captures go to `screenshots/`, which git
-ignores. The check never runs the screenshots.
+notices popover open, listing the decision waiting. The `session-results` page is
+`share/intelligence`'s reported session, its main thread holding a finished sub-agent's result line
+with its analysis, a failed one's with its error, and a message redirected from the ended one. The
+`session` page adds viewport captures at each width of its dialogs open and its toolbar:
+`-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px` and
+`-answers-wide`, the Answers dialog; and `-toolbar-390px` and `-toolbar-wide`, the save
+toggle's hint shown. The captures go to `screenshots/`, which git ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -246,7 +248,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   ([Client](../docs/client.md#the-layout) says how they scroll and collapse). The side pane is
   web-components' `sl-drawer`, labelled Contexts and `frameless`, docked at 48rem and wider and a
   modal drawer below; docked, it meets the viewport's edge, the header, and the main pane with no
-  gap, and `frameless` takes its frame and visible heading away. `src/side-pane.ts` answers the Contexts button's custom invoker command
+  gap, and `frameless` takes its frame and visible heading away, the label still naming it for
+  assistive technology. `src/side-pane.ts` answers the Contexts button's custom invoker command
   `--toggle`. The collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`),
   which the page module applies before first paint. The drawer's module loads with the entry, so
   `src/app.css` hides the drawer until it is defined. The main pane is `<main>`, where the router
@@ -302,10 +305,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     thread (`.session-thread`), held to the height left it so its frame is the view's only scroll,
     the status bar, the queued strip, and the composer. The agent's decisions sit in the thread's
     `after` slot, and the thread follows its own end. The citations and the answers to save open
-    in dialogs from the toolbar.
-    `sl-composer` binds no key, so the views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter
-    on macOS), and Escape on it (`bindComposerKeys` in `src/views/chat.ts`), passing over a key an
-    input method composes.
+    in dialogs from the toolbar. `sl-composer` binds no key, so the views bind Enter, Shift+Enter,
+    Ctrl+Enter (⌘+Enter on macOS), and Escape on it (`bindComposerKeys` in `src/views/chat.ts`),
+    passing over a key an input method composes.
   - **Answers.** A message's answer streams through `src/answers.ts`, which keeps one
     `SessionStreams` (`src/sdk/session-streams.ts`) for the page, so an answer goes on while
     another view shows. `SessionStreams` folds each of the stream's events into the answer's items
@@ -340,10 +342,10 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     `hasEnded` says whether a status has ended. `applyEvent` folds each sub-agent's tagged
     events into a thread of its own and its status, and its end adds its result to the main
     thread; `shownItems` (`src/domains/chat.ts`, which the unit tier tests) turns each result into
-    the thread's result line, its analysis linked under its target. The view reads an ended sub-agent's transcript
-    through the chat service's `child`, and sends the composer's text to the agent shown, a
-    sub-agent's id as `to`. It keeps the agent shown in the `agent` query parameter through
-    `src/route-query.ts`, to which `src/main.ts` hands the router's `query`.
+    the thread's result line, its analysis linked under its target. The view reads an ended
+    sub-agent's transcript through the chat service's `child`, and sends the composer's text to
+    the agent shown, a sub-agent's id as `to`. It keeps the agent shown in the `agent` query
+    parameter through `src/route-query.ts`, to which `src/main.ts` hands the router's `query`.
   - **Saving.** `applyEvent` also marks where each main-agent turn ends as it commits, numbering on
     from the turns the answer started from; `turnMarks` (`src/domains/chat.ts`) marks a read's
     turns, and `savableAnswers` takes each marked turn's answer text, both pure logic the unit tier

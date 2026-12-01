@@ -9,7 +9,9 @@
 // sub-agents and its main agent's call to decide at the end of the main thread; the
 // `session-subagent-decisions` page is the same session showing its held sub-agent's thread, that
 // sub-agent's call to decide at its end; and the `notices` page is the same session with the
-// header's notices popover open, listing the decision waiting. The `session` page adds viewport
+// header's notices popover open, listing the decision waiting. The `session-results` page is
+// share/intelligence's reported session: its main thread's result lines, a finished sub-agent's and
+// a failed one's, and a message redirected from the ended one. The `session` page adds viewport
 // captures at each width of its Citations dialog open, its Answers dialog open, and its toolbar
 // with the save toggle's hint shown. Each capture waits for every context path in the side pane and
 // the main pane to show, for the side pane's context tree to finish reading, expanded down to the
@@ -175,6 +177,7 @@ const layoutStates = (name: string, caption: string): DescribedState[] => [
 const CONTEXT = CONTEXTS.psyops.id;
 const SESSION = CHATS.psyops.session.id;
 const ASKING = CHATS.asking.session;
+const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
@@ -195,6 +198,11 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
     "session-subagent-decisions",
     "a chat session's sub-agent thread, its call waiting on a decision",
     `contexts/${ASKING.context_id}/chat/${ASKING.id}?agent=${ASKING_AGENTS.held.id}`,
+  ],
+  [
+    "session-results",
+    "a chat session with its sub-agents' results",
+    `contexts/${REPORTED.context_id}/chat/${REPORTED.id}`,
   ],
   [
     "notices",
