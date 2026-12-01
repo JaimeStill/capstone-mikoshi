@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
+- **State:** building
 - **Task:** chat-client
 - **Branch:** chat-client
 
@@ -169,6 +169,8 @@ slices 23/25 committed (24–25 after the tag; 10–11, 20 in web-components) ·
   scrolls under a fixed header (fix in web-foundation, a checkpoint release; a universal rule);
   a dialog opening on controls focuses its first control, an informational one its heading.
   Back to PLAN.
+- brief 4 accepted. SHIP: web-components #9 merged (7abb4d8), v0.3.0 tagged and released; slices
+  24–25 next on `chat-client`, captures to the architect before Mikoshi publishes.
 - slice 24 also deletes panes.test.ts's `"frameless" in drawer` skip guard and the "v0.2.0 ignores
   it" wording in the test header and web/README.md.
 - redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
