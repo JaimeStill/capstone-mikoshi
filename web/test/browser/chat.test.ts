@@ -495,8 +495,17 @@ const FOCUS = (dialog: string): string => `(() => {
 
 async function openDialog(page: Page, dialog: string, focus = "heading"): Promise<Opened> {
   await until(page, `${opener(dialog)} && !${opener(dialog)}.hidden`);
+  await page.evaluate(`(() => {
+    const dialog = ${DIALOG(dialog)};
+    window.dialogToggled = false;
+    dialog.addEventListener("toggle", function opened(event) {
+      if (event.newState !== "open") return;
+      window.dialogToggled = true;
+      dialog.removeEventListener("toggle", opened);
+    });
+  })()`);
   await clickAt(page, opener(dialog));
-  await until(page, `${DIALOG(dialog)}.open`);
+  await until(page, `${DIALOG(dialog)}.open && window.dialogToggled`);
   await until(page, `${FOCUS(dialog)} === ${JSON.stringify(focus)}`);
   return page.evaluate(`(() => {
     const dialog = ${DIALOG(dialog)};
@@ -1152,8 +1161,11 @@ test("at 390px, no part of a session's view scrolls sideways", async (t) => {
     { width: 390, height: 720 },
   );
   await named(page, 2);
-  for (const dialog of ["session-citations", "session-answers"]) {
-    await openDialog(page, dialog);
+  for (const [dialog, focus] of [
+    ["session-citations", "heading"],
+    ["session-answers", "name 3"],
+  ]) {
+    await openDialog(page, dialog, focus);
     const wide: string[] = await page.evaluate(`(() => {
       const dialog = ${DIALOG(dialog)};
       const box = dialog.getBoundingClientRect();
