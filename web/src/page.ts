@@ -1,21 +1,26 @@
 // The page module, which the shell loads with blocking="render" after the theme module (theme.ts)
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
-// Contexts button, which shows and collapses the side pane and is bound to C, the title, and the
-// Help and Settings buttons; the side pane, web-components' sl-drawer labelled Contexts, its head
-// a row of the selected context's path of names, an sl-context-path the entry fills, beside the
-// actions on the selected context, glyph buttons named New context, Rename, Move, and Delete, each
-// with its hint, opening its dialog by the show-modal command, disabled until the entry enables
-// them, and under it the context tree, an sl-context-tree the entry defines and fills; <main>, the
-// main pane, where the router mounts each view; the Help and Settings dialogs; and the dialog of
-// each action, a form the entry answers. Each dialog opens with focus on its first field, or on its
-// heading when it has no field the dialog can focus, never on its Close button. The body takes the
-// side pane's stored collapsed state (side-pane.ts) before first paint. The drawer's module loads
-// with the entry, so app.css keeps the drawer out of sight until it is defined. The glyphs are
-// web-icons' modules, each its icon's <svg> markup, since the service renders the page and no build
-// fills a marker.
+// Contexts button, which shows and collapses the side pane and is bound to T, the title, and the
+// Notices, Help, and Settings buttons, Notices bound to N and opening the notices popover, its
+// count over the glyph hidden until the entry binds the page's notices (notices.ts); the side pane,
+// web-components' sl-drawer labelled Contexts and frameless, so docked it draws no frame and its
+// heading names it unseen, its head a row of the selected context's path of names, an
+// sl-context-path the entry fills, beside the actions on the selected context, glyph buttons named
+// New context, Rename, Move, and Delete, each with its hint, opening its dialog by the show-modal
+// command, disabled until the entry enables them, and under it the context tree, an sl-context-tree
+// the entry defines and fills; <main>, the main pane, where the router mounts each
+// view; the Help and Settings dialogs; and the dialog of each action, a form the entry answers; the
+// notices popover, its heading, its list of notices, and what it says while there are none; and the
+// page's one polite live region, which says each new notice. Each dialog opens with focus on its
+// first field, or on its heading when it has no field the dialog can focus, never on its Close
+// button. The body takes the side pane's stored collapsed state (side-pane.ts) before first paint.
+// The drawer's module loads with the entry, so app.css keeps the drawer out of sight until it is
+// defined. The glyphs are web-icons' modules, each its icon's <svg> markup, since the service
+// renders the page and no build fills a marker.
 
 import moved from "@standards-lab/web-icons/octicon/file-moved-16";
+import bell from "@standards-lab/web-icons/octicon/bell-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
 import pencil from "@standards-lab/web-icons/octicon/pencil-16";
 import plus from "@standards-lab/web-icons/octicon/plus-16";
@@ -42,15 +47,29 @@ document.body.innerHTML = `
       aria-description=""
       aria-controls="contexts"
       aria-expanded="${expanded}"
-      data-keys="c"
+      data-keys="t"
       interestfor="contexts-hint"
     >
       ${sidebar}
-      <span aria-hidden="true"><kbd>C</kbd></span>
+      <span aria-hidden="true"><kbd>T</kbd></span>
     </button>
     <div id="contexts-hint" class="glyph-hint" popover="hint" aria-hidden="true">Contexts</div>
     <h1>${title}</h1>
     <div class="header-actions">
+      <button
+        type="button"
+        class="glyph-button notices-button"
+        popovertarget="notices"
+        aria-label="Notices"
+        aria-description=""
+        data-keys="n"
+        interestfor="notices-hint"
+      >
+        ${bell}
+        <span class="notices-count" aria-hidden="true" hidden>0</span>
+        <span aria-hidden="true"><kbd>N</kbd></span>
+      </button>
+      <div id="notices-hint" class="glyph-hint" popover="hint" aria-hidden="true">Notices</div>
       <button
         type="button"
         class="glyph-button"
@@ -81,7 +100,13 @@ document.body.innerHTML = `
       <div id="settings-hint" class="glyph-hint" popover="hint" aria-hidden="true">Settings</div>
     </div>
   </header>
-  <sl-drawer id="contexts" label="Contexts">
+  <div id="notices" class="notices-menu" popover aria-labelledby="notices-title">
+    <h2 id="notices-title">Notices</h2>
+    <ul class="notices-list list-bare" hidden></ul>
+    <p class="notices-empty">No notices.</p>
+  </div>
+  <p class="notices-live visually-hidden" role="status"></p>
+  <sl-drawer id="contexts" label="Contexts" frameless>
     <div class="side-pane">
       <div class="side-head">
         <p class="context-selected"><span class="visually-hidden">Selected: </span><sl-context-path></sl-context-path></p>
@@ -118,7 +143,7 @@ document.body.innerHTML = `
   </dialog>
   <dialog id="settings" class="dialog-wide" aria-labelledby="settings-title">
     <header class="dialog-header">
-      <h2 id="settings-title" tabindex="-1" autofocus>Settings</h2>
+      <h2 id="settings-title">Settings</h2>
       <button
         type="button"
         class="glyph-button"

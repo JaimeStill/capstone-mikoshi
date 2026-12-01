@@ -149,20 +149,63 @@ func (s *Service) Sessions(ctx context.Context, contextID string, q web.Query) (
 }
 
 // Find returns the session with the given id, within the context with the
-// given id, with its turns, oldest first, read in one transaction. A
-// malformed id is ErrValidation, and a session that does not exist, or
-// belongs to another context, ErrSessionNotFound.
+// given id, with its turns, oldest first, read in one transaction, each
+// turn's citations resolved from the session's items through that turn. A
+// user message whose JSON is the result of one of the session's
+// sub-agents reads as a [SubagentResult], and one the service redirected
+// from one of them as a [RedirectedMessage]; the stored items, which the
+// model receives, are unchanged. A malformed id is ErrValidation, and a
+// session that does not exist, or belongs to another context,
+// ErrSessionNotFound.
 func (s *Service) Find(ctx context.Context, contextID, id string) (Transcript, error) {
 	if err := ids(contextID, id); err != nil {
 		return Transcript{}, err
 	}
-	return s.store.transcript(ctx, contextID, id)
+	t, err := s.store.transcript(ctx, contextID, id)
+	if err != nil {
+		return Transcript{}, err
+	}
+	citeTurns(t.Turns)
+	presentTurns(t.Turns, t.Children)
+	return t, nil
+}
+
+// FindChild returns the child session with the given id, a sub-agent of
+// the session with the given parent id within the context with the given
+// id, as the session read's children list it, with its turns, oldest
+// first, read in one transaction, each turn's citations resolved from the
+// child's items through that turn. A malformed id is ErrValidation; a
+// parent session that does not exist, belongs to another context, or is
+// itself a child, ErrSessionNotFound; and an id that names no child of
+// the parent, ErrSubagentNotFound.
+func (s *Service) FindChild(ctx context.Context, contextID, parent, id string) (ChildTranscript, error) {
+	if err := ids(contextID, parent); err != nil {
+		return ChildTranscript{}, err
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return ChildTranscript{}, fmt.Errorf("%w: child session id must be a UUID", ErrValidation)
+	}
+	t, err := s.store.childTranscript(ctx, contextID, parent, id)
+	if err != nil {
+		return ChildTranscript{}, err
+	}
+	citeTurns(t.Turns)
+	return t, nil
+}
+
+func citeTurns(turns []Turn) {
+	var session []protocol.Item
+	for i := range turns {
+		session = append(session, turns[i].Items...)
+		turns[i].Citations = cite(answerText(turns[i].Items), session)
+	}
 }
 
 // Save marks the session with the given id, within the context with the
-// given id, saved, so expiry passes it over; saving a saved session
-// changes nothing. A malformed id is ErrValidation, and a session that
-// does not exist, or belongs to another context, ErrSessionNotFound.
+// given id, saved, so expiry passes it over; saving leaves its last
+// activity as it was, and saving a saved session changes nothing. A
+// malformed id is ErrValidation, and a session that does not exist, or
+// belongs to another context, ErrSessionNotFound.
 func (s *Service) Save(ctx context.Context, contextID, id string) error {
 	if err := ids(contextID, id); err != nil {
 		return err
@@ -171,8 +214,9 @@ func (s *Service) Save(ctx context.Context, contextID, id string) error {
 }
 
 // Unsave marks the session with the given id, within the context with the
-// given id, unsaved, so expiry reclaims it once it is idle; unsaving an
-// unsaved session changes nothing. Its refusals are [Service.Save]'s.
+// given id, unsaved, and moves its last activity to now, so expiry
+// reclaims it once it is idle from the unsave. Its refusals are
+// [Service.Save]'s.
 func (s *Service) Unsave(ctx context.Context, contextID, id string) error {
 	if err := ids(contextID, id); err != nil {
 		return err
@@ -215,18 +259,39 @@ func (s *Service) SaveAnswer(ctx context.Context, contextID, id string, in SaveA
 	if err != nil {
 		return items.Item{}, err
 	}
+	text := answerText(turns[len(turns)-1].Items)
+	if text == "" {
+		return items.Item{}, fmt.Errorf("%w: turn %d has no answer text", ErrValidation, in.Seq)
+	}
+	return s.saveAnswered(ctx, contextID, id, in.Name, text, turns)
+}
+
+func (s *Service) saveAnalysis(ctx context.Context, contextID, id, callID string, running storedTurn, name, content string) (items.Item, error) {
+	if err := ids(contextID, id); err != nil {
+		return items.Item{}, err
+	}
+	if strings.TrimSpace(content) == "" {
+		return items.Item{}, fmt.Errorf("%w: content must not be empty", ErrValidation)
+	}
+	seq, turns, err := s.store.callTurns(ctx, contextID, id, callID)
+	if err != nil {
+		return items.Item{}, err
+	}
+	if len(turns) == 0 || turns[len(turns)-1].Seq != seq {
+		running.Seq = seq
+		turns = append(turns, running)
+	}
+	return s.saveAnswered(ctx, contextID, id, name, content, turns)
+}
+
+func (s *Service) saveAnswered(ctx context.Context, contextID, id, name, text string, turns []storedTurn) (items.Item, error) {
 	var session []protocol.Item
 	for _, t := range turns {
 		session = append(session, t.Items...)
 	}
 	turn := turns[len(turns)-1]
-	text := answerText(turn.Items)
-	if text == "" {
-		return items.Item{}, fmt.Errorf("%w: turn %d has no answer text", ErrValidation, in.Seq)
-	}
-	name := in.Name
 	if name == "" {
-		name = fmt.Sprintf("answer-%d.md", in.Seq)
+		name = fmt.Sprintf("answer-%d.md", turn.Seq)
 	}
 	var model string
 	if turn.Model != nil && *turn.Model != "" {
@@ -240,7 +305,7 @@ func (s *Service) SaveAnswer(ctx context.Context, contextID, id string, in SaveA
 		Origin: items.Origin{
 			ContextID:    contextID,
 			SessionID:    id,
-			TurnSeq:      new(in.Seq),
+			TurnSeq:      new(turn.Seq),
 			Model:        model,
 			SystemPrompt: new(s.policy.Instructions),
 			Messages:     asked(turns),

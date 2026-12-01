@@ -668,6 +668,69 @@ func (r subagentResult) encode() string {
 	return string(raw)
 }
 
+func (r subagentResult) presented(item protocol.Item) SubagentResult {
+	return SubagentResult{
+		Item: item, SubagentID: r.SubagentID, Target: r.Target, Name: r.Name,
+		Status: r.Status, ItemID: r.ItemID, Content: r.Content, Error: r.Error,
+	}
+}
+
+func presentTurns(turns []Turn, children []Child) {
+	ids := make(map[string]bool, len(children))
+	for _, c := range children {
+		ids[c.ID] = true
+	}
+	if len(ids) == 0 {
+		return
+	}
+	for i := range turns {
+		for j, item := range turns[i].Items {
+			turns[i].Items[j] = present(item, ids)
+		}
+	}
+}
+
+func present(item protocol.Item, children map[string]bool) protocol.Item {
+	m, ok := item.(protocol.Message)
+	if !ok || m.Role != protocol.RoleUser || len(m.Content) != 1 {
+		return item
+	}
+	t, ok := m.Content[0].(protocol.InputText)
+	if !ok {
+		return item
+	}
+	var r subagentResult
+	if json.Unmarshal([]byte(t.Text), &r, json.RejectUnknownMembers(true)) == nil && children[r.SubagentID] && knownStatus(r.Status) {
+		return r.presented(item)
+	}
+	if to, text, ok := redirected(t.Text, children); ok {
+		m.Content = []protocol.ContentPart{protocol.InputText{Text: text}}
+		return RedirectedMessage{Message: m, To: to}
+	}
+	return item
+}
+
+func redirected(text string, children map[string]bool) (to, person string, ok bool) {
+	note := strings.Split(redirectNote, "%s")
+	rest, ok := strings.CutPrefix(text, note[0])
+	if !ok {
+		return "", "", false
+	}
+	to, rest, ok = strings.Cut(rest, note[1])
+	if !ok || !children[to] {
+		return "", "", false
+	}
+	status, person, ok := strings.Cut(rest, note[2])
+	if !ok || !knownStatus(ChildStatus(status)) {
+		return "", "", false
+	}
+	return to, person, true
+}
+
+func knownStatus(s ChildStatus) bool {
+	return slices.Contains([]ChildStatus{ChildRunning, ChildPaused, ChildFinished, ChildStopped, ChildFailed}, s)
+}
+
 type kept struct {
 	mu   sync.Mutex
 	list []keptResult

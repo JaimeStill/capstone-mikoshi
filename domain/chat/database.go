@@ -57,6 +57,7 @@ type store struct {
 	createChild query.Returning[Session]
 	endRun      query.Statement
 	childRows   query.Rows[Child]
+	findChild   query.Rows[Child]
 	callTurn    query.Rows[callTurn]
 	subagent    query.Rows[subagentRow]
 	childRun    query.Rows[childRun]
@@ -243,6 +244,7 @@ func newStore(db *data.Database) *store {
 		createChild: stmts.Statement("create_child").Returning(scan),
 		endRun:      stmts.Statement("end_child"),
 		childRows:   stmts.Statement("children").Scan(query.Scanner[Child]()),
+		findChild:   stmts.Statement("find_child").Scan(query.Scanner[Child]()),
 		callTurn:    stmts.Statement("call_turn").Scan(query.Scanner[callTurn]()),
 		subagent:    stmts.Statement("subagent").Scan(query.Scanner[subagentRow]()),
 		childRun:    stmts.Statement("child").Scan(query.Scanner[childRun]()),
@@ -337,6 +339,33 @@ func (s *store) transcript(ctx context.Context, contextID, id string) (Transcrip
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
+func (s *store) childTranscript(ctx context.Context, contextID, parent, id string) (ChildTranscript, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (ChildTranscript, error) {
+		_, err := s.findRows.One(ctx, tx, query.Args{"id": parent, "context_id": contextID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return ChildTranscript{}, fmt.Errorf("%w: %s", ErrSessionNotFound, parent)
+		}
+		if err != nil {
+			return ChildTranscript{}, err
+		}
+		child, err := s.findChild.One(ctx, tx, query.Args{"id": id, "parent_session_id": parent})
+		if errors.Is(err, sql.ErrNoRows) {
+			return ChildTranscript{}, fmt.Errorf("%w: %s", ErrSubagentNotFound, id)
+		}
+		if err != nil {
+			return ChildTranscript{}, err
+		}
+		turns, err := s.turnRows.All(ctx, tx, query.Args{"session_id": id})
+		if err != nil {
+			return ChildTranscript{}, err
+		}
+		if turns == nil {
+			turns = []Turn{}
+		}
+		return ChildTranscript{Child: child, Turns: turns}, nil
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+}
+
 func (s *store) setSaved(ctx context.Context, contextID, id string, saved bool) error {
 	n, err := s.markSaved.Exec(ctx, s.db, query.Args{"id": id, "context_id": contextID, "saved": saved})
 	if err != nil {
@@ -387,6 +416,24 @@ func (s *store) answerTurns(ctx context.Context, contextID, id string, seq int) 
 		}
 		return turns, nil
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+}
+
+func (s *store) callTurns(ctx context.Context, contextID, id, callID string) (int, []storedTurn, error) {
+	var seq int
+	turns, err := s.db.Transact(ctx, func(tx *sqlate.Tx) ([]storedTurn, error) {
+		if _, err := s.findRows.One(ctx, tx, query.Args{"id": id, "context_id": contextID}); errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		} else if err != nil {
+			return nil, err
+		}
+		turn, err := s.callTurn.One(ctx, tx, query.Args{"session_id": id, "call_id": callID})
+		if err != nil {
+			return nil, err
+		}
+		seq = turn.Seq
+		return s.answerRows.All(ctx, tx, query.Args{"session_id": id, "seq": seq})
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	return seq, turns, err
 }
 
 func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn, model *string) (Session, error) {

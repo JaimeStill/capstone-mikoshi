@@ -91,7 +91,6 @@ export class ContextTree extends LitElement {
       align-items: baseline;
       gap: var(--space-3xs);
       padding: var(--space-3xs) var(--space-2xs);
-      border-radius: var(--radius-sm);
       cursor: pointer;
     }
 
@@ -105,8 +104,7 @@ export class ContextTree extends LitElement {
     }
 
     li[aria-selected="true"] > .row {
-      background: var(--bg-2);
-      box-shadow: inset var(--line-m) 0 0 var(--color-accent, var(--magenta));
+      background: color-mix(in srgb, var(--color-accent, var(--magenta)) var(--tint), transparent);
       color: var(--fg);
       font-weight: 600;
     }

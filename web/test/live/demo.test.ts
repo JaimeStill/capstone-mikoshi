@@ -8,9 +8,16 @@
 // DevTools Protocol adds to each new document, which rewrites the element once the document is
 // parsed, before the app's modules run. The Ghost Tape's third append is held by the protocol's
 // request interception while the page reloads, so the server holds its first two; the view then
-// lists it as waiting for its file, and the same file picked again finishes it. Last, it saves a
-// chat answer in the context covering the uploads as an analysis through the API and opens the
-// analysis's item view, which shows its origin.
+// lists it as waiting for its file, and the same file picked again finishes it. Last, in the chat
+// sessions view of the context covering the uploads, Enter in the composer sends a short message
+// that starts a session, and in the session's view its answer streams to its end with `done`: the
+// composer no longer busy, no status, no problem. Then Enter in the session view's composer sends
+// the question about the uploads, and its answer streams to its end the same way. A live answer's
+// words are the model's, so the walk checks structure: at least one answer turn offered to save,
+// and each citation, when there are any, an item the context covers linked under it. It saves the
+// last answer turn from the Answers dialog under a name it gives, follows its link to the
+// analysis's item view, and checks the heading is that name and the origin a saved answer of that
+// session and turn.
 
 import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
@@ -22,10 +29,10 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { QUEUE_KEY } from "../../src/sdk/upload-queue.ts";
-import { click, clickAt, mounted, openWith, reload } from "../browser/support/app.ts";
+import { click, clickAt, mounted, openWith, press, reload } from "../browser/support/app.ts";
 import { afterSteps, cachePath, definitionPath, readDataset } from "./support/dataset.ts";
 import type { DatasetFile, LiveStep } from "./support/dataset.ts";
-import { ask, call, contextAt, covered, resolve, target } from "./support/mikoshi.ts";
+import { contextAt, covered, resolve, target } from "./support/mikoshi.ts";
 import type { Item } from "./support/mikoshi.ts";
 
 const CHUNK = 1024 * 1024;
@@ -53,6 +60,12 @@ const VIEW = `document.querySelector("main > app-context")`;
 const DROPZONE = `${VIEW}?.querySelector("sl-upload-dropzone")`;
 const ITEM_VIEW = `document.querySelector("main > app-item")`;
 const ORIGIN = `${ITEM_VIEW}?.querySelector("sl-analysis-origin")`;
+const SESSIONS_VIEW = `document.querySelector("main > app-chat")`;
+const SESSION_VIEW = `document.querySelector("main > app-session")`;
+const SESSION_COMPOSER = `${SESSION_VIEW}?.querySelector("sl-composer")`;
+const THREAD = `${SESSION_VIEW}?.querySelector("sl-chat-thread")`;
+const SAVES = `${SESSION_VIEW}?.querySelector("sl-answer-saves")`;
+const CITATIONS = `${SESSION_VIEW}?.querySelector("sl-citations")`;
 
 function configScript(chunk: number): string {
   return `document.addEventListener("readystatechange", () => {
@@ -317,7 +330,53 @@ function walk(url: string): void {
       });
     }
 
-    test("a chat answer saved as an analysis shows its origin in its item view", async () => {
+    const text = (element: string): Promise<string> =>
+      page.evaluate(`${element}?.textContent ?? ""`);
+
+    async function send(composer: string, message: string): Promise<void> {
+      await until(page, `${composer} && !${composer}.disabled && !${composer}.busy`);
+      await page.evaluate(`${composer}.updateComplete.then(() =>
+        ${composer}.shadowRoot.querySelector("textarea").focus())`);
+      await page.cdp("Input.insertText", { text: message });
+      await until(page, `${composer}.value === ${JSON.stringify(message)}`);
+      await press(page, "Enter");
+    }
+
+    async function answered(before: number): Promise<void> {
+      await until(
+        page,
+        `${SESSION_COMPOSER}.busy === false && ${THREAD}?.items.slice(${before}).some((item) => item.role === "assistant")`,
+        600_000,
+      );
+      assert.equal(await text(`${SESSION_VIEW}.querySelector(".session-problem")`), "");
+      assert.equal(
+        await text(`${SESSION_VIEW}.querySelector(".session-status")`),
+        "",
+        "the answer ended with done, neither stopped nor waiting on decisions",
+      );
+      assert.equal(
+        await page.evaluate(`${THREAD}.shadowRoot.querySelectorAll('[aria-busy="true"]').length`),
+        0,
+        "nothing in the thread still streams",
+      );
+    }
+
+    async function cited(context: string): Promise<void> {
+      const occurrences: { item: string; href: string | null }[] = await page.evaluate(
+        `[...(${CITATIONS}?.shadowRoot?.querySelectorAll("li.occurrence") ?? [])].map((occurrence) => ({
+          item: occurrence.dataset.item,
+          href: occurrence.querySelector("a")?.getAttribute("href") ?? null,
+        }))`,
+      );
+      if (occurrences.length === 0) return;
+      const ids = new Set((await covered(url, context)).map((item) => item.id));
+      for (const { item, href } of occurrences) {
+        assert.ok(ids.has(item), `the cited item ${item} is in the session's context`);
+        assert.equal(href, `contexts/${context}/items/${item}`);
+      }
+    }
+
+    test("a chat answer streams in the session view, saves from it as an analysis, and shows its origin in its item view", async () => {
       const covering = contextsOfUploads.reduce((common, path) => {
         const names = path.split("/");
         const shared = common.split("/");
@@ -327,32 +386,54 @@ function walk(url: string): void {
       });
       assert.notEqual(covering, "", "the uploads share a context below the root");
       const context = await contextAt(url, covering);
-      const session = await call<{ id: string }>(url, "POST", `contexts/${context}/sessions`);
-      const events = await ask(
-        url,
-        context,
-        session.id,
-        `Without starting a sub-agent, list the files ${live.map((file) => file.name).join(" and ")} in this context, and say in a sentence what each is.`,
+      await page.goto(`${url}/contexts/${context}/chat`);
+      await mounted(page, "app-chat");
+      await send(
+        `${SESSIONS_VIEW}?.querySelector("sl-composer")`,
+        "Without calling a tool or starting a sub-agent, answer in one word: are you ready?",
       );
-      const last = events.at(-1);
-      assert.equal(last?.event, "done", `the answer ended with ${JSON.stringify(last)}`);
-      assert.ok(events.some((event) => event.event === "turn_committed"));
-      const read = await call<{ turns: { seq: number }[] }>(
-        url,
-        "GET",
-        `contexts/${context}/sessions/${session.id}`,
-      );
-      const seq = Math.max(...read.turns.map((turn) => turn.seq));
-      const analysis = await call<Item>(
-        url,
-        "POST",
-        `contexts/${context}/sessions/${session.id}/analyses`,
-        { seq, name: "live-answer.md" },
-      );
-      assert.equal(analysis.type, "analysis");
+      await mounted(page, "app-session");
+      const path: string = await page.evaluate("location.pathname");
+      const session = path.match(/\/chat\/([0-9a-f-]{36})$/)?.[1];
+      assert.ok(session, `the session's view opened at ${path}`);
+      await answered(0);
 
-      await page.goto(`${url}/contexts/${context}/items/${analysis.id}`);
+      const before: number = await page.evaluate(`${THREAD}.items.length`);
+      await send(
+        SESSION_COMPOSER,
+        `Without starting a sub-agent, search this context for the files ${live.map((file) => file.name).join(" and ")}, and say in a sentence what each is, citing what you found.`,
+      );
+      await answered(before);
+
+      const answers = `${SESSION_VIEW}.querySelector('[commandfor="session-answers"]')`;
+      await until(page, `!${answers}.hidden`);
+      await clickAt(page, answers);
+      await until(page, `${SESSION_VIEW}.querySelector("dialog#session-answers").open`);
+      const seqs: number[] = await page.evaluate(`${SAVES}.updateComplete.then(() =>
+        [...${SAVES}.shadowRoot.querySelectorAll("li[data-seq]")].map((entry) => Number(entry.dataset.seq)))`);
+      assert.ok(seqs.length > 0, "at least one answer turn can be saved");
+      await cited(context);
+
+      const seq = Math.max(...seqs);
+      const entry = `${SAVES}.shadowRoot.querySelector('li[data-seq="${seq}"]')`;
+      await page.evaluate(`${entry}.querySelector("input.name").focus()`);
+      await page.cdp("Input.insertText", { text: "live-answer.md" });
+      await until(page, `${entry}.querySelector("input.name").value === "live-answer.md"`);
+      await clickAt(page, `${entry}.querySelector("button.save")`);
+      await until(
+        page,
+        `${entry}?.querySelector(".saved a") || ${SESSION_VIEW}.querySelector(".session-dialog-problem").textContent !== ""`,
+        30_000,
+      );
+      assert.equal(await text(`${SESSION_VIEW}.querySelector(".session-dialog-problem")`), "");
+      assert.equal(await text(`${entry}.querySelector(".saved a")`), "live-answer.md");
+      await clickAt(page, `${entry}.querySelector(".saved a")`);
+
       await mounted(page, "app-item");
+      assert.match(
+        await page.evaluate("location.pathname"),
+        new RegExp(`/contexts/${context}/items/[0-9a-f-]{36}$`),
+      );
       await until(
         page,
         `${ORIGIN}?.shadowRoot?.querySelector('[data-field="context"] dd a')?.textContent.trim() === ${JSON.stringify(covering)}`,
@@ -364,12 +445,9 @@ function walk(url: string): void {
       );
       assert.ok(await page.evaluate(`${ORIGIN}.matches(":state(saved-answer)")`));
       assert.equal(fields.kind, "Saved answer");
-      assert.equal(fields.session, session.id);
+      assert.equal(fields.session, session);
       assert.equal(fields.turn, String(seq));
-      assert.equal(
-        await page.evaluate(`${ITEM_VIEW}.querySelector("h2.item-name").textContent`),
-        "live-answer.md",
-      );
+      assert.equal(await text(`${ITEM_VIEW}.querySelector("h2.item-name")`), "live-answer.md");
     });
   });
 }

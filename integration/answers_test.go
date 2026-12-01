@@ -271,6 +271,9 @@ func TestChat_MessageStreamsAToolRoundTripWithCitations(t *testing.T) {
 	if len(read.Turns) != 2 || len(read.Turns[0].Items) != 3 || len(read.Turns[1].Items) != 1 {
 		t.Fatalf("transcript = %+v, want a turn per model call: the message, the call, and its output; then the answer", read.Turns)
 	}
+	if read.Turns[0].Citations == nil || len(read.Turns[0].Citations) != 0 || !reflect.DeepEqual(read.Turns[1].Citations, cited.Citations) {
+		t.Errorf("read citations = %+v, %+v, want none, then the second turn_committed's %+v", read.Turns[0].Citations, read.Turns[1].Citations, cited.Citations)
+	}
 	if leased(t, f.db, session.ID) {
 		t.Error("the session is still leased after done")
 	}

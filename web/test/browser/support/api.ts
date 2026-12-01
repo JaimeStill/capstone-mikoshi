@@ -2,20 +2,20 @@
 // write, answering from a small context tree in the dataset's names, each answer in the real API's
 // JSON shape, so the browser tier and the screenshot review render the views filled with no
 // service. A route is a method, a URLPattern pathname under the API's base, and an answer from its
-// params; a param named id must be a UUID, as go-web-sdk's PathUUID requires, or the route answers
-// its 400. The routes hold their own copy of the tree, which the create, rename, move, and delete
-// change, so each server starts from CONTEXTS and one server's changes never reach another's. The
-// children read answers pages of CHILDREN_PAGE contexts, ordered by name, continued by the cursor
-// each page with more after it returns, which names the last context's name, so the root's three
-// children take two pages. Every refusal is a problem document, as go-web-sdk writes one, the
-// contexts domain's among them: a filter refused with its failing conditions' indexes in the
-// detail, a sibling's name, a create or a move under a query context, a move into the context's own
-// subtree, and a delete whose confirm isn't the count of the context's descendants, carrying the
-// count. The covered-items read answers from ITEMS, placed by reference in explicit contexts and
-// selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a page by
-// default, by page number or by the cursor each page with more after it returns. Every item read
-// carries the item's contexts, the explicit contexts it is placed in. Each item has
-// content of its own, its size and SHA-256 that content's: a short Opus recording for the audio
+// params; a param named id or session must be a UUID, as go-web-sdk's PathUUID requires, or the
+// route answers its 400. The routes hold their own copy of the tree, which the create, rename,
+// move, and delete change, so each server starts from CONTEXTS and one server's changes never reach
+// another's. The children read answers pages of CHILDREN_PAGE contexts, ordered by name, continued
+// by the cursor each page with more after it returns, which names the last context's name, so the
+// root's three children take two pages. Every refusal is a problem document, as go-web-sdk writes
+// one, the contexts domain's among them: a filter refused with its failing conditions' indexes in
+// the detail, a sibling's name, a create or a move under a query context, a move into the context's
+// own subtree, and a delete whose confirm isn't the count of the context's descendants, carrying
+// the count. The covered-items read answers from ITEMS, placed by reference in explicit contexts
+// and selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a
+// page by default, by page number or by the cursor each page with more after it returns. Every item
+// read carries the item's contexts, the explicit contexts it is placed in. Each item has content of
+// its own, its size and SHA-256 that content's: a short Opus recording for the audio
 // (ghost-tape.ogg), an empty zip for the Word document, a one-page PDF, and text for the Markdown
 // and the JSON. The item read answers an item with an analysis's origin, which the paged reads
 // leave out, and the content read its bytes, under the headers go-web-sdk's WriteObject writes. The
@@ -30,16 +30,53 @@
 // the upload, and otherwise answers 201 with the new file item, in no context, and its Location, or
 // 200 with the file item of the same SHA-256 and name and its Location when one exists. A reference
 // places an item in an explicit context, a query context refusing it with a 409, and its read
-// answers 204 when the item is placed in the context and 404 when it is not. Each later client task
-// adds the routes and fixtures its views read.
+// answers 204 when the item is placed in the context and 404 when it is not. The sessions read
+// answers a context's sessions from CHATS, newest first, SESSIONS_PAGE a page by default, continued
+// by the cursor each page with more after it returns; a create answers 201 with a new session and
+// its Location; and a session's read answers it with its turns and its queued messages. A message
+// to a session answers 200 with a text/event-stream of a scripted answer, ANSWER, which takes the
+// session's queued messages ahead of its own, commits its two turns to the session as it streams,
+// the second citing ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR.
+// While an answer holds the session, a message is queued and answers 202 with the queued message:
+// the answer takes the interrupting ones, announced with message_started, into its second turn, and
+// once it settles, each later message starts a run of QUEUED_ANSWER on the same stream. A client
+// that disconnects ends the answer: it commits nothing more, and the messages it took that no
+// committed turn holds go back to the head of the queue, as an answer that fails leaves them. To
+// ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call, the answer
+// held there until the routes' answerHold settles, and a main-agent call, listed by
+// interaction_required and by the session read's pending, the sub-agent in its children;
+// CHATS.asking waits on a main-agent call and a held sub-agent's call, HELD_CALL, and holds another
+// sub-agent's call decided already. The decisions route takes each undecided call decided exactly
+// once, refusing otherwise with 400, and with 409 while nothing is pending or an answer holds the
+// session; it streams a resumed answer: each main-agent call's tool_result, turn_committed of call
+// 0, each paused sub-agent resumed and finished, the closing text, and done. An `always` approval
+// adds an allow rule, at the session's context or a sub-agent's target, which the rules read lists.
+// To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
+// then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
+// and its end, finished with the brief analysis saved, then, once resultHold settles, the main
+// agent's turn holding the sub-agent's result as the read gives it; CHATS.reported holds a finished
+// and a failed sub-agent's results and a message redirected from an ended one, as the read gives
+// them; the child read answers a sub-agent with its transcript's turns, 404 for one that is no
+// child of the session. A message's `to` names a child of the session, else 404: queued while a
+// sub-agent runs, the sub-agent takes it, and a message to one that has ended goes to the main
+// agent after message_redirected; the 202 and the read leave `to` out. A session's saved route
+// saves it (PUT) or unsaves it (DELETE), 204, which its reads then show. Saving a turn's answer
+// (POST .../analyses, `{seq, name}`) answers 201 with a new analysis item, its Location under
+// /api/items/, holding the turn's assistant text as text/markdown; charset=utf-8, named `name` or
+// `answer-<seq>.md`, placed in the session's explicit context, and its origin a saved answer's, as
+// ITEMS.summary's is: the context, the session, the turn, AGENT's model and system prompt, the
+// person's messages since the last earlier turn that called no tools, and the turn's citations. It
+// refuses a `seq` below 1 or a turn with no answer text with 400, and an unknown context, session,
+// or turn with 404. Each later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
+// See ../../../../docs/chat.md
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Origin } from "../../../src/components/origin-fields.ts";
+import type { Citation, Origin } from "../../../src/components/origin-fields.ts";
 
 /** The base the fixture API answers under unless a case names its own: the config's apiBase. */
 export const API = "/api/";
@@ -205,6 +242,39 @@ export const APPROVAL = {
   request_id: "c29d4a7f-6b8e-4f0a-8c3d-1e2f3a4b5c6d",
 };
 
+/** The citations of the saved session's answer, which the saved answer's origin keeps: h1 a
+ * passage of the first tape's transcript, h2 one of the second's. */
+export const TAPE_CITATIONS = [
+  {
+    handle: "h1",
+    occurrences: [
+      {
+        item_id: idOf(1),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-1 transcript"),
+        span: { start: 0, end: 412 },
+      },
+    ],
+  },
+  {
+    handle: "h2",
+    occurrences: [
+      {
+        item_id: idOf(6),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-2 transcript", 2),
+        span: { start: 1024, end: 1388 },
+      },
+    ],
+  },
+];
+
+/** The session agent's served model and system prompt, which a saved answer's origin keeps. */
+export const AGENT = {
+  model: "claude-sonnet-4-5",
+  system_prompt: "You answer from the context's items and cite each passage by its handle.",
+};
+
 /** The fixture items, by a name of their own, in creation order: files of a few media types, a
  * record, and an analysis, in every ingest state, placed in share and its branches. tour covers
  * none, and views' audio query context selects the audio. */
@@ -310,33 +380,9 @@ export const ITEMS = {
       context_id: CONTEXTS.psyops.id,
       session_id: SESSIONS.psyops,
       turn_seq: 3,
-      model: "claude-sonnet-4-5",
-      system_prompt: "You answer from the context's items and cite each passage by its handle.",
+      ...AGENT,
       messages: ["What do the ghost tapes say?", "Compare the two tapes."],
-      citations: [
-        {
-          handle: "h1",
-          occurrences: [
-            {
-              item_id: idOf(1),
-              source: "transcript",
-              chunk: chunk("ghost-tape-no-1 transcript"),
-              span: { start: 0, end: 412 },
-            },
-          ],
-        },
-        {
-          handle: "h2",
-          occurrences: [
-            {
-              item_id: idOf(6),
-              source: "transcript",
-              chunk: chunk("ghost-tape-no-2 transcript", 2),
-              span: { start: 1024, end: 1388 },
-            },
-          ],
-        },
-      ],
+      citations: TAPE_CITATIONS,
     },
   ),
   entities: item(
@@ -472,6 +518,574 @@ export const ITEMS_PAGE = 3;
 
 const ITEMS_MAX = 100;
 
+/** A session in the reads' shape. */
+export interface Session {
+  id: string;
+  context_id: string;
+  saved: boolean;
+  created_at: string;
+  active_at: string;
+}
+
+/** A turn in the session read's shape: its items Open Responses items. */
+export interface Turn {
+  seq: number;
+  items: Record<string, unknown>[];
+  created_at: string;
+  citations: unknown[];
+}
+
+/** A call a session waits on, in the session read's shape: `decision` only on a sub-agent's call
+ * decided already and waiting for a slot. */
+export interface Pending {
+  id: string;
+  call_id: string;
+  name: string;
+  arguments: string;
+  decision?: "approve" | "deny";
+}
+
+/** A sub-agent of a session, in the session read's `children` shape. */
+export interface Child {
+  id: string;
+  call_id: string;
+  turn: number;
+  target: string;
+  name: string;
+  status: "running" | "paused" | "finished" | "stopped" | "failed";
+  item_id: string | null;
+  started_at: string;
+  ended_at: string | null;
+}
+
+/** A fixture session, its turns, the calls it waits on, its sub-agents, and their transcripts'
+ * turns, by the sub-agent's id. */
+export interface Chat {
+  session: Session;
+  turns: Turn[];
+  pending?: Pending[];
+  children?: Child[];
+  transcripts?: Record<string, Turn[]>;
+}
+
+const userMessage = (text: string) => ({
+  type: "message",
+  role: "user",
+  content: [{ type: "input_text", text }],
+});
+
+const assistantMessage = (text: string) => ({
+  type: "message",
+  role: "assistant",
+  status: "completed",
+  content: [{ type: "output_text", text }],
+});
+
+const functionCall = (call_id: string, name: string, args: string) => ({
+  type: "function_call",
+  status: "completed",
+  call_id,
+  name,
+  arguments: args,
+});
+
+const functionOutput = (call_id: string, output: string) => ({
+  type: "function_call_output",
+  call_id,
+  output,
+});
+
+const subagentResult = (
+  { id, target, name }: { id: string; target: string; name: string },
+  ended:
+    | { status: "finished"; item_id: string; content: string }
+    | { status: "stopped" | "failed"; error: string },
+) => ({ type: "subagent_result", subagent_id: id, target, name, ...ended });
+
+const messageText = (item: Record<string, unknown>, type: string): string =>
+  ((item.content ?? []) as { type: string; text: string }[])
+    .flatMap((part) => (part.type === type ? [part.text] : []))
+    .join("");
+
+const answerText = (items: readonly Record<string, unknown>[]): string =>
+  items
+    .flatMap((item) =>
+      item.type === "message" && item.role === "assistant"
+        ? [messageText(item, "output_text")]
+        : [],
+    )
+    .join("");
+
+const HISTORY_OUTPUT = JSON.stringify({
+  events: [
+    {
+      sequence: 42,
+      type: "mikoshi.item.created",
+      subject: idOf(6),
+      time: "2026-11-06T10:00:00Z",
+      data: { id: idOf(6), name: "ghost-tape-no-2.ogg" },
+    },
+  ],
+});
+
+const session = (id: string, context: Context, created: string, saved = false): Session => ({
+  id,
+  context_id: context.id,
+  saved,
+  created_at: created,
+  active_at: created,
+});
+
+/** The sub-agents the asking answers start, each by its id, the main agent's call that starts it,
+ * its target, and its name: the survey ASKING starts and pauses, and the two paused ones the stored
+ * asking session holds, `stored` with its call decided and `held` with its call undecided. */
+export const ASKING_AGENTS = {
+  survey: {
+    id: "c18d4f7a-6b8e-4f0a-8c3d-1e2f3a4b5c6d",
+    call_id: "call-x",
+    target: CONTEXTS.share.id,
+    name: "Tape survey",
+  },
+  stored: {
+    id: "d29e5a8b-7c9f-4a1b-9d4e-2f3a4b5c6d7e",
+    call_id: "call-s",
+    target: CONTEXTS.intelligence.id,
+    name: "Signal sweep",
+  },
+  held: {
+    id: "f3a06b9c-8d1e-4f2a-9b3c-4d5e6f7a8b9c",
+    call_id: "call-v",
+    target: CONTEXTS.share.id,
+    name: "Tape sweep",
+  },
+};
+
+/** The call the stored asking session's `held` sub-agent waits on a decision for, by its own id. */
+export const HELD_CALL = {
+  call_id: "call-w",
+  name: "extract",
+  arguments: JSON.stringify({ item_ids: [idOf(1)], instruction: "Each tape's length." }),
+};
+
+const startSubagent = (target: string, name: string) =>
+  JSON.stringify({ target, instruction: `Survey ${name}.`, name });
+
+/** The answer the message route streams to ASKING_MESSAGE, which stops for decisions: the
+ * person's message, its text, the main agent's start of the survey sub-agent, whose extract call
+ * waits on a decision, and the main agent's own start_subagent call that waits on one, the turn
+ * committed, then interaction_required listing `asked`, the main agent's call first. Its decisions'
+ * resumed answer then ends with `closing`. */
+export const ASKING = {
+  text: "I'll survey the tapes and the signals.",
+  start: {
+    call_id: ASKING_AGENTS.survey.call_id,
+    name: "start_subagent",
+    arguments: startSubagent(ASKING_AGENTS.survey.target, ASKING_AGENTS.survey.name),
+  },
+  asked: [
+    {
+      id: "e3af6b9c-8d0a-4b2c-8e5f-3a4b5c6d7e8f",
+      call_id: "call-z",
+      name: "start_subagent",
+      arguments: startSubagent(CONTEXTS.intelligence.id, "Signal survey"),
+    },
+    {
+      id: "f4b07cad-9e1b-4c3d-9f6a-4b5c6d7e8f90",
+      call_id: `${ASKING_AGENTS.survey.call_id}/call-y`,
+      name: "extract",
+      arguments: JSON.stringify({
+        item_ids: [idOf(1)],
+        instruction: "Each tape's recording date.",
+        schema: { type: "object" },
+        name: "tape-dates.json",
+      }),
+    },
+  ],
+  closing: "Both surveys are in.",
+};
+
+/** The message whose answer stops for decisions, ASKING. */
+export const ASKING_MESSAGE = "Survey the tapes and the signals.";
+
+/** The output an approved call's tool_result carries in a resumed answer. */
+export const APPROVED_OUTPUT = JSON.stringify({ status: "finished" });
+
+/** The output a denied call's tool_result carries in a resumed answer, with the denial's note. */
+export const deniedOutput = (note?: string): string =>
+  JSON.stringify({ error: "the person denied the call", ...(note !== undefined && { note }) });
+
+/** The sub-agents the stored reported session holds, each by its id, the main agent's call that
+ * started it, its target, and its name: `brief` finished, having saved the brief analysis, and
+ * `sweep` failed. */
+export const REPORTED_AGENTS = {
+  brief: {
+    id: "a1c2e3f4-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+    call_id: "call-r1",
+    target: CONTEXTS.psyops.id,
+    name: "Tape brief",
+  },
+  sweep: {
+    id: "b2d3f4a5-6c7e-4f8a-9b0c-1d2e3f4a5b6c",
+    call_id: "call-r2",
+    target: CONTEXTS.intelligence.id,
+    name: "Signal sweep",
+  },
+};
+
+/** What the stored reported session's results and messages say: the brief's content, the sweep's
+ * error, and the person's message redirected to the ended sweep, Markdown over two lines. */
+export const REPORTED = {
+  content: "The first tape opens with a **numbers station**.",
+  error: "the model call failed: upstream 502",
+  redirected: "Run the sweep again, **slowly**.\nOne channel at a time.",
+};
+
+/** The fixture sessions, by a name of their own: three in share/psyops, newest first the two
+ * empty ones and then the saved session the saved answer's origin names, whose turns hold the
+ * person's messages, a search and a history call with their outputs, and the answer, citing
+ * TAPE_CITATIONS; the session in share the bound analyses' origins name, with no turns; and the
+ * session in share/intelligence that waits on decisions: its main agent's history call, waiting on
+ * a person, and its paused sub-agent's call, decided already and waiting for a slot; and the
+ * reported session in share/intelligence, whose second turn took REPORTED_AGENTS' results, the
+ * brief's finished with its analysis and content and the sweep's failed with its error, and whose
+ * third took the person's message to the ended sweep, redirected to the main agent. */
+export const CHATS = {
+  psyops: {
+    session: {
+      ...session(SESSIONS.psyops, CONTEXTS.psyops, "2026-11-10T09:00:00Z", true),
+      active_at: "2026-11-10T09:05:00Z",
+    },
+    turns: [
+      {
+        seq: 1,
+        items: [
+          userMessage("What do the ghost tapes say?"),
+          userMessage("Compare the two tapes."),
+          functionCall("call-1", "search", JSON.stringify({ query: "ghost tape message" })),
+          functionOutput("call-1", JSON.stringify({ hits: [{ handle: "h1" }, { handle: "h2" }] })),
+        ],
+        created_at: "2026-11-10T09:01:00Z",
+        citations: [],
+      },
+      {
+        seq: 2,
+        items: [
+          functionCall("call-2", "history", JSON.stringify({ types: ["mikoshi.item.created"] })),
+          functionOutput("call-2", HISTORY_OUTPUT),
+        ],
+        created_at: "2026-11-10T09:02:00Z",
+        citations: [],
+      },
+      {
+        seq: 3,
+        items: [
+          assistantMessage("Both tapes play the same message in a different voice [h1] [h2]."),
+        ],
+        created_at: "2026-11-10T09:05:00Z",
+        citations: TAPE_CITATIONS,
+      },
+    ],
+  },
+  quiet: {
+    session: session(
+      "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+      CONTEXTS.psyops,
+      "2026-11-20T14:00:00Z",
+    ),
+    turns: [],
+  },
+  latest: {
+    session: session(
+      "c3d4e5f6-a7b8-4c9d-8e0f-2a3b4c5d6e7f",
+      CONTEXTS.psyops,
+      "2026-11-25T08:30:00Z",
+    ),
+    turns: [],
+  },
+  share: {
+    session: session(SESSIONS.share, CONTEXTS.share, "2026-11-09T09:00:00Z"),
+    turns: [],
+  },
+  asking: {
+    session: session(
+      "e5c18dbe-0f2c-4d4e-8a7b-5c6d7e8f9a01",
+      CONTEXTS.intelligence,
+      "2026-11-21T10:00:00Z",
+    ),
+    turns: [
+      {
+        seq: 1,
+        items: [
+          userMessage("Sweep the signals, then read their history."),
+          functionCall(
+            ASKING_AGENTS.stored.call_id,
+            "start_subagent",
+            startSubagent(ASKING_AGENTS.stored.target, ASKING_AGENTS.stored.name),
+          ),
+          functionCall(
+            ASKING_AGENTS.held.call_id,
+            "start_subagent",
+            startSubagent(ASKING_AGENTS.held.target, ASKING_AGENTS.held.name),
+          ),
+          functionCall("call-h", "history", JSON.stringify({ types: ["mikoshi.item.created"] })),
+        ],
+        created_at: "2026-11-21T10:01:00Z",
+        citations: [],
+      },
+    ],
+    pending: [
+      {
+        id: "a6d29ebf-1a3d-4e5f-9b8c-6d7e8f9a0b12",
+        call_id: "call-h",
+        name: "history",
+        arguments: JSON.stringify({ types: ["mikoshi.item.created"] }),
+      },
+      {
+        id: "b7e3afc0-2b4e-4f6a-8c9d-7e8f9a0b1c23",
+        call_id: `${ASKING_AGENTS.stored.call_id}/call-t`,
+        name: "search",
+        arguments: JSON.stringify({ query: "channel shift" }),
+        decision: "approve",
+      },
+      {
+        id: "c8f4b0d1-3c5f-4a7b-9d0e-8f9a0b1c2d34",
+        call_id: `${ASKING_AGENTS.held.call_id}/${HELD_CALL.call_id}`,
+        name: HELD_CALL.name,
+        arguments: HELD_CALL.arguments,
+      },
+    ],
+    children: [
+      {
+        id: ASKING_AGENTS.stored.id,
+        call_id: ASKING_AGENTS.stored.call_id,
+        turn: 1,
+        target: ASKING_AGENTS.stored.target,
+        name: ASKING_AGENTS.stored.name,
+        status: "paused",
+        item_id: null,
+        started_at: "2026-11-21T10:01:00Z",
+        ended_at: null,
+      },
+      {
+        id: ASKING_AGENTS.held.id,
+        call_id: ASKING_AGENTS.held.call_id,
+        turn: 1,
+        target: ASKING_AGENTS.held.target,
+        name: ASKING_AGENTS.held.name,
+        status: "paused",
+        item_id: null,
+        started_at: "2026-11-21T10:01:00Z",
+        ended_at: null,
+      },
+    ],
+    transcripts: {
+      [ASKING_AGENTS.held.id]: [
+        {
+          seq: 1,
+          items: [
+            userMessage(`Survey ${ASKING_AGENTS.held.name}.`),
+            functionCall(HELD_CALL.call_id, HELD_CALL.name, HELD_CALL.arguments),
+          ],
+          created_at: "2026-11-21T10:01:30Z",
+          citations: [],
+        },
+      ],
+    },
+  },
+  reported: {
+    session: session(
+      "c4e5a6b7-8d9f-4a0b-8c1d-2e3f4a5b6c7d",
+      CONTEXTS.intelligence,
+      "2026-11-22T10:00:00Z",
+    ),
+    turns: [
+      {
+        seq: 1,
+        items: [
+          userMessage("Brief the tapes and sweep the signals."),
+          ...Object.values(REPORTED_AGENTS).flatMap(({ call_id, target, name }) => [
+            functionCall(call_id, "start_subagent", startSubagent(target, name)),
+            functionOutput(call_id, JSON.stringify({ status: "running" })),
+          ]),
+        ],
+        created_at: "2026-11-22T10:01:00Z",
+        citations: [],
+      },
+      {
+        seq: 2,
+        items: [
+          subagentResult(REPORTED_AGENTS.brief, {
+            status: "finished",
+            item_id: ITEMS.brief.item.id,
+            content: REPORTED.content,
+          }),
+          subagentResult(REPORTED_AGENTS.sweep, { status: "failed", error: REPORTED.error }),
+          assistantMessage("The brief is in; the sweep failed."),
+        ],
+        created_at: "2026-11-22T10:05:00Z",
+        citations: [],
+      },
+      {
+        seq: 3,
+        items: [
+          { ...userMessage(REPORTED.redirected), to: REPORTED_AGENTS.sweep.id },
+          assistantMessage("The sweep has ended, so I'll run it again myself."),
+        ],
+        created_at: "2026-11-22T10:06:00Z",
+        citations: [],
+      },
+    ],
+    children: [
+      {
+        ...REPORTED_AGENTS.brief,
+        turn: 1,
+        status: "finished",
+        item_id: ITEMS.brief.item.id,
+        started_at: "2026-11-22T10:01:00Z",
+        ended_at: "2026-11-22T10:04:00Z",
+      },
+      {
+        ...REPORTED_AGENTS.sweep,
+        turn: 1,
+        status: "failed",
+        item_id: null,
+        started_at: "2026-11-22T10:01:00Z",
+        ended_at: "2026-11-22T10:03:00Z",
+      },
+    ],
+  },
+} satisfies Record<string, Chat>;
+
+/** How many sessions a page of the sessions read holds unless the read names a size. */
+export const SESSIONS_PAGE = 2;
+
+/** The scripted answer the message route streams to any message but FAILING_MESSAGE: the person's
+ * message, the opening text, a sub-agent's text the main thread doesn't show, then, once the
+ * routes' answerHold settles, a history call and its output, the first turn committed citing
+ * nothing, the closing text, which cites h3 and h4, the second turn committed citing
+ * ANSWER_CITATIONS, and done. */
+export const ANSWER = {
+  opening: ["Reading the context's ", "history."],
+  subagent: "A sub-agent's text, which the main thread doesn't show.",
+  call: {
+    call_id: "call-answer-1",
+    name: "history",
+    arguments: JSON.stringify({ types: ["mikoshi.item.created"] }),
+  },
+  output: HISTORY_OUTPUT,
+  closing: ["Ghost Tape No. 2 ", "was added on **6 November** [h3]. ", "Its voice matches [h4]."],
+};
+
+/** The citations the scripted answer's second turn commits, each of items in share/psyops: h3 two
+ * occurrences, the second tape's metadata and its transcript, and h4 the first tape's
+ * transcript. */
+export const ANSWER_CITATIONS = [
+  {
+    handle: "h3",
+    occurrences: [
+      {
+        item_id: idOf(6),
+        source: "metadata",
+        chunk: chunk("ghost-tape-no-2 metadata"),
+        span: { start: 0, end: 96 },
+      },
+      {
+        item_id: idOf(6),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-2 transcript"),
+        span: { start: 0, end: 220 },
+      },
+    ],
+  },
+  {
+    handle: "h4",
+    occurrences: [
+      {
+        item_id: idOf(1),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-1 transcript", 1),
+        span: { start: 412, end: 730 },
+      },
+    ],
+  },
+];
+
+/** The text of the run a queued message starts once the scripted answer settles. */
+export const QUEUED_ANSWER = "Taking up the queued message.";
+
+/** A queued message in the session read's shape, and the sub-agent it was sent to, which the
+ * read and the 202 leave out. */
+export interface Queued {
+  id: string;
+  text: string;
+  interrupt: boolean;
+  queued_at: string;
+  to?: string;
+}
+
+/** The sub-agent DELEGATING_MESSAGE's answer starts from the session in share: the sub-agent
+ * session the bound analyses' origins name, its start call, psyops its target, the analysis's name
+ * its name, and the instruction. */
+export const DELEGATE = {
+  id: SESSIONS.subagent,
+  call_id: "call-b",
+  target: CONTEXTS.psyops.id,
+  name: "psyops-brief.md",
+  instruction: "Brief me on the ghost tapes in psyops.",
+};
+
+/** The message whose answer starts DELEGATE and waits on it, DELEGATING. */
+export const DELEGATING_MESSAGE = "Have a sub-agent brief the ghost tapes.";
+
+/** The citations the sub-agent's second turn commits: h1, the first tape's transcript, as the
+ * brief's origin cites it. */
+export const DELEGATE_CITATIONS = [
+  {
+    handle: "h1",
+    occurrences: [
+      {
+        item_id: idOf(1),
+        source: "transcript",
+        chunk: chunk("ghost-tape-no-1 transcript"),
+        span: { start: 0, end: 412 },
+      },
+    ],
+  },
+];
+
+/** The answer the message route streams to DELEGATING_MESSAGE: the person's message, `opening`,
+ * the main agent's start_subagent call, DELEGATE started and the call's output, then the
+ * sub-agent's tagged events, its search call and output, its first turn committed, and the main
+ * agent's turn committed. Once the routes' answerHold settles, the sub-agent takes the messages
+ * queued to it, writes `brief`, commits its second turn citing DELEGATE_CITATIONS, and finishes,
+ * having saved the brief analysis; once the routes' resultHold settles, the main agent then writes
+ * `closing`, commits the turn that took the sub-agent's result and `closing`, and is done. */
+export const DELEGATING = {
+  opening: "I'll have a sub-agent brief the tapes.",
+  search: {
+    call_id: "call-1",
+    name: "search",
+    arguments: JSON.stringify({ query: "ghost tape" }),
+  },
+  searched: JSON.stringify({ hits: [{ handle: "h1" }] }),
+  brief: "The first tape opens with a numbers station [h1].",
+  item_id: idOf(9),
+  closing: "The brief is saved.",
+};
+
+/** The message whose answer the message route fails: the person's message, a little text, then
+ * ANSWER_ERROR. */
+export const FAILING_MESSAGE = "Fail this answer.";
+
+/** The error event the failing answer ends with. */
+export const ANSWER_ERROR = {
+  reason: "model_error",
+  message: "the model call failed: upstream 502",
+};
+
+/** The text the failing answer streams before its error. */
+export const FAILING_TEXT = "Starting to read";
+
 function like(value: string, pattern: string): boolean {
   const source = [...pattern]
     .map((c) => (c === "%" ? ".*" : c === "_" ? "." : c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
@@ -510,14 +1124,71 @@ export function selects(filter: NonNullable<Context["filter"]>, item: Item): boo
   });
 }
 
+/** One event of a text/event-stream answer: its type, and its data, sent as JSON. */
+export interface Streamed {
+  event: string;
+  data: unknown;
+}
+
 /** A response: its status, its JSON body, sent as a problem document when the status is 400 or
- * above, and none for a 204 or a 304, or its `bytes`, sent as they are under the headers it adds,
- * and the headers it adds. */
+ * above, and none for a 204 or a 304, its `bytes`, sent as they are under the headers it adds, or
+ * its `events`, sent as a text/event-stream as each arrives, and the headers it adds. */
 export interface Answer {
   status: number;
   body?: unknown;
   bytes?: Buffer;
+  events?: AsyncIterable<Streamed>;
   headers?: Record<string, string>;
+}
+
+/** A decision the decisions route took: the call, approve or deny, the denial's note, and whether
+ * the approval always allows. */
+export interface Decided {
+  call_id: string;
+  decision: "approve" | "deny";
+  note?: string;
+  always?: boolean;
+}
+
+/** A tool rule in the rules read's shape: `argument` and `values` only on a rule keyed by one. */
+export interface Rule {
+  id: string;
+  context_id: string;
+  tool: string;
+  argument?: string;
+  values?: string[];
+  effect: "allow" | "deny" | "ask";
+  created_at: string;
+}
+
+/** The decisions `value` makes on the calls `asked`, or the 400's detail when it doesn't decide
+ * each of them exactly once with `approve` or `deny`, or puts `always` on a denial. */
+export function decisionsRefusal(value: unknown, asked: readonly Pending[]): Decided[] | string {
+  if (!Array.isArray(value)) return "invalid decisions: decisions must be a list";
+  const ids = new Set(asked.map(({ call_id }) => call_id));
+  const seen = new Set<string>();
+  const decided: Decided[] = [];
+  for (const entry of value as Record<string, unknown>[]) {
+    const { call_id, decision, note, always } = entry ?? {};
+    if (typeof call_id !== "string" || !ids.has(call_id) || seen.has(call_id)) {
+      return `invalid decisions: ${JSON.stringify(call_id)} is not a pending call decided once`;
+    }
+    if (decision !== "approve" && decision !== "deny") {
+      return `invalid decisions: decision ${JSON.stringify(decision)} must be approve or deny`;
+    }
+    if (always === true && decision === "deny") {
+      return `invalid decisions: always on the denial of ${call_id}`;
+    }
+    seen.add(call_id);
+    decided.push({
+      call_id,
+      decision,
+      ...(typeof note === "string" && { note }),
+      ...(always === true && { always: true }),
+    });
+  }
+  if (seen.size !== ids.size) return "invalid decisions: every pending call must be decided";
+  return decided;
 }
 
 /** One route of the fixture API. */
@@ -552,6 +1223,15 @@ export function problem(status: number, detail?: string, extras?: Record<string,
 }
 
 const ROOT = CONTEXTS.root.id;
+
+const ENDED = new Set(["finished", "stopped", "failed"]);
+
+const unaddressed = ({ id, text, interrupt, queued_at }: Queued) => ({
+  id,
+  text,
+  interrupt,
+  queued_at,
+});
 
 const INVALID = "invalid context";
 
@@ -696,14 +1376,22 @@ interface Upload {
 }
 
 /** How the fixture routes behave beyond their data: `appendDelay`, the milliseconds an append
- * waits after its content arrives before it commits, 0 by default. */
+ * waits after its content arrives before it commits, 0 by default; `answerHold`, which the
+ * scripted answer waits on after its opening text, none by default; and `resultHold`, which the
+ * DELEGATING answer waits on after its sub-agent finishes, none by default. */
 export interface FixtureOptions {
   appendDelay?: number;
+  answerHold?: Promise<unknown>;
+  resultHold?: Promise<unknown>;
 }
 
 /** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
  * change, and uploads of their own. */
-export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[] {
+export function fixtureRoutes({
+  appendDelay = 0,
+  answerHold,
+  resultHold,
+}: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     Object.values(CONTEXTS).map((c) => [c.id, structuredClone(c) as Context]),
   );
@@ -728,7 +1416,433 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
 
   const uploads = new Map<string, Upload>();
 
+  const chats: Chat[] = Object.values(CHATS).map((chat) => structuredClone(chat));
+
+  const chatOf = (context: Context, id: string): Chat | undefined =>
+    chats.find(({ session }) => session.id === id && session.context_id === context.id);
+
+  const commit = (chat: Chat, items: Record<string, unknown>[], citations: unknown[] = []) => {
+    const at = new Date().toISOString();
+    chat.turns.push({ seq: chat.turns.length + 1, items, created_at: at, citations });
+    chat.session.active_at = at;
+  };
+
+  const queues = new Map<string, Queued[]>();
+  const holding = new Set<string>();
+  const rules = new Map<string, Rule[]>();
+
+  const undecidedOf = (chat: Chat): Pending[] =>
+    (chat.pending ?? []).filter(({ decision }) => decision === undefined);
+
+  const queueOf = (chat: Chat): Queued[] => {
+    const id = chat.session.id;
+    const queue = queues.get(id) ?? [];
+    queues.set(id, queue);
+    return queue;
+  };
+
+  const queuedMessage = (text: string, interrupt: boolean): Queued => ({
+    id: crypto.randomUUID(),
+    text,
+    interrupt,
+    queued_at: new Date().toISOString(),
+  });
+
+  const disconnected = (request: IncomingMessage): { gone: Promise<true>; stop(): void } => {
+    let mark = () => {};
+    const gone = new Promise<true>((resolve) => {
+      mark = () => resolve(true);
+    });
+    request.socket.once("close", mark);
+    return { gone, stop: () => request.socket.off("close", mark) };
+  };
+
+  const forMain = (chat: Chat, queue: readonly Queued[]): Queued[] =>
+    queue.filter(
+      ({ to }) => !chat.children?.some(({ id, status }) => id === to && status === "running"),
+    );
+
+  const mainQueued = (chat: Chat, queue: Queued[]): Queued[] => {
+    const taking = forMain(chat, queue);
+    for (const message of taking) queue.splice(queue.indexOf(message), 1);
+    return taking;
+  };
+
+  async function* delegating(
+    chat: Chat,
+    takenMessages: () => Record<string, unknown>[],
+    gone: Promise<true>,
+  ): AsyncGenerator<Streamed, boolean> {
+    const agent = DELEGATE.id;
+    const start = {
+      call_id: DELEGATE.call_id,
+      name: "start_subagent",
+      arguments: JSON.stringify({
+        target: DELEGATE.target,
+        instruction: DELEGATE.instruction,
+        name: DELEGATE.name,
+      }),
+    };
+    const startOutput = JSON.stringify({
+      subagent_id: agent,
+      target: DELEGATE.target,
+      name: DELEGATE.name,
+      status: "running",
+    });
+    yield { event: "text_delta", data: { delta: DELEGATING.opening } };
+    yield { event: "tool_call", data: start };
+    const child: Child = {
+      id: agent,
+      call_id: DELEGATE.call_id,
+      turn: chat.turns.length + 1,
+      target: DELEGATE.target,
+      name: DELEGATE.name,
+      status: "running",
+      item_id: null,
+      started_at: new Date().toISOString(),
+      ended_at: null,
+    };
+    chat.children = [...(chat.children ?? []), child];
+    const transcript: Turn[] = [];
+    chat.transcripts = { ...chat.transcripts, [agent]: transcript };
+    const childCommit = (items: Record<string, unknown>[], citations: unknown[] = []) =>
+      transcript.push({
+        seq: transcript.length + 1,
+        items,
+        created_at: new Date().toISOString(),
+        citations,
+      });
+    yield {
+      event: "subagent_started",
+      data: { agent, call_id: DELEGATE.call_id, target: DELEGATE.target, name: DELEGATE.name },
+    };
+    yield {
+      event: "tool_result",
+      data: { call_id: start.call_id, name: start.name, output: startOutput },
+    };
+    const { search } = DELEGATING;
+    yield { event: "tool_call", data: { ...search, agent } };
+    yield {
+      event: "tool_result",
+      data: { call_id: search.call_id, name: search.name, output: DELEGATING.searched, agent },
+    };
+    childCommit([
+      userMessage(DELEGATE.instruction),
+      functionCall(search.call_id, search.name, search.arguments),
+      functionOutput(search.call_id, DELEGATING.searched),
+    ]);
+    yield { event: "turn_committed", data: { call: 1, citations: [], agent } };
+    commit(chat, [
+      ...takenMessages(),
+      assistantMessage(DELEGATING.opening),
+      functionCall(start.call_id, start.name, start.arguments),
+      functionOutput(start.call_id, startOutput),
+    ]);
+    yield { event: "turn_committed", data: { call: 1, citations: [] } };
+    if (await Promise.race([Promise.resolve(answerHold).then(() => false), gone])) return false;
+    const queue = queueOf(chat);
+    const toAgent = queue.filter(({ to }) => to === agent);
+    for (const message of toAgent) {
+      queue.splice(queue.indexOf(message), 1);
+      yield { event: "message_started", data: { id: message.id, text: message.text, agent } };
+    }
+    yield { event: "text_delta", data: { delta: DELEGATING.brief, agent } };
+    childCommit(
+      [...toAgent.map(({ text }) => userMessage(text)), assistantMessage(DELEGATING.brief)],
+      DELEGATE_CITATIONS,
+    );
+    yield { event: "turn_committed", data: { call: 2, citations: DELEGATE_CITATIONS, agent } };
+    child.status = "finished";
+    child.item_id = DELEGATING.item_id;
+    child.ended_at = new Date().toISOString();
+    yield {
+      event: "subagent_finished",
+      data: { agent, status: "finished", item_id: DELEGATING.item_id },
+    };
+    if (await Promise.race([Promise.resolve(resultHold).then(() => false), gone])) return false;
+    yield { event: "text_delta", data: { delta: DELEGATING.closing } };
+    commit(chat, [
+      subagentResult(DELEGATE, {
+        status: "finished",
+        item_id: DELEGATING.item_id,
+        content: DELEGATING.brief,
+      }),
+      assistantMessage(DELEGATING.closing),
+    ]);
+    yield { event: "turn_committed", data: { call: 2, citations: [] } };
+    yield { event: "done", data: {} };
+    return true;
+  }
+
+  async function* answer(
+    chat: Chat,
+    own: Queued,
+    gone: Promise<true>,
+    stop: () => void,
+  ): AsyncGenerator<Streamed> {
+    const queue = queueOf(chat);
+    const taken: Queued[] = [];
+    const started = (message: Queued): Streamed => {
+      taken.push(message);
+      return { event: "message_started", data: { id: message.id, text: message.text } };
+    };
+    const redirected = (message: Queued): Streamed[] => {
+      const child = chat.children?.find(({ id }) => id === message.to);
+      return child && ENDED.has(child.status)
+        ? [{ event: "message_redirected", data: { agent: child.id, status: child.status } }]
+        : [];
+    };
+    const takenMessages = () => taken.splice(0).map(({ text }) => userMessage(text));
+    let settled = false;
+    try {
+      for (const message of [...mainQueued(chat, queue), own]) {
+        yield* redirected(message);
+        yield started(message);
+      }
+      if (own.text === FAILING_MESSAGE) {
+        yield { event: "text_delta", data: { delta: FAILING_TEXT } };
+        yield { event: "error", data: ANSWER_ERROR };
+        return;
+      }
+      if (own.text === ASKING_MESSAGE) {
+        const { survey } = ASKING_AGENTS;
+        const [main, sub] = ASKING.asked;
+        yield { event: "text_delta", data: { delta: ASKING.text } };
+        yield { event: "tool_call", data: ASKING.start };
+        const at = new Date().toISOString();
+        yield {
+          event: "subagent_started",
+          data: {
+            agent: survey.id,
+            call_id: survey.call_id,
+            target: survey.target,
+            name: survey.name,
+          },
+        };
+        chat.children = [
+          ...(chat.children ?? []),
+          {
+            id: survey.id,
+            call_id: survey.call_id,
+            turn: chat.turns.length + 1,
+            target: survey.target,
+            name: survey.name,
+            status: "running",
+            item_id: null,
+            started_at: at,
+            ended_at: null,
+          },
+        ];
+        yield {
+          event: "tool_call",
+          data: { agent: survey.id, call_id: "call-y", name: sub.name, arguments: sub.arguments },
+        };
+        yield {
+          event: "subagent_paused",
+          data: { agent: survey.id, interactions: [{ ...sub, call_id: "call-y" }] },
+        };
+        chat.children = chat.children.map((child) =>
+          child.id === survey.id ? { ...child, status: "paused" as const } : child,
+        );
+        if (await Promise.race([Promise.resolve(answerHold).then(() => false), gone])) return;
+        yield {
+          event: "tool_call",
+          data: { call_id: main.call_id, name: main.name, arguments: main.arguments },
+        };
+        commit(chat, [
+          ...takenMessages(),
+          assistantMessage(ASKING.text),
+          functionCall(ASKING.start.call_id, ASKING.start.name, ASKING.start.arguments),
+          functionCall(main.call_id, main.name, main.arguments),
+        ]);
+        yield { event: "turn_committed", data: { call: 1, citations: [] } };
+        chat.pending = ASKING.asked.map((call) => ({ ...call }));
+        settled = true;
+        yield { event: "interaction_required", data: { interactions: ASKING.asked } };
+        return;
+      }
+      if (own.text === DELEGATING_MESSAGE) {
+        settled = yield* delegating(chat, takenMessages, gone);
+        return;
+      }
+      for (const delta of ANSWER.opening) yield { event: "text_delta", data: { delta } };
+      yield { event: "text_delta", data: { delta: ANSWER.subagent, agent: SESSIONS.subagent } };
+      if (await Promise.race([Promise.resolve(answerHold).then(() => false), gone])) return;
+      yield { event: "tool_call", data: ANSWER.call };
+      yield {
+        event: "tool_result",
+        data: { call_id: ANSWER.call.call_id, name: ANSWER.call.name, output: ANSWER.output },
+      };
+      commit(chat, [
+        ...takenMessages(),
+        assistantMessage(ANSWER.opening.join("")),
+        functionCall(ANSWER.call.call_id, ANSWER.call.name, ANSWER.call.arguments),
+        functionOutput(ANSWER.call.call_id, ANSWER.output),
+      ]);
+      yield { event: "turn_committed", data: { call: 1, citations: [] } };
+      const interrupting = forMain(chat, queue).filter(({ interrupt }) => interrupt);
+      for (const message of interrupting) {
+        queue.splice(queue.indexOf(message), 1);
+        yield started(message);
+      }
+      for (const delta of ANSWER.closing) yield { event: "text_delta", data: { delta } };
+      commit(
+        chat,
+        [...takenMessages(), assistantMessage(ANSWER.closing.join(""))],
+        ANSWER_CITATIONS,
+      );
+      yield { event: "turn_committed", data: { call: 2, citations: ANSWER_CITATIONS } };
+      while (forMain(chat, queue).length > 0) {
+        for (const message of mainQueued(chat, queue)) {
+          yield* redirected(message);
+          yield started(message);
+        }
+        yield { event: "text_delta", data: { delta: QUEUED_ANSWER } };
+        commit(chat, [...takenMessages(), assistantMessage(QUEUED_ANSWER)]);
+        yield { event: "turn_committed", data: { call: 1, citations: [] } };
+      }
+      settled = true;
+      yield { event: "done", data: {} };
+    } finally {
+      if (!settled) queue.unshift(...taken);
+      holding.delete(chat.session.id);
+      stop();
+    }
+  }
+
+  async function* resume(chat: Chat, decisions: Decided[]): AsyncGenerator<Streamed> {
+    try {
+      const byCall = new Map(decisions.map((decided) => [decided.call_id, decided]));
+      const outputOf = ({ decision, note }: Decided) =>
+        decision === "approve" ? APPROVED_OUTPUT : deniedOutput(note);
+      const pending = chat.pending ?? [];
+      const mains = pending.filter(({ call_id }) => !call_id.includes("/"));
+      const outputs = mains.flatMap(({ call_id, name }) => {
+        const decided = byCall.get(call_id);
+        return decided ? [{ call_id, name, output: outputOf(decided) }] : [];
+      });
+      for (const data of outputs) yield { event: "tool_result", data };
+      commit(
+        chat,
+        outputs.map(({ call_id, output }) => functionOutput(call_id, output)),
+      );
+      chat.pending = [];
+      yield { event: "turn_committed", data: { call: 0, citations: [] } };
+      const paused = (chat.children ?? []).filter(({ status }) => status === "paused");
+      const results: { call_id: string; name: string; output: string }[] = [];
+      for (const child of paused) {
+        yield {
+          event: "subagent_started",
+          data: { agent: child.id, call_id: child.call_id, target: child.target, name: child.name },
+        };
+        for (const call of pending.filter(({ call_id }) =>
+          call_id.startsWith(`${child.call_id}/`),
+        )) {
+          const decided = byCall.get(call.call_id);
+          const output = decided ? outputOf(decided) : APPROVED_OUTPUT;
+          yield {
+            event: "tool_result",
+            data: {
+              agent: child.id,
+              call_id: call.call_id.slice(child.call_id.length + 1),
+              name: call.name,
+              output,
+            },
+          };
+        }
+        child.status = "finished";
+        child.ended_at = new Date().toISOString();
+        yield {
+          event: "subagent_finished",
+          data: { agent: child.id, status: "finished", item_id: null },
+        };
+        results.push({
+          call_id: child.call_id,
+          name: "start_subagent",
+          output: JSON.stringify({ subagent_id: child.id, status: "finished" }),
+        });
+      }
+      for (const data of results) yield { event: "tool_result", data };
+      yield { event: "text_delta", data: { delta: ASKING.closing } };
+      commit(chat, [
+        ...results.map(({ call_id, output }) => functionOutput(call_id, output)),
+        assistantMessage(ASKING.closing),
+      ]);
+      yield { event: "turn_committed", data: { call: 1, citations: [] } };
+      yield { event: "done", data: {} };
+    } finally {
+      holding.delete(chat.session.id);
+    }
+  }
+
+  const ruleOf = (context: string, call: Pending): Rule => {
+    const target = (JSON.parse(call.arguments) as { target?: unknown }).target;
+    const keyed = call.name === "start_subagent" && typeof target === "string";
+    return {
+      id: crypto.randomUUID(),
+      context_id: context,
+      tool: call.name,
+      ...(keyed && { argument: "target", values: [target] }),
+      effect: "allow",
+      created_at: new Date().toISOString(),
+    };
+  };
+
   const read = ({ item, contexts }: Placed) => ({ ...item, contexts: [...contexts] });
+
+  const keep = (id: string, sessionId: string, saved: boolean) =>
+    found(id, (context) => {
+      const chat = chatOf(context, sessionId);
+      if (!chat) return problem(404);
+      chat.session.saved = saved;
+      return { status: 204 };
+    });
+
+  const saveAnswer = (chat: Chat, seq: number, name: string): Placed | number | string => {
+    const at = chat.turns.findIndex((turn) => turn.seq === seq);
+    if (at === -1) return 404;
+    const turn = chat.turns[at];
+    const text = answerText(turn.items);
+    if (text === "") return `invalid answer save: turn ${seq} has no answer text`;
+    const plain = chat.turns.findLastIndex(
+      (earlier, index) => index < at && !earlier.items.some(({ type }) => type === "function_call"),
+    );
+    const messages = chat.turns
+      .slice(plain + 1, at + 1)
+      .flatMap(({ items }) => items)
+      .flatMap((entry) =>
+        entry.type === "message" && entry.role === "user" ? [messageText(entry, "input_text")] : [],
+      );
+    const content = Buffer.from(text);
+    const context = byId.get(chat.session.context_id);
+    const entry: Placed = {
+      item: {
+        id: crypto.randomUUID(),
+        type: "analysis",
+        name: name === "" ? `answer-${seq}.md` : name,
+        media_type: "text/markdown; charset=utf-8",
+        sha256: sha256(content),
+        size: content.length,
+        route: "text",
+        kind: null,
+        duration: null,
+        created_at: new Date().toISOString(),
+        ingest: "pending",
+      },
+      contexts: context?.kind === "explicit" ? [context.id] : [],
+      content,
+      origin: {
+        context_id: chat.session.context_id,
+        session_id: chat.session.id,
+        turn_seq: seq,
+        ...AGENT,
+        messages,
+        citations: turn.citations as Citation[],
+      },
+    };
+    placed.push(entry);
+    return entry;
+  };
 
   const covered = (context: Context) => {
     const subtree = [context, ...descendantsOf(context.id)];
@@ -899,6 +2013,199 @@ export function fixtureRoutes({ appendDelay = 0 }: FixtureOptions = {}): Route[]
           if (!entry.contexts.includes(context.id)) entry.contexts.push(context.id);
           return { status: 204 };
         }),
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/sessions",
+      answer: ({ id }, request) =>
+        found(id, (context) => {
+          const query = new URL(request.url ?? "/", "http://host").searchParams;
+          for (const name of ["sort", "filter"]) {
+            if (query.has(name)) {
+              return problem(400, "invalid session request: sessions take no sort or filter");
+            }
+          }
+          const value = query.get("size");
+          const size = value === null || value === "" ? SESSIONS_PAGE : Number(value);
+          if (!Number.isSafeInteger(size) || size < 1 || size > ITEMS_MAX) {
+            return problem(
+              400,
+              `query size=${JSON.stringify(value)}: must be an integer from 1 to ${ITEMS_MAX}`,
+            );
+          }
+          const all = chats
+            .filter(({ session }) => session.context_id === context.id)
+            .map(({ session }) => session)
+            .sort((a, b) =>
+              a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
+            );
+          const cursor = query.get("cursor") || null;
+          let from = 0;
+          if (cursor !== null) {
+            const after = /^after:(.+)$/s.exec(cursor)?.[1];
+            const at = all.findIndex((session) => session.id === after);
+            if (at === -1) return problem(400, "cursor: not one the read issued");
+            from = at + 1;
+          }
+          const items = all.slice(from, from + size);
+          const more = from + size < all.length;
+          return {
+            status: 200,
+            body: { items, size, more, ...(more && { next: `after:${items.at(-1)?.id}` }) },
+          };
+        }),
+    },
+    {
+      method: "POST",
+      path: "contexts/:id/sessions",
+      answer: ({ id }, request) =>
+        found(id, (context) => {
+          const at = new Date().toISOString();
+          const created = session(crypto.randomUUID(), context, at);
+          chats.push({ session: created, turns: [] });
+          const path = new URL(request.url ?? "/", "http://host").pathname;
+          return { status: 201, body: created, headers: { location: `${path}/${created.id}` } };
+        }),
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/sessions/:session",
+      answer: ({ id, session: sessionId }) =>
+        found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          return {
+            status: 200,
+            body: {
+              ...chat.session,
+              turns: chat.turns,
+              queued: queueOf(chat).map(unaddressed),
+              pending: chat.pending ?? [],
+              children: chat.children ?? [],
+            },
+          };
+        }),
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/sessions/:session/children/:child",
+      answer: ({ id, session: sessionId, child: childId }) =>
+        found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          const child = chat?.children?.find(({ id: held }) => held === childId);
+          if (!chat || !child) return problem(404);
+          return { status: 200, body: { ...child, turns: chat.transcripts?.[child.id] ?? [] } };
+        }),
+    },
+    {
+      method: "PUT",
+      path: "contexts/:id/sessions/:session/saved",
+      answer: ({ id, session: sessionId }) => keep(id, sessionId, true),
+    },
+    {
+      method: "DELETE",
+      path: "contexts/:id/sessions/:session/saved",
+      answer: ({ id, session: sessionId }) => keep(id, sessionId, false),
+    },
+    {
+      method: "POST",
+      path: "contexts/:id/sessions/:session/analyses",
+      answer: async ({ id, session: sessionId }, request) => {
+        const body = await readJSON(request);
+        if (!body) return malformed;
+        const { seq, name = "" } = body;
+        if (!Number.isSafeInteger(seq) || (seq as number) < 1) {
+          return problem(400, "invalid answer save: seq must be at least 1");
+        }
+        if (typeof name !== "string") {
+          return problem(400, "invalid answer save: name must be a string");
+        }
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          const saved = saveAnswer(chat, seq as number, name);
+          if (typeof saved === "number") return problem(saved);
+          if (typeof saved === "string") return problem(400, saved);
+          return {
+            status: 201,
+            body: read(saved),
+            headers: { location: `${API}items/${saved.item.id}` },
+          };
+        });
+      },
+    },
+    {
+      method: "POST",
+      path: "contexts/:id/sessions/:session/messages",
+      answer: async ({ id, session: sessionId }, request) => {
+        const body = await readJSON(request);
+        if (!body) return malformed;
+        if (typeof body.text !== "string" || body.text.trim() === "") {
+          return problem(400, "invalid message: text must not be empty");
+        }
+        if (body.to !== undefined && typeof body.to !== "string") {
+          return problem(400, "invalid message: to must be a sub-agent's id");
+        }
+        const message = queuedMessage(body.text, body.interrupt === true);
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          if (body.to !== undefined) {
+            if (!chat.children?.some(({ id: child }) => child === body.to)) return problem(404);
+            message.to = body.to as string;
+          }
+          if (holding.has(chat.session.id)) {
+            queueOf(chat).push(message);
+            return { status: 202, body: unaddressed(message) };
+          }
+          holding.add(chat.session.id);
+          const { gone, stop } = disconnected(request);
+          return { status: 200, events: answer(chat, message, gone, stop) };
+        });
+      },
+    },
+    {
+      method: "POST",
+      path: "contexts/:id/sessions/:session/decisions",
+      answer: async ({ id, session: sessionId }, request) => {
+        const body = await readJSON(request);
+        if (!body) return malformed;
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          const asked = undecidedOf(chat);
+          if (asked.length === 0) {
+            return problem(409, "decisions: the session has no pending call");
+          }
+          if (holding.has(chat.session.id)) {
+            return problem(409, "decisions: another answer holds the session");
+          }
+          const refused = decisionsRefusal(body.decisions, asked);
+          if (typeof refused === "string") return problem(400, refused);
+          for (const decided of refused) {
+            if (!decided.always) continue;
+            const call = asked.find(({ call_id }) => call_id === decided.call_id);
+            if (!call) continue;
+            const parent = call.call_id.split("/")[0];
+            const child = call.call_id.includes("/")
+              ? chat.children?.find(({ call_id }) => call_id === parent)
+              : undefined;
+            const at = child?.target ?? context.id;
+            rules.set(at, [...(rules.get(at) ?? []), ruleOf(at, call)]);
+          }
+          holding.add(chat.session.id);
+          return { status: 200, events: resume(chat, refused) };
+        });
+      },
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/rules",
+      answer: ({ id }) =>
+        found(id, (context) => ({
+          status: 200,
+          body: { rules: rules.get(context.id) ?? [], inherited: [] },
+        })),
     },
     {
       method: "POST",
@@ -1206,7 +2513,21 @@ export function answerAPI(
 ): boolean {
   const url = new URL(request.url ?? "/", "http://host");
   if (!url.pathname.startsWith(base)) return false;
-  const send = ({ status, body, bytes, headers }: Answer) => {
+  const send = async ({ status, body, bytes, events, headers }: Answer) => {
+    if (events) {
+      response.writeHead(status, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-store",
+        ...headers,
+      });
+      response.flushHeaders();
+      for await (const { event, data } of events) {
+        if (response.destroyed) break;
+        response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      }
+      response.end();
+      return;
+    }
     if (bytes) {
       response.writeHead(status, headers);
       response.end(bytes);
@@ -1231,13 +2552,18 @@ export function answerAPI(
     const params = Object.fromEntries(
       Object.entries(match.pathname.groups).map(([name, value]) => [name, value ?? ""]),
     );
-    if (params.id !== undefined && !UUID.test(params.id)) {
-      send(problem(400, `path id=${JSON.stringify(params.id)}: must be a UUID`));
+    const malformedId = ["id", "session"].find(
+      (name) => params[name] !== undefined && !UUID.test(params[name]),
+    );
+    if (malformedId) {
+      void send(
+        problem(400, `path ${malformedId}=${JSON.stringify(params[malformedId])}: must be a UUID`),
+      );
       return true;
     }
     void Promise.resolve(route.answer(params, request)).then(send);
     return true;
   }
-  send(problem(404));
+  void send(problem(404));
   return true;
 }

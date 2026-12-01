@@ -218,6 +218,8 @@ type Answer struct {
 	children  *children
 	kept      *kept
 	late      []protocol.Item
+	input     []protocol.Item
+	reported  string
 	emit      func(Event)
 	wake      chan struct{}
 	watching  func()
@@ -359,13 +361,13 @@ func (s *Service) Begin(ctx context.Context, contextID, id string, in SendMessag
 // first, into the slots then free, those an earlier answer left waiting
 // before those it decided, and once no sub-agent runs it starts those
 // still waiting rather than settling, unless the main agent stopped at an
-// ask, which leaves them to the next answer. When the main agent had calls pending, it first sends a
-// tool_result for each decided call and appends their outputs as one
-// turn, numbered 0 on the stream, whose transaction records the
-// decisions, then answers on as a message's answer does, taking only
-// interrupting messages until it settles; when it had none, the main
-// agent waits for its sub-agents' results, or a message for it, before
-// its first model call.
+// ask, which leaves them to the next answer. When the main agent had
+// calls pending, it first sends a tool_result for each decided call and
+// appends their outputs as one turn, numbered 0 on the stream, whose
+// transaction records the decisions, then answers on as a message's
+// answer does, taking only interrupting messages until it settles; when
+// it had none, the main agent waits for its sub-agents' results, or a
+// message for it, before its first model call.
 //
 // Before its first model call, Run marks each child session of the
 // session still running, which only an answer that was cut off leaves,
@@ -493,11 +495,17 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			if err := proceed(ctx); err != nil {
 				return nil, err
 			}
+			a.input, a.reported = items, ""
 			return items, nil
 		},
 		OnEvent: func(e protocol.Event) {
-			if d, ok := e.(protocol.OutputTextDelta); ok {
+			switch d := e.(type) {
+			case protocol.OutputTextDelta:
 				emit(Event{Name: EventTextDelta, Data: TextDelta{Delta: d.Delta}})
+			case protocol.ResponseCompleted:
+				if d.Response != nil {
+					a.reported = d.Response.Model
+				}
 			}
 		},
 		OnToolCall: func(fc protocol.FunctionCall) {

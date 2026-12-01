@@ -24,8 +24,9 @@ var (
 	// not belong to the context named with it, a 404.
 	ErrSessionNotFound = errors.New("the session does not exist")
 
-	// ErrSubagentNotFound reports a message sent to a sub-agent whose id
-	// names no child session of the session, a 404.
+	// ErrSubagentNotFound reports a message sent to a sub-agent, or a read
+	// of a sub-agent's transcript, whose id names no child session of the
+	// session, a 404.
 	ErrSubagentNotFound = errors.New("the sub-agent does not exist")
 
 	// ErrRuleNotFound reports a rule that does not exist, or is not

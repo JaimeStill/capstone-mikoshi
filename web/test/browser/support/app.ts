@@ -43,10 +43,21 @@ export async function clickAt(page: Page, element: string): Promise<void> {
 
 const KEYS = {
   c: { key: "c", code: "KeyC", windowsVirtualKeyCode: 67, text: "c" },
+  t: { key: "t", code: "KeyT", windowsVirtualKeyCode: 84, text: "t" },
+  n: { key: "n", code: "KeyN", windowsVirtualKeyCode: 78, text: "n" },
   s: { key: "s", code: "KeyS", windowsVirtualKeyCode: 83, text: "s" },
   "?": { key: "?", code: "Slash", windowsVirtualKeyCode: 191, modifiers: 8, text: "?" },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
   Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
+  "Shift+Enter": {
+    key: "Enter",
+    code: "Enter",
+    windowsVirtualKeyCode: 13,
+    modifiers: 8,
+    text: "\r",
+  },
+  "Ctrl+Enter": { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 },
+  "Meta+Enter": { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 4 },
   ArrowUp: { key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 },
   ArrowDown: { key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 },
   ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 },

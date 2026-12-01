@@ -46,9 +46,68 @@ adds the routes and fixtures its views read.
   name when one exists, and otherwise creates a file item in no context. A reference places an
   item in an explicit context and refuses a query context with 409, and its read answers 204 when
   the item is placed in the context and 404 when it is not.
-- **Isolation.** Each server holds its own copy of the tree, the items, and the uploads, so one
-  test's changes never reach another's. A server may delay each append so a case can reload
-  mid-upload.
+- **Sessions.** The fixture serves the chat routes over stored sessions and scripted answers:
+  - **Reads.** The sessions read pages a context's sessions two at a time, newest first, by
+    cursor. `share/psyops`'s three take two pages: two empty sessions, then the saved session the
+    saved answer's origin names. Its turns hold the person's messages, a `search` and a `history`
+    call with their outputs, and the answer, which cites `h1` and `h2`, passages of the two tapes,
+    as the saved answer's origin does. The stored session in `share/intelligence` waits on a
+    main-agent `history` call, and its read also lists a paused sub-agent's search, already
+    decided and waiting for a slot. A create answers 201 with a new session, and a session's read
+    answers it with its turns.
+  - **Answers.** A message answers 200 with a `text/event-stream` of a scripted answer: the
+    person's message, text deltas, a sub-agent's tagged text, a `history` call and its result, two
+    `turn_committed`, the second citing `h3` and `h4`, occurrences of the two tapes in
+    `share/psyops`, and `done`. The fixture commits each turn to the session, with its citations,
+    as it streams. The message `Fail this answer.` streams a little text and then an `error`.
+  - **The queue.** An answer takes the session's queued messages ahead of its own. While an answer
+    holds the session, a message is queued: it answers 202 with the queued message, and the
+    session's read lists it in `queued`. The answer announces the interrupting messages with
+    `message_started` ahead of its second model call; once it settles, each other message starts a
+    short run of its own on the same stream. A client that disconnects ends the answer, and the
+    messages it took that no committed turn holds go back to the head of the queue, as they do when
+    the answer fails.
+  - **Decisions.** The message `Survey the tapes and the signals.` streams an answer that stops
+    for decisions. Its `start_subagent` call starts the sub-agent Tape survey (`call-x`), which
+    pauses at an `extract` call, `call-x/call-y`; the main agent's own `start_subagent` call,
+    `call-z`, waits too. `interaction_required` lists the two, and the session's read lists them
+    in `pending`, with the sub-agent in `children`. The decisions route takes each undecided call
+    decided exactly once, refusing otherwise with 400, and with 409 when nothing is pending or an
+    answer holds the session. It streams a resumed answer: a `tool_result` for each main-agent
+    call, a denial's carrying its note, `turn_committed` of call 0, each paused sub-agent resumed
+    and finished, its start call's result, closing text, and `done`. An `always` approval adds an
+    allow rule, keyed by `target` for `start_subagent`, at the session's context, or at the
+    sub-agent's target for a sub-agent's call; the context's rules read
+    (`GET /api/contexts/{id}/rules`) lists it.
+  - **Sub-agents.** The message `Have a sub-agent brief the ghost tapes.`, sent to the session in
+    `share`, starts a sub-agent over `share/psyops`, named `psyops-brief.md` as the bound analyses'
+    sub-agent is, and streams its tagged events: a `search` call, its result, and its first
+    `turn_committed`. Once the case releases the answer, the stream goes on with the messages sent
+    `to` the sub-agent, each announced with `message_started` carrying `agent`; its brief, citing
+    `h1`, the first tape's transcript; its second `turn_committed`; and `subagent_finished` with
+    the brief analysis's `item_id`, the answer then held until the case's `resultHold` settles,
+    when given. The main agent's turn that follows holds the sub-agent's result as the session read
+    gives it, a `subagent_result` item with the brief's content. The fixture commits each turn to the sub-agent's transcript,
+    which the child read (`GET .../sessions/{session}/children/{child}`) answers, with 404 for no
+    child of the session. A message's `to` must name a child of the session, else 404. A message
+    queued while the sub-agent runs goes to it, and a message to an ended sub-agent goes to the
+    main agent after `message_redirected`. The 202 and the session's read leave `to` out.
+  - **Results.** `share/intelligence`'s reported session holds the results its turns took as the
+    session read gives them: a finished sub-agent's `subagent_result` with the brief analysis's
+    `item_id` and its content, a failed one's with its error, and a message redirected from the
+    ended sub-agent, the person's Markdown over two lines with `to` naming it.
+  - **Saving.** A session's saved route saves it (`PUT`) or unsaves it (`DELETE`) with 204, which
+    its read and the sessions read then show. Saving a turn's answer
+    (`POST .../sessions/{session}/analyses`, `{seq, name}`) answers 201 with a new analysis item
+    and its `Location`, `/api/items/{id}`, which the item read answers. The item holds the turn's
+    assistant text as `text/markdown; charset=utf-8`, named `name` or `answer-<seq>.md`, placed in
+    the session's explicit context, with a saved answer's origin like the stored saved answer's.
+    The route refuses a `seq` below 1 or a turn with no answer text with 400, and an unknown
+    context, session, or turn with 404.
+- **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
+  sessions, and the rules, so one test's changes never reach another's. A server may delay each
+  append so a case can reload mid-upload, and hold each scripted answer after its opening text
+  until the case releases it, so a case can navigate mid-answer.
 
 The client has no dev server or preview of its own: the service serves it. In the service's root,
 `mise run serve` builds the client, then runs the service, and `mise run dev` builds the client,
@@ -63,12 +122,25 @@ captures each route's page at 390px with text at 200% and at 1280px, light and d
 profiles of web-foundation's `--all`: zen with regular space and mono type (the default), github,
 catppuccin, everforest, compact, and sans. The browser tier's shell server,
 `test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
-service, or stack. Each capture waits until the page's context paths show, the side pane's
-context tree has finished reading and expanded down to the selected context, a context view's
-list has read its first page, and an item view has read its content and labelled its origin's
-links. The `item` page is the item view of an audio file in `share/psyops`, and the `analysis`
-page the item view of a bound analysis there. The captures go to `screenshots/`, which git
-ignores. The check never runs the screenshots.
+service, or stack. Each capture waits until the page's context paths show, the side pane's context
+tree has finished reading and expanded down to the selected context, a context view's list has read
+its first page, an item view has read its content and labelled its origin's links, and a chat view
+has read its sessions or its session, its citations naming their items and its agent select its
+targets. The `item` page is the item view of an audio file in `share/psyops`, and the `analysis`
+page the item view of a bound analysis there. The `chat` page is `share/psyops`'s chat sessions
+view, its first page and More. The `session` page is its saved session: its turns, their tool
+calls, the answer's citations, and the answer to save. The `session-agents` page is
+`share/intelligence`'s session waiting on decisions, its agent select naming the paused sub-agents,
+each with a decision waiting marked, and the main agent's call to decide at the end of its thread.
+The `session-subagent-decisions` page is the same session showing a paused sub-agent's thread, its
+call to decide at the thread's end, and the `notices` page the same session with the header's
+notices popover open, listing the decision waiting. The `session-results` page is
+`share/intelligence`'s reported session, its main thread holding a finished sub-agent's result line
+with its analysis, a failed one's with its error, and a message redirected from the ended one. The
+`session` page adds viewport captures at each width of its dialogs open and its toolbar:
+`-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px` and
+`-answers-wide`, the Answers dialog; and `-toolbar-390px` and `-toolbar-wide`, the save
+toggle's hint shown. The captures go to `screenshots/`, which git ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -116,9 +188,17 @@ Over the tree `dataset tree load` leaves, it:
    is unchanged. The protocol's request interception holds the Ghost Tape's third append while the
    page reloads, so the server has the first two. The view lists the upload as waiting for its
    file, and picking the same file again finishes it.
-3. Creates a session in `share`, the context covering both uploads, sends a message, reads the
-   answer's stream to its `done`, saves the session's last turn as the analysis `live-answer.md`,
-   and opens its item view, which shows its origin: a saved answer, its context, session, and turn.
+3. Presses Enter in the composer of `share`'s chat sessions view, `share` being the context
+   covering both uploads, to send a short message that creates a session and opens its view. There
+   the answer streams to its `done`: the composer is no longer busy, and the view shows no status
+   and no problem. Then Enter in the session view's composer sends the question about the uploads,
+   and its answer streams to its `done` the same way. The model writes the answer's words, so the
+   walk checks its structure: at least one answer turn offered to save, and each citation, when the
+   answer cites any, an item `share` covers, linked under it. An answer cites only chunks ingest
+   committed, so the citation check runs only against a Mikoshi with ingest on, its `bunrei` block
+   naming a `base_url` ([Ingest](../docs/ingest.md#configuration)). The walk then saves the last
+   answer turn from the Answers dialog as the analysis `live-answer.md`, follows the link to its
+   item view, and checks its origin: a saved answer, its context, session, and turn.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:
@@ -156,18 +236,25 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - `NewClient` renders the shell from the build's manifest, `dist/.vite/manifest.json`, with an
   empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
   first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
-  Help and Settings open their dialogs, and Contexts shows and hides the side pane. Their
-  `data-keys` bind C, ?, and S through the foundation's `keys.js`, and Help's `sl-shortcuts` lists
-  the keys. Each glyph is the markup of web-icons' module for its icon, as no build fills a page
-  the service renders.
+  Help and Settings open their dialogs, and Contexts shows and hides the side pane. Notices opens
+  the notices popover by `popovertarget`. Their `data-keys` bind T, N, ?, and S through the
+  foundation's `keys.js`, and Help's `sl-shortcuts` lists the keys. Each glyph is the markup of
+  web-icons' module for its icon, as no build fills a page the service renders.
+- The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
+  `{key, text, href}` that announces each notice newly set, which the unit tier tests.
+  `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,
+  the popover's list of links, and the page's one polite live region, which says each new notice.
 - The page is two panes under the header, held to the viewport
   ([Client](../docs/client.md#the-layout) says how they scroll and collapse). The side pane is
-  web-components' `sl-drawer`, labelled Contexts, docked at 48rem and wider and a modal drawer
-  below. `src/side-pane.ts` answers the Contexts button's custom invoker command `--toggle`. The
-  collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`), which the page
-  module applies before first paint. The drawer's module loads with the entry, so `src/app.css`
-  hides the drawer until it is defined. The main pane is `<main>`, where the router mounts each view. It spans the whole width
-  between the gutters, not the 80ch reading column.
+  web-components' `sl-drawer`, labelled Contexts and `frameless`, docked at 48rem and wider and a
+  modal drawer below; docked, it meets the viewport's edge, the header, and the main pane with no
+  gap, and `frameless` takes its frame and visible heading away, the label still naming it for
+  assistive technology. `src/side-pane.ts` answers the Contexts button's custom invoker command
+  `--toggle`. The collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`),
+  which the page module applies before first paint. The drawer's module loads with the entry, so
+  `src/app.css` hides the drawer until it is defined. The main pane is `<main>`, where the router
+  mounts each view. It spans the whole width inside its own padding, the page's gutter, not the
+  80ch reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
   context, search, and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
   context's path too. The tab row and the side pane each read `GET /api/contexts/{id}/path`
@@ -188,10 +275,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   down to the selected context and marks it.
 - The side pane's actions ([Client](../docs/client.md#the-context-actions)),
   `src/context-actions.ts`, are glyph buttons in the side pane's head. They act on the selected
-  context through the contexts service's create, rename, move, and delete, each in a native dialog that `src/page.ts` draws. New context writes a
-  query context's filter in `sl-filter-editor` (`src/components/filter-editor.ts`), whose fields
-  and each field type's operators are pure logic in `src/components/filter-conditions.ts`. Move
-  picks the new parent in a second `sl-context-tree` over a `ContextTreeModel` of its own.
+  context through the contexts service's create, rename, move, and delete, each in a native dialog
+  that `src/page.ts` draws. New context writes a query context's filter in `sl-filter-editor`
+  (`src/components/filter-editor.ts`), whose fields and each field type's operators are pure logic
+  in `src/components/filter-conditions.ts`. Move picks the new parent in a second `sl-context-tree`
+  over a `ContextTreeModel` of its own.
 - A context's view ([Client](../docs/client.md#the-context-view)) reads its items through the
   items service, `src/domains/items.ts`. The service's `documentItem`, a pure function the unit
   tier tests, maps each item to `sl-document-list`'s `DocumentItem`. The view's
@@ -208,6 +296,66 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   it takes the origin, the labels for its ids, and how to link them. The origin's kind, inferred
   from the fields only that kind keeps, and the words a chunk key and a span show as are pure
   logic in `src/components/origin-fields.ts`, which the unit tier tests.
+- The chat views ([Client](../docs/client.md#the-chat-views)), `src/views/chat.ts`, read a
+  context's sessions and a session's turns through the chat service, `src/domains/chat.ts`, and
+  show the turns in web-components' `sl-chat-thread` with an `sl-composer`. Their own elements, in
+  `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
+  - **Layout and keys.** A session's view is a work column the main pane's height, sized by a
+    container query on `<main>` (`.session-work` in `src/app.css`). It stacks the toolbar, the
+    thread (`.session-thread`), held to the height left it so its frame is the view's only scroll,
+    the status bar, the queued strip, and the composer. The agent's decisions sit in the thread's
+    `after` slot, and the thread follows its own end. The citations and the answers to save open
+    in dialogs from the toolbar. `sl-composer` binds no key, so the views bind Enter, Shift+Enter,
+    Ctrl+Enter (⌘+Enter on macOS), and Escape on it (`bindComposerKeys` in `src/views/chat.ts`),
+    passing over a key an input method composes.
+  - **Answers.** A message's answer streams through `src/answers.ts`, which keeps one
+    `SessionStreams` (`src/sdk/session-streams.ts`) for the page, so an answer goes on while
+    another view shows. `SessionStreams` folds each of the stream's events into the answer's items
+    and its citations with `applyEvent` (`src/sdk/answer.ts`), pure logic the unit tier tests, and
+    exposes `abort` for a session's running answer.
+  - **Citations.** A session's view links each `[hN]` its answers cite to the cited item's view
+    by rewriting the text before `sl-chat-thread` renders it (`linkedItems` in
+    `src/domains/chat.ts`, which the unit tier tests). It lists the citations in `sl-citations`
+    (`src/components/citations.ts`), which takes the citations, the items' names, and how to link
+    them, in a `<dialog>` the toolbar's Citations glyph button opens by the `show-modal` command.
+  - **Decisions.** When an answer stops for decisions, or the session's read lists calls with no
+    `decision`, the view asks for them in `sl-call-decisions` (`src/components/call-decisions.ts`),
+    slotted after the thread's items, inside its frame, the agent shown's calls alone. The element
+    holds no choice: it takes the agent's calls, the calls a paused sub-agent waits on while the
+    answer streams (`applyEvent` holds them from `subagent_paused`), the sub-agents' names, keyed
+    by their start call's id, the draft of choices, the count chosen across every agent's calls,
+    and a link to an agent whose calls still wait. It fires `choose` with each call's choice, which
+    the view puts in the session's draft, kept by the page in `src/answers.ts`, and `decide` once
+    every call has one. Whose call each is, each agent's calls, the count chosen, the agents still
+    waiting, what "always allow" allows, and the decisions the choices make are pure logic in
+    `src/components/pending-calls.ts`, which the unit tier tests. The view sends the decisions
+    through `sendDecisions` (`src/answers.ts`), whose `SessionStreams.resume` starts the resumed
+    answer only once its stream opens, so a refusal leaves the calls waiting and the draft as it
+    was. `src/answers.ts` also sets a session's decision notice among the page's notices when its
+    answer stops for decisions or its view's read finds calls undecided, and clears it once none
+    wait; `decisionNotice` (`src/domains/chat.ts`, which the unit tier tests) makes its text and
+    its link.
+  - **Sub-agents.** The view names the main agent and each sub-agent in a native `<select>`,
+    `.session-agents`, labelled "Agent" at the toolbar's start, changing its options in place so the
+    choice and focus stay; `agentOption` (`src/domains/chat.ts`, which the unit tier tests) writes
+    each option's text, the sub-agent's name, target, and status, and the decision-waiting mark, and
+    `hasEnded` says whether a status has ended. `applyEvent` folds each sub-agent's tagged
+    events into a thread of its own and its status, and its end adds its result to the main
+    thread; `shownItems` (`src/domains/chat.ts`, which the unit tier tests) turns each result into
+    the thread's result line, its analysis linked under its target. The view reads an ended
+    sub-agent's transcript through the chat service's `child`, and sends the composer's text to
+    the agent shown, a sub-agent's id as `to`. It keeps the agent shown in the `agent` query
+    parameter through `src/route-query.ts`, to which `src/main.ts` hands the router's `query`.
+  - **Saving.** `applyEvent` also marks where each main-agent turn ends as it commits, numbering on
+    from the turns the answer started from; `turnMarks` (`src/domains/chat.ts`) marks a read's
+    turns, and `savableAnswers` takes each marked turn's answer text, both pure logic the unit tier
+    tests. The view lists those answers in `sl-answer-saves` (`src/components/answer-saves.ts`),
+    in a `<dialog>` the toolbar's Answers glyph button opens. The element takes the answers and the
+    analyses saved from them, previews each as plain text through `plainText`
+    (`src/components/plain-text.ts`, pure logic the unit tier tests), and fires `save` with a turn
+    and the name given. The view saves the answer through the chat service's `saveAnswer`, and
+    saves or unsaves the session through its `keep`, from the toolbar's save toggle, a glyph button
+    whose `aria-pressed` is the session's saved state.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn
@@ -242,11 +390,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one
   direction. `src/components/` holds elements bound for web-components and imports only itself,
   lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
-  web-app-sdk, among them the stored queue of unfinished uploads and the side pane's stored
-  collapse flag, and imports only itself. The app, the rest of `src/`, imports itself, both
-  layers, and the dependencies `package.json` declares. The `layers` table in `eslint.config.js` defines
-  the rule, and `test/unit/layers.test.ts` proves it by linting a tree of allowed and forbidden
-  imports.
+  web-app-sdk, among them the stored queue of unfinished uploads, the side pane's stored collapse
+  flag, the page's chat answers, and the page's notices, and imports only itself. The app, the rest
+  of `src/`, imports itself, both layers, and the dependencies `package.json` declares. The
+  `layers` table in `eslint.config.js` defines the rule, and `test/unit/layers.test.ts` proves it
+  by linting a tree of allowed and forbidden imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's
   sha256 and size from its download by hand. mise caches downloads by checksum, so a bump that
   keeps the old sha256 installs the old build; the browser tier refuses a binary whose version

@@ -328,6 +328,34 @@ func TestChat_ReclaimerDeletesIdleSessionsButSavedAndLeasedOnes(t *testing.T) {
 	}
 }
 
+func TestChat_UnsaveMovesActivityToNowAndSaveKeepsIt(t *testing.T) {
+	s, db, c := chatService(t)
+	ctx := createContext(t, c, explicit(contexts.Root, "unsave"))
+	const age = 30 * 24 * time.Hour
+	id := createSession(t, c, ctx.ID).ID
+	path := sessionsOf(ctx.ID) + "/" + id
+	exec(t, db.Pool, "UPDATE chat_session SET active_at = now() - make_interval(secs => $2) WHERE id = $1", id, (age + time.Hour).Seconds())
+
+	c.Put(t, path+"/saved", nil).Expect(t, http.StatusNoContent)
+	saved := webtest.Decode[chat.Transcript](t, c.Get(t, path), http.StatusOK)
+	if time.Since(saved.ActiveAt) < age {
+		t.Errorf("active_at after the save = %v, want it left past the reclaimer's age", saved.ActiveAt)
+	}
+
+	before := time.Now().UTC().Add(-time.Minute)
+	c.Delete(t, path+"/saved").Expect(t, http.StatusNoContent)
+	unsaved := webtest.Decode[chat.Transcript](t, c.Get(t, path), http.StatusOK)
+	if unsaved.Saved || unsaved.ActiveAt.Before(before) {
+		t.Errorf("after the unsave: saved %t, active_at %v; want unsaved and active from now", unsaved.Saved, unsaved.ActiveAt)
+	}
+	if _, err := s.Reclaimer(age).Pass(t.Context(), 10); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(t, db, id) {
+		t.Error("the session unsaved now was reclaimed")
+	}
+}
+
 func queueMessage(t *testing.T, db *pgtest.Database, sessionID, text string) {
 	t.Helper()
 	exec(t, db.Pool, "INSERT INTO chat_queued_message (id, session_id, text) VALUES ($1, $2, $3)", uuid.NewV7().String(), sessionID, text)

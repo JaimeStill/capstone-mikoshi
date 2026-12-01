@@ -5,14 +5,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
+	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 )
 
 const sessionsPath = "/contexts/" + contextID + "/sessions"
@@ -86,7 +89,7 @@ func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
 	if string(got["id"]) != `"`+sessionID+`"` {
 		t.Errorf("id = %s, want the session's", got["id"])
 	}
-	want := `[{"seq":1,"items":[{"type":"function_call_output","call_id":"c","output":"x"}],"created_at":"2026-11-28T12:00:00Z"}]`
+	want := `[{"seq":1,"items":[{"type":"function_call_output","call_id":"c","output":"x"}],"created_at":"2026-11-28T12:00:00Z","citations":[]}]`
 	if string(got["turns"]) != want {
 		t.Errorf("turns = %s, want %s", got["turns"], want)
 	}
@@ -104,6 +107,174 @@ func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
 		`"started_at":"2026-11-28T12:00:00Z","ended_at":null}]`
 	if string(got["children"]) != wantChildren {
 		t.Errorf("children = %s, want %s", got["children"], wantChildren)
+	}
+}
+
+func TestRoutes_FindResolvesEachTurnsCitationsAsTurnCommittedDoes(t *testing.T) {
+	h, _ := routes(t, sessionRows(sessionID),
+		turnRows(priorSearch(t), userTurn("where?", "North [h1] [h9], again [h1]."), userTurn("and?", "Still north [h1].")),
+		queuedRows(), pendingRows(), childList())
+	res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID)
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
+	}
+	var got struct {
+		Turns []map[string]json.RawMessage `json:"turns"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Turns) != 3 {
+		t.Fatalf("turns = %d, want 3", len(got.Turns))
+	}
+	cited, err := json.Marshal([]chat.Citation{{Handle: "h1", Occurrences: []search.Occurrence{occurrence}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`[]`, string(cited), string(cited)}
+	for i, w := range want {
+		if string(got.Turns[i]["citations"]) != w {
+			t.Errorf("turn %d citations = %s, want %s", i+1, got.Turns[i]["citations"], w)
+		}
+	}
+}
+
+func userMessage(t *testing.T, text string) string {
+	t.Helper()
+	quoted, err := json.Marshal(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `{"type":"message","role":"user","content":[{"type":"input_text","text":` + string(quoted) + `}]}`
+}
+
+func TestRoutes_FindReadsADeliveredResultAsASubAgentResultAndARedirectedMessageAsThePersons(t *testing.T) {
+	const otherID = "0190a5d1-7a2b-7c3d-8e4f-0000000000f9"
+	finished := `{"subagent_id":"` + childID + `","target":"` + targetID + `","name":"harbor.md","status":"finished","item_id":"` + itemID + `","content":"North."}`
+	stopped := `{"subagent_id":"` + childB + `","target":"` + targetID + `","name":"meadow.md","status":"stopped","error":"the sub-agent was stopped"}`
+	redirect := "(service) This message was sent to sub-agent " + childID + ", which is finished:\n\nand the meadow?"
+	cases := []struct {
+		name, stored, want string
+	}{
+		{
+			"a finished child's result",
+			userMessage(t, finished),
+			`{"type":"subagent_result","subagent_id":"` + childID + `","target":"` + targetID + `","name":"harbor.md","status":"finished","item_id":"` + itemID + `","content":"North."}`,
+		},
+		{
+			"a stopped child's result",
+			userMessage(t, stopped),
+			`{"type":"subagent_result","subagent_id":"` + childB + `","target":"` + targetID + `","name":"meadow.md","status":"stopped","error":"the sub-agent was stopped"}`,
+		},
+		{
+			"a result naming no child of the session",
+			userMessage(t, strings.Replace(finished, childID, otherID, 1)),
+			userMessage(t, strings.Replace(finished, childID, otherID, 1)),
+		},
+		{
+			"malformed JSON naming a child",
+			userMessage(t, finished[:len(finished)-1]),
+			userMessage(t, finished[:len(finished)-1]),
+		},
+		{
+			"JSON naming a child with a member a result does not have",
+			userMessage(t, strings.Replace(finished, `"content"`, `"note":"x","content"`, 1)),
+			userMessage(t, strings.Replace(finished, `"content"`, `"note":"x","content"`, 1)),
+		},
+		{
+			"a message redirected from a child",
+			userMessage(t, redirect),
+			`{"type":"message","role":"user","content":[{"type":"input_text","text":"and the meadow?"}],"to":"` + childID + `"}`,
+		},
+		{
+			"a redirect note naming no child of the session",
+			userMessage(t, strings.Replace(redirect, childID, otherID, 1)),
+			userMessage(t, strings.Replace(redirect, childID, otherID, 1)),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := routes(t, sessionRows(sessionID), turnRows("["+tc.stored+"]"), queuedRows(), pendingRows(), childList(finishedChild, runningChild))
+			res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID)
+			if res.Code != http.StatusOK {
+				t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
+			}
+			var got struct {
+				Turns []struct {
+					Items json.RawMessage `json:"items"`
+				} `json:"turns"`
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Turns) != 1 || string(got.Turns[0].Items) != "["+tc.want+"]" {
+				t.Errorf("turns = %s, want one turn holding %s", res.Body, tc.want)
+			}
+		})
+	}
+}
+
+func TestRoutes_TheReadsSubAgentResultAndRedirectedMessageDecodeAsTheirItems(t *testing.T) {
+	result := `{"subagent_id":"` + childID + `","target":"` + targetID + `","name":"harbor.md","status":"finished","item_id":"` + itemID + `","content":"North."}`
+	redirect := "(service) This message was sent to sub-agent " + childID + ", which is finished:\n\nand the meadow?"
+	h, _ := routes(t, sessionRows(sessionID), turnRows("["+userMessage(t, result)+","+userMessage(t, redirect)+"]"), queuedRows(), pendingRows(), childList(finishedChild))
+	res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID)
+	var got chat.Transcript
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode %s: %v", res.Body, err)
+	}
+	if len(got.Turns) != 1 || len(got.Turns[0].Items) != 2 {
+		t.Fatalf("turns = %+v, want one turn of two items", got.Turns)
+	}
+	r, ok := got.Turns[0].Items[0].(chat.SubagentResult)
+	if !ok || r.SubagentID != childID || r.Target != targetID || r.Name != "harbor.md" || r.Status != chat.ChildFinished || r.ItemID != itemID || r.Content != "North." || r.Error != "" {
+		t.Errorf("first item = %#v, want the harbor's result", got.Turns[0].Items[0])
+	}
+	m, ok := got.Turns[0].Items[1].(chat.RedirectedMessage)
+	if !ok || m.To != childID || len(m.Content) != 1 || !reflect.DeepEqual(m.Content[0], protocol.InputText{Text: "and the meadow?"}) {
+		t.Errorf("second item = %#v, want the person's text to the harbor's sub-agent", got.Turns[0].Items[1])
+	}
+}
+
+func TestRoutes_FindChildAnswersTheSubAgentWithItsTurnsAndTheirCitations(t *testing.T) {
+	h, rec := routes(t, sessionRows(sessionID), childList(finishedChild),
+		turnRows(priorSearch(t), userTurn("summarize", "North [h1].")))
+	res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID+"/children/"+childID)
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
+	}
+	sameOps(t, rec, begin, q, q, q, commit)
+	calls := rec.Calls()
+	if find := calls[1]; find.Args[0] != sessionID || find.Args[1] != contextID {
+		t.Errorf("parent read = %+v, want the session by id within the context", find)
+	}
+	if child := calls[2]; !strings.Contains(child.SQL, "parent_session_id") || child.Args[0] != childID || child.Args[1] != sessionID {
+		t.Errorf("child read = %+v, want the child by id under the session", child)
+	}
+	if turns := calls[3]; turns.Args[0] != childID {
+		t.Errorf("turns read = %+v, want the child's turns", turns)
+	}
+	var got chat.ChildTranscript
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Child, finishedChild) {
+		t.Errorf("child = %+v, want %+v", got.Child, finishedChild)
+	}
+	if len(got.Turns) != 2 || got.Turns[0].Seq != 1 || got.Turns[1].Seq != 2 {
+		t.Fatalf("turns = %+v, want the child's two turns", got.Turns)
+	}
+	want := []chat.Citation{{Handle: "h1", Occurrences: []search.Occurrence{occurrence}}}
+	if got.Turns[0].Citations == nil || len(got.Turns[0].Citations) != 0 || !reflect.DeepEqual(got.Turns[1].Citations, want) {
+		t.Errorf("citations = %+v, %+v, want none, then %+v", got.Turns[0].Citations, got.Turns[1].Citations, want)
+	}
+}
+
+func TestRoutes_FindChildOfAChildWithNoTurnsHasAnEmptyList(t *testing.T) {
+	h, _ := routes(t, sessionRows(sessionID), childList(runningChild), turnRows())
+	res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID+"/children/"+childB)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"turns":[]`) || !strings.Contains(res.Body.String(), `"status":"running"`) {
+		t.Errorf("status = %d (body %s), want 200 with the running child and no turns", res.Code, res.Body)
 	}
 }
 
@@ -144,6 +315,10 @@ func TestRoutes_Refusals(t *testing.T) {
 		{"a save of an unknown session", http.MethodPut, session + "/saved", []sqltest.Response{affected(0)}, http.StatusNotFound, chat.ErrSessionNotFound.Error()},
 		{"an unsave of an unknown session", http.MethodDelete, session + "/saved", []sqltest.Response{affected(0)}, http.StatusNotFound, chat.ErrSessionNotFound.Error()},
 		{"a save of an answer of a malformed session id", http.MethodPost, sessionsPath + "/x/analyses", nil, http.StatusBadRequest, ""},
+		{"a child read of a malformed child id", http.MethodGet, session + "/children/x", nil, http.StatusBadRequest, ""},
+		{"a child read of a malformed session id", http.MethodGet, sessionsPath + "/x/children/" + childID, nil, http.StatusBadRequest, ""},
+		{"a child read under an unknown session or one of another context", http.MethodGet, session + "/children/" + childID, []sqltest.Response{sessionRows()}, http.StatusNotFound, chat.ErrSessionNotFound.Error()},
+		{"a child read of an id that is no child of the session", http.MethodGet, session + "/children/" + childID, []sqltest.Response{sessionRows(sessionID), childList()}, http.StatusNotFound, chat.ErrSubagentNotFound.Error()},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

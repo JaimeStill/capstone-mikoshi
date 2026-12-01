@@ -89,8 +89,9 @@ same.
 ## Analyses
 
 An analysis is an item whose content a caller derived: a chat turn's saved answer
-([Chat](chat.md#saving-an-answer)), an extraction ([Chat](chat.md#extraction)), or a bound
-analysis, a sub-agent's answer over another context ([Chat](chat.md#sub-agents)).
+([Chat](chat.md#saving-an-answer)), Markdown the main agent saves with a saved answer's origin
+([Chat](chat.md#saving-an-analysis-from-the-model)), an extraction ([Chat](chat.md#extraction)),
+or a bound analysis, a sub-agent's answer over another context ([Chat](chat.md#sub-agents)).
 `items.Service.CreateAnalysis` takes the name, the media type, and the origin from its caller. It
 stores the content as a record's is, by the blob protocol at `sha256/<hex>`, and routes it with
 docproc as a file's is. An analysis is idempotent on nothing.
@@ -103,13 +104,13 @@ which a check holds to one of three kinds:
 | `context_id` | The context the session belongs to | The context whose items it read | The context of the session that called the tool |
 | `target_context_id` | Absent | Absent | The context the sub-agent ran over |
 | `session_id` | The session | The session whose agent called the tool | The session whose agent called the tool |
-| `turn_seq` | The turn's number | Absent | Absent |
+| `turn_seq` | The turn's number, the calling turn's for `save_analysis` | Absent | Absent |
 | `model` | The turn's served model | The extraction call's served model | The sub-agent's served model |
 | `system_prompt` | The agent's system prompt | Absent | The agent's system prompt |
 | `messages` | The person's messages the answer answered, as strings | Absent | Absent |
 | `instruction` | Absent | What to extract | What the sub-agent was asked |
 | `schema` | Absent | The JSON Schema its output follows | Absent |
-| `citations` | The handles the answer cites | One handle per chunk it sent | The handles the answer cites, resolved over the sub-agent's session |
+| `citations` | The handles the answer, or the saved Markdown, cites | One handle per chunk it sent | The handles the answer cites, resolved over the sub-agent's session |
 | `approval` | Absent | Absent | `{"decision_id", "decided_at", "request_id"}`, absent when a rule allowed the call |
 | `subagent_session_id` | Absent | Absent | The child session whose sub-agent answered |
 | `continues` | Absent | Absent | The sub-agent's previous analysis, when a relayed message resumed it; absent on its first answer and when it had saved none |

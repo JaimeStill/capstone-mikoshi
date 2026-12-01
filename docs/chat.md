@@ -83,12 +83,13 @@ A session is deleted, with its turns, its queued messages, its pending calls, an
 sessions with their held results ([Sub-agents](#sub-agents)), when its context is deleted, directly or with the
 subtree above it, by cascade. Nothing deletes a session by request.
 
-A session's last activity is its creation, a person's message reaching it, or a committed model
-call, whichever came last, and it is idle from then. The `sessions` reclaimer on go-database's sweeper deletes the
-sessions idle longer than its `age`, longest idle first, skipping a saved session and one under
-a lease that has not expired ([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)).
-A child session is never reclaimed of its own; it goes with its parent. Saving a session exempts
-it until it is unsaved; saving changes no activity.
+A session's last activity is its creation, a person's message reaching it, a committed model call,
+or its unsave, whichever came last, and it is idle from then. The `sessions` reclaimer on
+go-database's sweeper deletes the sessions idle longer than its `age`, longest idle first, skipping
+a saved session and one under a lease that has not expired
+([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)). A child session is never
+reclaimed of its own; it goes with its parent. Saving a session exempts it until it is unsaved, and
+changes no activity.
 
 | Reclaimer | Owner | What it removes | Defaults |
 |-----------|-------|-----------------|----------|
@@ -119,8 +120,9 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `POST` | `/api/contexts/{id}/sessions` | Create a session under the context, with no body; 201 with the session and its `Location` |
 | `GET` | `/api/contexts/{id}/sessions` | One page of the context's sessions, newest first |
 | `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
-| `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Save the session; 204 |
-| `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Unsave the session; 204 |
+| `GET` | `/api/contexts/{id}/sessions/{session}/children/{child}` | The sub-agent's transcript: the child as the session's `children` list it, with its turns, oldest first ([Sub-agents](#statuses-and-the-session-read)) |
+| `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Save the session, its last activity unchanged; 204 |
+| `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Unsave the session, its last activity moved to now; 204 |
 | `POST` | `/api/contexts/{id}/sessions/{session}/messages` | Send a message, `{"text", "interrupt", "to"}`; 200 with the answer's event stream, or 202 while another answer holds the session, a plain message meets pending calls, or `to` names a running or paused sub-agent ([Messages and the queue](#messages-and-the-queue)) |
 | `POST` | `/api/contexts/{id}/sessions/{session}/decisions` | Decide the pending calls, `{"decisions": [...]}`; 200 with the resumed answer's event stream ([The decisions](#the-decisions)) |
 | `POST` | `/api/contexts/{id}/sessions/{session}/analyses` | Save a turn's answer as an analysis item, `{"seq", "name"}`; 201 with the item and its `Location`, `/api/items/{id}` |
@@ -129,12 +131,20 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `DELETE` | `/api/contexts/{id}/rules/{rule}` | Remove the rule; 204 |
 
 A session reads as `{"id", "context_id", "saved", "created_at", "active_at"}`; the read of one
-session adds `turns`, each `{"seq", "items", "created_at"}`; `queued`, each queued message
+session adds `turns`, each `{"seq", "items", "created_at", "citations"}`, whose citations are
+those its `turn_committed` carried, resolved again from the session's turns up to and including
+it, and `[]` for a turn that cites nothing ([Citations](#citations)); `queued`, each queued message
 `{"id", "text", "interrupt", "queued_at"}`; and `pending`, the calls the session waits on a
 decision for, each `{"id", "call_id", "name", "arguments"}` ([The stop](#the-stop)); and
-`children`, its sub-agents ([Sub-agents](#statuses-and-the-session-read)). The page of
+`children`, its sub-agents ([Sub-agents](#statuses-and-the-session-read)). A turn's items read
+as they are stored, `message`, `function_call`, `function_call_output`, and `reasoning`, except
+for two that the session read gives in its own shape: a sub-agent's result the service delivered
+reads as a `subagent_result` item, and a message redirected from a sub-agent as the person's
+message with a `to` ([The read of results and redirects](#the-read-of-results-and-redirects)). The page of
 sessions takes a cursor and a size as the other collection reads do, and no `sort` or `filter`.
-A child session is in no page, and every session route answers 404 for it.
+A child session is in no page, and every session route answers 404 for it. Its transcript is
+read under its parent, at `/api/contexts/{id}/sessions/{session}/children/{child}`, where `{id}`
+is the parent's context.
 
 The routes refuse with:
 
@@ -146,8 +156,8 @@ The routes refuse with:
   call exactly once, a decision other than `approve` or `deny`, `always` on a denial, or `always`
   on a call that names no value of its tool's permission key.
 - 404: an unknown context; an unknown session, or a session of another context; a message's
-  `to` that names no sub-agent of the session; a turn the session does not hold; an unknown rule,
-  or a rule of another context.
+  `to`, or a transcript read's `{child}`, that names no sub-agent of the session; a turn the
+  session does not hold; an unknown rule, or a rule of another context.
 - 409: decisions for a session with nothing pending, or whose lease another answer holds.
 - 503: no agent is configured (`agent.base_url` is empty), on the message and decisions routes
   only; the database is unreachable.
@@ -267,9 +277,27 @@ are resolved as the turn's `turn_committed`'s were, so a client resolves the ans
 the origin alone. Saving reads the session without writing to it: its saved flag and its last
 activity, and so its expiry, are unchanged.
 
+### Saving an analysis from the model
+
+The main agent's `save_analysis` tool saves the Markdown `content` the model writes, byte for
+byte, as a `text/markdown; charset=utf-8` analysis in the session's context, named `name`, or
+`answer-<seq>.md` when `name` is empty, `seq` the calling turn's number. The tool's description
+tells the model to call it when the person asks to save or keep an answer, a summary, or notes.
+Its origin takes a saved answer's shape, so a client shows it as a saved answer: the context,
+the session, the calling turn's number as `turn_seq`, the person's messages the answer
+answered, the system prompt, the turn's served model, and the content's `[hN]` marks resolved
+over the session's items through the calling turn. The calling turn is the turn the model call
+that requested the tool commits, one past the session's last turn; for a call a person decided
+([The decisions](#the-decisions)), it is the turn that holds the call. Its messages are counted
+as a saved answer's are, the running turn's own among them.
+
+The analysis is saved while the tool runs and stands whatever becomes of the answer. Content
+that is empty or only white space, a name the items service refuses, and a malformed argument
+are error outputs the model reads, and save nothing.
+
 ## The tools
 
-Each session's agent has eight tools, bound to the session's context. All but `start_subagent`
+Each session's agent has nine tools, bound to the session's context. All but `start_subagent`
 default to `allow`, so with no rule stored they run without approval; `start_subagent` defaults
 to `ask` ([Tool rules](#tool-rules)).
 
@@ -288,6 +316,9 @@ to `ask` ([Tool rules](#tool-rules)).
   ([Extraction](#extraction)), with a `name`, an `instruction`, a JSON `schema`, and `item_ids`.
   Its output is `{"item_id", "content"}`, the new item's id and its JSON, adding `truncated` and
   a `note` when the text stopped at the cap.
+- **`save_analysis`** saves Markdown the model writes as an analysis
+  ([Saving an analysis from the model](#saving-an-analysis-from-the-model)), with the `content`
+  and an optional `name`. Its output is `{"item_id", "name"}`.
 - **`start_subagent`** starts a sub-agent over another context, the target
   ([Sub-agents](#starting)), with a `target`, by id or by path of names from the root such as
   `/projects/harbor`, an `instruction`, and a `name`. It answers at once,
@@ -297,7 +328,8 @@ to `ask` ([Tool rules](#tool-rules)).
   with a `subagent_id` and a `text` ([Relay, stop, and resume](#relay-stop-and-resume)).
 - **`stop_subagent`** stops a running sub-agent, with a `subagent_id`.
 
-A sub-agent has `search`, `list`, `read`, and `history` alone, over its target.
+A sub-agent has `search`, `list`, `read`, and `history` alone, over its target: no `extract`
+or `save_analysis`.
 
 A tool refuses an argument it does not take, a missing or malformed one, a cursor its list did
 not return, and an item the context does not cover, with an error output the model reads. Only
@@ -385,7 +417,7 @@ call, so a rule added or removed mid-answer applies to the next call:
    wins: a rule on an argument and its values over a rule on the whole tool; at equal
    specificity, `ask` over `allow`.
 3. A call no rule matches takes its tool's default: `ask` for `start_subagent`, `allow` for the
-   others.
+   others, `extract` and `save_analysis` among them, so a rule makes either ask or deny.
 
 A tool's permission key is the argument an `always` approval allows by ([The decisions](#the-decisions)):
 `start_subagent`'s is `target`, and the others declare none. `start_subagent` resolves its
@@ -520,6 +552,13 @@ each `{"id", "call_id", "turn", "target", "name", "status", "item_id", "started_
 the analysis's name, the status, the analysis it last saved, null until it first finishes, and
 when its latest run started and ended, `ended_at` null while it runs or waits.
 
+The read of a sub-agent's transcript, a `GET` of
+`/api/contexts/{id}/sessions/{session}/children/{child}`, answers with the child in that same
+shape, adding its `turns`, each `{"seq", "items", "created_at", "citations"}` as the session
+read's are, with each turn's citations resolved from the child's own turns up to and including
+it. It answers 404 for a `{child}` that is no child of the session, and for a session of another
+context than `{id}`.
+
 ### Results
 
 A finished sub-agent's answer is saved as a `text/markdown; charset=utf-8` bound analysis named
@@ -537,6 +576,27 @@ its next model call, a `user` message from the service holding one JSON object: 
 join one model call's input. When the main agent answers without tool calls while sub-agents run,
 the answer waits for a result or a message, each wake counting toward `agent.max_calls`, and ends
 only once none runs.
+
+### The read of results and redirects
+
+The session read gives each result the service delivered as a `subagent_result` item in the turn
+that took it, `{"type": "subagent_result", "subagent_id", "target", "name", "status", "item_id",
+"content"}` for a finished sub-agent and `{"type": "subagent_result", "subagent_id", "target",
+"name", "status", "error"}` for one that stopped or failed, the members of the JSON the main agent
+received. The read recognizes a result as a user message of one text part whose text is a JSON
+object holding only a result's members, with a `subagent_id` naming a child of the session and a
+child status. A message whose JSON names no child of the session, holds another member, or isn't
+a JSON object stays a `message`.
+
+A message the main agent took in place of an ended sub-agent ([Messages to a
+sub-agent](#messages-to-a-sub-agent)) reads as the person's message, its text without the
+service's note, with `to`, the id of the sub-agent it was sent to: `{"type": "message", "role":
+"user", "content": [{"type": "input_text", "text"}], "to"}`. The read recognizes one by the
+service's note naming a child of the session and a child status.
+
+Only the read changes. The stored turns keep the user messages the model received, so turns stored
+before the read recognized results read the same way, and the model still receives what it did. The read of a
+sub-agent's transcript gives its items as stored, since a sub-agent starts no sub-agent.
 
 ### The stream
 
