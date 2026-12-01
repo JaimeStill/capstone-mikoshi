@@ -311,6 +311,7 @@ export class ContextTree extends LitElement {
       this.#seekSelected = false;
       this.#active = this.selected;
       selected.focus();
+      this.requestUpdate();
     }
   }
 

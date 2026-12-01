@@ -1,0 +1,287 @@
+// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the nine dialogs,
+// opened as a person opens it, focuses its first control that edits or chooses, or else its heading,
+// held out of the Tab order, and never its Close: Help its heading, Settings sl-settings' checked
+// colour, Upload its target tree's current row, New context and Rename their Name field, Move its
+// tree's current row, Delete its heading, a session's Citations its heading, and Answers its first
+// unsaved answer's name field. Below 48rem the modal Contexts drawer opens on the side tree's current
+// row; docked, the drawer takes no focus. At 390px and at 1280px, 720px tall, text at 100%, Move,
+// its tree taller than the dialog holds, scrolls the tree inside its body, and New context, its
+// filter longer than the dialog holds, scrolls its body, each between its header and its actions
+// row, which stay in view, the dialog inside the viewport and nothing in it scrolling sideways.
+
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+
+import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
+
+import { API, CHATS, CONTEXTS } from "./support/api.ts";
+import { click, clickAt, mounted, openWith, press } from "./support/app.ts";
+import { serveBuild } from "./support/build.ts";
+
+type Context = { after(fn: () => Promise<void>): void };
+
+let browser: Browser;
+
+before(async () => {
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+});
+
+async function open(path: string, tag: string, t: Context, width = 1280): Promise<Page> {
+  const app = await serveBuild();
+  t.after(() => app.stop());
+  const page = await openWith(browser, "about:blank", async (page) => {
+    await page.cdp("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
+  });
+  t.after(() => page.close());
+  await page.goto(`${app.origin}${app.base}${path}`);
+  await mounted(page, tag);
+  await page.evaluate(`Promise.all(["sl-settings", "sl-shortcuts", "sl-drawer",
+    "sl-context-tree"].map((tag) => customElements.whenDefined(tag)))`);
+  return page;
+}
+
+const ACTIVE = `(() => {
+  let active = document.activeElement;
+  let host = null;
+  while (active?.shadowRoot?.activeElement) {
+    host = active;
+    active = active.shadowRoot.activeElement;
+  }
+  if (!active || active === document.body) return "nothing";
+  if (active.getAttribute("command") === "close") return "Close";
+  if (active.matches("[role=treeitem]")) {
+    return "row of " + host.getAttribute("label") +
+      (active.getAttribute("tabindex") === "0" ? ", current" : ", not current");
+  }
+  if (active.matches("input[type=radio]")) {
+    return "radio " + active.closest("[data-section]")?.dataset.section +
+      (active.checked ? ", checked" : ", unchecked");
+  }
+  if (active.matches("input.name")) return "name " + active.closest("li").dataset.seq;
+  if (active.matches("h1, h2, h3, h4, h5, h6")) {
+    return "heading #" + active.id + (active.getAttribute("tabindex") === "-1" ? ", held" : "");
+  }
+  return active.localName + (active.id ? "#" + active.id : "");
+})()`;
+
+const DIALOG = (id: string) => `document.querySelector("dialog#${id}")`;
+
+async function lands(page: Page, id: string, opens: () => Promise<void>, focus: string) {
+  await opens();
+  await until(page, `${DIALOG(id)}?.matches(":modal")`);
+  await until(page, `${ACTIVE} === ${JSON.stringify(focus)}`).catch(() => undefined);
+  assert.equal(await page.evaluate(ACTIVE), focus, `${id} opens on ${focus}`);
+  await press(page, "Escape");
+  await until(page, `!${DIALOG(id)}.open`);
+}
+
+const opener = (id: string) => `body > header [commandfor="${id}"][command="show-modal"]`;
+
+const DRAWER = `document.querySelector("sl-drawer")`;
+const DRAWER_DIALOG = `${DRAWER}.shadowRoot.querySelector("dialog")`;
+
+async function action(page: Page, name: string): Promise<void> {
+  const action = `sl-drawer [data-action="${name}"]`;
+  await until(page, `!document.querySelector('${action}').disabled`);
+  if (await page.evaluate(`${DRAWER}.matches(":state(drawer)") && !${DRAWER}.open`)) {
+    await click(page, `body > header [commandfor="contexts"]`);
+    await until(page, `${DRAWER_DIALOG}?.matches(":modal")`);
+    await page.evaluate(`Promise.all(${DRAWER_DIALOG}.getAnimations({ subtree: true })
+      .map((animation) => animation.finished))`);
+  }
+  await click(page, action);
+}
+
+describe("each dialog opens on its first control that edits or chooses, or else its heading, never on Close", () => {
+  test("the header's dialogs and the side pane's actions", async (t) => {
+    const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t);
+    for (const [id, focus] of [
+      ["help", "heading #help-title, held"],
+      ["settings", "radio color, checked"],
+      ["upload", "row of Target context, current"],
+    ]) {
+      await lands(page, id, () => click(page, opener(id)), focus);
+    }
+    for (const [name, focus] of [
+      ["create", "input#context-create-name"],
+      ["rename", "input#context-rename-name"],
+      ["move", "row of New parent, current"],
+      ["delete", "heading #context-delete-title, held"],
+    ]) {
+      await lands(page, `context-${name}`, () => action(page, name), focus);
+    }
+  });
+
+  test("a session's Citations and Answers", async (t) => {
+    const page = await open(
+      `contexts/${CONTEXTS.psyops.id}/chat/${CHATS.psyops.session.id}`,
+      "app-session",
+      t,
+    );
+    for (const [id, focus] of [
+      ["session-citations", "heading #session-citations-title, held"],
+      ["session-answers", "name 3"],
+    ]) {
+      const button = `main [commandfor="${id}"][command="show-modal"]`;
+      await until(page, `document.querySelector('${button}')?.hidden === false`);
+      await lands(page, id, () => click(page, button), focus);
+    }
+  });
+
+  test("below 48rem the modal Contexts drawer opens on the side tree's current row", async (t) => {
+    const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t, 390);
+    await until(page, `${DRAWER}.matches(":state(drawer)")`);
+    await click(page, `body > header [commandfor="contexts"]`);
+    await until(page, `${DRAWER_DIALOG}?.matches(":modal")`);
+    await until(page, `${ACTIVE} === "row of Context tree, current"`).catch(() => undefined);
+    assert.equal(await page.evaluate(ACTIVE), "row of Context tree, current");
+  });
+
+  test("docked, the drawer takes no focus", async (t) => {
+    const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t);
+    await until(page, `${DRAWER}.matches(":state(docked)")`);
+    await until(page, `!document.querySelector('sl-drawer [data-action="move"]').disabled`);
+    assert.equal(await page.evaluate(ACTIVE), "nothing");
+  });
+});
+
+interface Layout {
+  viewport: { width: number; height: number };
+  wide: string[];
+  dialog: { top: number; bottom: number; left: number; right: number; scrolls: boolean };
+  header: { top: number; bottom: number };
+  body: { top: number; bottom: number; overflows: boolean; scrolled: number };
+  frame: { overflows: boolean; scrolled: number } | null;
+  actions: { top: number; bottom: number };
+}
+
+const layout = (page: Page, id: string): Promise<Layout> =>
+  page.evaluate(`(() => {
+    const dialog = ${DIALOG(id)};
+    const edges = (element) => {
+      const { top, bottom, left, right } = element.getBoundingClientRect();
+      return { top, bottom, left, right };
+    };
+    const body = dialog.querySelector(".dialog-body");
+    const frame = body.querySelector(":scope > .scroll-frame");
+    const header = edges(dialog.querySelector(".dialog-header"));
+    const actions = edges(dialog.querySelector(".dialog-actions"));
+    return {
+      viewport: { width: innerWidth, height: innerHeight },
+      wide: [dialog, ...dialog.querySelectorAll("*")]
+        .filter((element) => {
+          const { overflowX } = getComputedStyle(element);
+          const box = element.getBoundingClientRect();
+          const scrolls = overflowX !== "visible" && overflowX !== "clip" &&
+            element.scrollWidth > element.clientWidth + 1;
+          const past = box.width > 0 && (box.left < edges(dialog).left - 1 ||
+            box.right > edges(dialog).right + 1);
+          return scrolls || past;
+        })
+        .map((element) => element.localName + (element.className ? "." + element.className : "")),
+      dialog: { ...edges(dialog), scrolls: dialog.scrollHeight > dialog.clientHeight },
+      header: { top: header.top, bottom: header.bottom },
+      body: {
+        top: edges(body).top,
+        bottom: edges(body).bottom,
+        overflows: body.scrollHeight > body.clientHeight,
+        scrolled: body.scrollTop,
+      },
+      frame: frame && {
+        overflows: frame.scrollHeight > frame.clientHeight,
+        scrolled: frame.scrollTop,
+      },
+      actions: { top: actions.top, bottom: actions.bottom },
+    };
+  })()`);
+
+function inPlace(before: Layout, after: Layout, id: string): void {
+  assert.deepEqual(after.wide, [], `nothing in ${id} is wider than its box`);
+  assert.ok(
+    after.dialog.left >= 0 &&
+      after.dialog.right <= after.viewport.width &&
+      after.dialog.top >= 0 &&
+      after.dialog.bottom <= after.viewport.height,
+    `${id} lies inside the viewport`,
+  );
+  assert.equal(after.dialog.scrolls, false, `${id} itself doesn't scroll`);
+  assert.deepEqual(after.header, before.header, `${id}'s header stays`);
+  assert.deepEqual(after.actions, before.actions, `${id}'s actions stay`);
+  assert.ok(after.header.bottom <= after.body.top, `${id}'s header lies above its body`);
+  assert.ok(after.body.bottom <= after.actions.top, `${id}'s actions lie below its body`);
+  assert.ok(after.actions.bottom <= after.dialog.bottom, `${id}'s actions lie inside it`);
+}
+
+const MOVE_TREE = `document.querySelector("#context-move sl-context-tree")`;
+const MORE = `${MOVE_TREE}.shadowRoot.querySelector('[role="treeitem"].more')`;
+const ROW_COUNT = `${MOVE_TREE}.shadowRoot.querySelectorAll('[role="treeitem"]').length`;
+
+const FILTER = `document.querySelector("#context-create sl-filter-editor")`;
+const CONDITIONS = `${FILTER}.shadowRoot.querySelectorAll("li[data-index]").length`;
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px, Move's tall tree scrolls inside its body, between its header and its actions, which stay`, async (t) => {
+    const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t, width);
+    await page.evaluate(`(async () => {
+      for (let n = 0; n < 24; n++) {
+        await fetch(${JSON.stringify(`${API}contexts`)}, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            parent_id: ${JSON.stringify(CONTEXTS.root.id)},
+            name: "extra-" + n,
+            kind: "explicit",
+            filter: null,
+          }),
+        });
+      }
+    })()`);
+    await action(page, "move");
+    await until(page, `${DIALOG("context-move")}?.matches(":modal") && ${MORE} != null`);
+    while (await page.evaluate(`${MORE} != null`)) {
+      const rows: number = await page.evaluate(ROW_COUNT);
+      await page.evaluate(`${MOVE_TREE}.focus()`);
+      await press(page, "End");
+      await press(page, "Enter");
+      await until(page, `${ROW_COUNT} !== ${rows} || ${MORE} == null`);
+    }
+    await page.evaluate(`${MOVE_TREE}.updateComplete`);
+    const before = await layout(page, "context-move");
+    assert.equal(before.frame?.overflows, true, "the tree holds more than its frame shows");
+    assert.equal(before.body.overflows, false, "the body holds the frame");
+    await page.evaluate(`${DIALOG("context-move")}.querySelector(".scroll-frame").scrollTop = 1e6`);
+    const after = await layout(page, "context-move");
+    assert.ok((after.frame?.scrolled ?? 0) > 0, "the tree scrolls inside its frame");
+    inPlace(before, after, "Move");
+  });
+
+  test(`at ${width}px, New context's long filter scrolls its body, between its header and its actions, which stay`, async (t) => {
+    const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t, width);
+    await action(page, "create");
+    await until(page, `${DIALOG("context-create")}?.matches(":modal")`);
+    await clickAt(page, `${DIALOG("context-create")}.querySelector('input[value="query"]')`);
+    await until(page, `!${FILTER}.hidden`);
+    for (let n = 1; n < 16; n++) {
+      await page.evaluate(`${FILTER}.shadowRoot.querySelector("button.add").click()`);
+      await until(page, `${CONDITIONS} === ${n + 1}`);
+    }
+    const before = await layout(page, "context-create");
+    assert.equal(before.body.overflows, true, "the filter overflows the body");
+    await page.evaluate(
+      `${DIALOG("context-create")}.querySelector(".dialog-body").scrollTop = 1e6`,
+    );
+    const after = await layout(page, "context-create");
+    assert.ok(after.body.scrolled > 0, "the body scrolls");
+    inPlace(before, after, "New context");
+  });
+}

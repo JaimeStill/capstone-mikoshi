@@ -57,16 +57,17 @@
 // once the answer ends; and after a reload, a finished one's with its content and a failed one's
 // with its error, no result read as the person's message, and a message redirected from an ended
 // sub-agent read as the person's Markdown. Each answer the main agent commits with text, not one
-// still streaming nor a sub-agent's, shows in the dialog the toolbar's Answers button opens,
-// previewed as plain text, its Markdown's marks dropped, and saves as an analysis under the name
-// given, by Enter or the button, or under the default, then links to the analysis's item view,
-// which shows its origin, following the link closing the dialog; a stored session's answers come
-// from its read, and a refused save shows its problem in the dialog, the name kept. A session's
-// view saves and unsaves the session by its toggle, a bookmark pressed while the session is saved,
-// its hint saying what unsaved means, by click or keyboard, the state read back after a reload and
-// marked in the sessions list; a refused save shows its problem in the view's alert. Each case
-// serves the build with fixtures of its own, the scripted answer held after its opening text until
-// the case releases it.
+// still streaming nor a sub-agent's, shows in the dialog the toolbar's Answers button opens, on the
+// first unsaved answer's name, or on its heading once every answer is saved, previewed as plain
+// text, its Markdown's marks dropped, and saves as an analysis under the name given, by Enter or
+// the button, or under the default, then links to the analysis's item view, which shows its origin,
+// following the link closing the dialog; a stored session's answers come from its read, and a
+// refused save shows its problem in the dialog, the name kept. A session's view saves and unsaves
+// the session by its toggle, a bookmark pressed while the session is saved, its hint saying what
+// unsaved means, by click or keyboard, the state read back after a reload and marked in the
+// sessions list; a refused save shows its problem in the view's alert. Each case serves the build
+// with fixtures of its own, the scripted answer held after its opening text until the case releases
+// it.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -485,28 +486,36 @@ interface Opened {
   hint: string;
 }
 
-async function openDialog(page: Page, dialog: string): Promise<Opened> {
+const FOCUS = (dialog: string): string => `(() => {
+  const active = document.activeElement;
+  const field = active?.shadowRoot?.activeElement;
+  if (active === ${DIALOG(dialog)}.querySelector(".dialog-header h2")) return "heading";
+  if (field?.matches("input.name")) return "name " + field.closest("li").dataset.seq;
+  return active?.localName ?? "";
+})()`;
+
+async function openDialog(page: Page, dialog: string, focus = "heading"): Promise<Opened> {
   await until(page, `${opener(dialog)} && !${opener(dialog)}.hidden`);
   await clickAt(page, opener(dialog));
   await until(page, `${DIALOG(dialog)}.open`);
+  await until(page, `${FOCUS(dialog)} === ${JSON.stringify(focus)}`);
   return page.evaluate(`(() => {
     const dialog = ${DIALOG(dialog)};
     const button = ${opener(dialog)};
     return {
       open: dialog.open,
       modal: dialog.matches(":modal"),
-      focus: document.activeElement === dialog.querySelector(".dialog-header h2") ? "heading" :
-        document.activeElement?.localName ?? "",
+      focus: ${FOCUS(dialog)},
       label: button.getAttribute("aria-label"),
       hint: document.getElementById(button.getAttribute("interestfor")).textContent,
     };
   })()`);
 }
 
-const opened = (label: string): Opened => ({
+const opened = (label: string, focus = "heading"): Opened => ({
   open: true,
   modal: true,
-  focus: "heading",
+  focus,
   label,
   hint: label,
 });
@@ -1921,7 +1930,11 @@ test("each answer the main agent commits saves as an analysis, by name or by def
   );
   release();
   await until(page, `${composer(SESSION_VIEW)}.busy === false`);
-  assert.deepEqual(await openDialog(page, "session-answers"), opened("Answers"));
+  assert.deepEqual(
+    await openDialog(page, "session-answers", "name 1"),
+    opened("Answers", "name 1"),
+    "the dialog opens on the first unsaved answer's name",
+  );
   assert.deepEqual(await savable(page), [
     { seq: 1, text: `Turn 1 ${opening}`, placeholder: "answer-1.md", saved: null },
     { seq: 2, text: `Turn 2 ${closing}`, placeholder: "answer-2.md", saved: null },
@@ -1942,6 +1955,13 @@ test("each answer the main agent commits saves as an analysis, by name or by def
     assert.match(link!.href, new RegExp(`^contexts/${CONTEXT}/items/[0-9a-f-]{36}$`));
   }
   assert.equal(await text(page, "main > app-session .session-dialog-problem"), "");
+  await press(page, "Escape");
+  await until(page, `!${DIALOG("session-answers")}.open`);
+  assert.deepEqual(
+    await openDialog(page, "session-answers"),
+    opened("Answers"),
+    "with every answer saved, the dialog opens on its heading",
+  );
 
   await clickAt(page, savedLink(2));
   await mounted(page, "app-item");
@@ -1971,7 +1991,10 @@ test("a stored session's answers to save come from its read, a turn with no answ
     "app-session",
     t,
   );
-  assert.deepEqual(await openDialog(page, "session-answers"), opened("Answers"));
+  assert.deepEqual(
+    await openDialog(page, "session-answers", "name 3"),
+    opened("Answers", "name 3"),
+  );
   assert.deepEqual(await savable(page), [
     {
       seq: 3,
@@ -1990,7 +2013,7 @@ test("a refused save shows its problem, the name given kept", async (t) => {
     "app-session",
     t,
   );
-  await openDialog(page, "session-answers");
+  await openDialog(page, "session-answers", "name 3");
   await page.evaluate(`fetch("${API}contexts/${CONTEXT}?confirm=0", { method: "DELETE" })
     .then((response) => response.status)`);
   await nameAnswer(page, 3, "tapes.md");

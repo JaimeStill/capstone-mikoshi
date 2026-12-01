@@ -9,18 +9,20 @@
 // row of the selected context's path of names, an sl-context-path the entry fills, beside the
 // actions on the selected context, glyph buttons named New context, Rename, Move, and Delete, each
 // with its hint, opening its dialog by the show-modal command, disabled until the entry enables
-// them, and under it the context tree, an sl-context-tree the entry defines and fills; <main>, the
-// main pane, where the router mounts each view; the Help and Settings dialogs; the Upload dialog,
-// its header fixed over a scrolling body of the target's path, the target's tree, a frame of its
-// own, the dropzone, its status line, and its note, which the entry answers (upload-dialog.ts); and
-// the dialog of each action, a form the entry answers; the notices popover, its heading, its list
-// of notices, and what it says while there are none; and the page's one polite live region, which
-// says each new notice. Each dialog opens with focus on its first field, Upload on its tree's row,
-// or on its heading when it has no field the dialog can focus, never on its Close button. The body
-// takes the side pane's stored collapsed state (side-pane.ts) before first paint. The drawer's
-// module loads with the entry, so app.css keeps the drawer out of sight until it is defined. The
-// glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders the page
-// and no build fills a marker.
+// them, and under it the context tree, an sl-context-tree the entry defines and fills, which the
+// drawer, as a modal below 48rem, opens on; <main>, the main pane, where the router mounts each
+// view; the Help and Settings dialogs; the Upload dialog, whose body holds the target's path, the
+// target's tree, a frame of its own, the dropzone, its status line, and its note, which the entry
+// answers (upload-dialog.ts); and the dialog of each action, a form the entry answers, its fields
+// in the body over an actions row of its submit button, Move's tree a frame of its own; the notices
+// popover, its heading, its list of notices, and what it says while there are none; and the page's
+// one polite live region, which says each new notice. Each dialog is the foundation's dialog
+// column, its header and any actions fixed around a body that scrolls. Each opens on its first
+// control that edits or chooses, a field, the checked radio, or a tree's current row, or else on
+// its heading, never on its Close button. The body takes the side pane's stored collapsed state
+// (side-pane.ts) before first paint. The drawer's module loads with the entry, so app.css keeps the
+// drawer out of sight until it is defined. The glyphs are web-icons' modules, each its icon's <svg>
+// markup, since the service renders the page and no build fills a marker.
 
 import moved from "@standards-lab/web-icons/octicon/file-moved-16";
 import bell from "@standards-lab/web-icons/octicon/bell-16";
@@ -124,7 +126,7 @@ document.body.innerHTML = `
     <p class="notices-empty">No notices.</p>
   </div>
   <p class="notices-live visually-hidden" role="status"></p>
-  <sl-drawer id="contexts" label="Contexts" frameless>
+  <sl-drawer id="contexts" label="Contexts" frameless initial-focus="side-tree">
     <div class="side-pane fixed-rows">
       <div class="side-head">
         <p class="context-selected"><span class="visually-hidden">Selected: </span><sl-context-path></sl-context-path></p>
@@ -136,7 +138,7 @@ document.body.innerHTML = `
         </div>
       </div>
       <p id="context-create-note" class="context-actions-note text-quiet-s" hidden>A query context is a leaf: no context is created under it.</p>
-      <sl-context-tree class="side-tree scroll-frame" label="Context tree"></sl-context-tree>
+      <sl-context-tree id="side-tree" class="side-tree scroll-frame" label="Context tree"></sl-context-tree>
     </div>
   </sl-drawer>
   <main></main>
@@ -157,7 +159,9 @@ document.body.innerHTML = `
       </button>
       <div id="help-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
     </header>
-    <sl-shortcuts></sl-shortcuts>
+    <div class="dialog-body">
+      <sl-shortcuts></sl-shortcuts>
+    </div>
   </dialog>
   <dialog id="settings" class="dialog-wide" aria-labelledby="settings-title">
     <header class="dialog-header">
@@ -176,7 +180,9 @@ document.body.innerHTML = `
       </button>
       <div id="settings-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
     </header>
-    <sl-settings></sl-settings>
+    <div class="dialog-body">
+      <sl-settings></sl-settings>
+    </div>
   </dialog>
   <dialog id="upload" class="dialog-wide upload-dialog" aria-labelledby="upload-title">
     <header class="dialog-header">
@@ -233,11 +239,9 @@ document.body.innerHTML = `
     "context-move",
     "Move context",
     `<p>Move <strong class="context-subject"><sl-context-path></sl-context-path></strong> under the context chosen below.</p>
-      <sl-context-tree label="New parent"></sl-context-tree>
+      <sl-context-tree class="move-tree scroll-frame" label="New parent"></sl-context-tree>
       <p>New parent: <strong class="context-target"><sl-context-path fallback="none chosen"></sl-context-path></strong></p>`,
     "Move",
-    "button-blue",
-    true,
   )}
   ${dialog(
     "context-delete",
@@ -293,9 +297,13 @@ function dialog(
       <div id="${id}-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
     </header>
     <form class="context-form">
-      ${body}
-      <p class="context-problem" role="alert"></p>
-      <p class="context-form-actions"><button type="submit" class="button ${hue}">${submit}</button></p>
+      <div class="dialog-body">
+        ${body}
+        <p class="context-problem" role="alert"></p>
+      </div>
+      <footer class="dialog-actions">
+        <button type="submit" class="button ${hue}">${submit}</button>
+      </footer>
     </form>
   </dialog>`;
 }

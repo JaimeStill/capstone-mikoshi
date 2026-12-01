@@ -68,9 +68,11 @@
 // with answer text, previewed as plain text, the turns numbered from the session's read and from
 // each committed turn the answer streams, and saves one as an analysis under the name given or the
 // service's default, then links to the analysis's item view under the session's context; a refused
-// save shows its problem in the dialog's alert. Their routes set the context's id as the `context`
-// attribute, and a session's route its id as `session`. They render into light DOM, as the context
-// view does. Loaded on the first visit to either.
+// save shows its problem in the dialog's alert. It opens on the first unsaved answer's name field,
+// or on its heading once every answer is saved; Citations opens on its heading. Each dialog's
+// header stays fixed over its body, which scrolls. Their routes set the context's id as the
+// `context` attribute, and a session's route its id as `session`. They render into light DOM, as
+// the context view does. Loaded on the first visit to either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";
@@ -283,7 +285,11 @@ const followed = (event: MouseEvent): boolean =>
   !event.altKey &&
   event.composedPath().some((target) => target instanceof HTMLAnchorElement && target.href !== "");
 
-function sessionDialog(id: string, heading: string, ...body: Node[]): HTMLDialogElement {
+function sessionDialog(
+  id: string,
+  heading: string,
+  ...body: Node[]
+): [HTMLDialogElement, HTMLHeadingElement] {
   const dialog = document.createElement("dialog");
   dialog.id = id;
   dialog.className = "dialog-wide session-dialog";
@@ -305,11 +311,14 @@ function sessionDialog(id: string, heading: string, ...body: Node[]): HTMLDialog
   keys.append(escape);
   close.append(keys);
   header.append(title, close, hint);
-  dialog.append(header, ...body);
+  const content = document.createElement("div");
+  content.className = "dialog-body";
+  content.append(...body);
+  dialog.append(header, content);
   dialog.addEventListener("click", (event) => {
     if (followed(event)) dialog.close();
   });
-  return dialog;
+  return [dialog, title];
 }
 
 function sessionEntry(context: string, session: Session): HTMLLIElement {
@@ -516,10 +525,15 @@ class AppSession extends HTMLElement {
     const savesProblem = document.createElement("p");
     savesProblem.className = "session-dialog-problem";
     savesProblem.setAttribute("role", "alert");
-    const answered = sessionDialog("session-answers", ANSWERS_LABEL, savesProblem, saves);
+    const [answered, answersTitle] = sessionDialog(
+      "session-answers",
+      ANSWERS_LABEL,
+      savesProblem,
+      saves,
+    );
     const citations = document.createElement("sl-citations");
     citations.itemHref = (item) => itemHref(context, item);
-    const cited = sessionDialog(
+    const [cited] = sessionDialog(
       "session-citations",
       CITATIONS_LABEL,
       citations,
@@ -705,6 +719,7 @@ class AppSession extends HTMLElement {
       this.#nameResults(own.items, render, listening.signal);
       saves.answers = agent === undefined ? savableAnswers(items, turns) : [];
       saves.saved = this.#analyses;
+      answersTitle.autofocus = saves.answers.every(({ seq }) => seq in saves.saved);
       answering.hidden = saves.answers.length === 0;
       analysis.hidden = agent?.item_id === undefined;
       if (agent?.item_id !== undefined) {

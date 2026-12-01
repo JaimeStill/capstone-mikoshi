@@ -91,9 +91,10 @@
  *                   muted text color, and, for an interrupting one, .queued-interrupt, in the
  *                   accent hook.
  *   .session-dialog a session view's dialog, its citations or its answers to save: its header's
- *                   heading with none of the main pane's heading space, and its content stacked
- *                   --space-s apart, the refusal it shows, .session-dialog-problem, in the danger
- *                   hook, var(--color-danger, var(--red)), taking no room while it is empty.
+ *                   heading with none of the main pane's heading space, and its body's content
+ *                   stacked --space-s apart, the refusal it shows, .session-dialog-problem,
+ *                   in the danger hook, var(--color-danger, var(--red)), taking no room while it
+ *                   is empty.
  *   .chat-problem, .session-problem
  *                   a chat view's alert, in the danger hook, var(--color-danger, var(--red)),
  *                   taking no room while it is empty.
@@ -108,9 +109,10 @@
  *                   so the body scrolls before the tree shrinks past them; the status line under
  *                   the dropzone, .upload-status; and why the dropzone takes no files,
  *                   .upload-note, in the muted text color.
- *   .context-dialog an action's dialog: its form's fields stacked, the refusal it shows,
- *                   .context-problem, in the danger hook, var(--color-danger, var(--red)), and the
- *                   move's tree browser held to a scrolling box.
+ *   .context-dialog an action's dialog: its body's fields stacked --space-s apart, the refusal it
+ *                   shows, .context-problem, in the danger hook, var(--color-danger, var(--red)),
+ *                   and the move's tree browser, .move-tree, a framed .scroll-frame at least six
+ *                   lines tall, so the body scrolls before the tree shrinks past them.
  */
 
 @layer app {
@@ -472,11 +474,11 @@
       margin-block: 0;
     }
 
-    & > :not(.dialog-header) {
+    & > .dialog-body > * {
       margin-block: 0 var(--space-s);
     }
 
-    & > :last-child {
+    & > .dialog-body > :last-child {
       margin-block-end: 0;
     }
 
@@ -578,12 +580,13 @@
   }
 
   .context-dialog {
-    & .context-form {
-      display: grid;
+    & .dialog-body {
+      display: flex;
+      flex-direction: column;
       gap: var(--space-s);
     }
 
-    & .context-form > * {
+    & .dialog-body > * {
       margin: 0;
     }
 
@@ -601,9 +604,8 @@
       display: none;
     }
 
-    & sl-context-tree {
-      max-block-size: 50vh;
-      overflow: auto;
+    & .move-tree {
+      min-block-size: 6lh;
       border: var(--line-s) solid var(--border);
       border-radius: var(--radius-sm);
       padding: var(--space-3xs);
