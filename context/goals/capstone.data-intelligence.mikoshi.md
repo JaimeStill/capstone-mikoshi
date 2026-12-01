@@ -281,8 +281,6 @@ is two-way.
   width stays 1280px. Rejected: 320px (at 100% or 200%), and any 200% text case.
 - web-regions: consumers copy web-components' comment-width check step,
   `scripts/check/comments.sh`.
-- web-regions: a retro at web-regions' closeout writes the web-elemental `scroll-regions` page.
-  Rejected: `architecture` among the task's repositories, and a pending edit applied at sync.
 
 ## Pending edits
 
@@ -305,8 +303,6 @@ is two-way.
     `ErrConnectionFailed`, so Mikoshi's reads answer 500, not 503, during shutdown.
   - The chat's session create, save, unsave, and queue change state but emit no event, despite messaging.md's one-event rule.
   - `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
-  - web-components' STANDARDS.md counts a sheet's classes as exports that each carry a comment,
-    but no class in its shadow-root sheets carries one, a gap older than web-regions.
 - coordinator · backlog:
   - A Mikoshi reset leaves bucket objects without blob rows, beyond the orphan reclaimer; an
     `OnReset` step could clear them.
@@ -326,9 +322,6 @@ is two-way.
   exception for an interface that must stay standard-library-only (go-web-sdk's
   `upload.Store.Create` takes six positional inputs after ctx: a struct would make
   implementers import go-web-sdk).
-- architecture · standards/web-elemental/principles/dialog-focus.md, "Where it is expressed":
-  `sl-drawer` opens on the child its `initial-focus` names, else its heading (web-components
-  v0.4.0); web-regions' closeout retro may apply it.
 - architecture · principles/rolling-currency.md: cover a specification revision a library
   implements (pinned in its source, read from its registry such as datatracker), naming go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
 - capstone-data-intelligence · context/events.md, on `event-relay`'s branch: "The browser's
@@ -348,9 +341,3 @@ is two-way.
   ("consumer already exists"); the outbox can't enqueue on a work queue, so `ingest` enqueues
   inside its transaction before commit.
 - web-app-sdk · next-minor list: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml (the closeout retro may apply):
-  web-regions drops the pagination and composer fixes and "Writes … `scroll-regions` page", and
-  reads air building the client and webappgen `v0.4.0`; scroll-regions and narrow-layout read
-  390px at text 100% in place of 320px, narrow-layout's `review-widths` page arriving by retro.
-- coordinator · roadmap/shared-secrets-lint.toml: the comment-width lint (web-components, then
-  capstone-mikoshi) as another lint for the shared home.
