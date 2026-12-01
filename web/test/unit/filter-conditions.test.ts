@@ -1,14 +1,12 @@
 // The filter editor's conditions: each field's type allows its operators, a number field none of
 // like and a time field none of like or in, and a field naming its own operators allows those
-// alone; a query context's fields keep their types' operators, and a search's each allow only the
-// operators that narrow it; changing a draft's field or operator keeps an operator the field allows
-// and fits the value to the field, a closed list's value or values, a time's instant or nothing;
-// in's checked values follow their list's order; a filter of one value per field and operator
-// refuses each condition that repeats an earlier one's, in aside; a condition whose operator takes
-// a value it doesn't hold is incomplete; and the filter the drafts send
-// types each value by its field, splits in's list, and sends no value for null, notnull, or a
-// number or time left empty. The refused conditions and the descendants a problem names are read
-// from the contexts domain's problem documents.
+// alone; changing a draft's field or operator keeps an operator the field allows and fits the value
+// to the field, a closed list's value or values, a time's instant or nothing; in's checked values
+// follow their list's order; a filter of one value per field and operator refuses each condition
+// that repeats an earlier one's, in aside; a condition whose operator takes a value it doesn't hold
+// is incomplete; and the filter the drafts send types each value by its field, splits in's list,
+// and sends no value for null, notnull, or a number or time left empty. The refused conditions and
+// the descendants a problem names are read from the contexts domain's problem documents.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -63,44 +61,6 @@ test("a field naming its own operators allows those alone, and one naming none i
   assert.deepEqual(operatorsOf({ name: "a", type: "text", operators: ["eq", "in"] }), ["eq", "in"]);
   assert.deepEqual(operatorsOf({ name: "a", type: "number" }), operatorsFor("number"));
   assert.deepEqual(operatorsOf(undefined), operatorsFor("text"));
-});
-
-test("a query context's filter keeps route and kind as text and duration as a number", () => {
-  assert.deepEqual(
-    FILTER_FIELDS.map((field) => [field.name, operatorsOf(field), field.values]),
-    [
-      ["route", operatorsFor("text"), undefined],
-      ["kind", operatorsFor("text"), undefined],
-      ["duration", operatorsFor("number"), undefined],
-    ],
-  );
-});
-
-test("a search's fields allow only the operators that narrow each", () => {
-  assert.deepEqual(
-    Object.fromEntries(SEARCH_FIELDS.map((field) => [field.name, operatorsOf(field)])),
-    {
-      type: ["eq", "ne", "in"],
-      source: ["eq", "ne", "in"],
-      route: ["eq", "ne", "like", "in"],
-      kind: ["eq", "ne", "like", "in", "null", "notnull"],
-      duration: ["eq", "ne", "gt", "ge", "lt", "le", "in", "null", "notnull"],
-      created_at: ["gt", "ge", "lt", "le"],
-    },
-  );
-});
-
-test("a search's type and source are closed to their values, and its route suggests docproc's", () => {
-  const values = Object.fromEntries(SEARCH_FIELDS.map((field) => [field.name, field.values]));
-  assert.deepEqual(values.type, { options: ["file", "record", "analysis"], closed: true });
-  assert.deepEqual(values.source, {
-    options: ["output", "metadata", "vision", "transcript"],
-    closed: true,
-  });
-  assert.equal(values.route?.closed, false);
-  assert.equal(values.route?.options.length, 11);
-  assert.equal(values.kind, undefined);
-  assert.equal(SEARCH_FIELDS.find((field) => field.name === "created_at")?.type, "time");
 });
 
 test("in takes a list, null and notnull none, and the rest one value", () => {

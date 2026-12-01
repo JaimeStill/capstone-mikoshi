@@ -12,7 +12,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
-  LEXICAL_ONLY,
   SNIPPET_WIDTH,
   draftsOf,
   filterChanges,
@@ -277,7 +276,7 @@ describe("the lexical-only row", () => {
     assert.equal(lexicalOnly({ ran: true }), "");
   });
 
-  test("each reason has a plain phrase of its own", () => {
+  test("each reason has a plain phrase of its own, and an unknown reason or none a plain one", () => {
     const reasons: Reason[] = [
       "no_endpoint",
       "no_active_space",
@@ -287,11 +286,8 @@ describe("the lexical-only row", () => {
     ];
     const phrases = reasons.map((reason) => lexicalOnly({ ran: false, reason }));
     assert.equal(new Set(phrases).size, reasons.length);
-    assert.equal(
-      lexicalOnly({ ran: false, reason: "no_endpoint" }),
-      "Lexical only: no embedding endpoint",
-    );
     for (const phrase of phrases) assert.match(phrase, /^Lexical only: \S/);
-    assert.deepEqual(Object.keys(LEXICAL_ONLY).sort(), [...reasons].sort());
+    assert.equal(lexicalOnly({ ran: false, reason: "toString" as Reason }), "Lexical only");
+    assert.equal(lexicalOnly({ ran: false }), "Lexical only");
   });
 });

@@ -171,8 +171,15 @@ for (const width of [390, 1280]) {
       const { page, requests } = await open(width, SEARCH, t);
       await until(page, `${RESULTS}?.shadowRoot?.querySelector(".status .prompt") != null`);
       assert.equal(await page.evaluate(`${FILTERS}.disabled`), false);
-      await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 300))`);
-      assert.deepEqual(searches(requests), [], "no search request");
+      await page.evaluate(
+        `void navigation.navigate(${JSON.stringify(`${app.base}${SEARCH}?q=ghost`)})`,
+      );
+      await until(page, `${READY} && ${RESULTS}.items.length > 0`);
+      assert.deepEqual(
+        searches(requests).map((url) => new URL(url).searchParams.get("q")),
+        ["ghost"],
+        "no search request before the query",
+      );
     });
 
     test("a lexical-only answer names its reason on a row one line tall whatever it says", async (t) => {
