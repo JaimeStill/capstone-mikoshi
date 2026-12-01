@@ -14,7 +14,7 @@
 // side pane shows. The side pane's head is the selected context's path beside the actions, glyph
 // buttons each named and hinted, over the context tree, and the root context's view at the base
 // shows the path "root", read from the fixture API, a tab row linking the root's context, search,
-// and chat views with the context link current, and the upload's dropzone.
+// and chat views with the context link current, then its heading and list, and no upload section.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -564,7 +564,7 @@ test("docked, at a short viewport, the page never scrolls; the side pane's tree 
   assert.equal(after.treeTop, before.treeTop, "the tree's region stays under them");
 });
 
-test("the root context's view shows its path, its tab row with the context link current, and its dropzone", async (t) => {
+test("the root context's view shows its path, its tab row with the context link current, its heading and list, and no upload section", async (t) => {
   const page = await open(1280, t);
   const path = await shownPath(
     page,
@@ -573,7 +573,7 @@ test("the root context's view shows its path, its tab row with the context link 
   const view: {
     label: string;
     links: { text: string; href: string; current: string | null }[];
-    dropzone: boolean;
+    children: string[];
   } = await page.evaluate(`(() => {
     const view = document.querySelector("main > app-context");
     return {
@@ -583,7 +583,7 @@ test("the root context's view shows its path, its tab row with the context link 
         href: link.href,
         current: link.getAttribute("aria-current"),
       })),
-      dropzone: view.querySelector("sl-upload-dropzone") !== null,
+      children: [...view.children].map((child) => child.localName + "." + child.className),
     };
   })()`);
   const base = `${app.origin}${app.base}`;
@@ -594,5 +594,9 @@ test("the root context's view shows its path, its tab row with the context link 
     { text: "Search", href: `${base}contexts/${ROOT}/search`, current: null },
     { text: "Chat", href: `${base}contexts/${ROOT}/chat`, current: null },
   ]);
-  assert.ok(view.dropzone, "the view holds the upload's dropzone");
+  assert.deepEqual(
+    view.children,
+    ["div.context-tabs", "h2.", "sl-document-list.context-items"],
+    "the view is its path and tabs, its heading, and its list",
+  );
 });

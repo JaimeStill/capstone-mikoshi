@@ -2,22 +2,25 @@
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
 // Contexts button, which shows and collapses the side pane and is bound to T, the title, and the
-// Notices, Help, and Settings buttons, Notices bound to N and opening the notices popover, its
-// count over the glyph hidden until the entry binds the page's notices (notices.ts); the side pane,
-// web-components' sl-drawer labelled Contexts and frameless, so docked it draws no frame and its
-// heading names it unseen, its head a row of the selected context's path of names, an
-// sl-context-path the entry fills, beside the actions on the selected context, glyph buttons named
-// New context, Rename, Move, and Delete, each with its hint, opening its dialog by the show-modal
-// command, disabled until the entry enables them, and under it the context tree, an sl-context-tree
-// the entry defines and fills; <main>, the main pane, where the router mounts each
-// view; the Help and Settings dialogs; and the dialog of each action, a form the entry answers; the
-// notices popover, its heading, its list of notices, and what it says while there are none; and the
-// page's one polite live region, which says each new notice. Each dialog opens with focus on its
-// first field, or on its heading when it has no field the dialog can focus, never on its Close
-// button. The body takes the side pane's stored collapsed state (side-pane.ts) before first paint.
-// The drawer's module loads with the entry, so app.css keeps the drawer out of sight until it is
-// defined. The glyphs are web-icons' modules, each its icon's <svg> markup, since the service
-// renders the page and no build fills a marker.
+// Upload, Notices, Help, and Settings buttons, Upload bound to U and opening the Upload dialog,
+// Notices bound to N and opening the notices popover, its count over the glyph hidden until the
+// entry binds the page's notices (notices.ts); the side pane, web-components' sl-drawer labelled
+// Contexts and frameless, so docked it draws no frame and its heading names it unseen, its head a
+// row of the selected context's path of names, an sl-context-path the entry fills, beside the
+// actions on the selected context, glyph buttons named New context, Rename, Move, and Delete, each
+// with its hint, opening its dialog by the show-modal command, disabled until the entry enables
+// them, and under it the context tree, an sl-context-tree the entry defines and fills; <main>, the
+// main pane, where the router mounts each view; the Help and Settings dialogs; the Upload dialog,
+// its header fixed over a scrolling body of the target's path, the target's tree, a frame of its
+// own, the dropzone, its status line, and its note, which the entry answers (upload-dialog.ts); and
+// the dialog of each action, a form the entry answers; the notices popover, its heading, its list
+// of notices, and what it says while there are none; and the page's one polite live region, which
+// says each new notice. Each dialog opens with focus on its first field, Upload on its tree's row,
+// or on its heading when it has no field the dialog can focus, never on its Close button. The body
+// takes the side pane's stored collapsed state (side-pane.ts) before first paint. The drawer's
+// module loads with the entry, so app.css keeps the drawer out of sight until it is defined. The
+// glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders the page
+// and no build fills a marker.
 
 import moved from "@standards-lab/web-icons/octicon/file-moved-16";
 import bell from "@standards-lab/web-icons/octicon/bell-16";
@@ -27,6 +30,7 @@ import plus from "@standards-lab/web-icons/octicon/plus-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
 import sidebar from "@standards-lab/web-icons/octicon/sidebar-expand-16";
 import trash from "@standards-lab/web-icons/octicon/trash-16";
+import upload from "@standards-lab/web-icons/octicon/upload-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
 import { COLLAPSED_CLASS, NARROW, sideCollapsed } from "./side-pane.ts";
@@ -56,6 +60,20 @@ document.body.innerHTML = `
     <div id="contexts-hint" class="glyph-hint" popover="hint" aria-hidden="true">Contexts</div>
     <h1>${title}</h1>
     <div class="header-actions">
+      <button
+        type="button"
+        class="glyph-button"
+        commandfor="upload"
+        command="show-modal"
+        aria-label="Upload"
+        aria-description=""
+        data-keys="u"
+        interestfor="upload-hint"
+      >
+        ${upload}
+        <span aria-hidden="true"><kbd>U</kbd></span>
+      </button>
+      <div id="upload-hint" class="glyph-hint" popover="hint" aria-hidden="true">Upload</div>
       <button
         type="button"
         class="glyph-button notices-button"
@@ -159,6 +177,31 @@ document.body.innerHTML = `
       <div id="settings-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
     </header>
     <sl-settings></sl-settings>
+  </dialog>
+  <dialog id="upload" class="dialog-wide upload-dialog" aria-labelledby="upload-title">
+    <header class="dialog-header">
+      <h2 id="upload-title">Upload</h2>
+      <button
+        type="button"
+        class="glyph-button"
+        commandfor="upload"
+        command="close"
+        aria-label="Close"
+        aria-description=""
+        interestfor="upload-close-hint"
+      >
+        ${x}
+        <span aria-hidden="true"><kbd>Esc</kbd></span>
+      </button>
+      <div id="upload-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
+    </header>
+    <div class="dialog-body">
+      <p class="upload-target">Into <strong><sl-context-path></sl-context-path></strong></p>
+      <sl-context-tree class="upload-tree scroll-frame" label="Target context"></sl-context-tree>
+      <sl-upload-dropzone disabled></sl-upload-dropzone>
+      <p class="upload-status status-line" role="status"></p>
+      <p class="upload-note" hidden></p>
+    </div>
   </dialog>
   ${dialog(
     "context-create",

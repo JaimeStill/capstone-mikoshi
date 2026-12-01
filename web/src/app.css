@@ -55,8 +55,6 @@
  *   .context-items  a context view's sl-document-list of the items it covers, the view's region:
  *                   it takes the height the fixed rows leave it, its entries scrolling inside, a
  *                   space below it.
- *   .upload-status  a context view's status line under its dropzone, of what its uploads note.
- *   .upload-note    why a context view's dropzone takes no files, in the muted text color.
  *   .item-name      an item view's heading, its name, which wraps anywhere.
  *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
  *                   muted text color over its value.
@@ -104,6 +102,12 @@
  *                   focused field's outline lies inside its box.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
  *                   wrapping anywhere.
+ *   .upload-dialog  the Upload dialog: its body's rows stacked --space-s apart, the target's path,
+ *                   .upload-target, wrapping after a "/", its room held until it shows a path; the
+ *                   target's tree, .upload-tree, a framed .scroll-frame at least six lines tall,
+ *                   so the body scrolls before the tree shrinks past them; the status line under
+ *                   the dropzone, .upload-status; and why the dropzone takes no files,
+ *                   .upload-note, in the muted text color.
  *   .context-dialog an action's dialog: its form's fields stacked, the refusal it shows,
  *                   .context-problem, in the danger hook, var(--color-danger, var(--red)), and the
  *                   move's tree browser held to a scrolling box.
@@ -324,10 +328,6 @@
     margin-block-end: var(--space-s);
   }
 
-  .upload-status {
-    margin-block: var(--space-3xs) var(--space-s);
-  }
-
   .item-meta {
     display: flex;
     flex-wrap: wrap;
@@ -355,10 +355,6 @@
 
   .item-origin {
     margin-block-end: var(--space-s);
-  }
-
-  .upload-note {
-    color: var(--fg-2);
   }
 
   .session-list {
@@ -550,6 +546,35 @@
   .context-actions-note {
     padding-inline: var(--space-2xs);
     overflow-wrap: anywhere;
+  }
+
+  .upload-dialog {
+    & .dialog-body {
+      gap: var(--space-s);
+    }
+
+    & .dialog-body > * {
+      margin: 0;
+    }
+
+    & .upload-target {
+      overflow-wrap: anywhere;
+
+      &:has(sl-context-path:not(:state(named))) {
+        visibility: hidden;
+      }
+    }
+
+    & .upload-tree {
+      min-block-size: 6lh;
+      border: var(--line-s) solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--space-3xs);
+    }
+
+    & .upload-note {
+      color: var(--fg-2);
+    }
   }
 
   .context-dialog {

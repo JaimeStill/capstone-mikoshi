@@ -64,6 +64,10 @@ const KEYS = new Set([
  * node, and the host answers by setting `nodes` and `selected`. Focus stays on a row the host
  * redraws, and moves from a "more" row to the first child it read once the row is gone. The custom
  * state `loading` is set while any row shown is loading.
+ *
+ * In a dialog that marks nothing `autofocus`, it focuses a row as the dialog opens: the selected
+ * node's when it shows, else the first; while the focus stays on that row, untouched, it moves to
+ * the selected node's row once the host's nodes show it.
  */
 export class ContextTree extends LitElement {
   static styles = css`
@@ -168,6 +172,8 @@ export class ContextTree extends LitElement {
   #focusActive = false;
   #moreFrom: { parent: string; index: number } | undefined;
   #rows: Row[] = [];
+  #dialog: HTMLDialogElement | null = null;
+  #seekSelected = false;
 
   constructor() {
     super();
@@ -182,6 +188,18 @@ export class ContextTree extends LitElement {
     if (shown(this.#active)) return this.#active;
     if (shown(this.selected)) return this.selected;
     return this.#rows[0]?.key;
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.#dialog = this.closest("dialog");
+    this.#dialog?.addEventListener("toggle", this.#toggled);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#dialog?.removeEventListener("toggle", this.#toggled);
+    this.#dialog = null;
   }
 
   /** Focuses the row in the Tab order: the last focused, else the selected, else the first. */
@@ -288,7 +306,24 @@ export class ContextTree extends LitElement {
       this.#focusActive = false;
       this.#rowElement(this.#current)?.focus();
     }
+    const selected = this.#rowElement(this.selected);
+    if (this.#seekSelected && selected && this.#hasFocus) {
+      this.#seekSelected = false;
+      this.#active = this.selected;
+      selected.focus();
+    }
   }
+
+  #toggled = async (event: Event): Promise<void> => {
+    this.#seekSelected = false;
+    if ((event as ToggleEvent).newState !== "open") return;
+    if (this.#dialog?.querySelector("[autofocus]")) return;
+    this.#active = undefined;
+    this.requestUpdate();
+    await this.updateComplete;
+    this.focus();
+    this.#seekSelected = this.#current !== this.selected;
+  };
 
   get #hasFocus(): boolean {
     return this.shadowRoot?.activeElement != null;
@@ -313,6 +348,7 @@ export class ContextTree extends LitElement {
   };
 
   #keydown = (event: KeyboardEvent): void => {
+    this.#seekSelected = false;
     if (!KEYS.has(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
     const row = this.#rowOf(event);
     if (!row) return;
@@ -321,6 +357,7 @@ export class ContextTree extends LitElement {
   };
 
   #click = (event: MouseEvent): void => {
+    this.#seekSelected = false;
     const row = this.#rowOf(event);
     if (!row) return;
     this.#active = row.key;

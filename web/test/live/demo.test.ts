@@ -1,14 +1,15 @@
 // The live tier: the demo walk through the client a running Mikoshi serves, at the address
 // MIKOSHI_URL names (support/mikoshi.ts), over the dataset's tree as `dataset tree load` leaves it.
 // It skips when MIKOSHI_URL is unset. Through the side pane's actions, each found by its accessible
-// name, it performs the dataset's live steps, each in its dialog; then it uploads each live file on
-// the view of its context, at the path the context has after the steps, and checks the context
-// covers an item of the file's SHA-256 and name, the one an earlier run created or a new one. The
-// page's #app-config is given an uploadChunkSize below the Ghost Tape's size by a script the
-// DevTools Protocol adds to each new document, which rewrites the element once the document is
-// parsed, before the app's modules run. The Ghost Tape's third append is held by the protocol's
-// request interception while the page reloads, so the server holds its first two; the view then
-// lists it as waiting for its file, and the same file picked again finishes it. Last, in the chat
+// name, it performs the dataset's live steps, each in its dialog; then it uploads each live file
+// from the header's Upload dialog, opened on the view of its context, at the path the context has
+// after the steps, its target that context, and checks the context covers an item of the file's
+// SHA-256 and name, the one an earlier run created or a new one. The page's #app-config is given
+// an uploadChunkSize below the Ghost Tape's size by a script the DevTools Protocol adds to each new
+// document, which rewrites the element once the document is parsed, before the app's modules run.
+// The Ghost Tape's third append is held by the protocol's request interception while the page
+// reloads, so the server holds its first two; the dialog, opened again, then lists it as waiting
+// for its file, and the same file picked again finishes it. Last, in the chat
 // sessions view of the context covering the uploads, Enter in the composer sends a short message
 // that starts a session, and in the session's view its answer streams to its end with `done`: the
 // composer no longer busy, no status, no problem. Then Enter in the session view's composer sends
@@ -56,8 +57,9 @@ const NAME = (row: string) => `${row}.querySelector(":scope > .row .name").textC
 const row = (tree: string, name: string) =>
   `${ROWS(tree)}.find((row) => ${NAME("row")} === ${JSON.stringify(name)})`;
 
-const VIEW = `document.querySelector("main > app-context")`;
-const DROPZONE = `${VIEW}?.querySelector("sl-upload-dropzone")`;
+const UPLOAD = `document.querySelector("dialog#upload")`;
+const DROPZONE = `${UPLOAD}?.querySelector("sl-upload-dropzone")`;
+const UPLOAD_TARGET = `${UPLOAD}?.querySelector(".upload-target sl-context-path")`;
 const ITEM_VIEW = `document.querySelector("main > app-item")`;
 const ORIGIN = `${ITEM_VIEW}?.querySelector("sl-analysis-origin")`;
 const SESSIONS_VIEW = `document.querySelector("main > app-chat")`;
@@ -248,6 +250,15 @@ function walk(url: string): void {
       return path;
     }
 
+    async function openUpload(path: string): Promise<void> {
+      await until(
+        page,
+        `document.querySelector(${JSON.stringify(SIDE_PATH)})?.text === ${JSON.stringify(path)}`,
+      );
+      await click(page, 'body > header [commandfor="upload"][command="show-modal"]');
+      await until(page, `${UPLOAD}.open && ${UPLOAD_TARGET}.text === ${JSON.stringify(path)}`);
+    }
+
     async function pick(path: string): Promise<void> {
       await until(page, `${DROPZONE} && !${DROPZONE}.disabled`);
       await page.evaluate(`${DROPZONE}.updateComplete`);
@@ -275,7 +286,7 @@ function walk(url: string): void {
       return item;
     }
 
-    async function interrupted(path: string, file: DatasetFile): Promise<void> {
+    async function interrupted(path: string, context: string, file: DatasetFile): Promise<void> {
       const { size } = await stat(path);
       assert.ok(size > 2 * CHUNK, `${file.name}, ${size} bytes, takes more than two appends`);
       let appends = 0;
@@ -296,6 +307,7 @@ function walk(url: string): void {
       await reload(page);
       await page.cdp("Fetch.disable");
       await mounted(page, "app-context");
+      await openUpload(context);
       await until(page, `${upload(file.name)}?.state === "failed"`);
       assert.match(await page.evaluate(`${upload(file.name)}.message`), /^Waiting for its file/);
       const [kept] = await page.evaluate(
@@ -323,7 +335,8 @@ function walk(url: string): void {
           ),
           CHUNK,
         );
-        if (file.id === INTERRUPTED) await interrupted(staging, file);
+        await openUpload(path);
+        if (file.id === INTERRUPTED) await interrupted(staging, path, file);
         else await pick(staging);
         await placed(context, file);
         contextsOfUploads.push(path);

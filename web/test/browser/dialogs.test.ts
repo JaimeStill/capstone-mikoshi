@@ -1,8 +1,9 @@
-// The header's Help and Settings: ? and S, bound through the foundation's keys.js by each glyph
-// button's data-keys, open the Help and Settings dialogs as modals, focus never on the Close: Help
-// on its heading, and Settings on sl-settings' checked colour, its first row's checked radio; Help,
-// fit to its content, lists their keys, the Contexts button's T, and the Notices button's N in its
-// sl-shortcuts, and Settings, wide, lists every built-in profile in its sl-settings. Escape, and
+// The header's Upload, Help, and Settings: U, ?, and S, bound through the foundation's keys.js by
+// each glyph button's data-keys, open the Upload, Help, and Settings dialogs as modals, focus never
+// on the Close: Upload on its tree, Help on its heading, and Settings on sl-settings' checked
+// colour, its first row's checked radio; Help, fit to its content, lists their keys, the Contexts
+// button's T, and the Notices button's N in its sl-shortcuts, and Settings, wide, lists every
+// built-in profile in its sl-settings; Upload is wide too. Escape, and
 // each dialog's Close, close it with no script of the app's, and focus returns to the button that
 // opened it, whether focused before its key or clicked. N opens the notices popover, which says
 // there are none, and Escape closes it.
@@ -18,6 +19,7 @@ import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
 const DIALOGS = [
+  { id: "upload", key: "u", name: "Upload", width: "wide", focus: "sl-context-tree" },
   { id: "help", key: "?", name: "Help", width: "fit", focus: "help-title" },
   {
     id: "settings",
@@ -88,7 +90,7 @@ async function open(t: { after(fn: () => Promise<void>): void }): Promise<Page> 
   return page;
 }
 
-test("each header button shows its key, and opens Help fit to its content and Settings filling the cap", async (t) => {
+test("each header button shows its key, and opens Help fit to its content and Upload and Settings filling the cap", async (t) => {
   const page = await open(t);
   for (const dialog of DIALOGS) {
     assert.equal(
@@ -120,7 +122,7 @@ test("each header button shows its key, and opens Help fit to its content and Se
   }
 });
 
-test("? and S open their dialogs as modals, Help's focus on its heading and Settings' on its checked colour, Escape closes each, and focus returns to the opener", async (t) => {
+test("U, ?, and S open their dialogs as modals, Upload's focus on its tree, Help's on its heading, and Settings' on its checked colour, Escape closes each, and focus returns to the opener", async (t) => {
   const page = await open(t);
   for (const dialog of DIALOGS) {
     await page.evaluate(`${opener(dialog)}.focus()`);
@@ -152,7 +154,7 @@ test("each opener clicked opens its dialog, whose Close shows Esc, closes it, an
   }
 });
 
-test("Help lists T, N, ?, and S, each with its button's name", async (t) => {
+test("Help lists T, U, N, ?, and S, each with its button's name", async (t) => {
   const page = await open(t);
   await press(page, "?");
   await until(page, `document.querySelector("#help").open`);
@@ -162,6 +164,7 @@ test("Help lists T, N, ?, and S, each with its button's name", async (t) => {
       cell.textContent.replace(/\\s+/g, " ").trim()))`);
   assert.deepEqual(rows, [
     ["T", "Contexts"],
+    ["U", "Upload"],
     ["N", "Notices"],
     ["?", "Help"],
     ["S", "Settings"],
