@@ -62,10 +62,10 @@ export const waitingText = (name: string): string => `${name} still waits for yo
  * tool, whose call it is, and its arguments, with WAITING_NOTE in place of the choices. While
  * `total`, the calls waiting on a decision across every agent, isn't 0, a footer says how many of
  * them are chosen (`chosen`), links to `elsewhere`, an agent whose calls have no choice yet, when
- * the host names one, and holds the Send decisions button, its label wrapping where the footer is
- * narrower, enabled once every call is chosen, which
- * fires a bubbling, composed `decide` CustomEvent. While `busy`, nothing can be changed or sent.
- * With no calls, none waiting, and a total of 0 it shows nothing.
+ * the host names one, and holds the Send decisions button, enabled once every call is chosen, its
+ * label wrapping where it would outgrow the footer, which fires a bubbling, composed `decide`
+ * CustomEvent. While `busy`, nothing can be changed or sent. With no calls, none waiting, and a
+ * total of 0 it shows nothing.
  */
 export class CallDecisions extends LitElement {
   static styles = [
