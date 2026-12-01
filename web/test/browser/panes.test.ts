@@ -13,7 +13,7 @@
 // for the page's life. The button's aria-expanded says whether the side pane shows. The side pane's
 // head is the selected context's path beside the actions, glyph buttons each named and hinted, over
 // the context tree, and the root context's view at the base shows the path "root", read from the
-// fixture API, a tab row linking the root's context, search, and chat views with the context link
+// fixture API, a tab row linking the root's context and chat views with the context link
 // current, then its heading and list, and no upload section.
 
 import assert from "node:assert/strict";
@@ -595,7 +595,6 @@ test("the root context's view shows its path, its tab row with the context link 
   assert.equal(view.label, "Context views");
   assert.deepEqual(view.links, [
     { text: "Context", href: base, current: "page" },
-    { text: "Search", href: `${base}contexts/${ROOT}/search`, current: null },
     { text: "Chat", href: `${base}contexts/${ROOT}/chat`, current: null },
   ]);
   assert.deepEqual(

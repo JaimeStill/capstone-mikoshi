@@ -28,6 +28,11 @@
  *                   their accent in it too.
  *
  * Classes:
+ *   .header-search  the header's search, a form of role search between the title and the actions,
+ *                   taking the width they leave it, and below 48rem a row of its own after them,
+ *                   the header's whole width; its field fills it, its placeholder cut with an
+ *                   ellipsis, room held at its inline end for its key hint, a kbd laid over the
+ *                   field's box, taking no room, hidden while the field is focused or holds text.
  *   .notices-button the header's Notices button, its count, .notices-count, a small pill in the
  *                   accent hook over the glyph's corner, taking no room, so it shows and hides
  *                   moving nothing.
@@ -139,6 +144,38 @@
   body.page-app > header h1 {
     margin: 0;
     font-size: var(--text-xl);
+  }
+
+  .header-search {
+    position: relative;
+    order: 1;
+    flex: 1 1 100%;
+    min-inline-size: 0;
+
+    & > input {
+      inline-size: 100%;
+      padding-inline-end: calc(var(--space-2xs) * 2 + 2ch);
+      text-overflow: ellipsis;
+    }
+
+    & > kbd {
+      position: absolute;
+      inset-block-start: 50%;
+      inset-inline-end: var(--space-2xs);
+      translate: 0 -50%;
+      pointer-events: none;
+    }
+
+    &:has(> input:is(:focus, :not(:placeholder-shown))) > kbd {
+      visibility: hidden;
+    }
+  }
+
+  @media (width >= 48rem) {
+    .header-search {
+      order: 0;
+      flex: 1 1 12rem;
+    }
   }
 
   .notices-button {

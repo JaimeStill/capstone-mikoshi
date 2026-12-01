@@ -8,9 +8,12 @@
 // page read, its path and tabs and its composer around it; and a session's thread, with messages
 // sent through the fixture API, its agent row, status line, and composer around it. A long thread
 // that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport, leaves the
-// page the viewport, its header at the top and its panes at the foot, whether the thread follows
-// to its end or is scrolled back to its start. A session's queued strip, given more messages than
-// it holds, stays at most a quarter of the view tall and scrolls on its own.
+// page the viewport, its header at the top and its panes at the foot, whether the thread follows to
+// its end or is scrolled back to its start. The header holds the search field, at 390px a row of
+// its own under the title and the buttons, the header's width, at 1280px between the title and the
+// actions, taking the width they leave, its key hint inside its box; the page scrolls neither down
+// nor sideways, and a long placeholder moves nothing. A session's queued strip, given more messages
+// than it holds, stays at most a quarter of the view tall and scrolls on its own.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -41,6 +44,21 @@ const LIST = `document.querySelector("main > app-context sl-document-list")`;
 const PAGINATION = `${LIST}.shadowRoot.querySelector("sl-pagination").shadowRoot`;
 const THREAD_FRAME = `document.querySelector("main sl-chat-thread").shadowRoot.querySelector(".frame")`;
 const REGION = `document.querySelector("main .view-region")`;
+
+const SEARCH_FIELD = `document.querySelector('body > header form[role="search"] input')`;
+
+interface Header {
+  content: [number, number];
+  header: Edges;
+  wide: boolean;
+  toggle: Edges;
+  title: Edges;
+  actions: Edges;
+  form: Edges;
+  field: Edges;
+  hint: Edges;
+  document: [number, number];
+}
 
 const LONG_LIST = 30;
 const LONG_THREAD = 8;
@@ -320,6 +338,71 @@ for (const width of [390, 1280]) {
         );
       });
     }
+
+    test("the header holds the search field, its key hint inside its box, and a long placeholder moves nothing", async (t) => {
+      const page = await open(width, `contexts/${CONTEXT}`, "app-context", t);
+      await until(page, `${SEARCH_FIELD}.placeholder === "Search share/psyops"`);
+      const placed = (): Promise<Header> =>
+        page.evaluate(`(() => {
+          const edges = (element) => {
+            const rect = element.getBoundingClientRect();
+            return [rect.top, rect.bottom, rect.left, rect.right];
+          };
+          const header = document.querySelector("body > header");
+          const style = getComputedStyle(header);
+          const box = edges(header);
+          const form = header.querySelector('form[role="search"]');
+          return {
+            content: [
+              box[2] + parseFloat(style.paddingLeft),
+              box[3] - parseFloat(style.paddingRight),
+            ],
+            header: box,
+            wide: header.scrollWidth > header.clientWidth,
+            toggle: edges(header.querySelector('[commandfor="contexts"]')),
+            title: edges(header.querySelector("h1")),
+            actions: edges(header.querySelector(".header-actions")),
+            form: edges(form),
+            field: edges(form.querySelector("input")),
+            hint: edges(form.querySelector("kbd")),
+            document: [
+              document.documentElement.scrollHeight - innerHeight,
+              document.documentElement.scrollWidth - innerWidth,
+            ],
+          };
+        })()`);
+      const shown = await placed();
+      assert.deepEqual(shown.document, [0, 0], "the page scrolls neither down nor sideways");
+      assert.equal(shown.wide, false, "the header doesn't scroll sideways");
+      assert.ok(inside(shown.hint, shown.field), `the key hint ${shown.hint} in ${shown.field}`);
+      if (width < 768) {
+        const above = Math.max(shown.toggle[1], shown.title[1], shown.actions[1]);
+        assert.ok(shown.form[0] >= above - 0.5, `the field ${shown.form} below the rest`);
+        assert.ok(
+          Math.abs(shown.form[2] - shown.content[0]) <= 0.5 &&
+            Math.abs(shown.form[3] - shown.content[1]) <= 0.5,
+          `the field ${shown.form} the header's width ${shown.content}`,
+        );
+      } else {
+        assert.ok(
+          shown.form[0] < shown.title[1] && shown.form[1] > shown.title[0],
+          `the field ${shown.form} on the title's row ${shown.title}`,
+        );
+        assert.ok(
+          shown.form[2] >= shown.title[3] && shown.form[2] - shown.title[3] <= 32,
+          `the field ${shown.form} just after the title ${shown.title}`,
+        );
+        assert.ok(
+          shown.form[3] <= shown.actions[2] && shown.actions[2] - shown.form[3] <= 32,
+          `the field ${shown.form} just before the actions ${shown.actions}`,
+        );
+      }
+      await page.evaluate(
+        `${SEARCH_FIELD}.placeholder = "Search " + "a-long-context-name/".repeat(20)`,
+      );
+      const long = await placed();
+      assert.deepEqual(long, shown, "a long placeholder moves nothing");
+    });
 
     test("a long list scrolls inside its region, its summary and page controls in view and in place", async (t) => {
       const page = await open(width, "", "app-context", t);

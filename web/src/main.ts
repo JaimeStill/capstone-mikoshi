@@ -2,33 +2,37 @@
 // foundation's full page stylesheet, page-full.css, whose profiles theme.ts registers, then its
 // glyph-button, dialog, and layout sheets, and the app's own, app.css, which Vite bundles as CSS;
 // the foundation's keys.js, which binds the header's Contexts, Upload, Help, and Settings buttons
-// to T, U, ?, and S, and the Notices button to N, by their data-keys; the page's notices
-// (notices.ts), bound to the header's Notices button, its popover, and the page's live region; the
-// components' sl-settings and sl-shortcuts, which the page's dialogs hold, and sl-drawer, the side
-// pane, whose Contexts button's --toggle command collapses it when docked and opens it below its
-// dock (side-pane.ts); then the config, read once; then the router, over the page's <main>, the
-// main pane. The router mounts the root context's view at the base and, under contexts/{context}, a
-// context's view, its search, its chat sessions at chat, one session at chat/{session}, and an item
-// seen from it at items/{item}; the signal-flow view at signals; and the not-found view at any
-// other path. Each path param is the view's attribute of the same name, and the root context's view
-// at the base takes the root's id as its `context` attribute; a view changes the query in place
-// through the router (route-query.ts). The router's base is the document's <base href>; links are
-// relative to it. Each view loads on its first visit. After each mount, the selected context
-// (selection.ts) takes the view's context, the root at the base, and keeps the last one at a view
-// with none; the side pane shows its path of names, read through the API, the client made over the
-// config's apiBase (api.ts); and an open modal drawer closes, so following a link in it closes it.
-// The side pane's context tree, the tree browser sl-context-tree over the app's ContextTreeModel
-// (context-tree.ts), starts with the root context expanded, reads a context's children a page at a
-// time as it is expanded or asked for more, and marks the selected context, expanding down to it
-// along the path the side pane read; selecting a context in it navigates to that context's view, so
-// the URL stays the one source of the selection, and a docked tree that held the focus keeps it.
-// The side pane's actions (context-actions.ts) act on the selected context once its path is read: a
-// context created takes its place in the tree and its view opens; one renamed or moved takes its
-// new place, and the side pane's and the view's paths are read again; and once one is deleted, its
-// subtree leaves the tree and its parent's view opens. The header's Upload dialog
-// (upload-dialog.ts) opens on the selected context once its path is read and it is explicit, else
-// on the root. A config the reader refuses shows, in place of a view, as an alert naming the
-// element or the file.
+// to T, U, ?, and S, the Notices button to N, and the search field to /, by their data-keys; the
+// page's notices (notices.ts), bound to the header's Notices button, its popover, and the page's
+// live region; the components' sl-settings and sl-shortcuts, which the page's dialogs hold, and
+// sl-drawer, the side pane, whose Contexts button's --toggle command collapses it when docked and
+// opens it below its dock (side-pane.ts); then the config, read once; then the router, over the
+// page's <main>, the main pane. The router mounts the root context's view at the base and, under
+// contexts/{context}, a context's view, its search, its chat sessions at chat, one session at
+// chat/{session}, and an item seen from it at items/{item}; the signal-flow view at signals; and
+// the not-found view at any other path. Each path param is the view's attribute of the same name,
+// and the root context's view at the base takes the root's id as its `context` attribute; a view
+// changes the query in place through the router (route-query.ts). The router's base is the
+// document's <base href>; links are relative to it. Each view loads on its first visit. After each
+// mount, the selected context (selection.ts) takes the view's context, the root at the base, and
+// keeps the last one at a view with none; the side pane shows its path of names, read through the
+// API, the client made over the config's apiBase (api.ts); and an open modal drawer closes, so
+// following a link in it closes it. The side pane's context tree, the tree browser sl-context-tree
+// over the app's ContextTreeModel (context-tree.ts), starts with the root context expanded, reads a
+// context's children a page at a time as it is expanded or asked for more, and marks the selected
+// context, expanding down to it along the path the side pane read; selecting a context in it
+// navigates to that context's view, so the URL stays the one source of the selection, and a docked
+// tree that held the focus keeps it. The side pane's actions (context-actions.ts) act on the
+// selected context once its path is read: a context created takes its place in the tree and its
+// view opens; one renamed or moved takes its new place, and the side pane's and the view's paths
+// are read again; and once one is deleted, its subtree leaves the tree and its parent's view opens.
+// The header's Upload dialog (upload-dialog.ts) opens on the selected context once its path is read
+// and it is explicit, else on the root. The header's search (header-search.ts) names the selected
+// context once its path is read, and Enter in it searches the selected context: on the search view
+// it changes the query's `q` and keeps the rest, the filters, and elsewhere it opens the context's
+// search view with `q` alone, each a new history entry. After each change of route, Back's too, the
+// field shows the search view's `q`, and nothing elsewhere. A config the reader refuses shows, in
+// place of a view, as an alert naming the element or the file.
 import "@standards-lab/web-foundation/page-full.css";
 import "@standards-lab/web-foundation/glyph-button.css";
 import "@standards-lab/web-foundation/dialog.css";
@@ -46,15 +50,16 @@ import type { ContextPath } from "./components/context-path.ts";
 import type { TreeEventDetail } from "./components/context-tree.ts";
 import { api } from "./api.ts";
 import { readConfig, useConfig } from "./config.ts";
+import { HeaderSearch } from "./header-search.ts";
 import { showNotices } from "./notices.ts";
-import { useQuery } from "./route-query.ts";
+import { queryParam, setQuery, useQuery } from "./route-query.ts";
 import { ContextActions } from "./context-actions.ts";
 import { ContextTreeModel } from "./context-tree.ts";
 import { contexts } from "./domains/contexts.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
 import { answerToggle } from "./side-pane.ts";
 import { UploadDialog } from "./upload-dialog.ts";
-import { contextHref, showContextPath } from "./views/context-tabs.ts";
+import { QUERY_PARAM, contextHref, searchHref, showContextPath } from "./views/context-tabs.ts";
 
 const outlet = document.querySelector("main");
 if (!outlet) throw new Error("the page has no <main> for the router's views");
@@ -107,13 +112,20 @@ const actions = new ContextActions(side, service, {
   },
 });
 const upload = new UploadDialog(service);
+const SEARCH = "/contexts/:context/search";
+const search = new HeaderSearch((query) => {
+  if (router.current?.pattern === SEARCH) setQuery({ [QUERY_PARAM]: query }, { replace: false });
+  else void router.navigate(searchHref(selection.context, query));
+});
 const name = () => {
   tree.selected = selection.context;
   actions.select(undefined);
   upload.select(undefined);
+  search.name(undefined);
   void showContextPath(selected, selection.context).then((path) => {
     actions.select(path);
     upload.select(path);
+    search.name(path);
     if (path) void model.reveal(path);
   });
 };
@@ -123,7 +135,7 @@ const router = createRouter(
   {
     "/": async () => (await import("./views/context.ts")).contextTag,
     "/contexts/:context": async () => (await import("./views/context.ts")).contextTag,
-    "/contexts/:context/search": async () => (await import("./views/search.ts")).searchTag,
+    [SEARCH]: async () => (await import("./views/search.ts")).searchTag,
     "/contexts/:context/chat": async () => (await import("./views/chat.ts")).chatTag,
     "/contexts/:context/chat/:session": async () => (await import("./views/chat.ts")).sessionTag,
     "/contexts/:context/items/:item": async () => (await import("./views/item.ts")).itemTag,
@@ -131,12 +143,13 @@ const router = createRouter(
   },
   { outlet, notFound: async () => (await import("./views/not-found.ts")).notFoundTag },
 );
-useQuery((changes) => router.query(changes));
+useQuery((changes, options) => router.query(changes, options));
 router.addEventListener("change", () => {
   const match = router.current;
   if (match?.pattern === "/") outlet.firstElementChild?.setAttribute("context", ROOT);
   const context = match?.params.context ?? (match?.pattern === "/" ? ROOT : undefined);
   if (context !== undefined) selection.select(context);
+  search.show(match?.pattern === SEARCH ? (queryParam(QUERY_PARAM) ?? "") : "");
   if (side.open) side.close();
 });
 tree.addEventListener("select", (event) => {
