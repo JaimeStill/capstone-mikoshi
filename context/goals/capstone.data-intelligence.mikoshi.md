@@ -43,104 +43,123 @@
 
 **Problem**
 
-Mikoshi's chat answers, cites, asks for decisions, and runs sub-agents, but people can reach it
-only through the HTTP API. The client's chat sessions and session views are still placeholders.
-The demo walk's search-and-chat step, and the live tier's saved answer, need the chat in the
-browser: the answer streaming, its tool calls and sub-agents visible, its citations leading to
-items, and its stops decided there. `rules-client` shows the rules an "always allow" writes here.
-Search moves to its own task, `search-client`, after this one.
+Mikoshi's chat answers, cites, asks for decisions, and runs sub-agents in the browser. But the session view crowds every tool into one scrolling column: the thread is
+held short inside a pane that scrolls too, the answers to save show raw Markdown, and the save
+form doesn't fit. The chat view should be only the chat, sized to the pane, with its other tools
+on demand, and the agent able to save an analysis itself. The side pane should give its space to
+the workspace.
 
 **Behaviors**
 
 1. The session read gives each turn its `citations`, each a handle and its occurrences, resolved
-   as `turn_committed` resolves them. A turn that cites nothing has an empty list.
-2. A new read returns a sub-agent's transcript under its parent session: the child as `children`
-   lists it, with its turns and their citations. It answers 404 for an id that isn't a child of
-   the session, and for a parent session of another context.
-3. The chat sessions view lists the context's sessions a page at a time, newest first, each
-   linking to its session view, with saved sessions marked. Its composer creates a session on the
-   first message sent, opens that session's view, and streams the answer there.
-4. The session view shows the session's turns in `sl-chat-thread`. The person's messages show as
-   text, the answer as Markdown, and each tool call and output, the `history` tool's included, as
-   the thread's verbose items. A streaming answer grows in place, shown as streaming until it
-   ends. `done` ends it quietly. An `error` shows its message.
-5. The answer's stream belongs to the page, not the view. Navigating to an item and back leaves
-   the answer running, and the session view shows it still streaming.
-6. Each `[hN]` in an answer links to the item view of the handle's first occurrence, under the
-   session's context. `sl-citations`, an element that fetches nothing, lists each handle the
-   session's answers cite with every occurrence: the item, by its name once read, the source
-   kind, and the span. Each occurrence links to its item. Citations show the same after a reload.
-7. A message can be sent as an interrupt. While this page's answer streams, a message the
-   service queues (202) shows as queued, then takes its place in the thread when
-   `message_started` announces it. After a reload, the session read's queued messages show as
-   queued.
-8. While an answer streams, the composer's stop control and Escape both cancel it. Escape does
-   this only when no dialog or modal drawer is open. The thread keeps what was committed. Messages
-   the cancelled answer took show as queued.
-9. When `interaction_required` arrives, or a session read lists pending calls without a
-   `decision`, the view asks for a decision on each call. It shows the tool, its arguments, and
-   whose call it is: the main agent's or a sub-agent's. Each call is approved or denied, a denial
-   with an optional note, and an approval may be "always allow". The decisions are sent together,
-   and the view streams the resumed answer. A refusal shows its problem, and the calls stay
-   undecided.
-10. An agent switch names the main agent, then each sub-agent with its name, target, and status.
-    It shows one agent's thread at a time, and new sub-agents and status changes appear as their
-    events arrive. A sub-agent's thread is built from its tagged events while the stream is open,
-    and from its transcript read otherwise. Its saved analysis links to its item view. The
-    composer sends to the agent shown, as `to` for a sub-agent. While an ended sub-agent
-    (finished, stopped, or failed) is shown, the composer is disabled, with a note that the
-    sub-agent has ended.
-11. Each answer committed by the main agent can be saved as an analysis, under a name the person
-    gives or the service's default. Once saved, the view links to the new analysis's item view.
-12. The session view saves and unsaves the session, and shows which it is.
-13. In the browser tier, a streamed answer cites items in the selected context. In the live tier,
-    against a running Mikoshi, the demo walk sends a message from the session view, the answer
-    streams to its end, and the walk saves it from the view and opens the analysis's origin.
+   as `turn_committed` resolves them; a turn citing nothing has an empty list.
+2. A new read returns a sub-agent's transcript under its parent session, as `children` lists it,
+   with its turns and their citations; 404 for an id that isn't the session's child, or a parent
+   of another context.
+3. The main agent's `save_analysis` tool saves the Markdown `content` it is given under `name` as
+   an analysis in the session's context. The origin takes a saved answer's shape: context,
+   session, the calling turn's number, the messages asked, the system prompt, the model, and the
+   content's `[hN]` resolved over the session. The tool outputs the item's id. It defaults to
+   allow, and rules can make it ask or deny. Sub-agents don't get it.
+4. Unsaving a session sets its last activity to now, so it is idle from the unsave.
+5. The chat sessions view lists the context's sessions a page at a time, newest first, each
+   linking to its view, saved ones marked. Its composer creates a session on the first message,
+   opens its view, and streams the answer there.
+6. The session view fills the main pane: a toolbar row (the agent select at the start, the action
+   buttons at the end), the thread taking the remaining height and scrolling alone, and the input
+   row at the foot. It shows no heading, and at 390px with 200% text nothing scrolls sideways.
+7. The thread shows the person's messages as text, the answer as Markdown, and each tool call and
+   output as verbose items. A streaming answer grows in place until `done`; `error` shows its
+   message. The answer belongs to the page, so navigating away and back finds it still streaming.
+8. In any composer, Enter sends and Shift+Enter adds a newline; a key pressed during IME
+   composition does neither. While an answer streams, the send control is Stop, Enter queues,
+   Ctrl+Enter (⌘+Enter on macOS) sends as an interrupt, and the placeholder says so. Stop and
+   Escape cancel the answer, Escape only when no dialog or modal drawer is open. The thread keeps
+   what was committed.
+9. A queued message (202) shows in a strip above the input until `message_started` takes it into
+   the thread, as do the read's queued messages after a reload and those a cancelled answer took.
+10. Each `[hN]` links to the item view of the handle's first occurrence. The Citations button
+    opens a dialog listing every handle with each occurrence (item by name, source kind, span,
+    linked), and the lineage placeholder; it shows the same after a reload.
+11. Calls waiting on a decision show inline at the end of their agent's thread, with the tool, its
+    arguments, and approve or deny (a note on a denial, "always allow" on an approval). Choices
+    made in any thread go into one draft. Send decisions sends them all once each call is chosen,
+    and until then it says how many are chosen and links to the agent still waiting. A sub-agent's
+    paused calls show as waiting while the answer streams. The resumed answer streams. A refusal
+    shows its problem and the choices stay.
+12. A page-level notices service holds keyed notices and announces each once in a polite live
+    region. The header's Notices button shows their count and opens a list of them as links. A
+    session with calls waiting has a notice linking to it, cleared once they are decided.
+13. The agent select names the main agent, then each sub-agent with its target and status, marking
+    an agent with a decision waiting, and updates as events arrive. It shows one agent's thread,
+    keeps it in the URL, and sends to it (`to`). A shown sub-agent's saved analysis links from the
+    toolbar. While an ended sub-agent shows, the input is disabled with a note.
+14. The Answers button opens a dialog listing the main agent's committed answers as plain-text
+    previews. Each saves as an analysis under a name given or the service's default, then links
+    to its item view.
+15. The save-session toggle saves and unsaves the session, pressed while saved, its hint saying
+    what unsaved means.
+16. The docked side pane meets the screen's edge, the header, and the main pane with no gutter,
+    gap, frame, or visible heading, and `t` toggles it in place of `c`; Help lists `t`.
+17. In `sl-chat-thread`, a Markdown table's cells don't break mid-word, and a wide table scrolls
+    sideways. `sl-drawer` gains a frameless docked mode whose heading stays for assistive
+    technology alone.
+18. In the browser tier, a streamed answer cites items in the selected context. In the live tier,
+    the walk sends a message from the session view, the answer streams to its end, and the walk
+    saves it from the Answers dialog and opens the analysis's origin.
 
 **Test seams**
-- The chat's HTTP API, which the domain's handler and integration tests exercise.
-- The client against the browser tier's fixture API, which adds sessions, the message and
-  decisions streams, the child read, saving, and analyses. The live tier runs against a running
-  Mikoshi.
+- The chat's HTTP API, through the domain's handler and integration tests, the `save_analysis`
+  tool included.
+- web-components' unit and browser tiers.
+- The client against the browser tier's fixture API; the live tier against a running Mikoshi.
 
 **Slices**
-1. **Turn citations in the session read.** Behavior 1, through the HTTP API, with the chat docs.
-2. **The sub-agent transcript read.** Behavior 2, with its statement, route, and docs.
-3. **Sessions and a streamed answer.** The page's session stream service, the sessions view, a
-   session created on the first message, and the session view streaming into the thread
-   (behaviors 3–5). The fixtures stream a scripted answer.
-4. **Citations.** `sl-citations` and the handle links, live and after a reload (behavior 6),
-   with the browser-tier proof.
-5. **Interrupt, queue, and cancel.** Behaviors 7 and 8.
-6. **Decisions.** Asking, approving, denying, "always allow", and resuming (behavior 9).
-7. **The agent switch.** Sub-agents' threads, `to`, and the disabled composer for an ended
-   sub-agent (behavior 10).
-8. **Saving.** An answer saved as an analysis, and the session saved and unsaved (behaviors 11
-   and 12).
-9. **The live walk and the review.** The live tier's chat step through the view (behavior 13),
-   the screenshot pages for the chat and session views, and the client docs' views table, open
-   questions, and demo walk.
+
+Committed: 1–9 (citations and the child read; the views, streaming, queue, decisions, agents,
+saving, the live walk).
+
+10. **web-components current.** Node 26.14.0 and marked 18.4.0, done when its currency command
+    exits 0.
+11. **web-components fixes.** Behavior 17, with tests, examples, docs, and the changelog's v0.3.0
+    section; tagged at SHIP.
+12. **`save_analysis`.** Behavior 3, with docs.
+13. **The unsave clock.** Behavior 4, with docs.
+14. **The pane-filling session view.** Behaviors 5–9: the layout, keys, and the queued strip.
+15. **Toolbar tools.** Behaviors 10, 14, and 15.
+16. **Inline decisions and notices.** Behaviors 11 and 12.
+17. **The agent select.** Behavior 13.
+18. **The side pane's gutters and `t`.** Behavior 16 as far as the page's own CSS and keys reach.
+19. **The live walk and the review.** Behavior 18, the captures, and the client docs.
+20. **Checkpoint after SHIP tags web-components v0.3.0**, on `chat-client`: the client's pin moves
+    to v0.3.0, the side pane takes the frameless docked mode (behavior 16 complete), the captures
+    are retaken, and the check passes before Mikoshi publishes.
 
 **Out of scope**
 
-- The search view, its header field, and its facet filters (`search-client`).
-- The tool-rules dialog (`rules-client`).
-- A citation's walk to the source bytes (`lineage`).
-- Changes to web-components or web-app-sdk. Their gaps are recorded for later.
-- Resuming an ended sub-agent from a person's message.
-- A route that cancels an answer queued from another page.
+- Search, its header field, its facets, and `/` (`search-client`).
+- The global Upload dialog and the event log (`search-client`, `signal-flow`).
+- The tool-rules dialog (`rules-client`), and the lineage walk (`lineage`).
+- Changes to web-app-sdk; resuming an ended sub-agent from a message; cancelling another page's
+  answer; deciding a sub-agent's call mid-answer.
 
 **Door**
 
-Two-way. The new read field and the new route add to the API without changing it, and the client
-ships embedded in the service with no release.
+One-way for the web-components v0.3.0 tag, which outside consumers install.
+Everything else is two-way: Mikoshi's tool and unsave change add to the API without breaking it,
+and the client ships embedded in the service.
+
+**Release**
+
+- web-components `v0.3.0`.
 
 ## Progress
 
-slices 9/9 committed · standards done (77fa8ae, 6375744) · spec: no gaps · editor done
+slices 9/20 committed (1–9 before the redirect) · standards — · spec — · editor —
 - redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
   the space / full-width input + send; save session on demand; save-as-analysis as an agent tool;
-  the answer renders wrong; Enter sends, Shift+Enter newlines. Back to PLAN on this branch.
+  the answer renders wrong; Enter sends, Shift+Enter newlines. Rounds 3–5 → brief revised
+  (slices 10–20, web-components v0.3.0); screenshots with the next session brief.
 - mid-build, architect: plan with search-client a global Upload dialog (defaulting to the
   selected context, or root; target set in the dialog) and the event log's design (pending edit).
 
@@ -257,15 +276,23 @@ slices 9/9 committed · standards done (77fa8ae, 6375744) · spec: no gaps · ed
   Rejected: a dedicated event rendering (`sl-event-log` is `signal-flow`'s).
 - chat-client: while an ended sub-agent is shown, the composer is disabled with a note. Rejected:
   resuming it from a person's message (only the main agent's `relay_to_subagent` resumes).
-- chat-client: the agent shown is the URL's `agent` query (`web/src/route-query.ts`), so a reload
-  keeps it.
-- chat-client: the client numbers a streamed answer's turns on from the read's last `seq`, since
-  `turn_committed` carries `call`, not the turn's seq.
-- chat-client: a saved answer's link doesn't survive a reload, and the turn can be saved again:
-  the session read names no analyses saved from its turns (`standing-analyses` or a later task may
-  add them).
-- chat-client: `sl-answer-saves` lists the answers to save apart from `sl-chat-thread`, which has no
-  per-item actions.
+- chat-client: a saved answer's link doesn't survive a reload: the session read names no
+  analyses saved from its turns (a later task may add them).
+- chat-client: `sl-answer-saves` lists the answers to save in the Answers dialog, as
+  `sl-chat-thread` has no per-item actions.
+- chat-client: the session view is only the chat (agent select and actions / thread / input),
+  other tools on demand. Rejected: sections in one scrolling column.
+- chat-client: `save_analysis` saves model-written `name` and `content` with a saved answer's
+  origin, default allow; the Answers dialog stays. Rejected: the tool alone, the latest answer by
+  reference, ask by default.
+- chat-client: Enter sends, Shift+Enter newlines; streaming, Enter queues, Ctrl/⌘+Enter
+  interrupts, bound in the view. Rejected: a send-mode toggle; keys in web-components.
+- chat-client: decisions inline per agent thread, one client draft, one POST; a page notices
+  service. Rejected: a decisions dialog; partial decisions; toasts.
+- chat-client: unsave sets `active_at` to now. Rejected: an `unsaved_at` column.
+- chat-client: the flush pane uses `sl-drawer`'s frameless docked mode (web-components v0.3.0),
+  tagged at SHIP before Mikoshi's pin moves on `chat-client`. Rejected: a local pane element; a
+  separate web-components task.
 - search-client: search is a `role="search"` field in the header between the title and the
   actions, bound to `/`; the tab row is Context and Chat. Rejected: a Search tab.
 - search-client: results stay at `/contexts/{context}/search`, `q` and the facets in the URL
@@ -325,8 +352,8 @@ slices 9/9 committed · standards done (77fa8ae, 6375744) · spec: no gaps · ed
     capstone-data-intelligence. `standing-analyses`: content events resolve through covered
     items' SHA-256s.
   - Add `search-client` after `chat-client` (its Decisions; proof: a search shows only the
-    selected context's matches under a facet); `chat-client` drops search and adds the agent
-    switch, the child transcript read, and turn citations. Plan with search-client: a global
+    selected context's matches under a facet); `chat-client` drops search; adds web-components, the child
+    read, citations, `save_analysis`, notices, the flush pane, `t` (`c` freed). Plan with search-client: a global
     Upload dialog targeting the selected context (root if none), changeable in it; and the
     context's activity log's design (`signal-flow`).
 - coordinator · roadmap/capstone.data-intelligence.bunrei.toml, `event-stream`: its wait on
@@ -337,13 +364,12 @@ slices 9/9 committed · standards done (77fa8ae, 6375744) · spec: no gaps · ed
 - coordinator · roadmap/shared-secrets-lint.toml: `repos` gain `capstone-mikoshi` (fourth copy).
 - coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path`,
   `sl-filter-editor`, `sl-analysis-origin` and `sl-citations` (with `origin-fields.ts`),
-  `sl-call-decisions` (with `pending-calls.ts`), the agent switch, the session stream service, and
+  `sl-call-decisions` (with `pending-calls.ts`), the notices and session stream services, and
   the upload queue and stored flag (web-app-sdk). Gaps: `sl-upload-dropzone` lacks a waiting state
   and a non-failed message; `DocumentItem` lacks a note (placement rides `content_type`); at 390px
-  with 200% text, `sl-document-list`'s pagination overflows, and `sl-composer` doesn't wrap (its
-  textarea's `min-inline-size: 12ch` and `flex: none` button need ~382px in a 327px pane; no parts
-  or tokens reach them); web-app-sdk's upload `Result` hides the completion status;
-  `sl-chat-thread` lacks an agent field and citations; `sl-composer` lacks interrupt and `to`.
+  with 200% text, `sl-document-list`'s pagination overflows, and `sl-composer` doesn't wrap (its row needs
+  ~382px in a 327px pane; no parts reach it); web-app-sdk's upload `Result` hides the completion status;
+  `sl-chat-thread` lacks an agent field and citations; `sl-composer` binds no key and lacks `to`.
 - coordinator · docs/data-intelligence.md, "The presentation": `.showcase` `acceptance` owns the
   scripted recovery; `.mikoshi` `admin-overlay` covers Bunrei's pending prompt-tuning backlog
   edit, which Bunrei's sync drops.
