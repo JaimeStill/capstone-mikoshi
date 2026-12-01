@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
-- **Task:** scroll-regions
-- **Branch:** scroll-regions
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -28,7 +28,7 @@
 20. [x] items-client
 21. [x] chat-client
 22. [x] web-regions
-23. [ ] scroll-regions
+23. [x] scroll-regions
 24. [ ] search-client
 25. [ ] rules-client
 26. [ ] relay-race
@@ -174,12 +174,6 @@ Everything else is two-way.
 
 - web-foundation `v0.5.1`
 
-## Progress
-
-slices 7/10 committed (+ redirect fix 38cfe0f) · standards — · spec — · editor —
-- redirect, brief: in the running client a session view with a long thread and pending decisions scrolls the page past the panes (screenshot at ~1700px); fix and test it: fixed (38cfe0f), a hidden heading inside the thread's frame
-- redirect, brief: fix web-foundation's regions in a v0.5.1 patch; PLAN rounds 3–4 added slices 8–10
-
 ## Decisions
 
 - capstone: contracts (`chunks`, `protocol`, `events`) are designed in `.foundation` at capstone-data-intelligence; Bunrei and Mikoshi build against them, and a task that reads one opens its summary with "Waits on".
@@ -314,8 +308,8 @@ slices 7/10 committed (+ redirect fix 38cfe0f) · standards — · spec — · e
 - scroll-regions: the context view's only region is the items list; the global Upload dialog
   moved here from search-client, which keeps only search. Rejected: the upload section as fixed
   rows under the list until search-client.
-- scroll-regions: web-foundation's scroll regions are positioned and contain their scroll, and a
-  `page-app` root hides its overflow (v0.5.1). Rejected: the positioning fix alone.
+- scroll-regions: web-foundation v0.5.1's regions are positioned and contain their scroll, and a
+  `page-app` root hides its overflow. Rejected: the positioning fix alone.
 
 ## Pending edits
 
