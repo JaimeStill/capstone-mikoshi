@@ -27,7 +27,7 @@
 19. [x] client-design
 20. [x] items-client
 21. [x] chat-client
-22. [ ] web-regions
+22. [x] web-regions
 23. [ ] scroll-regions
 24. [ ] search-client
 25. [ ] rules-client
@@ -44,6 +44,101 @@
 36. [ ] admin-overlay
 37. [ ] image
 38. [ ] foundation-notes
+
+## Task brief · capstone.data-intelligence.mikoshi · web-regions
+
+**Problem**
+
+The web stack has no scroll regions. A `page-app` page grows past the viewport and the whole
+document scrolls. A long dialog scrolls with its header and actions inside it. `sl-pagination`,
+`sl-document-list`, and `sl-search-results` grow as tall as their content, so a host can't keep its
+tools in view. Mikoshi works around all of this in its own layer, and scroll-regions needs the
+libraries to do it instead. The narrow case tests 200% text instead of a sensible narrow layout.
+Nothing checks comment width, or where every example dialog puts focus when it opens. The
+service-app dev loop runs two watchers.
+
+**Behaviors**
+
+1. In web-foundation, a `page-app` page is exactly the viewport's height and never scrolls. Its
+   header stays in place, and `main` is the region that scrolls. A `page-prose` page keeps the
+   document's scroll and its current layout.
+2. `.fixed-rows` is a flex column that fills main's height. Each child keeps its own height, and
+   any `.scroll-frame` child takes the remaining height and scrolls inside it. Several frames share
+   that height. A `.fixed-rows` also works nested inside a `.scroll-frame`.
+3. A dialog holding a `.dialog-body` becomes a column: its `.dialog-header` stays fixed at the top,
+   the `.dialog-body` scrolls, and the `.dialog-actions` row stays fixed at the foot. A `<form>`
+   that wraps the body and the actions joins the column. A `.dialog-body` with `.scroll-frame`
+   children doesn't scroll itself; it holds the frames, and each scrolls on its own. A dialog
+   without these classes keeps today's layout.
+4. In web-components, `sl-pagination`, `sl-document-list`, and `sl-search-results` fill a host
+   whose height is held and scroll inside it. Their summary, status line, and pagination controls
+   stay in view. When the host's height isn't held, each is as tall as its content.
+5. web-components v0.4.0 pins web-foundation v0.5.0 and declares the peer `^0.5.0`.
+6. In web-components, every example dialog opens on its first control that edits or chooses,
+   through `autofocus`, or else on its heading. Focus never opens on Close.
+7. web-components' check fails on any comment line in tracked TS, JS, CSS, shell, or TOML files
+   that is longer than 100 columns, naming the file and line. `#MISE` lines are skipped.
+8. In web-foundation and web-components, the narrow case is 390px at text 100%, and no element
+   overflows its container there. The browser tests and screenshot widths use it; no case uses
+   200% text.
+9. webappgen's starter takes web-foundation v0.5.0 and web-components v0.4.0. Its Help and Settings
+   dialogs adopt `.dialog-body` and `.dialog-actions`, and any view with fixed rows adopts
+   `.fixed-rows`.
+10. The service-app dev loop no longer runs `vite build --watch`. Air builds the client before each
+    `go build` and watches the client's sources. The starter README describes this loop.
+
+**Test seams**
+
+- web-foundation's browser tests on `dist/`. Each removed declaration must still change a case.
+- web-components' browser tests on `dist/`, plus the new comment-width step's own cases.
+- webappgen's starter check (unit and browser) and the service-app config goldens, run through the
+  integration tests on each kind.
+
+**Slices**
+
+1. **web-foundation current:** node 26.14.0, pnpm 12.25.1, globals 17.15.0.
+2. **web-components current:** pnpm 12.25.1, globals 17.15.0.
+3. **webappgen current:** node 26.14.0, pnpm 12.25.1, and the starter's globals 17.15.0 and
+   web-components v0.3.0.
+4. **The application page held to the viewport** (behaviors 1 and 8, web-foundation), with the
+   narrow case moved to 390px at text 100%, screenshot widths included.
+5. **`.fixed-rows`** (behavior 2), with cases for several frames sharing the height and for nesting
+   inside a frame.
+6. **The dialog column** (behavior 3), with cases where a form wraps the body and actions and where
+   frames sit inside the body. The example pages show it.
+7. **Inner scroll regions** (behavior 4), plus web-components' narrow case (behavior 8).
+8. **The dialog-focus test** (behavior 6).
+9. **The comment-width lint** (behavior 7). Existing comment lines over 100 columns are rewrapped.
+10. **Checkpoint after SHIP tags web-foundation v0.5.0**, on `web-regions`: web-components' pin and
+    peer move to v0.5.0 (behavior 5). The example dialogs adopt the column, and the tests and
+    screenshots are retaken.
+11. **The dev loop** (behavior 10).
+12. **Checkpoint after SHIP tags web-components v0.4.0**, on `web-regions`: the starter takes both
+    releases and adopts the dialog column and `.fixed-rows` (behavior 9). The starter's tests and
+    the integration tests pass.
+
+**Out of scope**
+
+- The web-elemental `scroll-regions` page. The session runs a retro at closeout, after SHIP, to
+  write it.
+- Mikoshi's client: its regions, dialogs, layout tests, lint, and dev loop belong to
+  scroll-regions.
+- The pagination and composer rows as named fixes: neither overflows at 390px at text 100%. If the
+  narrow case finds an overflow in BUILD, it gets fixed then.
+- web-icons. Its web-foundation pin moves when its own currency reports it.
+- Moving the comment-width lint into one shared home.
+- The narrow layout (narrow-layout).
+
+**Door**
+
+One-way for the three tags, which consumers outside these repositories install. Everything else
+is two-way.
+
+**Release**
+
+- web-foundation `v0.5.0`
+- web-components `v0.4.0`
+- webappgen `v0.4.0`
 
 ## Decisions
 
@@ -168,13 +263,9 @@
 - chat-client: rejected `--purple`, `--orange`, and web-foundation's default as the accent for
   now, and an edge bar on the tree's selected row.
 - chat-client: rejected plain text for a person's messages, and collapsing the status line.
-- scroll-regions: content that scrolls sits in its own region so adjacent tools stay in view;
-  web-foundation v0.5.0 holds `page-app` to the viewport (`page-prose` keeps document scroll), adds
-  a fixed-rows view class, and gives dialogs header / scrolling body / fixed actions (all eight in
-  Mikoshi); web-components v0.4.0 regions `sl-pagination`, `sl-document-list`,
-  `sl-search-results`. Rejected: dialog-only regions; an opt-in v0.4.1.
-- scroll-regions: a dialog opens on its first editing or choosing control by `autofocus`, else its
-  heading. Rejected: a focus script; Close last in DOM order.
+- scroll-regions: content that scrolls sits in its own region, from web-foundation v0.5.0 and
+  web-components v0.4.0, so adjacent tools stay in view; all eight of Mikoshi's dialogs take the
+  dialog column. Rejected: dialog-only regions; an opt-in v0.4.1.
 - search-client: search is a `role="search"` field in the header between the title and the
   actions, bound to `/`; the tab row is Context and Chat. Rejected: a Search tab.
 - search-client: results stay at `/contexts/{context}/search`, `q` and the facets in the URL
@@ -185,6 +276,13 @@
 - web-regions owns the web stack's releases (web-foundation v0.5.0, web-components v0.4.0,
   webappgen). Rejected: a separate web-stack goal; library checkpoints inside scroll-regions.
 - search-client carries the global Upload dialog; signal-flow settles the activity log's design.
+
+- web-regions: the narrow width is 390px at text 100% across the stack, Mikoshi included; the wide
+  width stays 1280px. Rejected: 320px (at 100% or 200%), and any 200% text case.
+- web-regions: consumers copy web-components' comment-width check step,
+  `scripts/check/comments.sh`.
+- web-regions: a retro at web-regions' closeout writes the web-elemental `scroll-regions` page.
+  Rejected: `architecture` among the task's repositories, and a pending edit applied at sync.
 
 ## Pending edits
 
@@ -207,6 +305,8 @@
     `ErrConnectionFailed`, so Mikoshi's reads answer 500, not 503, during shutdown.
   - The chat's session create, save, unsave, and queue change state but emit no event, despite messaging.md's one-event rule.
   - `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
+  - web-components' STANDARDS.md counts a sheet's classes as exports that each carry a comment,
+    but no class in its shadow-root sheets carries one, a gap older than web-regions.
 - coordinator · backlog:
   - A Mikoshi reset leaves bucket objects without blob rows, beyond the orphan reclaimer; an
     `OnReset` step could clear them.
@@ -226,6 +326,9 @@
   exception for an interface that must stay standard-library-only (go-web-sdk's
   `upload.Store.Create` takes six positional inputs after ctx: a struct would make
   implementers import go-web-sdk).
+- architecture · standards/web-elemental/principles/dialog-focus.md, "Where it is expressed":
+  `sl-drawer` opens on the child its `initial-focus` names, else its heading (web-components
+  v0.4.0); web-regions' closeout retro may apply it.
 - architecture · principles/rolling-currency.md: cover a specification revision a library
   implements (pinned in its source, read from its registry such as datatracker), naming go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
 - capstone-data-intelligence · context/events.md, on `event-relay`'s branch: "The browser's
@@ -245,3 +348,9 @@
   ("consumer already exists"); the outbox can't enqueue on a work queue, so `ingest` enqueues
   inside its transaction before commit.
 - web-app-sdk · next-minor list: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml (the closeout retro may apply):
+  web-regions drops the pagination and composer fixes and "Writes … `scroll-regions` page", and
+  reads air building the client and webappgen `v0.4.0`; scroll-regions and narrow-layout read
+  390px at text 100% in place of 320px, narrow-layout's `review-widths` page arriving by retro.
+- coordinator · roadmap/shared-secrets-lint.toml: the comment-width lint (web-components, then
+  capstone-mikoshi) as another lint for the shared home.
