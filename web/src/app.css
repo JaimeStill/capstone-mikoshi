@@ -86,8 +86,8 @@
  *   .session-scroll a session view's thread's scroll, taking the rest of the work column's height
  *                   and scrolling on its own: the agent's sl-chat-thread, .session-thread, as tall
  *                   as its items and growing into the scroll's free height, so its frame reaches
- *                   the scroll's foot, then, after them, .session-decisions, the agent's calls waiting
- *                   on decisions under a heading the body text's size, --space-s apart.
+ *                   the scroll's foot, then, after them, .session-decisions, the agent's calls
+ *                   waiting on decisions under a heading the body text's size, --space-s apart.
  *   .session-queued a session view's strip of queued messages, directly above the composer, small
  *                   and framed, at most a quarter of the pane tall, scrolling on its own; each a
  *                   wrapping row: its text, then, for one sent to a sub-agent, .queued-to, in the

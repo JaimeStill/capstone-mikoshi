@@ -1,8 +1,9 @@
-// A session's decision-waiting notice: keyed by the session, it names one call's tool and whose call
-// it is, the main agent or the sub-agent by name, or, for several, says how many and lists their
-// distinct tools, the first three then how many more; then it quotes the first message a person
-// said, cut at 60 characters, or names a chat session when none was said; it links to the session's view, showing the main agent while one of the calls is the
-// main agent's, and otherwise the sub-agent whose call is first, by the agent query parameter.
+// A session's decision-waiting notice: keyed by the session, it names one call's tool and whose
+// call it is, the main agent or the sub-agent by name, or, for several, says how many and lists
+// their distinct tools, the first three then how many more; then it quotes the first message a
+// person said, cut at 60 characters, or names a chat session when none was said; it links to the
+// session's view, showing the main agent while one of the calls is the main agent's, and otherwise
+// the sub-agent whose call is first, by the agent query parameter.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

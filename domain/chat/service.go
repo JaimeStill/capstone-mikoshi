@@ -154,9 +154,9 @@ func (s *Service) Sessions(ctx context.Context, contextID string, q web.Query) (
 // user message whose JSON is the result of one of the session's
 // sub-agents reads as a [SubagentResult], and one the service redirected
 // from one of them as a [RedirectedMessage]; the stored items, which the
-// model receives, are unchanged. A
-// malformed id is ErrValidation, and a session that does not exist, or
-// belongs to another context, ErrSessionNotFound.
+// model receives, are unchanged. A malformed id is ErrValidation, and a
+// session that does not exist, or belongs to another context,
+// ErrSessionNotFound.
 func (s *Service) Find(ctx context.Context, contextID, id string) (Transcript, error) {
 	if err := ids(contextID, id); err != nil {
 		return Transcript{}, err
