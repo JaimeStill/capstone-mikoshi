@@ -28,6 +28,7 @@ enforces. Each is one line; the architecture pages hold the reasoning.
 - A view or dialog is finished at 390px and 1280px, text at 100%, in every profile, light and
   dark, with nothing scrolling sideways.
 - Layout comes from web-foundation's classes and tokens; the client adds no viewport or scroll
-  rule of its own.
+  rule of its own, only the flex share that holds a component's height where the component
+  scrolls inside it.
 - A visual change's session brief carries its screenshots at both widths; the architect's
   acceptance is the design review.
