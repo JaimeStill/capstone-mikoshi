@@ -120,11 +120,11 @@ service, or stack. Each capture waits until the page's context paths show, the s
 context tree has finished reading and expanded down to the selected context, a context view's
 list has read its first page, an item view has read its content and labelled its origin's
 links, and a chat view has read its sessions or its session, its citations naming their items and
-its agent switch its targets. The `item` page is the item view of an audio file in `share/psyops`,
+its agent select its targets. The `item` page is the item view of an audio file in `share/psyops`,
 and the `analysis` page the item view of a bound analysis there. The `chat` page is
 `share/psyops`'s chat sessions view, its first page and More. The `session` page is its saved
 session: its turns, their tool calls, the answer's citations, and the answer to save. The
-`session-agents` page is `share/intelligence`'s session waiting on decisions, its agent switch
+`session-agents` page is `share/intelligence`'s session waiting on decisions, its agent select
 naming the paused sub-agents, each with a decision waiting marked, and the main agent's call to
 decide at the end of its thread. The `session-subagent-decisions` page is the same session showing
 a paused sub-agent's thread, its call to decide at the thread's end, and the `notices` page the
@@ -321,9 +321,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     answer stops for decisions or its view's read finds calls undecided, and clears it once none
     wait; `decisionNotice` (`src/domains/chat.ts`, which the unit tier tests) makes its text and
     its link.
-  - **Sub-agents.** Once the session has sub-agents, the view names them in `sl-agent-switch`
-    (`src/components/agent-switch.ts`), which takes the sub-agents, their targets' names, those with
-    a decision waiting, which it marks, and the one shown, and fires `select` with the agent chosen. `applyEvent` folds each sub-agent's tagged
+  - **Sub-agents.** The view names the main agent and each sub-agent in a native `<select>`,
+    `.session-agents`, labelled "Agent" at the toolbar's start, changing its options in place so the
+    choice and focus stay; `agentOption` (`src/domains/chat.ts`, which the unit tier tests) writes
+    each option's text, the sub-agent's name, target, and status, and the decision-waiting mark, and
+    `hasEnded` says whether a status has ended. `applyEvent` folds each sub-agent's tagged
     events into a thread of its own and its status. The view reads an ended sub-agent's transcript
     through the chat service's `child`, and sends the composer's text to the agent shown, a
     sub-agent's id as `to`. It keeps the agent shown in the `agent` query parameter through

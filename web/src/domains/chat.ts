@@ -7,9 +7,10 @@
 // plain text. A session waits on a person's decision for its pending calls, those with no
 // `decision` yet: a sub-agent's call decided already waits for a slot, not for a person. A
 // sub-agent's transcript reads as its child, with its turns, and a message names the sub-agent it
-// is sent to, absent for the main agent. A session is saved, or unsaved, by its own route, and a
-// committed turn's answer, the text of its assistant messages, is saved as an analysis item; a turn
-// with no answer text has none to save.
+// is sent to, absent for the main agent. The agent select's option for an agent names it, a
+// sub-agent with its target and status, and marks a decision of its waiting. A session is saved,
+// or unsaved, by its own route, and a committed turn's answer, the text of its assistant messages,
+// is saved as an analysis item; a turn with no answer text has none to save.
 // See ../../../docs/chat.md
 
 import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
@@ -219,6 +220,32 @@ export function subagentsOf(children: readonly Child[]): SubAgent[] {
 /** Each sub-agent of `subagents`'s name, by the id of the main agent's call that started it. */
 export function agentNames(subagents: readonly SubAgent[]): Record<string, string> {
   return Object.fromEntries(subagents.map(({ call_id, name }) => [call_id, name]));
+}
+
+/** What the agent select's option for the main agent says. */
+export const MAIN_AGENT = "Main agent";
+
+/** What an agent's option adds while a decision of its waits. */
+export const DECISION_WAITING = " · decision waiting";
+
+const ENDED = new Set<SubAgentStatus>(["finished", "stopped", "failed"]);
+
+/** Whether a sub-agent of status `status` has ended: finished, stopped, or failed. */
+export const hasEnded = (status: SubAgentStatus): boolean => ENDED.has(status);
+
+/** The text of the agent select's option for `agent`, or for the main agent when it is undefined:
+ * MAIN_AGENT, or the sub-agent's name, its target as `targets` names its id, or as the id, and its
+ * status, joined by " · ", then DECISION_WAITING when `waiting`. */
+export function agentOption(
+  agent: SubAgent | undefined,
+  targets: Readonly<Record<string, string>>,
+  waiting: boolean,
+): string {
+  const named =
+    agent === undefined
+      ? MAIN_AGENT
+      : [agent.name, targets[agent.target] ?? agent.target, agent.status].join(" · ");
+  return waiting ? `${named}${DECISION_WAITING}` : named;
 }
 
 /** The items a session's thread shows: each turn's, in order. */

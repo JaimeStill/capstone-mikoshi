@@ -60,7 +60,10 @@
  *                   four lines the column grows past the pane, and the pane scrolls.
  *   .session-toolbar
  *                   a session view's toolbar, a wrapping row: .session-toolbar-start, the agent
- *                   switch, at its inline start, and .session-toolbar-actions, the saved analysis's
+ *                   select's label, .session-agent, its text then the select, .session-agents, on
+ *                   one row that never outgrows the toolbar, the select 32ch wide whatever its
+ *                   options say, so they change without moving the toolbar, and narrower where the
+ *                   row must be, at its inline start, and .session-toolbar-actions, the saved analysis's
  *                   link and the glyph buttons, Citations, Answers, and the save toggle,
  *                   .session-keep, at its inline end, a wrapping row aligned on their centres.
  *   .session-scroll a session view's thread's scroll, taking the rest of the work column's height
@@ -421,6 +424,20 @@
 
   .session-toolbar-start {
     min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .session-agent {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    min-inline-size: 0;
+  }
+
+  .session-agents {
+    flex: 0 1 32ch;
+    min-inline-size: 0;
+    text-overflow: ellipsis;
   }
 
   .session-toolbar-actions {

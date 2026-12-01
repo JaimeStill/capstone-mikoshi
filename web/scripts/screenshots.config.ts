@@ -5,7 +5,7 @@
 // browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/ from
 // fixtures, with no service. The `session` page is share/psyops's saved session: its turns with
 // their tool calls, the answer's citations, and its answer to save. The `session-agents` page is
-// share/intelligence's session that waits on decisions: the agent switch naming its paused
+// share/intelligence's session that waits on decisions: the agent select naming its paused
 // sub-agents and its main agent's call to decide at the end of the main thread; the
 // `session-subagent-decisions` page is the same session showing its held sub-agent's thread, that
 // sub-agent's call to decide at its end; and the `notices` page is the same session with the
@@ -16,7 +16,7 @@
 // selected context, for a context view's list of items to finish reading its first page, for an
 // item view's content to finish reading and its origin's links to show their labels, for a chat
 // sessions view's first page of sessions and a session view's turns to finish reading, its
-// citations' links to show their items' names, and its agent switch to name each target. The facets
+// citations' links to show their items' names, and its agent select to name each target. The facets
 // are the foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes
 // the four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
 // schemes, and output.
@@ -46,10 +46,8 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
   citations.shadowRoot && [...citations.shadowRoot.querySelectorAll("a")].every((link) =>
     !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent),
   ),
-) && [...document.querySelectorAll("main sl-agent-switch")].every((agents) =>
-  agents.shadowRoot && [...agents.shadowRoot.querySelectorAll(".target")].every((target) =>
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(target.textContent),
-  ),
+) && [...document.querySelectorAll("main select.session-agents option")].every((option) =>
+  !/ · [0-9a-f]{8}-[0-9a-f]{4}-/.test(option.textContent),
 ) && [...document.querySelectorAll("main sl-analysis-origin")].every((origin) =>
   origin.shadowRoot && [...origin.shadowRoot.querySelectorAll("a")].every((link) =>
     !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent),

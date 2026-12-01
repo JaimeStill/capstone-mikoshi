@@ -5,7 +5,7 @@
 // creates a session, sends the message through the page's answers (answers.ts), and opens the
 // session's view, where its answer streams; a refused create shows its problem and gives the text
 // back to the composer. A session's view fills the main pane with its work column, .session-work:
-// the path and tab row, then a toolbar, the agent switch at its start and its actions at its end,
+// the path and tab row, then a toolbar, the agent select at its start and its actions at its end,
 // then the thread's scroll, .session-scroll, taking the rest of the pane's height and scrolling on
 // its own, following its end while the reader is at it and brought there by a message sent: the
 // session's turns in sl-chat-thread, verbose, so each tool call and its output shows, then the
@@ -44,14 +44,15 @@
 // decisions waiting (answers.ts), and follows the `agent` query parameter as the location changes,
 // as a notice's link or the link to an agent still waiting changes it. An answer that fails shows
 // its message in the alert above the composer, as does a message the service refuses, its text
-// given back to the composer. Once the session has sub-agents, sl-agent-switch names the main
-// agent, then each sub-agent with its name, its target's path, and its status, as the answer's
-// events or the session's read give them, each agent with a decision waiting marked, and the view
-// shows one agent's thread at a time, the one chosen kept in the `agent` query parameter so a
-// reload shows it again. A sub-agent's thread is built from its tagged events while the session's
-// answer streams and, otherwise, from its transcript, read again once the answer ends; its `[hN]`
-// links and its citations point at items under its target, and its saved analysis links to its item
-// view under the target, from the toolbar. The composer sends to the agent shown, a sub-agent's id
+// given back to the composer. The agent select, a native select labelled Agent, always shown, has
+// an option for the main agent, then one for each sub-agent with its name, its target's path, and
+// its status, as the answer's events or the session's read give them, each agent with a decision
+// waiting marked; its options change in place as events arrive, so the one chosen and focus stay.
+// The view shows one agent's thread at a time, the one chosen kept in the `agent` query parameter
+// so a reload shows it again. A sub-agent's thread is built from its tagged events while the
+// session's answer streams and, otherwise, from its transcript, read again once the answer ends;
+// its `[hN]` links and its citations point at items under its target, and its saved analysis links
+// to its item view under the target, from the toolbar. The composer sends to the agent shown, a sub-agent's id
 // as the message's `to`; while the sub-agent shown has ended, the composer is disabled and a note
 // says so. A queued message sent to a sub-agent names it. The save toggle, a bookmark pressed while
 // the session is saved, as its read gives it, saves or unsaves the session, its hint saying that an
@@ -87,8 +88,6 @@ import {
   sendMessage,
 } from "../answers.ts";
 import { api, problemText } from "../api.ts";
-import { MAIN_AGENT, hasEnded } from "../components/agent-switch.ts";
-import type { AgentSelectDetail } from "../components/agent-switch.ts";
 import "../components/answer-saves.ts";
 import type { SavedAnalysis } from "../components/answer-saves.ts";
 import "../components/call-decisions.ts";
@@ -104,9 +103,12 @@ import {
 } from "../components/pending-calls.ts";
 import {
   AGENT_PARAM,
+  MAIN_AGENT,
   agentNames,
+  agentOption,
   chat,
   linkedItems,
+  hasEnded,
   savableAnswers,
   subagentsOf,
   threadItems,
@@ -150,6 +152,9 @@ export const ASKING = "The answer waits for your decisions.";
 /** What a session's view says while it shows a sub-agent that has ended. */
 export const AGENT_ENDED =
   "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one.";
+
+/** What the toolbar's agent select is labelled. */
+export const AGENT_LABEL = "Agent";
 
 /** What the toolbar's button that opens a session's citations is named. */
 export const CITATIONS_LABEL = "Citations";
@@ -500,6 +505,7 @@ class AppSession extends HTMLElement {
   #agent = "";
   #transcripts = new Map<string, Transcript | undefined>();
   #targets = new Set<string>();
+  #targetNames: Record<string, string> = {};
   #analyses: Record<number, SavedAnalysis> = {};
 
   connectedCallback() {
@@ -509,8 +515,11 @@ class AppSession extends HTMLElement {
     keep.classList.add("session-keep");
     keep.setAttribute("aria-pressed", "false");
     keep.hidden = true;
-    const switcher = document.createElement("sl-agent-switch");
+    const switcher = document.createElement("select");
     switcher.className = "session-agents";
+    const switchLabel = document.createElement("label");
+    switchLabel.className = "session-agent";
+    switchLabel.append(AGENT_LABEL, switcher);
     const analysis = document.createElement("p");
     analysis.className = "agent-analysis";
     analysis.hidden = true;
@@ -518,7 +527,7 @@ class AppSession extends HTMLElement {
     analysis.append("Saved analysis: ", analysisLink);
     const toolbarStart = document.createElement("div");
     toolbarStart.className = "session-toolbar-start";
-    toolbarStart.append(switcher);
+    toolbarStart.append(switchLabel);
     const saves = document.createElement("sl-answer-saves");
     const savesProblem = document.createElement("p");
     savesProblem.className = "session-dialog-problem";
@@ -603,10 +612,12 @@ class AppSession extends HTMLElement {
     this.#agent = queryParam(AGENT_PARAM) ?? "";
     this.#transcripts = new Map();
     this.#targets = new Set();
+    this.#targetNames = {};
     this.#analyses = {};
     let ready = false;
     let streaming = false;
     let generation = 0;
+    let waitingAgents = new Set<string>();
     const shownAgent = (): SubAgent | undefined =>
       this.#agent === ""
         ? undefined
@@ -651,7 +662,8 @@ class AppSession extends HTMLElement {
           .then((result) => {
             if (listening.signal.aborted || !result.ok) return;
             const named = pathNames(result.data).join("/") || (result.data.at(-1)?.name ?? target);
-            switcher.targets = { ...switcher.targets, [target]: named };
+            this.#targetNames = { ...this.#targetNames, [target]: named };
+            showAgents();
           });
       }
     };
@@ -662,11 +674,26 @@ class AppSession extends HTMLElement {
       keepHint.textContent = saved ? UNKEEP_HINT : KEEP_HINT;
       keep.setAttribute("aria-description", keepHint.textContent);
     };
+    const showAgents = () => {
+      const entries: [string, string][] = [
+        ["", agentOption(undefined, this.#targetNames, waitingAgents.has(""))],
+        ...this.#thread.subagents.map((sub): [string, string] => [
+          sub.agent,
+          agentOption(sub, this.#targetNames, waitingAgents.has(sub.agent)),
+        ]),
+      ];
+      entries.forEach(([value, text], index) => {
+        const option = switcher.options[index];
+        if (option?.value !== value) switcher.add(new Option(text, value), index);
+        else if (option.text !== text) option.text = text;
+      });
+      while (switcher.options.length > entries.length) switcher.remove(entries.length);
+      const shown = shownAgent()?.agent ?? "";
+      if (switcher.value !== shown) switcher.value = shown;
+    };
     const render = () => {
       const { items, turns, citations: cites, queued, pending, subagents, threads } = this.#thread;
       const agent = shownAgent();
-      switcher.agents = subagents;
-      switcher.selected = agent?.agent ?? "";
       nameTargets(subagents);
       let own: Transcript = { items, citations: cites };
       if (agent !== undefined) {
@@ -693,7 +720,16 @@ class AppSession extends HTMLElement {
       const names = new Map(subagents.map(({ agent: id, name }) => [id, name]));
       queuedList.replaceChildren(...queued.map((message) => queuedEntry(message, names)));
       waiting.hidden = queued.length === 0;
-      this.#decide(context, session, agent, subagents, pending, streaming, decisions, switcher);
+      waitingAgents = this.#decide(
+        context,
+        session,
+        agent,
+        subagents,
+        pending,
+        streaming,
+        decisions,
+      );
+      showAgents();
       asking.hidden =
         decisions.calls.length === 0 && decisions.waiting.length === 0 && decisions.total === 0;
       citations.itemHref = href;
@@ -722,9 +758,9 @@ class AppSession extends HTMLElement {
       { signal: listening.signal },
     );
     switcher.addEventListener(
-      "select",
-      (event) => {
-        this.#agent = (event as CustomEvent<AgentSelectDetail>).detail.agent;
+      "change",
+      () => {
+        this.#agent = switcher.value;
         setQuery({ [AGENT_PARAM]: this.#agent === "" ? undefined : this.#agent });
         render();
       },
@@ -947,8 +983,7 @@ class AppSession extends HTMLElement {
     pending: readonly PendingCall[],
     streaming: boolean,
     decisions: HTMLElementTagNameMap["sl-call-decisions"],
-    switcher: HTMLElementTagNameMap["sl-agent-switch"],
-  ): void {
+  ): Set<string> {
     const open = streaming ? [] : pending;
     const draft = decisionDraft(session);
     const hrefOf = (id: string | undefined) => {
@@ -978,7 +1013,7 @@ class AppSession extends HTMLElement {
     if (streaming) {
       for (const sub of subagents) if ((sub.waiting?.length ?? 0) > 0) waiting.add(sub.agent);
     }
-    switcher.waiting = waiting;
+    return waiting;
   }
 
   #name(

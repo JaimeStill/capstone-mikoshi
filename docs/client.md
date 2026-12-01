@@ -280,7 +280,7 @@ the text back to the composer. The composer's keys are a session's composer's ([
 row, its work column holds:
 
 ```
-[agent switch]          [saved analysis] [Citations] [Answers] [Save session]
+[agent select]          [saved analysis] [Citations] [Answers] [Save session]
 [thread's scroll: the rest of the pane's height, scrolling on its own
   [thread: the agent shown's items]
   [decisions: the agent's calls, while calls wait]]
@@ -371,10 +371,14 @@ or the dialog sideways; `sl-composer` scrolls sideways on its own there
   calls is the main agent's, and otherwise the sub-agent of the first call, by `?agent=`. It
   clears once the session's answer, or its read, holds no call waiting, as a resumed answer does
   from its start.
-- **The agent switch.** Once the session has sub-agents, `sl-agent-switch`
-  ([`web/src/components/agent-switch.ts`](../web/src/components/agent-switch.ts)) names the main
-  agent, then each sub-agent with its name, its target's path, and its status, an agent with a
-  decision waiting marked " · decision waiting" after its name. It learns them from
+- **The agent select.** A native `<select>` at the toolbar's start, labelled "Agent" and always
+  shown, has an option for the main agent, "Main agent", the only one until a sub-agent starts,
+  then one for each sub-agent naming it, its target's path, and its status ("psyops-brief.md ·
+  share/psyops · finished"), an agent with a decision waiting marked " · decision waiting" at the
+  end (`agentOption`, [`web/src/domains/chat.ts`](../web/src/domains/chat.ts)). The view changes
+  the options in place as events arrive, so the agent chosen and the select's focus stay; the
+  browser's own select narrows to the toolbar at 390px with 200% text, cutting long option text
+  short. The view learns the sub-agents from
   the stream's `subagent_started`, `subagent_paused`, `subagent_finished`, and
   `message_redirected`, or from the read's `children`. The view shows one agent's thread at a time
   and keeps the agent shown in the `agent` query parameter, so a reload shows it again. While the
@@ -464,7 +468,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
 | Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context, narrowed by facet filters. `lineage` adds a match's walk to the source bytes | `sl-search-results`. New: the facet filters, the lineage walk | `SearchMatch` (`id`, `name`, `field` `name` or `content`, `snippet`) doesn't fit a hit, a distinct chunk text with its in-scope occurrences ([Search](search.md#hits)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions, newest first, a page at a time, a saved one marked; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
-| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; saving the session, and its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the agent switch, `sl-agent-switch`; the answer saves, `sl-answer-saves`; the lineage walk | Seven, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
+| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; saving the session, and its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the answer saves, `sl-answer-saves`; the lineage walk | Seven, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
 | The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool, effect, and, where the tool declares one, an argument and its values, `start_subagent`'s target picked from the context tree. An "always allow" decided in `chat-client` shows as a rule | The context-tree browser, opened as `sl-settings` opens Settings | |
 | The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | Each event crossing its layer live, the per-layer latency waterfall, and queue and retry pressure | `sl-event-log`, `sl-stage-timeline`. New: the latency waterfall | Its captures need live data ([The screenshot review](#the-screenshot-review)) |
 | The admin overlay, opened from the header | `admin-overlay` | Bunrei's prompt overrides per profile and stage; Mikoshi's agent prompt override (`agent-prompt`), each with its default and active override; the embedding spaces' status, activation, and rollback (`space-switch`) | Opened as `sl-settings` is, in the Settings and Help pattern | |
@@ -520,7 +524,7 @@ structure, not its words.
 390px with text at 200%, light and dark, at web-foundation's six profiles: zen with regular space
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
 `root`, `context`, `search`, `chat`, `session` (a saved session's turns, citations, and answer to
-save), `session-agents` (a session with a paused sub-agent in the agent switch, waiting on
+save), `session-agents` (a session with a paused sub-agent in the agent select, waiting on
 decisions in the main thread), `session-subagent-decisions` (the same session's paused sub-agent's
 thread, its call waiting as a decision there), `notices` (the notices popover open, listing a
 decision waiting), `item` (a file's item view), `analysis` (a bound analysis's item view), and `signals`
