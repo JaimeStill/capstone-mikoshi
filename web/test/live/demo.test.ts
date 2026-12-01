@@ -14,9 +14,10 @@
 // composer no longer busy, no status, no problem. Then Enter in the session view's composer sends
 // the question about the uploads, and its answer streams to its end the same way. A live answer's
 // words are the model's, so the walk checks structure: at least one answer turn offered to save,
-// and each citation, when there are any, an item the context covers linked under it. It saves the last answer turn from the Answers dialog under a name it
-// gives, follows its link to the analysis's item view, and checks the heading is that name and the
-// origin a saved answer of that session and turn.
+// and each citation, when there are any, an item the context covers linked under it. It saves the
+// last answer turn from the Answers dialog under a name it gives, follows its link to the
+// analysis's item view, and checks the heading is that name and the origin a saved answer of that
+// session and turn.
 
 import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";

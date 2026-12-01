@@ -28,9 +28,9 @@ const followed = (event: MouseEvent): boolean =>
   !event.altKey &&
   event.composedPath().some((target) => target instanceof HTMLAnchorElement);
 
-/** Binds the page's notices to the parts of the page page.ts writes under `root`: the header's .notices-button and its
- * .notices-count, the #notices popover's .notices-list and .notices-empty, and the .notices-live
- * region. */
+/** Binds the page's notices to the parts of the page page.ts writes under `root`: the header's
+ * .notices-button and its .notices-count, the #notices popover's .notices-list and .notices-empty,
+ * and the .notices-live region. */
 export function showNotices(root: ParentNode = document): void {
   const button = root.querySelector<HTMLButtonElement>(".notices-button");
   const count = button?.querySelector<HTMLElement>(".notices-count");

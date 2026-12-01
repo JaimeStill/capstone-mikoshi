@@ -21,7 +21,7 @@ import { notices } from "./notices.ts";
 import type { SubAgent, Thread } from "./sdk/answer.ts";
 import type { AnswerChangeDetail } from "./sdk/session-streams.ts";
 import { SessionStreams, refusalText } from "./sdk/session-streams.ts";
-import { contextHref } from "./views/context-tabs.ts";
+import { sessionHref } from "./views/context-tabs.ts";
 
 let shared: SessionStreams<ThreadItem> | undefined;
 
@@ -46,8 +46,7 @@ export function noticeDecisions(
     notices().clear(decisionKey(session));
     return;
   }
-  const href = `${contextHref(context, "chat")}/${session}`;
-  notices().set(decisionNotice(session, href, pending, subagents, items));
+  notices().set(decisionNotice(session, sessionHref(context, session), pending, subagents, items));
 }
 
 /** The page's answers, made on the first call. */

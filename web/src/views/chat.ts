@@ -52,19 +52,19 @@
 // so a reload shows it again. A sub-agent's thread is built from its tagged events while the
 // session's answer streams and, otherwise, from its transcript, read again once the answer ends;
 // its `[hN]` links and its citations point at items under its target, and its saved analysis links
-// to its item view under the target, from the toolbar. The composer sends to the agent shown, a sub-agent's id
-// as the message's `to`; while the sub-agent shown has ended, the composer is disabled and a note
-// says so. A queued message sent to a sub-agent names it. The save toggle, a bookmark pressed while
-// the session is saved, as its read gives it, saves or unsaves the session, its hint saying that an
-// unsaved session expires once idle 30 days, and a refusal shows its problem in the view's alert.
-// Answers, shown while the main agent shows and has committed answer text, opens a modal dialog
-// where sl-answer-saves lists each turn the main agent committed with answer text, previewed as
-// plain text, the turns numbered from the session's read and from each committed turn the answer
-// streams, and saves one as an analysis under the name given or the service's default, then links
-// to the analysis's item view under the session's context; a refused save shows its problem in the
-// dialog's alert. Their routes set the context's id as the `context` attribute, and a session's
-// route its id as `session`. They render into light DOM, as the context view does. Loaded on the
-// first visit to either.
+// to its item view under the target, from the toolbar. The composer sends to the agent shown, a
+// sub-agent's id as the message's `to`; while the sub-agent shown has ended, the composer is
+// disabled and a note says so. A queued message sent to a sub-agent names it. The save toggle, a
+// bookmark pressed while the session is saved, as its read gives it, saves or unsaves the session,
+// its hint saying that an unsaved session expires once idle 30 days, and a refusal shows its
+// problem in the view's alert. Answers, shown while the main agent shows and has committed answer
+// text, opens a modal dialog where sl-answer-saves lists each turn the main agent committed with
+// answer text, previewed as plain text, the turns numbered from the session's read and from each
+// committed turn the answer streams, and saves one as an analysis under the name given or the
+// service's default, then links to the analysis's item view under the session's context; a refused
+// save shows its problem in the dialog's alert. Their routes set the context's id as the `context`
+// attribute, and a session's route its id as `session`. They render into light DOM, as the context
+// view does. Loaded on the first visit to either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";
@@ -124,7 +124,7 @@ import { queryParam, setQuery } from "../route-query.ts";
 import type { AgentThread, QueuedMessage, SubAgent, Thread } from "../sdk/answer.ts";
 import type { AnswerChangeDetail } from "../sdk/session-streams.ts";
 import { ROOT } from "../selection.ts";
-import { contextHref, contextTabs, itemHref } from "./context-tabs.ts";
+import { contextTabs, itemHref, sessionHref } from "./context-tabs.ts";
 
 const MAC = /mac|iphone|ipad/i.test(
   (navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform ??
@@ -186,12 +186,6 @@ export const INTERRUPT_KEYS = MAC ? "⌘+Enter" : "Ctrl+Enter";
 
 /** What a session's composer says while its answer streams. */
 export const STREAMING_PLACEHOLDER = `Enter queues · ${INTERRUPT_KEYS} interrupts`;
-
-/** The href of session `session`'s view under context `context`, relative to the base:
- * `contexts/{context}/chat/{session}`. */
-export function sessionHref(context: string, session: string): string {
-  return `${contextHref(context, "chat")}/${session}`;
-}
 
 /** What a composer's keys do: `send` on Enter while nothing streams; `queue` on Enter and
  * `interrupt` on the interrupt keys while an answer streams; `stop` on Escape while it streams. */

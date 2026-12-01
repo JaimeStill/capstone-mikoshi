@@ -54,7 +54,8 @@ export function whoseCall(callId: string, agents: Readonly<Record<string, string
 }
 
 /** The calls of `calls` that are one agent's: the main agent's, with no `/` in their ids, when
- * `start` is undefined, and otherwise the sub-agent's that the main agent's call `start` started. */
+ * `start` is undefined, and otherwise those of the sub-agent the main agent's call `start`
+ * started. */
 export function agentCalls<T extends { call_id: string }>(
   calls: readonly T[],
   start: string | undefined,

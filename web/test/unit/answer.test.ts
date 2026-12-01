@@ -15,8 +15,8 @@
 // id, running, a restart keeping its place, and its thread begins with the start call's
 // instruction. Its tagged events build its own thread and citations, its pause and end mark its
 // status, its end holding its analysis, its pause holding the calls it waits on, by its start call,
-// until it starts again or ends, and a message it takes leaves the queue for its thread, never going
-// back on a stop.
+// until it starts again or ends, and a message it takes leaves the queue for its thread, never
+// going back on a stop.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

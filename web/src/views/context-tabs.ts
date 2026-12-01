@@ -32,6 +32,12 @@ export function itemHref(context: string, item: string): string {
   return `contexts/${context}/items/${item}`;
 }
 
+/** The href of session `session`'s view under context `context`, relative to the base:
+ * `contexts/{context}/chat/{session}`. */
+export function sessionHref(context: string, session: string): string {
+  return `${contextHref(context, "chat")}/${session}`;
+}
+
 const reads = new WeakMap<ContextPath, AbortController>();
 
 /** Shows context `id`'s path of names in `element`: clears it, then reads the path and shows its

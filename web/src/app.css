@@ -68,8 +68,8 @@
  *                   select's label, .session-agent, its text then the select, .session-agents, on
  *                   one row that never outgrows the toolbar, the select 32ch wide whatever its
  *                   options say, so they change without moving the toolbar, and narrower where the
- *                   row must be, at its inline start, and .session-toolbar-actions, the saved analysis's
- *                   link and the glyph buttons, Citations, Answers, and the save toggle,
+ *                   row must be, at its inline start, and .session-toolbar-actions, the saved
+ *                   analysis's link and the glyph buttons, Citations, Answers, and the save toggle,
  *                   .session-keep, at its inline end, a wrapping row aligned on their centres.
  *   .session-scroll a session view's thread's scroll, taking the rest of the work column's height
  *                   and scrolling on its own: the agent's sl-chat-thread, .session-thread, as tall
