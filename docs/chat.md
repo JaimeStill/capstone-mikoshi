@@ -83,12 +83,13 @@ A session is deleted, with its turns, its queued messages, its pending calls, an
 sessions with their held results ([Sub-agents](#sub-agents)), when its context is deleted, directly or with the
 subtree above it, by cascade. Nothing deletes a session by request.
 
-A session's last activity is its creation, a person's message reaching it, or a committed model
-call, whichever came last, and it is idle from then. The `sessions` reclaimer on go-database's sweeper deletes the
+A session's last activity is its creation, a person's message reaching it, a committed model
+call, or its unsave, whichever came last, and it is idle from then. The `sessions` reclaimer on go-database's sweeper deletes the
 sessions idle longer than its `age`, longest idle first, skipping a saved session and one under
 a lease that has not expired ([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)).
 A child session is never reclaimed of its own; it goes with its parent. Saving a session exempts
-it until it is unsaved; saving changes no activity.
+it until it is unsaved; saving changes no activity, and unsaving moves its last activity to now,
+so an unsaved session is idle from the unsave.
 
 | Reclaimer | Owner | What it removes | Defaults |
 |-----------|-------|-----------------|----------|
@@ -120,8 +121,8 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `GET` | `/api/contexts/{id}/sessions` | One page of the context's sessions, newest first |
 | `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
 | `GET` | `/api/contexts/{id}/sessions/{session}/children/{child}` | The sub-agent's transcript: the child as the session's `children` list it, with its turns, oldest first ([Sub-agents](#statuses-and-the-session-read)) |
-| `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Save the session; 204 |
-| `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Unsave the session; 204 |
+| `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Save the session, its last activity unchanged; 204 |
+| `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Unsave the session, its last activity moved to now; 204 |
 | `POST` | `/api/contexts/{id}/sessions/{session}/messages` | Send a message, `{"text", "interrupt", "to"}`; 200 with the answer's event stream, or 202 while another answer holds the session, a plain message meets pending calls, or `to` names a running or paused sub-agent ([Messages and the queue](#messages-and-the-queue)) |
 | `POST` | `/api/contexts/{id}/sessions/{session}/decisions` | Decide the pending calls, `{"decisions": [...]}`; 200 with the resumed answer's event stream ([The decisions](#the-decisions)) |
 | `POST` | `/api/contexts/{id}/sessions/{session}/analyses` | Save a turn's answer as an analysis item, `{"seq", "name"}`; 201 with the item and its `Location`, `/api/items/{id}` |

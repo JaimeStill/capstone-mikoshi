@@ -197,8 +197,8 @@ func citeTurns(turns []Turn) {
 }
 
 // Save marks the session with the given id, within the context with the
-// given id, saved, so expiry passes it over; saving a saved session
-// changes nothing. A malformed id is ErrValidation, and a session that
+// given id, saved, so expiry passes it over; saving leaves its last
+// activity as it was, and saving a saved session changes nothing. A malformed id is ErrValidation, and a session that
 // does not exist, or belongs to another context, ErrSessionNotFound.
 func (s *Service) Save(ctx context.Context, contextID, id string) error {
 	if err := ids(contextID, id); err != nil {
@@ -208,8 +208,9 @@ func (s *Service) Save(ctx context.Context, contextID, id string) error {
 }
 
 // Unsave marks the session with the given id, within the context with the
-// given id, unsaved, so expiry reclaims it once it is idle; unsaving an
-// unsaved session changes nothing. Its refusals are [Service.Save]'s.
+// given id, unsaved, and moves its last activity to now, so expiry
+// reclaims it once it is idle from the unsave. Its refusals are
+// [Service.Save]'s.
 func (s *Service) Unsave(ctx context.Context, contextID, id string) error {
 	if err := ids(contextID, id); err != nil {
 		return err
