@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
+- **State:** building
 - **Task:** chat-client
 - **Branch:** chat-client
 
@@ -161,6 +161,10 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
   narrow-layout strategy (one workspace, tools in one consolidated place, mobile-app feel); and
   capture this session's emerging standard (a workspace focuses one interactive feature, its tools
   on demand) — a retro or STANDARDS.md/architecture page.
+- redirect, brief 2 (live review): the thread box should fill the space from the start and keep
+  its top border when it scrolls; the thread always follows new messages; a sub-agent's result
+  shows as a User message after a reload; no curved one-sided selection marks; an accent other
+  than pink; markdown in the person's messages. Back to PLAN on this branch.
 - slice 20 also deletes panes.test.ts's `"frameless" in drawer` skip guard and the "v0.2.0 ignores
   it" wording in the test header and web/README.md.
 - redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
