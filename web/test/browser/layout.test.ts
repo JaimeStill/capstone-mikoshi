@@ -6,9 +6,11 @@
 // in view, in place: the root context's list at a page size of 100, its summary and page controls
 // around it; a context's sessions list, with sessions created through the fixture API and every
 // page read, its path and tabs and its composer around it; and a session's thread, with messages
-// sent through the fixture API, its agent row, status line, and composer around it. A session's
-// queued strip, given more messages than it holds, stays at most a quarter of the view tall and
-// scrolls on its own.
+// sent through the fixture API, its agent row, status line, and composer around it. A long thread
+// that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport, leaves the
+// page the viewport, its header at the top and its panes at the foot, whether the thread follows
+// to its end or is scrolled back to its start. A session's queued strip, given more messages than
+// it holds, stays at most a quarter of the view tall and scrolls on its own.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -16,7 +18,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { API, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
+import { API, ASKING_MESSAGE, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
 import { mounted, openWith } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -116,11 +118,12 @@ async function open(
   path: string,
   tag: string,
   t: { after(fn: () => Promise<void>): void },
+  height = 720,
 ): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
       width,
-      height: 720,
+      height,
       deviceScaleFactor: 1,
       mobile: false,
     });
@@ -369,6 +372,73 @@ for (const width of [390, 1280]) {
         "the composer": `document.querySelector("main > app-session > sl-composer")`,
       });
     });
+  });
+}
+
+for (const [width, height] of [
+  [390, 720],
+  [1280, 720],
+  [1700, 1390],
+]) {
+  test(`at ${width}×${height}px, a long thread ending in calls waiting on decisions leaves the page the viewport`, async (t) => {
+    const sessions = `${app.origin}${API}contexts/${CONTEXT}/sessions`;
+    const created = await fetch(sessions, { method: "POST" });
+    assert.equal(created.status, 201, "the fixture API creates a session");
+    const { id } = (await created.json()) as { id: string };
+    for (const text of [
+      ...Array.from({ length: LONG_THREAD }, (_, index) => `A message ${index}`),
+      ASKING_MESSAGE,
+    ]) {
+      const sent = await fetch(`${sessions}/${id}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      assert.equal(sent.status, 200, "the fixture API answers the message");
+      await sent.text();
+    }
+    const page = await open(width, `contexts/${CONTEXT}/chat/${id}`, "app-session", t, height);
+    const thread = `document.querySelector("main sl-chat-thread")`;
+    await until(
+      page,
+      `!${thread}.hasAttribute("aria-busy") && ${thread}.items.length > 0 &&
+        !document.querySelector("main .session-decisions").hidden`,
+    );
+    await page.evaluate(`${thread}.updateComplete`);
+    const place = `(() => {
+      window.scrollTo(0, 100000);
+      const panes = [document.querySelector("main")];
+      const side = document.querySelector("#contexts");
+      if (side.checkVisibility()) panes.push(side);
+      return {
+        document: document.documentElement.scrollHeight - innerHeight,
+        scrolled: scrollY,
+        header: document.querySelector("body > header").getBoundingClientRect().top,
+        feet: panes.map((pane) => pane.getBoundingClientRect().bottom - innerHeight),
+      };
+    })()`;
+    const atEnd: { document: number; scrolled: number; header: number; feet: number[] } =
+      await page.evaluate(place);
+    assert.ok(
+      await page.evaluate(`${THREAD_FRAME}.scrollTop > 0`),
+      "the thread follows to its end",
+    );
+    await page.evaluate(`${THREAD_FRAME}.scrollTop = 0`);
+    const atStart: typeof atEnd = await page.evaluate(place);
+    for (const [where, shown] of [
+      ["at the thread's end", atEnd],
+      ["at the thread's start", atStart],
+    ] as const) {
+      assert.equal(shown.document, 0, `${where}, the page is the viewport tall`);
+      assert.equal(shown.scrolled, 0, `${where}, the window doesn't scroll`);
+      assert.equal(shown.header, 0, `${where}, the header is at the top`);
+      for (const foot of shown.feet) {
+        assert.ok(
+          Math.abs(foot) <= 0.5,
+          `${where}, a pane ends ${foot}px from the viewport's foot`,
+        );
+      }
+    }
   });
 }
 
