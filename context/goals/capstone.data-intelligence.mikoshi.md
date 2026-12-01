@@ -155,8 +155,8 @@ two-way: Mikoshi's API changes ship with the embedded client, their only reader.
 
 ## Progress
 
-slices 23/25 committed (24–25 after the tag; 10–11, 20 in web-components) · standards —
-  · spec — · editor —
+slices 23/25 committed (24–25 after the tag; 10–11, 20 in web-components) · standards done (de9ccd3; d8408bd, c52e91b)
+  · spec: two gaps (notice agents, ended note), closed 011c804 · editor —
 - brief 2 shown, not yet accepted: the architect reviews the live app first. Notes so far: a
   narrow-layout strategy (one workspace, tools in one consolidated place, mobile-app feel); and
   capture this session's emerging standard (a workspace focuses one interactive feature, its tools
