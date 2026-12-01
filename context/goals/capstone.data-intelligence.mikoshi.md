@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
+- **State:** building
 - **Task:** chat-client
 - **Branch:** chat-client
 
@@ -165,6 +165,10 @@ slices 23/25 committed (24–25 after the tag; 10–11, 20 in web-components) ·
   its top border when it scrolls; the thread always follows new messages; a sub-agent's result
   shows as a User message after a reload; no curved one-sided selection marks; an accent other
   than pink; markdown in the person's messages. Back to PLAN on this branch.
+- redirect, brief 3: the thread's scrollbar stops short of its gutter; a dialog's collection
+  scrolls under a fixed header (fix in web-foundation, a checkpoint release; a universal rule);
+  a dialog opening on controls focuses its first control, an informational one its heading.
+  Back to PLAN.
 - slice 24 also deletes panes.test.ts's `"frameless" in drawer` skip guard and the "v0.2.0 ignores
   it" wording in the test header and web/README.md.
 - redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
