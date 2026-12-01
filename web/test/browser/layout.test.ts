@@ -1,8 +1,8 @@
-// Each view's layout at 390px and at 1280px, 720px tall, text at 100%: the page is the viewport,
-// so neither the document nor the main pane scrolls, and nothing in the view is wider than its box
-// or reaches past the main pane's sides. The view's fixed rows lie inside the main pane, and its
-// one region, a frame that scrolls inside, takes the height they leave it. The root context's list
-// at a page size of 100 holds more items than its region shows: they scroll inside the region,
+// Each view's layout at 390px and at 1280px, 720px tall, text at 100%: the page is the viewport, so
+// neither the document nor the main pane scrolls, and nothing in the view is wider than its box or
+// reaches past the main pane's sides. The view fills the main pane, its fixed rows inside it, and
+// its one region, a frame that scrolls inside, takes the height they leave it. The root context's
+// list at a page size of 100 holds more items than its region shows: they scroll inside the region,
 // while its summary and page controls stay in view, in place. A session's queued strip, given more
 // messages than it holds, stays at most a quarter of the view tall and scrolls on its own.
 
@@ -130,6 +130,7 @@ interface Measured {
   document: { scrollHeight: number; height: number; scrollWidth: number; width: number };
   main: { scrolls: boolean; wide: boolean; box: Edges };
   view: Edges;
+  foot: { main: number; rows: number };
   region: Edges;
   fixed: [string, Edges][];
   wide: string[];
@@ -146,6 +147,7 @@ const measure = (page: Page, fixed: string[], region: string): Promise<Measured>
     const left = inner[2] + main.clientLeft;
     const top = inner[0] + main.clientTop;
     const view = main.firstElementChild;
+    const rows = [...view.children].filter((row) => row.checkVisibility());
     return {
       document: {
         scrollHeight: document.documentElement.scrollHeight,
@@ -159,6 +161,11 @@ const measure = (page: Page, fixed: string[], region: string): Promise<Measured>
         box: [top, top + main.clientHeight, left, left + main.clientWidth],
       },
       view: edges(view),
+      foot: {
+        main: top + main.clientHeight - parseFloat(getComputedStyle(main).paddingBottom),
+        rows: Math.max(...rows.map((row) =>
+          row.getBoundingClientRect().bottom + parseFloat(getComputedStyle(row).marginBottom))),
+      },
       region: edges(${region}),
       fixed: ${JSON.stringify(fixed)}.map((selector) => [
         selector,
@@ -210,6 +217,14 @@ for (const width of [390, 1280]) {
         assert.ok(
           inside(shown.view, shown.main.box),
           `the view ${shown.view} in ${shown.main.box}`,
+        );
+        assert.ok(
+          Math.abs(shown.view[1] - shown.foot.main) <= 0.5,
+          `the view's foot ${shown.view[1]} at the main pane's ${shown.foot.main}`,
+        );
+        assert.ok(
+          Math.abs(shown.foot.rows - shown.view[1]) <= 0.5,
+          `the region takes the height the fixed rows leave: its rows end at ${shown.foot.rows}, the view at ${shown.view[1]}`,
         );
         assert.ok(shown.region[1] > shown.region[0], "the region has height");
         assert.ok(inside(shown.region, shown.main.box), "the region lies inside the main pane");

@@ -106,7 +106,6 @@ async function showing(page: Page, names: string[]): Promise<void> {
   );
 }
 
-/** Opens the Upload dialog from the header's button and waits for its target, `target`'s path. */
 async function openUpload(page: Page, target: string): Promise<void> {
   await click(page, 'body > header [commandfor="upload"][command="show-modal"]');
   await until(page, `${DIALOG}.open`);
@@ -155,7 +154,6 @@ async function listShows(page: Page, name: string): Promise<void> {
 
 const TOUR = CONTEXTS.tour.id;
 
-/** The contexts the item named `name` among those context `context` covers is placed in. */
 async function placedIn(app: Served, context: string, name: string): Promise<string[] | undefined> {
   const response = await fetch(`${app.origin}/api/contexts/${context}/items?size=100`);
   const page = (await response.json()) as { items: { name: string; contexts: string[] }[] };
@@ -445,8 +443,8 @@ test("the same file uploaded into a second context is placed there", async (t) =
 
 interface Layout {
   viewport: number;
-  page: { x: number; y: number };
-  dialog: { left: number; right: number; top: number; bottom: number; scrollTop: number };
+  page: { scrolls: boolean };
+  dialog: { left: number; right: number; top: number; bottom: number; scrolls: boolean };
   wide: string[];
   header: number;
   close: { top: number; bottom: number };
@@ -467,8 +465,17 @@ const layout = (page: Page): Promise<Layout> =>
       .map((element) => element.localName + (element.className ? "." + element.className : ""));
     return {
       viewport: innerWidth,
-      page: { x: scrollX, y: scrollY },
-      dialog: { left: box.left, right: box.right, top: box.top, bottom: box.bottom, scrollTop: dialog.scrollTop },
+      page: {
+        scrolls: document.documentElement.scrollHeight > innerHeight ||
+          document.documentElement.scrollWidth > innerWidth,
+      },
+      dialog: {
+        left: box.left,
+        right: box.right,
+        top: box.top,
+        bottom: box.bottom,
+        scrolls: dialog.scrollHeight > dialog.clientHeight,
+      },
       wide,
       header: dialog.querySelector(".dialog-header").getBoundingClientRect().top,
       close: { top: close.top, bottom: close.bottom },
@@ -511,8 +518,8 @@ for (const width of [390, 1280]) {
     const after = await layout(page);
     assert.ok(after.body.scrolled > 0, "the body scrolls");
     assert.deepEqual(after.wide, [], "nothing is wider than its box");
-    assert.deepEqual(after.page, { x: 0, y: 0 }, "the page doesn't scroll");
-    assert.equal(after.dialog.scrollTop, 0, "the dialog itself doesn't scroll");
+    assert.equal(after.page.scrolls, false, "the page doesn't scroll");
+    assert.equal(after.dialog.scrolls, false, "the dialog itself doesn't scroll");
     assert.equal(after.header, full.header, "the header stays");
     assert.ok(
       after.close.top >= after.dialog.top && after.close.bottom <= after.body.top,

@@ -4,17 +4,17 @@
 // end; frameless, the docked side pane shows no frame and no heading, its heading still its name.
 // At 390px the drawer is a modal dialog the header's Contexts button opens and Escape closes, focus
 // back on the button, its heading shown, and the main pane fills the row, and nothing reaches past
-// the viewport. At either width the main pane, the router's outlet, holds the view
-// across its whole width inside its own padding, not the 80ch reading column, and Help and Settings
-// still open on ? and S. The page itself never scrolls, and the side pane's tree scrolls in its own
-// region under the header and the selected path and actions, which stay in place.
-// Docked, the Contexts button and T collapse the side pane, the main pane taking its width, and
-// show it again, and C does nothing; the choice holds across a reload, and with a storage that
-// throws the button still works for the page's life. The button's aria-expanded says whether the
-// side pane shows. The side pane's head is the selected context's path beside the actions, glyph
-// buttons each named and hinted, over the context tree, and the root context's view at the base
-// shows the path "root", read from the fixture API, a tab row linking the root's context, search,
-// and chat views with the context link current, then its heading and list, and no upload section.
+// the viewport. At either width the main pane, the router's outlet, holds the view across its whole
+// width inside its own padding, not the 80ch reading column, and Help and Settings still open on ?
+// and S. The page itself never scrolls, and the side pane's tree scrolls in its own region under
+// the header and the selected path and actions, which stay in place. Docked, the Contexts button
+// and T collapse the side pane, the main pane taking its width, and show it again, and C does
+// nothing; the choice holds across a reload, and with a storage that throws the button still works
+// for the page's life. The button's aria-expanded says whether the side pane shows. The side pane's
+// head is the selected context's path beside the actions, glyph buttons each named and hinted, over
+// the context tree, and the root context's view at the base shows the path "root", read from the
+// fixture API, a tab row linking the root's context, search, and chat views with the context link
+// current, then its heading and list, and no upload section.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -573,7 +573,9 @@ test("the root context's view shows its path, its tab row with the context link 
   const view: {
     label: string;
     links: { text: string; href: string; current: string | null }[];
-    children: string[];
+    headings: string[];
+    list: boolean;
+    upload: boolean;
   } = await page.evaluate(`(() => {
     const view = document.querySelector("main > app-context");
     return {
@@ -583,7 +585,9 @@ test("the root context's view shows its path, its tab row with the context link 
         href: link.href,
         current: link.getAttribute("aria-current"),
       })),
-      children: [...view.children].map((child) => child.localName + "." + child.className),
+      headings: [...view.querySelectorAll("h2")].map((heading) => heading.textContent),
+      list: view.querySelector("sl-document-list") !== null,
+      upload: view.querySelector("sl-upload-dropzone, .upload-status, .upload-note") !== null,
     };
   })()`);
   const base = `${app.origin}${app.base}`;
@@ -595,8 +599,8 @@ test("the root context's view shows its path, its tab row with the context link 
     { text: "Chat", href: `${base}contexts/${ROOT}/chat`, current: null },
   ]);
   assert.deepEqual(
-    view.children,
-    ["div.context-tabs", "h2.", "sl-document-list.context-items"],
-    "the view is its path and tabs, its heading, and its list",
+    { headings: view.headings, list: view.list, upload: view.upload },
+    { headings: ["Items"], list: true, upload: false },
+    "the view shows its Items heading over its list, and no upload section",
   );
 });
