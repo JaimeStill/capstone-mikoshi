@@ -3,10 +3,10 @@
 // on the Close: Upload on its tree, Help on its heading, and Settings on sl-settings' checked
 // colour, its first row's checked radio; Help, fit to its content, lists their keys, the Contexts
 // button's T, and the Notices button's N in its sl-shortcuts, and Settings, wide, lists every
-// built-in profile in its sl-settings; Upload is wide too. Escape, and
-// each dialog's Close, close it with no script of the app's, and focus returns to the button that
-// opened it, whether focused before its key or clicked. N opens the notices popover, which says
-// there are none, and Escape closes it.
+// built-in profile in its sl-settings; Upload is wide too. Escape, and each dialog's Close, close
+// it with no script of the app's, and focus returns to the button that opened it, whether focused
+// before its key or clicked. N opens the notices popover, which says there are none, and Escape
+// closes it.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
