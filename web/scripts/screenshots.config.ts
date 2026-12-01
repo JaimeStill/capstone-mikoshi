@@ -5,7 +5,8 @@
 // browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/ from
 // fixtures, with no service. The `search` page searches share/psyops for "ghost" under a filter on
 // the items' creation, its matches named and its filter summed up, and adds viewport captures at
-// each width of its Filters dialog open on that filter. The `session` page is
+// each width of its Filters dialog open on that filter and whole-page captures at each width of
+// share's search for ghost, which the server's fixture answers lexical-only. The `session` page is
 // share/psyops's saved session: its turns with their tool calls, the answer's citations, and its
 // answer to save. The `session-agents` page is share/intelligence's session that waits on
 // decisions: the agent select naming its paused sub-agents and its main agent's call to decide at
@@ -84,6 +85,16 @@ const filtersOpen: Step = async (page) => {
   await page.evaluate(SETTLED);
 };
 
+const lexicalShown: Step = async (page) => {
+  await shown(page);
+  const search = `contexts/${CONTEXTS.share.id}/search?q=ghost`;
+  await page.evaluate(
+    `void navigation.navigate(new URL(${JSON.stringify(search)}, document.baseURI))`,
+  );
+  await until(page, `(document.querySelector("main .search-lexical")?.textContent ?? "") !== ""`);
+  await shown(page);
+};
+
 const toolbarHint: Step = async (page) => {
   await shown(page);
   const keep = `document.querySelector("main .session-toolbar-actions .session-keep")`;
@@ -157,6 +168,20 @@ const searchStates = (name: string, caption: string): DescribedState[] => [
     viewport: wide,
     full: false,
     open: filtersOpen,
+  },
+  {
+    name: `${name}-lexical-390px`,
+    caption: "share's search for ghost, answered lexical-only, 390px",
+    viewport: narrow,
+    full: true,
+    open: lexicalShown,
+  },
+  {
+    name: `${name}-lexical-wide`,
+    caption: "share's search for ghost, answered lexical-only, 1280px",
+    viewport: wide,
+    full: true,
+    open: lexicalShown,
   },
 ];
 
@@ -266,7 +291,9 @@ const description: Description = {
   ],
   profiles: (page) => page.evaluate(REGISTERED_PROFILES),
   server: async () => {
-    const served = await serveBuild();
+    const served = await serveBuild({
+      fixture: { lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" } },
+    });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };
   },
 };

@@ -71,11 +71,11 @@
 // case-insensitively, as a hit, best first, at most `size`, 20 by default, its occurrences only
 // those in the items the context covers, as the covered-items read finds them, that every item
 // filter selects, through a source every source filter allows, a hit with none left out; its
-// semantic status says the ranking ran, or that it didn't, for the routes' lexicalOnly reason. It
-// refuses with the search's 400 a blank or repeated `q`, a page, cursor, or sort, a size out of
-// range, a filter with no operator, one naming a field the search doesn't take, an operator it
-// doesn't know, or a value its field doesn't read. Each later client task adds the routes and
-// fixtures its views read.
+// semantic status says the ranking ran, or that it didn't, for the context's lexicalIn reason or
+// else the routes' lexicalOnly reason. It refuses with the search's 400 a blank or repeated `q`, a
+// page, cursor, or sort, a size out of range, a filter with no operator, one naming a field the
+// search doesn't take, an operator it doesn't know, or a value its field doesn't read. Each later
+// client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -1518,12 +1518,14 @@ interface Upload {
  * scripted answer waits on after its opening text, none by default; `resultHold`, which the
  * DELEGATING answer waits on after its sub-agent finishes, none by default; and `lexicalOnly`,
  * the reason every search answers that its semantic ranking didn't run, none by default, when
- * each search's semantic ranking ran. */
+ * each search's semantic ranking ran; and `lexicalIn`, by context id, the reason a search of that
+ * context answers in place of `lexicalOnly`'s. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
   resultHold?: Promise<unknown>;
   lexicalOnly?: SemanticReason;
+  lexicalIn?: Readonly<Record<string, SemanticReason>>;
 }
 
 /** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
@@ -1533,6 +1535,7 @@ export function fixtureRoutes({
   answerHold,
   resultHold,
   lexicalOnly,
+  lexicalIn = {},
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     Object.values(CONTEXTS).map((c) => [c.id, structuredClone(c) as Context]),
@@ -2155,6 +2158,7 @@ export function fixtureRoutes({
         if (q.trim() === "") return refused("q", q, "a search requires a non-empty query");
         const error = filters.map(searchFilterError).find((e) => e !== undefined);
         if (error) return problem(400, error);
+        const lexical = Object.hasOwn(lexicalIn, id) ? lexicalIn[id] : lexicalOnly;
         return found(id, (context) => {
           const inScope = new Map(covered(context).map((entry) => [entry.id, entry]));
           const itemFilters = filters.filter(({ field }) => field !== SOURCE_FIELD);
@@ -2188,8 +2192,8 @@ export function fixtureRoutes({
             .map(({ text, occurrences }, rank) => ({
               text_sha256: sha256(Buffer.from(text)),
               text,
-              score: (lexicalOnly ? 1 : 2) / (61 + rank),
-              ranks: { lexical: rank + 1, semantic: lexicalOnly ? null : rank + 1 },
+              score: (lexical ? 1 : 2) / (61 + rank),
+              ranks: { lexical: rank + 1, semantic: lexical ? null : rank + 1 },
               occurrences: occurrences.map(({ item, source, index }) => ({
                 item_id: item,
                 source,
@@ -2201,7 +2205,7 @@ export function fixtureRoutes({
             status: 200,
             body: {
               hits,
-              semantic: lexicalOnly ? { ran: false, reason: lexicalOnly } : { ran: true },
+              semantic: lexical ? { ran: false, reason: lexical } : { ran: true },
             },
           };
         });

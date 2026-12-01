@@ -2,15 +2,15 @@
 // case's changes never reach another's. Each dialog opens with focus on its first field, Name, Move
 // on its tree's current row, and Delete on its heading, never on its Close, whose hint stays
 // hidden. New context creates an explicit or a query context under the selected explicit context,
-// and the created context's view opens, its node under its parent; the filter editor offers each
-// field the operators its type allows, duration no like, and a refused filter shows the server's
-// problem and marks the failing condition by its index. A query context offers no New context and
-// says why; the root offers no Rename, Move, or Delete. Rename and Move show the server's 409 for a
-// sibling's name, a move into the context's own subtree, and a move under a query context, the new
-// parent picked in a tree browser of the dialog's own; once one lands, the node shows in its new
-// place and the side pane's and the view's paths update. Delete asks again with the count of the
-// descendants, shows the new count when it changed, and opens the parent's view once the context
-// and its subtree are gone.
+// and the created context's view opens, its node under its parent; the filter editor offers route
+// and kind every operator and duration every one but like, each value typed with nothing to pick
+// from, and a refused filter shows the server's problem and marks the failing condition by its
+// index. A query context offers no New context and says why; the root offers no Rename, Move, or
+// Delete. Rename and Move show the server's 409 for a sibling's name, a move into the context's own
+// subtree, and a move under a query context, the new parent picked in a tree browser of the
+// dialog's own; once one lands, the node shows in its new place and the side pane's and the view's
+// paths update. Delete asks again with the count of the descendants, shows the new count when it
+// changed, and opens the parent's view once the context and its subtree are gone.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -253,22 +253,41 @@ test("a query context's filter offers each field its type's operators, and a ref
     `[...${CONDITION(0)}.querySelectorAll("select.field option")].map((o) => o.value)`,
   );
   assert.deepEqual(fields, ["route", "kind", "duration"]);
-  assert.ok((await operators(0)).includes("like"), "route, text, offers like");
-  await choose(page, `${CONDITION(0)}.querySelector("select.field")`, "kind");
-  await until(page, `${CONDITION(0)}.querySelector("select.op option[value=like]") !== null`);
-  await choose(page, `${CONDITION(0)}.querySelector("select.field")`, "duration");
-  await until(page, `${CONDITION(0)}.querySelector("select.op option[value=like]") === null`);
-  assert.deepEqual(await operators(0), [
-    "eq",
-    "ne",
-    "gt",
-    "ge",
-    "lt",
-    "le",
-    "in",
-    "null",
-    "notnull",
-  ]);
+  const textOperators = ["eq", "ne", "gt", "ge", "lt", "le", "like", "in", "null", "notnull"];
+  const numberOperators = ["eq", "ne", "gt", "ge", "lt", "le", "in", "null", "notnull"];
+  for (const [field, offered] of [
+    ["route", textOperators],
+    ["kind", textOperators],
+    ["duration", numberOperators],
+  ] as const) {
+    await choose(page, `${CONDITION(0)}.querySelector("select.field")`, field);
+    await until(
+      page,
+      `${CONDITION(0)}.querySelector("select.op option[value=like]") ${field === "duration" ? "===" : "!=="} null`,
+    );
+    assert.deepEqual(await operators(0), offered, `${field}'s operators`);
+    for (const op of ["eq", "in"]) {
+      await choose(page, `${CONDITION(0)}.querySelector("select.op")`, op);
+      const label = op === "in" ? "Values, comma-separated, condition 1" : "Value, condition 1";
+      await until(
+        page,
+        `${CONDITION(0)}.querySelector(".value")?.getAttribute("aria-label") === ${JSON.stringify(label)}`,
+      );
+      assert.deepEqual(
+        await page.evaluate(`[...${CONDITION(0)}.querySelectorAll(
+          "datalist, select.value, fieldset.values, input[type=checkbox]",
+        )].map((element) => element.localName)`),
+        [],
+        `${field} ${op} offers no values to pick from`,
+      );
+      assert.equal(
+        await page.evaluate(`${CONDITION(0)}.querySelector("input.value").hasAttribute("list")`),
+        false,
+        `${field} ${op} suggests no values`,
+      );
+    }
+    await choose(page, `${CONDITION(0)}.querySelector("select.op")`, "eq");
+  }
   assert.equal(await page.evaluate(`${CONDITION(0)}.querySelector("input.value").type`), "number");
 
   await choose(page, `${CONDITION(0)}.querySelector("select.field")`, "route");
