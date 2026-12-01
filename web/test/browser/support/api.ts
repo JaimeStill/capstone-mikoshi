@@ -1383,11 +1383,9 @@ export function filterErrors(filter: unknown): string[] {
   return shape.length > 0 ? shape : each(contractError);
 }
 
-/** The item fields a search's filter may name, then the source field, as the search names them. */
 const SEARCH_ITEM_FIELDS = ["type", "kind", "route", "duration", "created_at"];
 const SOURCE_FIELD = "source";
 
-/** A search's filter as the handler reads it: its field, its operator, and its values. */
 interface SearchFilter {
   field: string;
   op: string;
@@ -1400,7 +1398,6 @@ function searchValue(field: string, value: string): string | number {
   return value;
 }
 
-/** Whether `item` meets the search's item filter `filter`, its values cast to the field's type. */
 function searchSelects({ field, op, values }: SearchFilter, item: Item): boolean {
   const raw = item[field as "type" | "kind" | "route" | "duration" | "created_at"];
   if (op === "null") return raw === null;
@@ -1430,8 +1427,6 @@ function searchSelects({ field, op, values }: SearchFilter, item: Item): boolean
   return false;
 }
 
-/** The refusal of the search's filter `filter`, the `index`th, as the search's service words it,
- * or undefined when the search takes it. */
 function searchFilterError({ field, op, values }: SearchFilter, index: number): string | undefined {
   const at = `invalid search request: filter[${index}]`;
   if (field === SOURCE_FIELD) {
