@@ -1,8 +1,9 @@
 // The calls a chat session waits on a person's decision for, as sl-call-decisions shows and decides
 // them: whose call each is, the main agent's, or a sub-agent's, its id the start call's, a `/`, and
 // the sub-agent's own; what "always allow" allows for it, the target for `start_subagent` and the
-// whole tool otherwise; its arguments as text; and the decisions a person's choices make, one per
-// call, or none until each call has its choice.
+// whole tool otherwise; its arguments as text; which of them are one agent's, so each shows in its
+// agent's thread; how many have a choice so far, and the agents whose calls still have none; and
+// the decisions a person's choices make, one per call, or none until each call has its choice.
 // See ../../../docs/chat.md
 
 /** A call waiting on a decision: its id, the call's id, the tool, and its arguments' JSON text. */
@@ -50,6 +51,36 @@ export function whoseCall(callId: string, agents: Readonly<Record<string, string
   return name === undefined
     ? `A sub-agent, started by ${parent}`
     : `Sub-agent ${name}, started by ${parent}`;
+}
+
+/** The calls of `calls` that are one agent's: the main agent's, with no `/` in their ids, when
+ * `start` is undefined, and otherwise the sub-agent's that the main agent's call `start` started. */
+export function agentCalls<T extends { call_id: string }>(
+  calls: readonly T[],
+  start: string | undefined,
+): T[] {
+  return calls.filter(({ call_id }) => parentCall(call_id) === start);
+}
+
+/** How many of `calls` have a choice, approve or deny, in `choices`. */
+export function chosenCount(
+  calls: readonly PendingCall[],
+  choices: ReadonlyMap<string, Choice>,
+): number {
+  return calls.filter(({ call_id }) => choices.get(call_id)?.decision !== undefined).length;
+}
+
+/** The agents with a call of `calls` that has no choice in `choices`, each once, in the order of
+ * their first such call: undefined for the main agent, and otherwise the id of the main agent's
+ * call that started the sub-agent. */
+export function unchosenAgents(
+  calls: readonly PendingCall[],
+  choices: ReadonlyMap<string, Choice>,
+): (string | undefined)[] {
+  const agents = calls
+    .filter(({ call_id }) => choices.get(call_id)?.decision === undefined)
+    .map(({ call_id }) => parentCall(call_id));
+  return [...new Set(agents)];
 }
 
 const argumentsOf = (text: string): Record<string, unknown> | undefined => {

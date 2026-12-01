@@ -1,7 +1,8 @@
 // The agents of a chat session, Lit with a shadow root: the main agent, then each sub-agent with
-// its name, its target, and its status, one of them shown at a time. It fetches nothing; the host
-// sets the agents, the names it read for their targets, and which one is shown, and shows the
-// thread the element's `select` event names.
+// its name, its target, and its status, one of them shown at a time, each with a decision waiting
+// marked. It fetches nothing; the host sets the agents, the names it read for their targets, which
+// ones have a decision waiting, and which one is shown, and shows the thread the element's `select`
+// event names.
 // See ../../../docs/chat.md
 
 import { css, html, LitElement, nothing, type PropertyDeclarations } from "lit";
@@ -17,6 +18,9 @@ export const tagName = "sl-agent-switch";
 
 /** What the main agent's entry says. */
 export const MAIN_AGENT = "Main agent";
+
+/** What an agent's entry adds while a decision of its waits. */
+export const DECISION_WAITING = " · decision waiting";
 
 /** A sub-agent the switch names: its id, its name, its target's id, and its status. */
 export interface AgentEntry {
@@ -40,7 +44,9 @@ export const hasEnded = (status: string): boolean => ENDED.has(status);
  * A group of toggle buttons, one pressed at a time: the main agent's first, its `data-agent`
  * empty, then one for each of `agents`, in order, its `data-agent` the sub-agent's id, showing its
  * name, its target as `targets` names its id, or as the id, and its status, whose `data-status`
- * it is. The button of `selected`, empty for the main agent, is pressed, the main agent's when no
+ * it is. An agent whose id `waiting` holds, empty for the main agent, has DECISION_WAITING after
+ * its name, in a span of class `waiting`. The button of `selected`, empty for the main agent, is
+ * pressed, the main agent's when no
  * sub-agent has that id. Pressing another selects it and fires a bubbling, composed `select`
  * CustomEvent whose detail, an AgentSelectDetail, names it. With no sub-agents it shows nothing.
  */
@@ -85,7 +91,8 @@ export class AgentSwitch extends LitElement {
       }
 
       .target,
-      .status {
+      .status,
+      .waiting {
         color: var(--fg-2);
         font-size: var(--text-s);
       }
@@ -95,6 +102,7 @@ export class AgentSwitch extends LitElement {
   static properties = {
     agents: { attribute: false },
     targets: { attribute: false },
+    waiting: { attribute: false },
     selected: { type: String },
   } satisfies PropertyDeclarations;
 
@@ -102,6 +110,8 @@ export class AgentSwitch extends LitElement {
   declare agents: readonly AgentEntry[];
   /** What each target's id shows as, its name or path. */
   declare targets: Readonly<Record<string, string>>;
+  /** The ids of the agents with a decision waiting, empty for the main agent. */
+  declare waiting: ReadonlySet<string>;
   /** The id of the agent shown, empty for the main agent. */
   declare selected: string;
 
@@ -109,6 +119,7 @@ export class AgentSwitch extends LitElement {
     super();
     this.agents = [];
     this.targets = {};
+    this.waiting = new Set();
     this.selected = "";
   }
 
@@ -122,6 +133,12 @@ export class AgentSwitch extends LitElement {
     return this.agents.some(({ agent }) => agent === this.selected) ? this.selected : "";
   }
 
+  #mark(agent: string): TemplateResult | typeof nothing {
+    return this.waiting.has(agent)
+      ? html`<span class="waiting">${DECISION_WAITING}</span>`
+      : nothing;
+  }
+
   #entry({ agent, name, target, status }: AgentEntry, shown: string): TemplateResult {
     return html`<li>
       <button
@@ -130,7 +147,7 @@ export class AgentSwitch extends LitElement {
         aria-pressed=${agent === shown ? "true" : "false"}
         @click=${() => this.#select(agent)}
       >
-        <span class="name">${name}</span>
+        <span class="name">${name}${this.#mark(agent)}</span>
         <span class="target">${this.targets[target] ?? target}</span>
         <span class="status" data-status=${status}>${status}</span>
       </button>
@@ -148,7 +165,7 @@ export class AgentSwitch extends LitElement {
           aria-pressed=${shown === "" ? "true" : "false"}
           @click=${() => this.#select("")}
         >
-          <span class="name">${MAIN_AGENT}</span>
+          <span class="name">${MAIN_AGENT}${this.#mark("")}</span>
         </button>
       </li>
       ${this.agents.map((entry) => this.#entry(entry, shown))}

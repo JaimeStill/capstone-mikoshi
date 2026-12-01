@@ -6,23 +6,26 @@
 // fixtures, with no service. The `session` page is share/psyops's saved session: its turns with
 // their tool calls, the answer's citations, and its answer to save. The `session-agents` page is
 // share/intelligence's session that waits on decisions: the agent switch naming its paused
-// sub-agent, and the calls to decide. The `session` page adds viewport captures at each width of
-// its Citations dialog open, its Answers dialog open, and its toolbar with the save toggle's hint
-// shown. Each capture waits for every context path in the side pane and the main pane to show, for
-// the side pane's context tree to finish reading, expanded down to the selected context, for a
-// context view's list of items to finish reading its first page, for an item view's content to
-// finish reading and its origin's links to show their labels, for a chat sessions view's first page
-// of sessions and a session view's turns to finish reading, its citations' links to show their
-// items' names, and its agent switch to name each target.
-// The facets are the foundation's, palette, space, and type, at zen, regular, and mono by default;
-// --all takes the four palettes, compact space, and sans type. The bin's flags choose the
-// profiles, pages, schemes, and output.
+// sub-agents and its main agent's call to decide at the end of the main thread; the
+// `session-subagent-decisions` page is the same session showing its held sub-agent's thread, that
+// sub-agent's call to decide at its end; and the `notices` page is the same session with the
+// header's notices popover open, listing the decision waiting. The `session` page adds viewport
+// captures at each width of its Citations dialog open, its Answers dialog open, and its toolbar
+// with the save toggle's hint shown. Each capture waits for every context path in the side pane and
+// the main pane to show, for the side pane's context tree to finish reading, expanded down to the
+// selected context, for a context view's list of items to finish reading its first page, for an
+// item view's content to finish reading and its origin's links to show their labels, for a chat
+// sessions view's first page of sessions and a session view's turns to finish reading, its
+// citations' links to show their items' names, and its agent switch to name each target. The facets
+// are the foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes
+// the four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
+// schemes, and output.
 // See README.md
 
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
 import type { DescribedState, Description, Step } from "@standards-lab/web-tooling/screenshots.js";
 
-import { CHATS, CONTEXTS, ITEMS } from "../test/browser/support/api.ts";
+import { ASKING_AGENTS, CHATS, CONTEXTS, ITEMS } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 
 const REGISTERED_PROFILES = `(() => {
@@ -85,6 +88,17 @@ const toolbarHint =
     await page.evaluate(SETTLED);
   };
 
+const noticesOpen =
+  (scale: number): Step =>
+  async (page) => {
+    await textScale(scale)(page);
+    const button = `document.querySelector("body > header .notices-button")`;
+    await until(page, `!${button}.querySelector(".notices-count").hidden`);
+    await page.evaluate(`${button}.click()`);
+    await until(page, `document.querySelector("#notices").matches(":popover-open")`);
+    await page.evaluate(SETTLED);
+  };
+
 const narrow = { width: 390, height: 720 };
 const wide = { width: 1280, height: 720 };
 
@@ -126,6 +140,23 @@ const sessionStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
+const noticesStates = (name: string, caption: string): DescribedState[] => [
+  {
+    name: `${name}-390px`,
+    caption: `${caption}, 390px, text at 200%`,
+    viewport: narrow,
+    full: false,
+    open: noticesOpen(2),
+  },
+  {
+    name: `${name}-wide`,
+    caption: `${caption}, 1280px`,
+    viewport: wide,
+    full: false,
+    open: noticesOpen(1),
+  },
+];
+
 const layoutStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
@@ -149,16 +180,29 @@ const ASKING = CHATS.asking.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
-const pages: [name: string, caption: string, path: string, session?: boolean][] = [
+type Kind = "session" | "notices";
+
+const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
   ["context", "a context's view", `contexts/${CONTEXT}`],
   ["search", "a context's search", `contexts/${CONTEXT}/search`],
   ["chat", "a context's chat sessions", `contexts/${CONTEXT}/chat`],
-  ["session", "a chat session", `contexts/${CONTEXT}/chat/${SESSION}`, true],
+  ["session", "a chat session", `contexts/${CONTEXT}/chat/${SESSION}`, "session"],
   [
     "session-agents",
-    "a chat session with a sub-agent, waiting on decisions",
+    "a chat session with sub-agents, its main agent's call waiting on a decision",
     `contexts/${ASKING.context_id}/chat/${ASKING.id}`,
+  ],
+  [
+    "session-subagent-decisions",
+    "a chat session's sub-agent thread, its call waiting on a decision",
+    `contexts/${ASKING.context_id}/chat/${ASKING.id}?agent=${ASKING_AGENTS.held.id}`,
+  ],
+  [
+    "notices",
+    "the notices popover open, a decision waiting",
+    `contexts/${ASKING.context_id}/chat/${ASKING.id}`,
+    "notices",
   ],
   ["item", "a file seen from a context", `contexts/${CONTEXT}/items/${ITEM}`],
   ["analysis", "an analysis seen from a context", `contexts/${CONTEXT}/items/${ANALYSIS}`],
@@ -166,11 +210,17 @@ const pages: [name: string, caption: string, path: string, session?: boolean][] 
 ];
 
 const description: Description = {
-  pages: pages.map(([name, caption, path, session]) => ({
+  pages: pages.map(([name, caption, path, kind]) => ({
     name,
     caption,
     path,
-    states: [...layoutStates(name, caption), ...(session ? sessionStates(name, caption) : [])],
+    states:
+      kind === "notices"
+        ? noticesStates(name, caption)
+        : [
+            ...layoutStates(name, caption),
+            ...(kind === "session" ? sessionStates(name, caption) : []),
+          ],
   })),
   facets: [
     { flag: "palette", attribute: "data-palette", default: "zen" },

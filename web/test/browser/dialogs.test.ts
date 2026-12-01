@@ -1,9 +1,10 @@
 // The header's Help and Settings: ? and S, bound through the foundation's keys.js by each glyph
 // button's data-keys, open the Help and Settings dialogs as modals, focus on each one's heading,
-// not its Close; Help, fit to its content, lists their keys and the Contexts button's C in its
-// sl-shortcuts, and Settings, wide, lists every built-in profile in its sl-settings. Escape, and
-// each dialog's Close, close it with no script of the app's, and focus returns to the button that
-// opened it, whether focused before its key or clicked.
+// not its Close; Help, fit to its content, lists their keys, the Contexts button's C, and the
+// Notices button's N in its sl-shortcuts, and Settings, wide, lists every built-in profile in its
+// sl-settings. Escape, and each dialog's Close, close it with no script of the app's, and focus
+// returns to the button that opened it, whether focused before its key or clicked. N opens the
+// notices popover, which says there are none, and Escape closes it.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -130,7 +131,7 @@ test("each opener clicked opens its dialog, whose Close shows Esc, closes it, an
   }
 });
 
-test("Help lists C, ?, and S, each with its button's name", async (t) => {
+test("Help lists C, N, ?, and S, each with its button's name", async (t) => {
   const page = await open(t);
   await press(page, "?");
   await until(page, `document.querySelector("#help").open`);
@@ -140,9 +141,26 @@ test("Help lists C, ?, and S, each with its button's name", async (t) => {
       cell.textContent.replace(/\\s+/g, " ").trim()))`);
   assert.deepEqual(rows, [
     ["C", "Contexts"],
+    ["N", "Notices"],
     ["?", "Help"],
     ["S", "Settings"],
   ]);
+});
+
+test("N opens the notices popover, which says there are none, and Escape closes it", async (t) => {
+  const page = await open(t);
+  await press(page, "n");
+  await until(page, `document.querySelector("#notices").matches(":popover-open")`);
+  assert.deepEqual(
+    await page.evaluate(`({
+      empty: document.querySelector("#notices .notices-empty").checkVisibility(),
+      listed: document.querySelector("#notices .notices-list").checkVisibility(),
+      count: document.querySelector(".notices-button .notices-count").hidden,
+    })`),
+    { empty: true, listed: false, count: true },
+  );
+  await press(page, "Escape");
+  await until(page, `!document.querySelector("#notices").matches(":popover-open")`);
 });
 
 test("Settings lists every built-in profile: four colors, two spaces, two types", async (t) => {

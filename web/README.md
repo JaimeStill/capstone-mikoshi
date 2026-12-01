@@ -125,7 +125,10 @@ and the `analysis` page the item view of a bound analysis there. The `chat` page
 `share/psyops`'s chat sessions view, its first page and More. The `session` page is its saved
 session: its turns, their tool calls, the answer's citations, and the answer to save. The
 `session-agents` page is `share/intelligence`'s session waiting on decisions, its agent switch
-naming the paused sub-agent and the calls to decide. The `session` page adds viewport captures at
+naming the paused sub-agents, each with a decision waiting marked, and the main agent's call to
+decide at the end of its thread. The `session-subagent-decisions` page is the same session showing
+a paused sub-agent's thread, its call to decide at the thread's end, and the `notices` page the
+same session with the header's notices popover open, listing the decision waiting. The `session` page adds viewport captures at
 each width of its dialogs open and its toolbar: `-citations-390px` and `-citations-wide`, the
 Citations dialog; `-answers-390px` and `-answers-wide`, the Answers dialog; and `-toolbar-390px` and
 `-toolbar-wide`, the save toggle's hint shown. The captures go to `screenshots/`, which git ignores.
@@ -224,9 +227,13 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - `NewClient` renders the shell from the build's manifest, `dist/.vite/manifest.json`, with an
   empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
   first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
-  Help and Settings open their dialogs, and Contexts shows and hides the side pane. Their
-  `data-keys` bind C, ?, and S through the foundation's `keys.js`, and Help's `sl-shortcuts` lists
-  the keys. Each glyph is the markup of web-icons' module for its icon, as no build fills a page
+  Help and Settings open their dialogs, and Contexts shows and hides the side pane. Notices opens
+  the notices popover by `popovertarget`. Their `data-keys` bind C, N, ?, and S through the
+  foundation's `keys.js`, and Help's `sl-shortcuts` lists the keys.
+- The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
+  `{key, text, href}` that announces each notice newly set, which the unit tier tests.
+  `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,
+  the popover's list of links, and the page's one polite live region, which says each new notice. Each glyph is the markup of web-icons' module for its icon, as no build fills a page
   the service renders.
 - The page is two panes under the header, held to the viewport
   ([Client](../docs/client.md#the-layout) says how they scroll and collapse). The side pane is
@@ -281,8 +288,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   show the turns in web-components' `sl-chat-thread` with an `sl-composer`. Their own elements, in
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
   - **Layout and keys.** A session's view is a work column the main pane's height, sized by a
-    container query on `<main>` (`.session-work` in `src/app.css`): the toolbar, the thread
-    scrolling on its own, the queued strip, and the composer at the foot; nothing follows it, the
+    container query on `<main>` (`.session-work` in `src/app.css`): the toolbar, the thread's
+    scroll (`.session-scroll`), holding the thread and the agent's decisions after it and following
+    its end as `follow` in `src/views/chat.ts` keeps it, the queued strip, and the composer at the foot; nothing follows it, the
     citations and the answers to save opening in dialogs from the toolbar. `sl-composer` binds no
     key, so the views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter on macOS), and Escape on it
     (`bindComposerKeys` in `src/views/chat.ts`), passing over a key an input method composes.
@@ -297,16 +305,25 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     (`src/components/citations.ts`), which takes the citations, the items' names, and how to link
     them, in a `<dialog>` the toolbar's Citations glyph button opens by the `show-modal` command.
   - **Decisions.** When an answer stops for decisions, or the session's read lists calls with no
-    `decision`, the view asks for them in `sl-call-decisions` (`src/components/call-decisions.ts`).
-    The element takes the calls and the sub-agents' names, keyed by their start call's id, and
-    fires `decide` with every decision once each call has one. Whose call each is, what "always
-    allow" allows, and the decisions the choices make are pure logic in
+    `decision`, the view asks for them in `sl-call-decisions` (`src/components/call-decisions.ts`),
+    after the thread's items in the thread's scroll, the agent shown's calls alone. The element
+    holds no choice: it takes the agent's calls, the calls a paused sub-agent waits on while the
+    answer streams (`applyEvent` holds them from `subagent_paused`), the sub-agents' names, keyed
+    by their start call's id, the draft of choices, the count chosen across every agent's calls,
+    and a link to an agent whose calls still wait. It fires `choose` with each call's choice, which
+    the view puts in the session's draft, kept by the page in `src/answers.ts`, and `decide` once
+    every call has one. Whose call each is, each agent's calls, the count chosen, the agents still
+    waiting, what "always allow" allows, and the decisions the choices make are pure logic in
     `src/components/pending-calls.ts`, which the unit tier tests. The view sends the decisions
     through `sendDecisions` (`src/answers.ts`), whose `SessionStreams.resume` starts the resumed
-    answer only once its stream opens, so a refusal leaves the calls waiting.
+    answer only once its stream opens, so a refusal leaves the calls waiting and the draft as it
+    was. `src/answers.ts` also sets a session's decision notice among the page's notices when its
+    answer stops for decisions or its view's read finds calls undecided, and clears it once none
+    wait; `decisionNotice` (`src/domains/chat.ts`, which the unit tier tests) makes its text and
+    its link.
   - **Sub-agents.** Once the session has sub-agents, the view names them in `sl-agent-switch`
-    (`src/components/agent-switch.ts`), which takes the sub-agents, their targets' names, and the
-    one shown, and fires `select` with the agent chosen. `applyEvent` folds each sub-agent's tagged
+    (`src/components/agent-switch.ts`), which takes the sub-agents, their targets' names, those with
+    a decision waiting, which it marks, and the one shown, and fires `select` with the agent chosen. `applyEvent` folds each sub-agent's tagged
     events into a thread of its own and its status. The view reads an ended sub-agent's transcript
     through the chat service's `child`, and sends the composer's text to the agent shown, a
     sub-agent's id as `to`. It keeps the agent shown in the `agent` query parameter through
@@ -356,7 +373,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   direction. `src/components/` holds elements bound for web-components and imports only itself,
   lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
   web-app-sdk, among them the stored queue of unfinished uploads, the side pane's stored collapse
-  flag, and the page's chat answers, and imports only itself. The app, the rest of `src/`, imports
+  flag, the page's chat answers, and the page's notices, and imports only itself. The app, the rest of `src/`, imports
   itself, both layers, and the dependencies `package.json` declares. The `layers` table in
   `eslint.config.js` defines the rule, and `test/unit/layers.test.ts` proves it by linting a tree
   of allowed and forbidden imports.

@@ -11,8 +11,18 @@ it, and each client task keeps the [table of views](#the-views) current. The cli
 
 The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 
-- **The header** holds the Contexts (C) button, the title, and the Help (?) and Settings (S)
-  buttons, which open their dialogs. Help lists the three keys.
+- **The header** holds the Contexts (C) button, the title, and the Notices (N), Help (?), and
+  Settings (S) buttons. Help and Settings open their dialogs, and Help lists the four keys.
+- **The Notices button**, a bell glyph button, or N, opens the notices popover, under the button
+  at its end. The popover lists the page's notices, each a link, and says "No notices." while there
+  are none; following a link closes it and navigates. While notices are held, a small count sits
+  over the bell's corner, taking no room, and the button's name says how many ("Notices, 2"). The
+  notices are the page's, not a view's: a notices service
+  ([`web/src/sdk/notices.ts`](../web/src/sdk/notices.ts)), a keyed set of `{key, text, href}`,
+  lives as long as the page ([`web/src/notices.ts`](../web/src/notices.ts)). Each notice newly set
+  is said once in the page's one polite live region (`role="status"`); a notice set again under its
+  key replaces it unannounced. The chat views set one notice per session while a decision waits
+  ([A session's view](#a-sessions-view)).
 - **The side pane** is web-components' `sl-drawer`, labelled Contexts. Its head is one row: the
   selected context's path, then the actions on that context, glyph buttons named New context,
   Rename, Move, and Delete, each with a hint ([The context actions](#the-context-actions)). Under
@@ -271,16 +281,19 @@ row, its work column holds:
 
 ```
 [agent switch]          [saved analysis] [Citations] [Answers] [Save session]
-[thread: the rest of the pane's height, scrolling on its own]
-[decisions, while calls wait]
+[thread's scroll: the rest of the pane's height, scrolling on its own
+  [thread: the agent shown's items]
+  [decisions: the agent's calls, while calls wait]]
 [status line] [alert]
 [queued strip, while messages wait]
 [composer: the field, the full width but the control]       [Send | Stop]
 ```
 
 The main pane doesn't scroll for the column: the column is the pane's height, a container query
-on `<main>` sizing it, and the thread takes what the rest leaves, scrolling on its own and
-following the newest item. Where the rest leaves the thread less than four lines, the column grows
+on `<main>` sizing it, and the thread's scroll takes what the rest leaves, scrolling on its own.
+It holds the thread, as tall as its items, then the agent's decisions, so the calls waiting read as
+the thread's end. The scroll follows its end while the reader is at it, as the thread would, and a
+message sent brings it there. Where the rest leaves the scroll less than four lines, the column grows
 past the pane and the pane scrolls. Nothing follows the column: the citations and the answers to
 save open in modal dialogs from the toolbar, so the pane doesn't scroll for any session at
 1280×720. At 390px with 200% text no part of the view, nor of either dialog, reaches past the pane
@@ -333,17 +346,35 @@ or the dialog sideways; `sl-composer` scrolls sideways on its own there
 - **Decisions.** When the answer ends with `interaction_required`, or the read's `pending` lists
   calls with no `decision`, `sl-call-decisions`
   ([`web/src/components/call-decisions.ts`](../web/src/components/call-decisions.ts)) asks for a
-  decision on each call. It shows the call's tool, its arguments, and whose call it is: the main
-  agent's, or, for a call id `call-1/call-2`, that of the sub-agent `call-1` started, named from
-  the stream's `subagent_started` or the read's `children`. Each call is approved or denied, a
-  denial with an optional note, and an approval may "always allow": sub-agents on that target for
-  `start_subagent`, else the whole tool. Send decisions sends them together
-  (`POST /api/contexts/{id}/sessions/{session}/decisions`), and the page's stream service streams
-  the resumed answer, starting it only once its stream opens. A refusal, a 409 included, shows its
-  problem in the alert, and the calls stay as chosen, still waiting.
+  decision on each call at the end of its agent's thread, after its items in the thread's scroll:
+  the main agent's calls in the main thread, and, for a call id `call-1/call-2`, the sub-agent
+  `call-1` started in that sub-agent's thread. Each shows the call's tool, its arguments, and whose
+  call it is, the sub-agent named from the stream's `subagent_started` or the read's `children`.
+  Each call is approved or denied, a denial with an optional note, and an approval may "always
+  allow": sub-agents on that target for `start_subagent`, else the whole tool. Choices made in any
+  thread go into the session's one draft, which the page holds
+  ([`web/src/answers.ts`](../web/src/answers.ts)), so switching agents, or views, keeps it. Until
+  every call is chosen, the decisions say how many are ("1 of 2 chosen") and link to an agent whose
+  calls still wait ("Tape survey still waits for your choices"); the link sets the `agent` query
+  parameter, and the view follows it. Send decisions, enabled once every call is chosen, sends
+  them all in one request (`POST /api/contexts/{id}/sessions/{session}/decisions`), and the page's
+  stream service streams the resumed answer, starting it only once its stream opens. A refusal, a
+  409 included, shows its problem in the alert, and the choices stay. While the answer streams, a
+  sub-agent paused at a call (`subagent_paused`) shows that call in its thread as waiting, "Decidable
+  once the answer stops.", since the service takes its decision only once the answer ends with
+  `interaction_required` ([Chat](chat.md#the-decisions)).
+- **The decision notice.** A session whose calls wait on decisions has a notice among the page's
+  notices ([The layout](#the-layout)), keyed by the session: "2 decisions wait: “Survey the
+  tapes…”", quoting the session's first message. The page's answers set it when an answer ends
+  with `interaction_required`, whichever view shows, and the session's view sets it when its read
+  finds calls undecided. It links to the session's view, showing the main agent while one of the
+  calls is the main agent's, and otherwise the sub-agent of the first call, by `?agent=`. It
+  clears once the session's answer, or its read, holds no call waiting, as a resumed answer does
+  from its start.
 - **The agent switch.** Once the session has sub-agents, `sl-agent-switch`
   ([`web/src/components/agent-switch.ts`](../web/src/components/agent-switch.ts)) names the main
-  agent, then each sub-agent with its name, its target's path, and its status. It learns them from
+  agent, then each sub-agent with its name, its target's path, and its status, an agent with a
+  decision waiting marked " · decision waiting" after its name. It learns them from
   the stream's `subagent_started`, `subagent_paused`, `subagent_finished`, and
   `message_redirected`, or from the read's `children`. The view shows one agent's thread at a time
   and keeps the agent shown in the `agent` query parameter, so a reload shows it again. While the
@@ -403,6 +434,8 @@ never streams, so its keys are the first column's.
   `Client.stream`.
 - `sl-chat-thread` holds one thread, so the view swaps its items as the agent shown changes rather
   than the thread showing several agents.
+- `sl-chat-thread` has no slot after its items, so the view sets the thread in a scroll of its own,
+  unconstrained, with the decisions after it, and follows the scroll's end itself.
 - The session read's `queued` doesn't name a message's sub-agent, so after a reload a queued
   message to a sub-agent no longer says so.
 - `sl-chat-thread` has no per-item actions, so the answers to save list apart, in the Answers
@@ -488,10 +521,12 @@ structure, not its words.
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
 `root`, `context`, `search`, `chat`, `session` (a saved session's turns, citations, and answer to
 save), `session-agents` (a session with a paused sub-agent in the agent switch, waiting on
-decisions), `item` (a file's item view), `analysis` (a bound analysis's item view), and `signals`
+decisions in the main thread), `session-subagent-decisions` (the same session's paused sub-agent's
+thread, its call waiting as a decision there), `notices` (the notices popover open, listing a
+decision waiting), `item` (a file's item view), `analysis` (a bound analysis's item view), and `signals`
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). Each session page
-adds a capture at each width with the main pane scrolled past the thread, to the decisions, the
-answers to save, and the citations, which a full-page capture doesn't reach. The browser tier's
+adds a capture at each width with the dialogs open, the answers to save and the citations, which
+a full-page capture doesn't reach. The browser tier's
 shell server serves them and answers `/api/` from fixtures, so a run needs no service or stack.
 
 A review runs one profile, scheme, or page at a time through the flags after `--`, which the

@@ -14,8 +14,9 @@
 // the stream's first event of the main agent. A sub-agent's start adds the sub-agent, once by its
 // id, running, a restart keeping its place, and its thread begins with the start call's
 // instruction. Its tagged events build its own thread and citations, its pause and end mark its
-// status, its end holding its analysis, and a message it takes leaves the queue for its thread,
-// never going back on a stop.
+// status, its end holding its analysis, its pause holding the calls it waits on, by its start call,
+// until it starts again or ends, and a message it takes leaves the queue for its thread, never going
+// back on a stop.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -413,7 +414,10 @@ test("a sub-agent's tagged events build its own thread, its status following its
     sub("subagent_finished", { status: "finished", item_id: "item-9" }),
   );
   assert.deepEqual(finished.subagents[0], {
-    ...committed.subagents[0],
+    agent: "a1",
+    call_id: "call-b",
+    target: "psyops",
+    name: "Brief",
     status: "finished",
     item_id: "item-9",
   });
@@ -426,6 +430,35 @@ test("a sub-agent's tagged events build its own thread, its status following its
   assert.deepEqual(failed.threads.a1.items.at(-1), assistant("More", "incomplete"));
   const redirected = applyEvent(finished, sub("message_redirected", { status: "stopped" }));
   assert.equal(redirected.subagents[0].status, "stopped");
+});
+
+test("a paused sub-agent holds the calls it waits on, by its start call, until it starts again or ends", () => {
+  const sub = (type: string, data: Record<string, unknown>) =>
+    event(type, { agent: "a1", ...data });
+  const started = fold(startAnswer({ items: [] }), [
+    event("subagent_started", { agent: "a1", call_id: "call-b", target: "psyops", name: "Brief" }),
+  ]);
+  const asked = { id: "i1", call_id: "call-1", name: "extract", arguments: "{}" };
+  const paused = applyEvent(started, sub("subagent_paused", { interactions: [asked] }));
+  assert.deepEqual(paused.subagents[0], {
+    agent: "a1",
+    call_id: "call-b",
+    target: "psyops",
+    name: "Brief",
+    status: "paused",
+    waiting: [{ ...asked, call_id: "call-b/call-1" }],
+  });
+  assert.deepEqual(paused.pending, [], "not yet the answer's to decide");
+  const still = applyEvent(paused, sub("message_redirected", { status: "paused" }));
+  assert.deepEqual(still.subagents[0].waiting, paused.subagents[0].waiting);
+  const resumed = applyEvent(
+    paused,
+    event("subagent_started", { agent: "a1", call_id: "call-b", target: "psyops", name: "Brief" }),
+  );
+  assert.equal(resumed.subagents[0].status, "running");
+  assert.equal("waiting" in resumed.subagents[0], false);
+  const ended = applyEvent(paused, sub("subagent_finished", { status: "stopped" }));
+  assert.equal("waiting" in ended.subagents[0], false);
 });
 
 test("a message a sub-agent takes leaves the queue for its thread, never going back on a stop", () => {

@@ -2,16 +2,21 @@
 // start call before the `/` when its name is known; "always allow" allows start_subagent's target,
 // else the whole tool; arguments show indented when they are JSON; and the choices make one
 // decision per call, in order, a denial's note only when it isn't blank and `always` only on an
-// approval, or none while a call is undecided.
+// approval, or none while a call is undecided. Each agent's calls are those under its start call,
+// the main agent's under none; the choices count the calls chosen, and name the agents whose calls
+// still wait, each once.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  agentCalls,
   alwaysLabel,
   argumentsText,
+  chosenCount,
   decisionsOf,
   parentCall,
+  unchosenAgents,
   whoseCall,
 } from "../../src/components/pending-calls.ts";
 import type { Choice, PendingCall } from "../../src/components/pending-calls.ts";
@@ -72,4 +77,34 @@ test("the choices make one decision per call, in order, once each call has its c
   assert.equal(decisionsOf([START, HISTORY], choices), undefined);
   assert.equal(decisionsOf([call("call-9", "search", {})], choices), undefined);
   assert.deepEqual(decisionsOf([], choices), []);
+});
+
+test("each agent's calls are those under its start call, the main agent's under none", () => {
+  const calls = [START, EXTRACT, HISTORY];
+  assert.deepEqual(agentCalls(calls, undefined), [START, HISTORY]);
+  assert.deepEqual(agentCalls(calls, "call-1"), [EXTRACT]);
+  assert.deepEqual(agentCalls(calls, "call-9"), []);
+});
+
+test("the choices count the calls chosen and name the agents still waiting, each once", () => {
+  const calls = [START, EXTRACT, HISTORY];
+  const none = new Map<string, Choice>();
+  assert.equal(chosenCount(calls, none), 0);
+  assert.deepEqual(unchosenAgents(calls, none), [undefined, "call-1"]);
+  const some = new Map<string, Choice>([
+    [START.call_id, { decision: "approve", note: "", always: false }],
+    [HISTORY.call_id, { note: "draft", always: false }],
+  ]);
+  assert.equal(chosenCount(calls, some), 1, "a note alone is no choice");
+  const mains = new Map<string, Choice>([
+    ...some,
+    [HISTORY.call_id, { decision: "deny", note: "", always: false }],
+  ]);
+  assert.equal(chosenCount(calls, mains), 2);
+  assert.deepEqual(unchosenAgents(calls, mains), ["call-1"]);
+  const all = new Map<string, Choice>([
+    ...mains,
+    [EXTRACT.call_id, { decision: "approve", note: "", always: true }],
+  ]);
+  assert.deepEqual(unchosenAgents(calls, all), []);
 });

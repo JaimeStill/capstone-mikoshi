@@ -17,9 +17,11 @@ import type { Service } from "@standards-lab/web-app-sdk/service.js";
 import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 
 import type { Citation } from "../components/origin-fields.ts";
+import { parentCall } from "../components/pending-calls.ts";
 import type { Decision, PendingCall } from "../components/pending-calls.ts";
 import { mergeCitations } from "../sdk/answer.ts";
 import type { SubAgent, SubAgentStatus, TurnMark } from "../sdk/answer.ts";
+import type { Notice } from "../sdk/notices.ts";
 import type { Item } from "./items.ts";
 
 /** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, and `saved`
@@ -156,6 +158,50 @@ export function undecided(pending: readonly Pending[]): PendingCall[] {
   return pending.flatMap(({ decision, id, call_id, name, arguments: args }) =>
     decision === undefined ? [{ id, call_id, name, arguments: args }] : [],
   );
+}
+
+/** The query parameter that names the sub-agent a session's view shows, absent for the main
+ * agent. */
+export const AGENT_PARAM = "agent";
+
+/** The key of session `session`'s notice that a decision waits. */
+export const decisionKey = (session: string): string => `decisions:${session}`;
+
+const QUOTED = 60;
+
+const firstSaid = (items: readonly unknown[]): string | undefined => {
+  for (const item of items) {
+    if (item === null || typeof item !== "object") continue;
+    const { type, role, content } = item as { type?: unknown; role?: unknown; content?: unknown };
+    if (type !== "message" || role !== "user" || !Array.isArray(content)) continue;
+    const text: unknown = (content[0] as { text?: unknown } | undefined)?.text;
+    if (typeof text !== "string" || text.trim() === "") continue;
+    const said = text.trim().replace(/\s+/g, " ");
+    return said.length > QUOTED ? `${said.slice(0, QUOTED - 1)}…` : said;
+  }
+  return undefined;
+};
+
+/** The notice that session `session`'s calls `pending` wait on decisions, under its key
+ * (`decisionKey`): its text says how many wait and quotes, cut at 60 characters, the first
+ * message a person said in `items`, the session's thread; it links to `href`, the session's view,
+ * showing the main agent when one of the calls is the main agent's, and otherwise the sub-agent of
+ * `subagents` whose call is first, named by the AGENT_PARAM query parameter. */
+export function decisionNotice(
+  session: string,
+  href: string,
+  pending: readonly PendingCall[],
+  subagents: readonly SubAgent[],
+  items: readonly unknown[],
+): Notice {
+  const count = pending.length === 1 ? "A decision waits" : `${pending.length} decisions wait`;
+  const said = firstSaid(items);
+  const text = said === undefined ? `${count} in a chat session` : `${count}: “${said}”`;
+  const starts = pending.map(({ call_id }) => parentCall(call_id));
+  const start = starts.includes(undefined) ? undefined : starts[0];
+  const agent = subagents.find(({ call_id }) => call_id === start)?.agent;
+  const query = agent === undefined ? "" : `?${new URLSearchParams({ [AGENT_PARAM]: agent })}`;
+  return { key: decisionKey(session), text, href: `${href}${query}` };
 }
 
 /** The sub-agents the session read's `children` lists, each by its child session's id. */

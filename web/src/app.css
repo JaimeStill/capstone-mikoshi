@@ -18,6 +18,12 @@
  * sections' headings --space-m apart.
  *
  * Classes:
+ *   .notices-button the header's Notices button, its count, .notices-count, a small pill in the
+ *                   accent hook over the glyph's corner, taking no room, so it shows and hides
+ *                   moving nothing.
+ *   .notices-menu   the notices popover, under the Notices button at its inline end, flipped above
+ *                   where the viewport's foot would cut it, framed on the page's background: its
+ *                   small heading over its list of links, or what it says while there are none.
  *   .side-collapsed the body's class while the docked side pane is collapsed (side-pane.ts).
  *   .side-pane      the side pane's content, a column as tall as the drawer's body: its head over
  *                   the context tree.
@@ -48,20 +54,19 @@
  *                   its link, then when it was last active, .session-active, in the muted text
  *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
  *   .session-work   a session view's work column, filling the main pane, whose rows are the
- *                   container's: the path and tab row, the toolbar, the thread taking the rest of
- *                   the height, then the decisions, the notes and alert, the queued strip, and the
- *                   composer at the foot, --space-2xs apart; where those leave the thread less than
+ *                   container's: the path and tab row, the toolbar, the thread's scroll taking the
+ *                   rest of the height, then the notes and alert, the queued strip, and the
+ *                   composer at the foot, --space-2xs apart; where those leave the scroll less than
  *                   four lines the column grows past the pane, and the pane scrolls.
  *   .session-toolbar
  *                   a session view's toolbar, a wrapping row: .session-toolbar-start, the agent
  *                   switch, at its inline start, and .session-toolbar-actions, the saved analysis's
  *                   link and the glyph buttons, Citations, Answers, and the save toggle,
  *                   .session-keep, at its inline end, a wrapping row aligned on their centres.
- *   .session-thread a session view's sl-chat-thread, taking the rest of the work column's height,
- *                   so it scrolls on its own and follows the newest item.
- *   .session-decisions
- *                   a session view's section of the calls waiting on decisions, under the thread,
- *                   at most 30% of the pane tall, scrolling on its own.
+ *   .session-scroll a session view's thread's scroll, taking the rest of the work column's height
+ *                   and scrolling on its own: the agent's sl-chat-thread, .session-thread, as tall
+ *                   as its items, then, after them, .session-decisions, the agent's calls waiting
+ *                   on decisions under a heading the body text's size, --space-s apart.
  *   .session-queued a session view's strip of queued messages, directly above the composer, small
  *                   and framed, at most a quarter of the pane tall, scrolling on its own; each a
  *                   wrapping row: its text, then, for one sent to a sub-agent, .queued-to, in the
@@ -105,6 +110,56 @@
   body.page-app > header h1 {
     margin: 0;
     font-size: var(--text-xl);
+  }
+
+  .notices-button {
+    position: relative;
+  }
+
+  .notices-count {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    min-inline-size: 1lh;
+    padding-inline: var(--space-3xs);
+    border-radius: var(--radius-full);
+    background-color: var(--color-accent, var(--magenta));
+    color: var(--bg);
+    font-family: var(--font-ui);
+    font-size: var(--text-xs);
+    line-height: var(--leading-ui);
+    text-align: center;
+    translate: 25% -25%;
+  }
+
+  .notices-menu {
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block;
+    min-inline-size: min(20rem, calc(100vi - 2 * var(--page-gutter)));
+    max-inline-size: calc(100vi - 2 * var(--page-gutter));
+    margin: var(--space-3xs) 0 0;
+    padding: var(--space-xs) var(--space-s);
+    border: var(--line-s) solid var(--border);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    color: var(--fg);
+
+    & > h2 {
+      margin-block: 0 var(--space-2xs);
+      font-size: var(--text-m);
+    }
+
+    & > .notices-list:not([hidden]) {
+      display: grid;
+      gap: var(--space-2xs);
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    & > .notices-empty {
+      margin: 0;
+      color: var(--fg-2);
+    }
   }
 
   body.page-app > main {
@@ -338,9 +393,21 @@
       margin-block-end: var(--space-3xs);
     }
 
-    & > .session-thread {
+    & > .session-scroll {
       flex: 1 1 0;
       min-block-size: 4lh;
+    }
+  }
+
+  .session-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-s);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+
+    & > * {
+      flex: none;
     }
   }
 
@@ -371,14 +438,9 @@
     }
   }
 
-  .session-decisions {
-    max-block-size: 30cqb;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-
-    & > h2 {
-      margin-block-start: 0;
-    }
+  .session-scroll > .session-decisions > h2 {
+    margin-block: 0 var(--space-2xs);
+    font-size: var(--text-m);
   }
 
   .session-dialog {

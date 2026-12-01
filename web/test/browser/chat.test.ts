@@ -26,11 +26,18 @@
 // answer's second turn and the plain one the run after it settles. The composer's stop control, and
 // Escape while no modal dialog is open, cancel the answer: the thread keeps what was committed, the
 // messages it took show as queued, after a reload too, and the next message's answer takes them
-// ahead of its own. An answer that stops for decisions asks for each call it lists, the main
-// agent's and a named sub-agent's, live and after a reload; the decisions, a denial with its note
-// and an "always allow" approval, go together and resume the answer, which writes the rule. A
-// stored session asks only its undecided calls, and a refusal shows its problem, the calls left as
-// chosen. A session with sub-agents names each in the agent switch with its target and status, and
+// ahead of its own. While an answer streams, a paused sub-agent's call waits, not decidable, at the
+// end of its thread, and the switch marks it; once the answer stops for decisions, each call it
+// lists asks at the end of its agent's thread, in the thread's scroll, the main agent's in the main
+// thread and the named sub-agent's in its own, live and after a reload, each agent with one marked.
+// The choices go into one draft that switching agents keeps; until each call is chosen it counts
+// those chosen and links to the agent still waiting, the link switching to it; then the decisions,
+// a denial with its note and an "always allow" approval, go together and resume the answer, which
+// writes the rule. A stored session asks only its undecided calls, and a refusal shows its problem,
+// the calls left as chosen. A decision waiting is a page notice: set when the answer stops while
+// another route shows, or when a stored session's read finds one, announced in the polite live
+// region, counted on the header's Notices button, and listed as a link to the session in its
+// popover, following which closes it; sending the decisions clears it. A session with sub-agents names each in the agent switch with its target and status, and
 // shows one agent's thread at a time: a running sub-agent's live from its tagged events, a message
 // to it queued with `to` and taken into its thread, and an ended one's from its transcript, after a
 // reload kept by the query, its marks and citations linked under its target and its saved analysis
@@ -69,6 +76,7 @@ import {
   DELEGATING,
   DELEGATING_MESSAGE,
   FAILING_MESSAGE,
+  HELD_CALL,
   FAILING_TEXT,
   ITEMS,
   QUEUED_ANSWER,
@@ -678,7 +686,7 @@ const layout = (page: Page): Promise<Layout> =>
     const main = document.querySelector("main");
     const work = ${WORK};
     const box = (element) => element.getBoundingClientRect();
-    const frame = ${THREAD}.shadowRoot.querySelector(".frame");
+    const frame = work.querySelector(".session-scroll");
     return {
       parts: [...work.children].filter((part) => !part.hidden).map((part) =>
         part.classList[0] ?? part.localName),
@@ -689,7 +697,7 @@ const layout = (page: Page): Promise<Layout> =>
       workFills: Math.abs(box(work).height - main.clientHeight) <= 1,
       composerAtFoot: Math.abs(box(${composer(SESSION_VIEW)}).bottom - box(main).bottom) <= 1,
       toolbarAboveThread:
-        box(work.querySelector(".session-toolbar")).bottom <= box(${THREAD}).top,
+        box(work.querySelector(".session-toolbar")).bottom <= box(frame).top,
       threadScrolls: frame.scrollHeight > frame.clientHeight,
     };
   })()`);
@@ -708,7 +716,7 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
   assert.deepEqual(quiet.parts, [
     "context-tabs",
     "session-toolbar",
-    "session-thread",
+    "session-scroll",
     "session-status",
     "session-problem",
     "session-composer",
@@ -731,7 +739,7 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
   assert.equal(stored.workFills, true, "the work column is the main pane's height");
   assert.equal(stored.composerAtFoot, true, "the composer sits at the pane's foot");
   assert.equal(stored.threadScrolls, true, "the thread scrolls on its own");
-  const frame = `${THREAD}.shadowRoot.querySelector(".frame")`;
+  const frame = `${WORK}.querySelector(".session-scroll")`;
   const end: number = await page.evaluate(`${frame}.scrollTop`);
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
     const box = ${THREAD}.getBoundingClientRect();
@@ -787,7 +795,7 @@ test("at 390px with text at 200%, no part of a session's view scrolls sideways",
     const wide: string[] = await page.evaluate(`(() => {
       const main = document.querySelector("main").getBoundingClientRect();
       const parts = [...${SESSION_VIEW}.querySelectorAll(
-        ".session-work > *, .session-toolbar > *, .session-toolbar-actions > *",
+        ".session-work > *, .session-scroll > *, .session-toolbar > *, .session-toolbar-actions > *",
       )];
       return parts
         .filter((part) => {
@@ -1059,6 +1067,7 @@ interface Asked {
   tool: string;
   whose: string;
   args: string;
+  waiting: boolean;
 }
 
 const asked = (page: Page): Promise<Asked[]> =>
@@ -1068,6 +1077,7 @@ const asked = (page: Page): Promise<Asked[]> =>
       tool: entry.querySelector(".tool").textContent,
       whose: entry.querySelector(".whose").textContent,
       args: entry.querySelector(".arguments").textContent,
+      waiting: entry.hasAttribute("data-waiting"),
     })))`);
 
 const asking = (page: Page, count: number): Promise<unknown> =>
@@ -1087,156 +1097,55 @@ const sendButton = `${DECISIONS}.shadowRoot.querySelector("button.send")`;
 
 const pretty = (text: string) => JSON.stringify(JSON.parse(text), null, 2);
 
-test("an answer that stops for decisions asks for each call, and the decisions sent together resume it", async (t) => {
-  const { app } = await serve(t);
-  const page = await open(
-    app,
-    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
-    "app-session",
-    t,
-  );
-  await send(page, SESSION_VIEW, ASKING_MESSAGE);
-  await asking(page, 2);
-  const [main, sub] = ASKING.asked;
-  const { survey } = ASKING_AGENTS;
-  const calls: Asked[] = [
-    {
-      call: main.call_id,
-      tool: "start_subagent",
-      whose: "The main agent",
-      args: pretty(main.arguments),
-    },
-    {
-      call: sub.call_id,
-      tool: "extract",
-      whose: `Sub-agent ${survey.name}, started by ${survey.call_id}`,
-      args: pretty(sub.arguments),
-    },
-  ];
-  assert.deepEqual(await asked(page), calls);
-  assert.equal(
-    await text(page, "main > app-session .session-status"),
-    "The answer waits for your decisions.",
-  );
-  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), false);
+interface Progress {
+  progress: string | null;
+  elsewhere: { text: string; href: string } | null;
+  sendable: boolean | null;
+}
 
-  await reload(page);
-  await mounted(page, "app-session");
-  await asking(page, 2);
-  assert.deepEqual(await asked(page), calls, "read back, the sub-agent named from children");
-  assert.equal(await page.evaluate(`${sendButton}.disabled`), true, "nothing decided yet");
+const progress = (page: Page): Promise<Progress> =>
+  page.evaluate(`${DECISIONS}.updateComplete.then(() => {
+    const root = ${DECISIONS}.shadowRoot;
+    const link = root.querySelector("a.elsewhere");
+    const send = root.querySelector("button.send");
+    return {
+      progress: root.querySelector(".progress")?.textContent ?? null,
+      elsewhere: link && { text: link.textContent.trim(), href: link.href },
+      sendable: send ? !send.disabled : null,
+    };
+  })`);
 
-  await choose(page, `${callEntry(main.call_id)}.querySelector("input.approve")`);
-  assert.equal(
-    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-      ${callEntry(main.call_id)}.querySelector("input.always").parentElement.textContent.trim())`),
-    `Always allow sub-agents on ${CONTEXTS.intelligence.id}`,
-  );
-  await choose(page, `${callEntry(main.call_id)}.querySelector("input.deny")`);
-  const note = "Not the signals yet.";
-  await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-    ${callEntry(main.call_id)}.querySelector("textarea").focus())`);
-  await page.cdp("Input.insertText", { text: note });
-  assert.equal(await page.evaluate(`${sendButton}.disabled`), true, "one call still undecided");
+const placedInScroll = (page: Page): Promise<boolean> =>
+  page.evaluate(`(() => {
+    const section = ${DECISIONS}.closest("section");
+    return section.parentElement.classList.contains("session-scroll") &&
+      section.previousElementSibling === ${THREAD};
+  })()`);
 
-  await choose(page, `${callEntry(sub.call_id)}.querySelector("input.approve")`);
-  assert.equal(
-    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-      ${callEntry(sub.call_id)}.querySelector("input.always").parentElement.textContent.trim())`),
-    "Always allow extract",
-  );
-  await choose(page, `${callEntry(sub.call_id)}.querySelector("input.always")`);
-  await until(page, `!${sendButton}.disabled`);
-  await choose(page, sendButton);
+const NOTICES_BUTTON = `document.querySelector("body > header .notices-button")`;
 
-  await until(
-    page,
-    `${composer(SESSION_VIEW)}.busy === false && ${THREAD}.items.length === 7 &&
-      ${SESSION_VIEW}.querySelector(".session-decisions").hidden`,
-  );
-  const items = await shown(page);
-  assert.deepEqual(
-    items.map(({ kind, type, name }) => [kind, type, name]),
-    [
-      ["user", "message", null],
-      ["assistant", "message", null],
-      ["verbose", "function_call", "start_subagent"],
-      ["verbose", "function_call", "start_subagent"],
-      ["verbose", "function_call_output", "start_subagent"],
-      ["verbose", "function_call_output", "start_subagent"],
-      ["assistant", "message", null],
-    ],
-  );
-  assert.equal(items.at(-1)?.text, ASKING.closing);
-  assert.equal(await text(page, "main > app-session .session-problem"), "");
-  assert.equal(await text(page, "main > app-session .session-status"), "");
-  const outputs: string[] = await page.evaluate(
-    `${THREAD}.items.filter((item) => item.type === "function_call_output").map((item) => item.output)`,
-  );
-  assert.deepEqual(outputs, [
-    deniedOutput(note),
-    JSON.stringify({ subagent_id: survey.id, status: "finished" }),
-  ]);
+interface NoticesShown {
+  label: string | null;
+  count: string | null;
+  live: string;
+  links: { text: string; href: string }[];
+  empty: boolean;
+}
 
-  const rules = await page.evaluate(`fetch("${API}contexts/${survey.target}/rules")
-    .then((response) => response.json())
-    .then((body) => body.rules.map(({ tool, argument, values, effect }) => ({ tool, argument, values, effect })))`);
-  assert.deepEqual(
-    rules,
-    [{ tool: "extract", effect: "allow" }],
-    "the always rule, at the sub-agent's target",
-  );
-
-  await reload(page);
-  await mounted(page, "app-session");
-  await threadShows(page, `items.length === 7`);
-  assert.equal(
-    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-decisions").hidden`),
-    true,
-    "nothing pending after a reload",
-  );
-});
-
-test("a stored session asks only its undecided calls, and a refused decision shows its problem", async (t) => {
-  const { app } = await serve(t);
-  const context = CONTEXTS.intelligence.id;
-  const session = CHATS.asking.session.id;
-  const page = await open(app, `contexts/${context}/chat/${session}`, "app-session", t);
-  await asking(page, 1);
-  const [waiting] = CHATS.asking.pending;
-  assert.deepEqual(await asked(page), [
-    {
-      call: waiting.call_id,
-      tool: "history",
-      whose: "The main agent",
-      args: pretty(waiting.arguments),
-    },
-  ]);
-
-  await page.evaluate(`fetch("${API}contexts/${context}/sessions/${session}/decisions", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ decisions: [{ call_id: ${JSON.stringify(waiting.call_id)}, decision: "approve" }] }),
-  }).then((response) => response.text())`);
-
-  await choose(page, `${callEntry(waiting.call_id)}.querySelector("input.approve")`);
-  await until(page, `!${sendButton}.disabled`);
-  await choose(page, sendButton);
-  await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
-  assert.equal(
-    await text(page, "main > app-session .session-problem"),
-    "Conflict: decisions: the session has no pending call",
-  );
-  assert.deepEqual(
-    await page.evaluate(`${DECISIONS}.updateComplete.then(() => ({
-      hidden: ${DECISIONS}.closest("section").hidden,
-      approved: ${callEntry(waiting.call_id)}.querySelector("input.approve").checked,
-      sendable: !${sendButton}.disabled,
-    }))`),
-    { hidden: false, approved: true, sendable: true },
-    "the calls stay as chosen",
-  );
-});
+const noticesShown = (page: Page): Promise<NoticesShown> =>
+  page.evaluate(`(() => {
+    const count = ${NOTICES_BUTTON}.querySelector(".notices-count");
+    return {
+      label: ${NOTICES_BUTTON}.getAttribute("aria-label"),
+      count: count.hidden ? null : count.textContent,
+      live: document.querySelector(".notices-live").textContent,
+      links: [...document.querySelectorAll("#notices .notices-list a")].map((link) => ({
+        text: link.textContent,
+        href: link.href,
+      })),
+      empty: !document.querySelector("#notices .notices-empty").hidden,
+    };
+  })()`);
 
 const SWITCH = `${SESSION_VIEW}?.querySelector("sl-agent-switch")`;
 
@@ -1689,4 +1598,347 @@ test("a refused save of the session shows its problem in the view's alert, the t
   await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
   assert.equal(await text(page, "main > app-session .session-problem"), "Not Found");
   assert.deepEqual(await kept(page), keptAs(false));
+});
+
+test("each agent's calls wait at the end of its thread, its choices go into one draft, and Send decisions sends them all", async (t) => {
+  const { app, release } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+  );
+  await send(page, SESSION_VIEW, ASKING_MESSAGE);
+  const [main, sub] = ASKING.asked;
+  const { survey } = ASKING_AGENTS;
+  await until(
+    page,
+    `${SWITCH}?.shadowRoot?.querySelector(${JSON.stringify(`button[data-agent="${survey.id}"]`)})`,
+  );
+  await pick(page, survey.id);
+  await asking(page, 1);
+  const subCall: Asked = {
+    call: sub.call_id,
+    tool: "extract",
+    whose: `Sub-agent ${survey.name}, started by ${survey.call_id}`,
+    args: pretty(sub.arguments),
+    waiting: false,
+  };
+  assert.deepEqual(
+    await asked(page),
+    [{ ...subCall, waiting: true }],
+    "a paused sub-agent's call waits in its thread while the answer streams",
+  );
+  assert.equal(
+    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+      ${callEntry(sub.call_id)}.querySelector(".waiting-note").textContent)`),
+    "Decidable once the answer stops.",
+  );
+  assert.deepEqual(await progress(page), { progress: null, elsewhere: null, sendable: null });
+  assert.equal(await placedInScroll(page), true, "after the thread's items, in its scroll");
+  assert.deepEqual(
+    (await agents(page)).map(({ name }) => name),
+    ["Main agent", `${survey.name} · decision waiting`],
+  );
+
+  await pick(page, "");
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-decisions").hidden`),
+    true,
+    "the main agent waits on nothing yet",
+  );
+  release();
+  await asking(page, 1);
+  const mainCall: Asked = {
+    call: main.call_id,
+    tool: "start_subagent",
+    whose: "The main agent",
+    args: pretty(main.arguments),
+    waiting: false,
+  };
+  assert.deepEqual(await asked(page), [mainCall], "the main agent's call in the main thread");
+  assert.equal(await placedInScroll(page), true);
+  assert.equal(
+    await text(page, "main > app-session .session-status"),
+    "The answer waits for your decisions.",
+  );
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), false);
+  assert.deepEqual(
+    (await agents(page)).map(({ name }) => name),
+    ["Main agent · decision waiting", `${survey.name} · decision waiting`],
+  );
+  const subHref = `${app.origin}${app.base}contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}?agent=${survey.id}`;
+  assert.deepEqual(await progress(page), {
+    progress: "0 of 2 chosen",
+    elsewhere: { text: `${survey.name} still waits for your choices`, href: subHref },
+    sendable: false,
+  });
+
+  await reload(page);
+  await mounted(page, "app-session");
+  await asking(page, 1);
+  assert.deepEqual(await asked(page), [mainCall], "read back, in the main thread");
+
+  await choose(page, `${callEntry(main.call_id)}.querySelector("input.approve")`);
+  assert.equal(
+    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+      ${callEntry(main.call_id)}.querySelector("input.always").parentElement.textContent.trim())`),
+    `Always allow sub-agents on ${CONTEXTS.intelligence.id}`,
+  );
+  await choose(page, `${callEntry(main.call_id)}.querySelector("input.deny")`);
+  const note = "Not the signals yet.";
+  await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+    ${callEntry(main.call_id)}.querySelector("textarea").focus())`);
+  await page.cdp("Input.insertText", { text: note });
+  await until(
+    page,
+    `${callEntry(main.call_id)}.querySelector("textarea").value === ${JSON.stringify(note)}`,
+  );
+  assert.deepEqual(await progress(page), {
+    progress: "1 of 2 chosen",
+    elsewhere: { text: `${survey.name} still waits for your choices`, href: subHref },
+    sendable: false,
+  });
+
+  await choose(page, `${DECISIONS}.shadowRoot.querySelector("a.elsewhere")`);
+  await until(page, `location.href === ${JSON.stringify(subHref)}`);
+  await asking(page, 1);
+  assert.deepEqual(await asked(page), [subCall], "the sub-agent's call in its thread, read back");
+  assert.equal(
+    (await agents(page)).find(({ agent }) => agent === survey.id)?.pressed,
+    true,
+    "the link switched to the sub-agent",
+  );
+  await choose(page, `${callEntry(sub.call_id)}.querySelector("input.approve")`);
+  assert.equal(
+    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+      ${callEntry(sub.call_id)}.querySelector("input.always").parentElement.textContent.trim())`),
+    "Always allow extract",
+  );
+  await choose(page, `${callEntry(sub.call_id)}.querySelector("input.always")`);
+  assert.deepEqual(await progress(page), {
+    progress: "2 of 2 chosen",
+    elsewhere: null,
+    sendable: true,
+  });
+
+  await pick(page, "");
+  await asking(page, 1);
+  assert.deepEqual(
+    await page.evaluate(`${DECISIONS}.updateComplete.then(() => ({
+      denied: ${callEntry(main.call_id)}.querySelector("input.deny").checked,
+      note: ${callEntry(main.call_id)}.querySelector("textarea").value,
+    }))`),
+    { denied: true, note },
+    "switching agents keeps the draft",
+  );
+  await choose(page, sendButton);
+
+  await until(
+    page,
+    `${composer(SESSION_VIEW)}.busy === false && ${THREAD}.items.length === 7 &&
+      ${SESSION_VIEW}.querySelector(".session-decisions").hidden`,
+  );
+  const items = await shown(page);
+  assert.deepEqual(
+    items.map(({ kind, type, name }) => [kind, type, name]),
+    [
+      ["user", "message", null],
+      ["assistant", "message", null],
+      ["verbose", "function_call", "start_subagent"],
+      ["verbose", "function_call", "start_subagent"],
+      ["verbose", "function_call_output", "start_subagent"],
+      ["verbose", "function_call_output", "start_subagent"],
+      ["assistant", "message", null],
+    ],
+  );
+  assert.equal(items.at(-1)?.text, ASKING.closing);
+  assert.equal(await text(page, "main > app-session .session-problem"), "");
+  assert.equal(await text(page, "main > app-session .session-status"), "");
+  const outputs: string[] = await page.evaluate(
+    `${THREAD}.items.filter((item) => item.type === "function_call_output").map((item) => item.output)`,
+  );
+  assert.deepEqual(outputs, [
+    deniedOutput(note),
+    JSON.stringify({ subagent_id: survey.id, status: "finished" }),
+  ]);
+  assert.deepEqual(
+    (await agents(page)).map(({ name }) => name),
+    ["Main agent", survey.name],
+    "no decision waits",
+  );
+
+  const rules = await page.evaluate(`fetch("${API}contexts/${survey.target}/rules")
+    .then((response) => response.json())
+    .then((body) => body.rules.map(({ tool, argument, values, effect }) => ({ tool, argument, values, effect })))`);
+  assert.deepEqual(
+    rules,
+    [{ tool: "extract", effect: "allow" }],
+    "the always rule, at the sub-agent's target",
+  );
+
+  await reload(page);
+  await mounted(page, "app-session");
+  await threadShows(page, `items.length === 7`);
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-decisions").hidden`),
+    true,
+    "nothing pending after a reload",
+  );
+});
+
+test("a stored session asks only its undecided calls, each in its agent's thread, and a refused decision shows its problem, the choices kept", async (t) => {
+  const { app } = await serve(t);
+  const context = CONTEXTS.intelligence.id;
+  const session = CHATS.asking.session.id;
+  const page = await open(app, `contexts/${context}/chat/${session}`, "app-session", t);
+  await asking(page, 1);
+  const [waiting, , heldWaiting] = CHATS.asking.pending;
+  const { held } = ASKING_AGENTS;
+  assert.deepEqual(await asked(page), [
+    {
+      call: waiting.call_id,
+      tool: "history",
+      whose: "The main agent",
+      args: pretty(waiting.arguments),
+      waiting: false,
+    },
+  ]);
+  const heldHref = `${app.origin}${app.base}contexts/${context}/chat/${session}?agent=${held.id}`;
+  assert.deepEqual(await progress(page), {
+    progress: "0 of 2 chosen",
+    elsewhere: { text: `${held.name} still waits for your choices`, href: heldHref },
+    sendable: false,
+  });
+
+  await page.evaluate(`fetch("${API}contexts/${context}/sessions/${session}/decisions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decisions: [
+      { call_id: ${JSON.stringify(waiting.call_id)}, decision: "approve" },
+      { call_id: ${JSON.stringify(heldWaiting.call_id)}, decision: "approve" },
+    ] }),
+  }).then((response) => response.text())`);
+
+  await choose(page, `${callEntry(waiting.call_id)}.querySelector("input.approve")`);
+  await choose(page, `${DECISIONS}.shadowRoot.querySelector("a.elsewhere")`);
+  await until(page, `location.href === ${JSON.stringify(heldHref)}`);
+  await threadShows(page, "items.length === 2");
+  await asking(page, 1);
+  assert.deepEqual(await asked(page), [
+    {
+      call: heldWaiting.call_id,
+      tool: HELD_CALL.name,
+      whose: `Sub-agent ${held.name}, started by ${held.call_id}`,
+      args: pretty(HELD_CALL.arguments),
+      waiting: false,
+    },
+  ]);
+  assert.equal(await placedInScroll(page), true, "after the sub-agent's items, in its scroll");
+  await choose(page, `${callEntry(heldWaiting.call_id)}.querySelector("input.deny")`);
+  await until(page, `!${sendButton}.disabled`);
+  await choose(page, sendButton);
+  await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
+  assert.equal(
+    await text(page, "main > app-session .session-problem"),
+    "Conflict: decisions: the session has no pending call",
+  );
+  assert.deepEqual(
+    await page.evaluate(`${DECISIONS}.updateComplete.then(() => ({
+      hidden: ${DECISIONS}.closest("section").hidden,
+      denied: ${callEntry(heldWaiting.call_id)}.querySelector("input.deny").checked,
+      sendable: !${sendButton}.disabled,
+    }))`),
+    { hidden: false, denied: true, sendable: true },
+    "the sub-agent's call stays as chosen",
+  );
+  await pick(page, "");
+  await asking(page, 1);
+  assert.equal(
+    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
+      ${callEntry(waiting.call_id)}.querySelector("input.approve").checked)`),
+    true,
+    "the main agent's call stays as chosen",
+  );
+});
+
+test("a decision waiting is a page notice, announced and linked from the header while another route shows, cleared once decided", async (t) => {
+  const { app, release } = await serve(t);
+  const sessionPath = `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`;
+  const page = await open(app, sessionPath, "app-session", t);
+  assert.deepEqual(await noticesShown(page), {
+    label: "Notices",
+    count: null,
+    live: "",
+    links: [],
+    empty: true,
+  });
+  await send(page, SESSION_VIEW, ASKING_MESSAGE);
+  const { survey } = ASKING_AGENTS;
+  await until(
+    page,
+    `${SWITCH}?.shadowRoot?.querySelector(${JSON.stringify(`button[data-agent="${survey.id}"]`)})`,
+  );
+  await go(page, app, `contexts/${CONTEXT}`, "app-context");
+  release();
+  const notice = `2 decisions wait: “${ASKING_MESSAGE}”`;
+  await until(page, `document.querySelector(".notices-live").textContent !== ""`);
+  const sessionHref = `${app.origin}${app.base}${sessionPath}`;
+  assert.deepEqual(await noticesShown(page), {
+    label: "Notices, 1",
+    count: "1",
+    live: notice,
+    links: [{ text: notice, href: sessionHref }],
+    empty: false,
+  });
+  assert.equal(
+    await page.evaluate(`document.querySelector(".notices-live").getAttribute("role")`),
+    "status",
+    "a polite live region",
+  );
+
+  await clickAt(page, NOTICES_BUTTON);
+  await until(page, `document.querySelector("#notices").matches(":popover-open")`);
+  await clickAt(page, `document.querySelector("#notices .notices-list a")`);
+  await until(page, `location.href === ${JSON.stringify(sessionHref)}`);
+  await mounted(page, "app-session");
+  assert.equal(
+    await page.evaluate(`document.querySelector("#notices").matches(":popover-open")`),
+    false,
+    "following the link closes the popover",
+  );
+  await asking(page, 1);
+  assert.equal(await page.evaluate(`document.querySelector(".notices-live").textContent`), notice);
+
+  await choose(page, `${callEntry(ASKING.asked[0].call_id)}.querySelector("input.approve")`);
+  await choose(page, `${DECISIONS}.shadowRoot.querySelector("a.elsewhere")`);
+  await asking(page, 1);
+  await choose(page, `${callEntry(ASKING.asked[1].call_id)}.querySelector("input.approve")`);
+  await until(page, `!${sendButton}.disabled`);
+  await choose(page, sendButton);
+  await until(page, `${NOTICES_BUTTON}.querySelector(".notices-count").hidden`);
+  assert.deepEqual(await noticesShown(page), {
+    label: "Notices",
+    count: null,
+    live: notice,
+    links: [],
+    empty: true,
+  });
+});
+
+test("a stored session's undecided calls set its notice on its read", async (t) => {
+  const { app } = await serve(t);
+  const context = CONTEXTS.intelligence.id;
+  const session = CHATS.asking.session.id;
+  const page = await open(app, `contexts/${context}/chat/${session}`, "app-session", t);
+  await asking(page, 1);
+  const notice = "2 decisions wait: “Sweep the signals, then read their history.”";
+  await until(page, `${NOTICES_BUTTON}.querySelector(".notices-count").hidden === false`);
+  assert.deepEqual(await noticesShown(page), {
+    label: "Notices, 1",
+    count: "1",
+    live: notice,
+    links: [{ text: notice, href: `${app.origin}${app.base}contexts/${context}/chat/${session}` }],
+    empty: false,
+  });
 });

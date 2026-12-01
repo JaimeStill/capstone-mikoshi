@@ -42,15 +42,16 @@
 // once it settles, each later message starts a run of QUEUED_ANSWER on the same stream. A client
 // that disconnects ends the answer: it commits nothing more, and the messages it took that no
 // committed turn holds go back to the head of the queue, as an answer that fails leaves them. To
-// ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call and a
-// main-agent call, listed by interaction_required and by the session read's pending, the sub-agent
-// in its children; CHATS.asking waits on a main-agent call and holds a sub-agent's call decided
-// already. The decisions route takes each undecided call decided exactly once, refusing otherwise
-// with 400, and with 409 while nothing is pending or an answer holds the session; it streams a
-// resumed answer: each main-agent call's tool_result, turn_committed of call 0, each paused
-// sub-agent resumed and finished, the closing text, and done. An `always` approval adds an allow
-// rule, at the session's context or a sub-agent's target, which the rules read lists. To
-// DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
+// ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call, the answer
+// held there until the routes' answerHold settles, and a main-agent call, listed by
+// interaction_required and by the session read's pending, the sub-agent in its children;
+// CHATS.asking waits on a main-agent call and a held sub-agent's call, HELD_CALL, and holds another
+// sub-agent's call decided already. The decisions route takes each undecided call decided exactly
+// once, refusing otherwise with 400, and with 409 while nothing is pending or an answer holds the
+// session; it streams a resumed answer: each main-agent call's tool_result, turn_committed of call
+// 0, each paused sub-agent resumed and finished, the closing text, and done. An `always` approval
+// adds an allow rule, at the session's context or a sub-agent's target, which the rules read lists.
+// To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
 // then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
 // and its end, finished with the brief analysis saved; the child read answers a sub-agent with its
 // transcript's turns, 404 for one that is no child of the session. A message's `to` names a child
@@ -627,8 +628,8 @@ const session = (id: string, context: Context, created: string, saved = false): 
 });
 
 /** The sub-agents the asking answers start, each by its id, the main agent's call that starts it,
- * its target, and its name: the survey ASKING starts and pauses, and the paused one the stored
- * asking session holds. */
+ * its target, and its name: the survey ASKING starts and pauses, and the two paused ones the stored
+ * asking session holds, `stored` with its call decided and `held` with its call undecided. */
 export const ASKING_AGENTS = {
   survey: {
     id: "c18d4f7a-6b8e-4f0a-8c3d-1e2f3a4b5c6d",
@@ -642,6 +643,19 @@ export const ASKING_AGENTS = {
     target: CONTEXTS.intelligence.id,
     name: "Signal sweep",
   },
+  held: {
+    id: "f3a06b9c-8d1e-4f2a-9b3c-4d5e6f7a8b9c",
+    call_id: "call-v",
+    target: CONTEXTS.share.id,
+    name: "Tape sweep",
+  },
+};
+
+/** The call the stored asking session's `held` sub-agent waits on a decision for, by its own id. */
+export const HELD_CALL = {
+  call_id: "call-w",
+  name: "extract",
+  arguments: JSON.stringify({ item_ids: [idOf(1)], instruction: "Each tape's length." }),
 };
 
 const startSubagent = (target: string, name: string) =>
@@ -770,6 +784,11 @@ export const CHATS = {
             "start_subagent",
             startSubagent(ASKING_AGENTS.stored.target, ASKING_AGENTS.stored.name),
           ),
+          functionCall(
+            ASKING_AGENTS.held.call_id,
+            "start_subagent",
+            startSubagent(ASKING_AGENTS.held.target, ASKING_AGENTS.held.name),
+          ),
           functionCall("call-h", "history", JSON.stringify({ types: ["mikoshi.item.created"] })),
         ],
         created_at: "2026-11-21T10:01:00Z",
@@ -790,6 +809,12 @@ export const CHATS = {
         arguments: JSON.stringify({ query: "channel shift" }),
         decision: "approve",
       },
+      {
+        id: "c8f4b0d1-3c5f-4a7b-9d0e-8f9a0b1c2d34",
+        call_id: `${ASKING_AGENTS.held.call_id}/${HELD_CALL.call_id}`,
+        name: HELD_CALL.name,
+        arguments: HELD_CALL.arguments,
+      },
     ],
     children: [
       {
@@ -803,7 +828,31 @@ export const CHATS = {
         started_at: "2026-11-21T10:01:00Z",
         ended_at: null,
       },
+      {
+        id: ASKING_AGENTS.held.id,
+        call_id: ASKING_AGENTS.held.call_id,
+        turn: 1,
+        target: ASKING_AGENTS.held.target,
+        name: ASKING_AGENTS.held.name,
+        status: "paused",
+        item_id: null,
+        started_at: "2026-11-21T10:01:00Z",
+        ended_at: null,
+      },
     ],
+    transcripts: {
+      [ASKING_AGENTS.held.id]: [
+        {
+          seq: 1,
+          items: [
+            userMessage(`Survey ${ASKING_AGENTS.held.name}.`),
+            functionCall(HELD_CALL.call_id, HELD_CALL.name, HELD_CALL.arguments),
+          ],
+          created_at: "2026-11-21T10:01:30Z",
+          citations: [],
+        },
+      ],
+    },
   },
 } satisfies Record<string, Chat>;
 
@@ -1480,6 +1529,7 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
         chat.children = chat.children.map((child) =>
           child.id === survey.id ? { ...child, status: "paused" as const } : child,
         );
+        if (await Promise.race([Promise.resolve(answerHold).then(() => false), gone])) return;
         yield {
           event: "tool_call",
           data: { call_id: main.call_id, name: main.name, arguments: main.arguments },
