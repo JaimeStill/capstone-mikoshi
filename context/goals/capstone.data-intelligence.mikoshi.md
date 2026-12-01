@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
-- **Task:** chat-client
-- **Branch:** chat-client
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -26,7 +26,7 @@
 18. [x] ingest
 19. [x] client-design
 20. [x] items-client
-21. [ ] chat-client
+21. [x] chat-client
 22. [ ] rules-client
 23. [ ] event-relay
 24. [ ] signal-flow
@@ -38,147 +38,6 @@
 30. [ ] admin-overlay
 31. [ ] image
 32. [ ] foundation-notes
-
-## Task brief · capstone.data-intelligence.mikoshi · chat-client
-
-**Problem**
-
-Mikoshi's chat runs in the browser, but the session view crowds its tools into one scrolling
-column. The live review found more: the thread's box neither fills the pane nor keeps its border,
-it stops following an answer, a sub-agent's result reads as the person's message after a reload,
-and focus and selection marks are clipped or one-sided. The chat view should be only the chat,
-sized to the pane, its tools on demand, and the agent able to save an analysis itself.
-
-**Behaviors**
-
-1. The session read gives each turn its `citations`, as `turn_committed` resolves them, empty
-   when it cites nothing.
-2. A child read returns a sub-agent's transcript, turns and citations, under its parent session;
-   404 for an id that isn't the session's child, or a parent of another context.
-3. The main agent's `save_analysis` tool saves Markdown `content` under `name` as an analysis in
-   the session's context, its origin a saved answer's, and outputs the item's id. It defaults to
-   allow; rules can make it ask or deny. Sub-agents don't get it.
-4. Unsaving a session sets its last activity to now.
-5. The session read gives each sub-agent result the service delivered as a `subagent_result`
-   item (subagent_id, target, name, status, item_id, and content or error), recognised by its id
-   naming one of the session's children, so stored sessions read so too. A redirected message
-   reads as the person's text, naming the sub-agent it was sent to.
-6. The sessions view lists the context's sessions a page at a time, newest first, saved ones
-   marked; its composer creates a session, opens it, and streams the answer there.
-7. The session view fills the main pane with no heading: a toolbar (agent select at the start,
-   actions at the end), the thread taking the remaining height as the view's only scroll, its
-   border whole from the first message on, then a one-line status bar (the answer's state at its
-   start, its end reserved for context usage), then the composer. Under the thread is only the
-   status bar and token spacing. At 390px with 200% text nothing scrolls sideways.
-8. The thread shows the person's messages as Markdown with their line breaks kept, the answer as
-   Markdown, each tool call and output as verbose items, and each sub-agent result as a collapsed
-   line, "Sub-agent <name> · <status>", its analysis linked and its content inside, live (from
-   `subagent_finished`) and after a reload. A streaming answer grows in place until `done`;
-   `error` shows its message; navigating away and back finds it still streaming.
-9. Sending brings the thread to its end. An arriving answer is followed while the reader is at the
-   end; a reader who scrolled up keeps their place.
-10. Enter sends and Shift+Enter adds a newline, neither during IME composition. While an answer
-    streams, the control is Stop, Enter queues, Ctrl+Enter (⌘+Enter) interrupts, as the
-    placeholder says; Stop and Escape (no dialog open) cancel, keeping what was committed.
-11. Queued messages (202, the read's, a cancelled answer's) show in a strip above the input
-    until `message_started` takes them.
-12. Each `[hN]` links to its first occurrence; the Citations dialog lists every handle's
-    occurrences and the lineage placeholder.
-13. Calls waiting on a decision show at the end of their agent's thread, inside its scroll:
-    tool, arguments, approve or deny (a note, "always allow"). Choices in any thread go into one
-    draft, which Send decisions sends once every call is chosen, counting and linking to the agent
-    still waiting until then. A sub-agent's paused calls show as waiting while the answer
-    streams; a refusal keeps the choices.
-14. Page notices are announced once each, politely, and listed as links from the header's
-    counting Notices button. A session's waiting calls have a notice naming each tool and its
-    agent and quoting the session's first message, cleared once decided.
-15. The agent select lists the main agent and each sub-agent (target, status, a decision
-    waiting), live, keeps the one shown in the URL, and sends to it (`to`); a sub-agent's analysis
-    links from the toolbar, and an ended one's input is disabled with a note.
-16. The Answers dialog previews the main agent's committed answers, each saving as a named
-    analysis, then linked. The save toggle saves and unsaves the session, its hint saying what
-    unsaved means. Settings opens on its checked colour.
-17. The docked side pane meets the screen's edge, the header, and the main pane with no gutter or
-    frame, and `t` toggles it in place of `c`; Help lists `t`.
-18. The accent is each palette's cyan. The context tree's selected row has an accent-tinted
-    background and strong text, with no edge mark. A focused composer's outline is never clipped.
-19. `sl-chat-thread` keeps a Markdown table's words whole, scrolling a wide one sideways; gains a
-    slot after its items, inside its frame and followed; and renders behavior 8's person's
-    Markdown and sub-agent result line. `sl-drawer` gains a frameless docked mode whose heading
-    stays for assistive technology.
-20. In the browser tier, a streamed answer cites items in the selected context. In the live tier,
-    the walk sends a message, streams the answer to its end, saves it from Answers, and opens the
-    analysis's origin.
-
-**Test seams**
-- The chat's HTTP API, through the domain's handler and integration tests.
-- web-components' unit and browser tiers.
-- The client against the browser tier's fixture API; the live tier against a running Mikoshi.
-
-**Slices**
-
-Committed: 1–19 (the first brief's reads, views, and live walk; web-components current with its
-table and drawer fixes; `save_analysis`; the unsave clock; the pane-filling view, toolbar tools,
-decisions and notices, agent select, side pane, and live walk).
-
-20. **web-components thread additions.** Behavior 19's slot, sub-agent result item, and the
-    person's Markdown, with tests, examples, docs, and the v0.3.0 changelog; tagged at SHIP.
-21. **`subagent_result` in the read.** Behavior 5, with docs and integration tests.
-22. **The look.** Behavior 18 on v0.2.0: the accent, the tree's selection, the unclipped focus
-    outline.
-23. **The status bar and the notice.** Behavior 7's status bar and 14's wording, on v0.2.0.
-24. **Checkpoint after SHIP tags web-components v0.3.0**, on `chat-client`: the pin moves to
-    v0.3.0; the side pane takes the frameless docked mode; the decisions move into the thread's
-    slot, the view's own scroll wrapper and racy follower dropped for the thread's, tested with a
-    streamed answer (behaviors 7, 9, 13); the sub-agent result line live and after a reload, and
-    the person's Markdown (behavior 8); Settings' heading loses `autofocus` (behavior 16).
-25. **The live walk and captures**, retaken on v0.3.0, with the client docs; the check passes
-    before Mikoshi publishes.
-
-**Out of scope**
-
-- Search, its header field, facets, and `/` (`search-client`); the global Upload dialog and the
-  event log (`search-client`, `signal-flow`); the tool-rules dialog (`rules-client`); lineage.
-- Context-window usage (`chat-usage`); the narrow layout (`narrow-layout`); the workspace layout
-  standard (retro).
-- Scroll regions and dialog focus (`scroll-regions`); changes to web-app-sdk or web-foundation; resuming an ended sub-agent from a message; cancelling
-  another page's answer; deciding a sub-agent's call mid-answer.
-
-**Door**
-
-One-way for the web-components v0.3.0 tag, which outside consumers install. Everything else is
-two-way: Mikoshi's API changes ship with the embedded client, their only reader.
-
-**Release**
-
-- web-components `v0.3.0`.
-
-## Progress
-
-slices 25/25 committed (24–25 after the tag; 10–11, 20 in web-components) · standards done (de9ccd3; d8408bd, c52e91b)
-  · spec: two gaps (notice agents, ended note), closed 011c804 · editor done
-- brief 2 shown, not yet accepted: the architect reviews the live app first. Notes so far: a
-  narrow-layout strategy (one workspace, tools in one consolidated place, mobile-app feel); and
-  capture this session's emerging standard (a workspace focuses one interactive feature, its tools
-  on demand) — a retro or STANDARDS.md/architecture page.
-- redirect, brief 2 (live review): the thread box should fill the space from the start and keep
-  its top border when it scrolls; the thread always follows new messages; a sub-agent's result
-  shows as a User message after a reload; no curved one-sided selection marks; an accent other
-  than pink; markdown in the person's messages. Back to PLAN on this branch.
-- redirect, brief 3: the thread's scrollbar stops short of its gutter; a dialog's collection
-  scrolls under a fixed header (fix in web-foundation, a checkpoint release; a universal rule);
-  a dialog opening on controls focuses its first control, an informational one its heading.
-  Back to PLAN.
-- brief 4 accepted. SHIP: web-components #9 merged (7abb4d8), v0.3.0 tagged and released; slices
-  24–25 next on `chat-client`, captures to the architect before Mikoshi publishes.
-- slice 24 also deletes panes.test.ts's `"frameless" in drawer` skip guard and the "v0.2.0 ignores
-  it" wording in the test header and web/README.md.
-- redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
-  the space / full-width input + send; save session on demand; save-as-analysis as an agent tool;
-  the answer renders wrong; Enter sends, Shift+Enter newlines. Rounds 3–5 → brief revised
-  (slices 10–20, web-components v0.3.0); screenshots with the next session brief.
-- mid-build, architect: plan with search-client a global Upload dialog (defaulting to the
-  selected context, or root; target set in the dialog) and the event log's design (pending edit).
 
 ## Decisions
 
