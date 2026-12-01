@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ANALYSIS_LABEL, shownItems } from "../../src/domains/chat.ts";
+import { shownItems } from "../../src/domains/chat.ts";
 import type { SessionItem } from "../../src/domains/chat.ts";
 
 const href = (target: string, item: string) => `contexts/${target}/items/${item}`;
@@ -71,8 +71,7 @@ test("an analysis whose name is unknown is labelled Analysis", () => {
       name: "Tape brief",
       status: "finished",
       href: "contexts/psyops/items/item-9",
-      label: ANALYSIS_LABEL,
+      label: "Analysis",
     },
   ]);
-  assert.equal(ANALYSIS_LABEL, "Analysis");
 });

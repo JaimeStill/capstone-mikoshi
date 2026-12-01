@@ -776,17 +776,16 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
     "the composer sits at the pane's foot, inside its padding",
   );
   assert.equal(stored.threadScrolls, true, "the thread scrolls on its own");
-  const frame = FRAME;
-  const end: number = await page.evaluate(`${frame}.scrollTop`);
+  const end: number = await page.evaluate(`${FRAME}.scrollTop`);
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
     const thread = ${THREAD}.getBoundingClientRect();
-    const shown = ${frame}.getBoundingClientRect();
+    const shown = ${FRAME}.getBoundingClientRect();
     const top = Math.max(thread.top, shown.top);
     const bottom = Math.min(thread.bottom, shown.bottom);
     return { x: thread.x + thread.width / 2, y: (top + bottom) / 2 };
   })()`);
   await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: -200 });
-  await until(page, `${frame}.scrollTop < ${end}`);
+  await until(page, `${FRAME}.scrollTop < ${end}`);
   assert.equal(
     await page.evaluate(`document.querySelector("main").scrollTop`),
     0,
@@ -933,7 +932,7 @@ const foot = (page: Page): Promise<Foot> =>
   page.evaluate(`(() => {
     const work = ${WORK};
     const box = (element) => element.getBoundingClientRect();
-    const scroll = ${THREAD};
+    const thread = ${THREAD};
     const frame = ${FRAME};
     const bar = work.querySelector(".session-bar");
     const status = bar.querySelector(".session-status");
@@ -948,11 +947,11 @@ const foot = (page: Page): Promise<Foot> =>
     };
     const line = probe("block-size: 1lh").height;
     const space = probe("inline-size: var(--space-2xs)").width;
-    const decisions = scroll.querySelector(".session-decisions");
+    const decisions = thread.querySelector(".session-decisions");
     const last = decisions.hidden ? frame.querySelector("ol, .empty-thread") : decisions;
     return {
-      gap: box(${composer(SESSION_VIEW)}).top - box(scroll).bottom,
-      barGap: box(bar).top - box(scroll).bottom,
+      gap: box(${composer(SESSION_VIEW)}).top - box(thread).bottom,
+      barGap: box(bar).top - box(thread).bottom,
       endedBetween: (() => {
         const ended = work.querySelector(".agent-ended");
         return ended.hidden || (box(ended).top >= box(bar).bottom &&
@@ -962,8 +961,8 @@ const foot = (page: Page): Promise<Foot> =>
       bar: box(bar).height,
       line,
       threadReachesFoot:
-        Math.abs(box(frame).top - box(scroll).top) <= 1 &&
-        Math.abs(box(frame).bottom - box(scroll).bottom) <= 1 &&
+        Math.abs(box(frame).top - box(thread).top) <= 1 &&
+        Math.abs(box(frame).bottom - box(thread).bottom) <= 1 &&
         box(last).bottom <= box(frame).bottom + 1,
       usageAtEnd:
         Math.abs(box(usage).right - box(bar).right) <= 1 && box(usage).left >= box(status).right,
@@ -1481,7 +1480,7 @@ const progress = (page: Page): Promise<Progress> =>
     };
   })`);
 
-const placedInScroll = (page: Page): Promise<boolean> =>
+const placedInFrame = (page: Page): Promise<boolean> =>
   page.evaluate(`(() => {
     const section = ${DECISIONS}.closest("section");
     const slot = section.assignedSlot;
@@ -2139,7 +2138,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   );
   assert.deepEqual(await progress(page), { progress: null, elsewhere: null, sendable: null });
   assert.equal(
-    await placedInScroll(page),
+    await placedInFrame(page),
     true,
     "slotted after the thread's items, inside its frame",
   );
@@ -2165,7 +2164,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
     waiting: false,
   };
   assert.deepEqual(await asked(page), [mainCall], "the main agent's call in the main thread");
-  assert.equal(await placedInScroll(page), true);
+  assert.equal(await placedInFrame(page), true);
   assert.equal(
     await text(page, "main > app-session .session-status"),
     "The answer waits for your decisions.",
@@ -2350,7 +2349,7 @@ test("a stored session asks only its undecided calls, each in its agent's thread
     },
   ]);
   assert.equal(
-    await placedInScroll(page),
+    await placedInFrame(page),
     true,
     "slotted after the sub-agent's items, inside its frame",
   );
