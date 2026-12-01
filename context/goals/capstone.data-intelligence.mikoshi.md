@@ -155,7 +155,10 @@ and the client ships embedded in the service.
 
 ## Progress
 
-slices 19/20 committed (20 is the post-tag checkpoint) (1–9 before the redirect; 10–11 in web-components) · standards — · spec — · editor —
+slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components) · standards done
+  (0eac0d4; 9deaf40, 87b2932, 2d0350f) · spec: one gap (visible Decisions heading), closed · editor —
+- slice 20 also deletes panes.test.ts's `"frameless" in drawer` skip guard and the "v0.2.0 ignores
+  it" wording in the test header and web/README.md.
 - redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
   the space / full-width input + send; save session on demand; save-as-analysis as an agent tool;
   the answer renders wrong; Enter sends, Shift+Enter newlines. Rounds 3–5 → brief revised
