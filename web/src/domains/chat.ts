@@ -183,11 +183,29 @@ const firstSaid = (items: readonly unknown[]): string | undefined => {
   return undefined;
 };
 
+const LISTED = 3;
+
+const toolsOf = (pending: readonly PendingCall[]): string => {
+  const names = [...new Set(pending.map(({ name }) => name))];
+  const listed = names.slice(0, LISTED).join(", ");
+  return names.length > LISTED ? `${listed}, and ${names.length - LISTED} more` : listed;
+};
+
+const callerOf = (callId: string, subagents: readonly SubAgent[]): string => {
+  const start = parentCall(callId);
+  if (start === undefined) return "main agent";
+  return subagents.find(({ call_id }) => call_id === start)?.name ?? "a sub-agent";
+};
+
 /** The notice that session `session`'s calls `pending` wait on decisions, under its key
- * (`decisionKey`): its text says how many wait and quotes, cut at 60 characters, the first
- * message a person said in `items`, the session's thread; it links to `href`, the session's view,
- * showing the main agent when one of the calls is the main agent's, and otherwise the sub-agent of
- * `subagents` whose call is first, named by the AGENT_PARAM query parameter. */
+ * (`decisionKey`). Its text names one call's tool and whose call it is, "main agent" or the
+ * sub-agent of `subagents` that made it, as "extract (Survey) waits for a decision"; or, for
+ * several, says how many and lists their distinct tools, the first three then how many more, as
+ * "3 calls wait for decisions: extract, search"; then ", in" and the first message a person said
+ * in `items`, the session's thread, quoted and cut at 60 characters, or ", in a chat session"
+ * when none was said. It links to `href`, the session's view, showing the main agent when one of
+ * the calls is the main agent's, and otherwise the sub-agent of `subagents` whose call is first,
+ * named by the AGENT_PARAM query parameter. */
 export function decisionNotice(
   session: string,
   href: string,
@@ -195,9 +213,13 @@ export function decisionNotice(
   subagents: readonly SubAgent[],
   items: readonly unknown[],
 ): Notice {
-  const count = pending.length === 1 ? "A decision waits" : `${pending.length} decisions wait`;
+  const [only] = pending;
+  const waits =
+    pending.length === 1 && only !== undefined
+      ? `${only.name} (${callerOf(only.call_id, subagents)}) waits for a decision`
+      : `${pending.length} calls wait for decisions: ${toolsOf(pending)}`;
   const said = firstSaid(items);
-  const text = said === undefined ? `${count} in a chat session` : `${count}: “${said}”`;
+  const text = said === undefined ? `${waits}, in a chat session` : `${waits}, in “${said}”`;
   const starts = pending.map(({ call_id }) => parentCall(call_id));
   const start = starts.includes(undefined) ? undefined : starts[0];
   const agent = subagents.find(({ call_id }) => call_id === start)?.agent;

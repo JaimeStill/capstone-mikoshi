@@ -301,15 +301,25 @@ row, its work column holds:
 [thread's scroll: the rest of the pane's height, scrolling on its own
   [thread: the agent shown's items]
   [decisions: the agent's calls, while calls wait]]
-[status line] [alert]
+[ended agent's note, while one shows]
+[status bar: the answer's state                          the context's usage]
+[alert, while it holds a problem]
 [queued strip, while messages wait]
 [composer: the field, the full width but the control]       [Send | Stop]
 ```
 
 The column is the main pane's height, sized by a container query on `<main>`, so the main pane
 doesn't scroll for it. The thread's scroll takes the height the other rows leave and scrolls on its
-own. It holds the thread, as tall as its items, then the agent's decisions, so the calls waiting
-read as the thread's end. The scroll follows its end while the reader is at it, as the thread
+own. It holds the thread, as tall as its items and growing into the scroll's free height, so its
+frame reaches the scroll's foot even at a session's start, then the agent's decisions, so the calls
+waiting read as the thread's end. Under the scroll sits the status bar, one line of the small type
+tall in every state: at its inline start the status line, "Answering…", "The answer stopped before
+it ended.", "The answer waits for your decisions.", or nothing, its text cut to the line with an
+ellipsis and announced whole by the polite region; at its inline end `.session-usage`, the slot
+the `chat-usage` task fills with the context's usage, empty for now. The bar sits `--space-3xs`
+from the rows about it, so between the thread's frame and the composer there is only the bar and
+that spacing; the ended agent's note and the alert take room only while they have something to
+say. The scroll follows its end while the reader is at it, as the thread
 would, and a message sent brings it there. Where the other rows leave the scroll less than four
 lines, the column grows past the pane and the pane scrolls. The citations and the answers to save
 open in modal dialogs from the toolbar, not below the column, so the pane doesn't scroll for any
@@ -383,8 +393,13 @@ every side, so its scroll never clips the focused field's outline. Its parts:
   "Decidable once the answer stops.", since the service takes its decision only once the answer ends
   with `interaction_required` ([Chat](chat.md#the-decisions)).
 - **The decision notice.** A session whose calls wait on decisions has a notice among the page's
-  notices ([The layout](#the-layout)), keyed by the session: "2 decisions wait: “Survey the
-  tapes…”", quoting the session's first message. The page's answers set it when an answer ends
+  notices ([The layout](#the-layout)), keyed by the session, naming the calls and quoting the session's
+  first message, cut at 60 characters. One call names its tool and whose it is, the main agent or
+  the sub-agent by name: "start_subagent (main agent) waits for a decision, in “Hello?”", or
+  "extract (Tape survey) waits for a decision, in “…”". Several say how many and list their
+  distinct tools, the first three then how many more: "3 calls wait for decisions:
+  start_subagent, search, in “…”". With no message said, it ends ", in a chat session". The
+  page's polite live region announces the same text. The page's answers set it when an answer ends
   with `interaction_required`, whichever view shows, and the session's view sets it when its read
   finds calls undecided. It links to the session's view, showing the main agent while one of the
   calls is the main agent's, and otherwise the sub-agent of the first call, by `?agent=`. It

@@ -8,9 +8,12 @@
 // the path and tab row, then a toolbar, the agent select at its start and its actions at its end,
 // then the thread's scroll, .session-scroll, taking the rest of the pane's height and scrolling on
 // its own, following its end while the reader is at it and brought there by a message sent: the
-// session's turns in sl-chat-thread, verbose, so each tool call and its output shows, then the
-// agent's calls waiting on decisions; and at its foot the composer, which sends a message whose
-// answer streams after them. The views bind a composer's keys, since sl-composer binds none: in
+// session's turns in sl-chat-thread, verbose, so each tool call and its output shows, its frame
+// filling the scroll, then the agent's calls waiting on decisions; under the scroll the status bar,
+// .session-bar, one line tall in every state, the answer's state at its start, in the status line,
+// cut to the line with the whole text announced, and at its end the slot for the context's usage,
+// .session-usage, empty for now; and at its foot the composer, which sends a message whose answer
+// streams after them. The views bind a composer's keys, since sl-composer binds none: in
 // either, Enter sends and Shift+Enter adds a newline, and a key pressed while an input method
 // composes does neither. While a session's answer streams, the composer's control is Stop and its
 // placeholder names the keys: Enter queues the composer's text as a plain message, Ctrl+Enter,
@@ -27,7 +30,7 @@
 // lineage adds. Following a link in either dialog closes it and navigates. The answer belongs to
 // the page: a session's view that mounts while the session's answer streams shows the answer as it
 // stands, and follows it, in place of reading the session. While the answer streams, the status
-// line above the composer says so; the stop control, and Escape while no modal dialog or drawer is
+// line says so; the stop control, and Escape while no modal dialog or drawer is
 // open, cancel the answer, the thread keeping what was committed and the messages the answer took
 // back in the queued strip. When the answer stops for a person's decisions
 // (`interaction_required`), or the session's read lists calls with no decision yet,
@@ -574,6 +577,11 @@ class AppSession extends HTMLElement {
     const status = document.createElement("p");
     status.className = "session-status status-line";
     status.setAttribute("role", "status");
+    const usage = document.createElement("span");
+    usage.className = "session-usage";
+    const bar = document.createElement("div");
+    bar.className = "session-bar";
+    bar.append(status, usage);
     const alert = document.createElement("p");
     alert.className = "session-problem";
     alert.setAttribute("role", "alert");
@@ -593,7 +601,7 @@ class AppSession extends HTMLElement {
       toolbar,
       scroll,
       ended,
-      status,
+      bar,
       alert,
       waiting,
       composer,

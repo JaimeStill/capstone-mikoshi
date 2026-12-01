@@ -17,16 +17,19 @@
 // is nothing to list. In either composer Enter sends and Shift+Enter adds a newline, and an Enter
 // an input method composes does neither. A session's view fills the main pane, with no heading: the
 // toolbar at the top, the thread scrolling on its own, a wheel over it leaving the pane in place,
-// and the composer at the pane's foot; a session with citations and answers to save fits the pane
-// at 1280×720, nothing after the work column, its actions Citations, Answers, and Save session in
-// that order; at 390px with text at 200% no part of it, nor of either dialog, reaches past the pane
-// or the dialog sideways. In either composer, at 1280px and at 390px with text at 200%, the focused
-// field's outline shows whole, inside the composer's scroll and the main pane. While an answer streams, the placeholder names the keys, and a message
-// queued by Enter, plain, or by Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in the queued
-// strip directly above the composer until the stream announces it, the interrupt joining the
-// answer's second turn and the plain one the run after it settles. The composer's stop control, and
-// Escape while no modal dialog is open, cancel the answer: the thread keeps what was committed, the
-// messages it took show as queued, after a reload too, and the next message's answer takes them
+// its frame reaching the scroll's foot, then the status bar, one line tall whether idle, answering,
+// or waiting on decisions, the empty usage slot at its inline end and a long status cut to the
+// line, and only token spacing about it, and the composer at the pane's foot; a session with
+// citations and answers to save fits the pane at 1280×720, nothing after the work column, its
+// actions Citations, Answers, and Save session in that order; at 390px with text at 200% no part of
+// it, nor of either dialog, reaches past the pane or the dialog sideways. In either composer, at
+// 1280px and at 390px with text at 200%, the focused field's outline shows whole, inside the
+// composer's scroll and the main pane. While an answer streams, the placeholder names the keys, and
+// a message queued by Enter, plain, or by Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in
+// the queued strip directly above the composer until the stream announces it, the interrupt joining
+// the answer's second turn and the plain one the run after it settles. The composer's stop control,
+// and Escape while no modal dialog is open, cancel the answer: the thread keeps what was committed,
+// the messages it took show as queued, after a reload too, and the next message's answer takes them
 // ahead of its own. While an answer streams, a paused sub-agent's call waits, not decidable, at the
 // end of its thread, and the agent select marks it; once the answer stops for decisions, each call
 // it lists asks at the end of its agent's thread, in the thread's scroll, the main agent's in the
@@ -724,7 +727,7 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
     "context-tabs",
     "session-toolbar",
     "session-scroll",
-    "session-status",
+    "session-bar",
     "session-problem",
     "session-composer",
   ]);
@@ -771,6 +774,123 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
     await page.evaluate(`document.querySelector("main").scrollTop`),
     0,
     "the wheel over the thread scrolls the thread, not the pane",
+  );
+});
+
+const ASKING_TEXT = "The answer waits for your decisions.";
+
+interface Foot {
+  gap: number;
+  bound: number;
+  bar: number;
+  line: number;
+  threadReachesFoot: boolean;
+  usageAtEnd: boolean;
+  usageEmpty: boolean;
+}
+
+const foot = (page: Page): Promise<Foot> =>
+  page.evaluate(`(() => {
+    const work = ${WORK};
+    const box = (element) => element.getBoundingClientRect();
+    const scroll = work.querySelector(".session-scroll");
+    const bar = work.querySelector(".session-bar");
+    const status = bar.querySelector(".session-status");
+    const usage = bar.querySelector(".session-usage");
+    const probe = (style) => {
+      const element = document.createElement("div");
+      element.style.cssText = style;
+      bar.append(element);
+      const size = box(element);
+      element.remove();
+      return size;
+    };
+    const line = probe("block-size: 1lh").height;
+    const space = probe("inline-size: var(--space-2xs)").width;
+    const decisions = scroll.querySelector(".session-decisions");
+    const last = decisions.hidden ? ${THREAD} : decisions;
+    return {
+      gap: box(${composer(SESSION_VIEW)}).top - box(scroll).bottom,
+      bound: line + space + 0.5,
+      bar: box(bar).height,
+      line,
+      threadReachesFoot:
+        box(last).bottom - box(scroll).top + scroll.scrollTop >= scroll.scrollHeight - 1,
+      usageAtEnd:
+        Math.abs(box(usage).right - box(bar).right) <= 1 && box(usage).left >= box(status).right,
+      usageEmpty: usage.textContent === "",
+    };
+  })()`);
+
+test("under the thread only the one-line status bar, the usage slot at its end, whatever the answer's state", async (t) => {
+  const { app, release } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+  );
+  await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
+  const idle = await foot(page);
+  assert.equal(idle.threadReachesFoot, true, "the thread's frame reaches the scroll's foot");
+  assert.ok(idle.gap <= idle.bound, `${idle.gap}px under the thread, at most ${idle.bound}px`);
+  assert.ok(idle.gap >= idle.bar, "the bar sits between the thread and the composer");
+  assert.ok(Math.abs(idle.bar - idle.line) <= 0.5, "the bar is one line tall");
+  assert.equal(idle.usageAtEnd, true, "the usage slot sits at the bar's inline end");
+  assert.equal(idle.usageEmpty, true, "the usage slot is empty");
+
+  await send(page, SESSION_VIEW, ASKING_MESSAGE);
+  await until(
+    page,
+    `${SESSION_VIEW}.querySelector(".session-status").textContent === "Answering…"`,
+  );
+  const answering = await foot(page);
+  assert.equal(answering.bar, idle.bar, "answering, the bar keeps its height");
+  assert.equal(answering.gap, idle.gap);
+
+  release();
+  await asking(page, 1);
+  await until(
+    page,
+    `${SESSION_VIEW}.querySelector(".session-status").textContent === ${JSON.stringify(ASKING_TEXT)}`,
+  );
+  const waiting = await foot(page);
+  assert.equal(waiting.bar, idle.bar, "with decisions waiting, the bar keeps its height");
+  assert.equal(waiting.gap, idle.gap);
+  assert.equal(waiting.threadReachesFoot, true, "the decisions reach the scroll's foot");
+
+  await go(page, app, `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`, "app-session");
+  await threadShows(page, "items.length === 7");
+  const stored = await foot(page);
+  assert.ok(stored.gap <= stored.bound, "with content, the same spacing under the thread");
+  assert.equal(stored.bar, idle.bar);
+});
+
+test("at 390px with text at 200%, a long status is cut to the bar's one line", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+    { width: 390, height: 720 },
+  );
+  await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+  await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
+  const before = await foot(page);
+  await page.evaluate(
+    `${SESSION_VIEW}.querySelector(".session-status").textContent = ${JSON.stringify(ASKING_TEXT)}`,
+  );
+  const after = await foot(page);
+  assert.ok(Math.abs(after.bar - after.line) <= 0.5, "the bar stays one line tall");
+  assert.equal(after.bar, before.bar);
+  assert.equal(
+    await page.evaluate(`(() => {
+      const status = ${SESSION_VIEW}.querySelector(".session-status");
+      return status.scrollWidth > status.clientWidth;
+    })()`),
+    true,
+    "the text is cut, not wrapped",
   );
 });
 
@@ -1979,7 +2099,7 @@ test("a decision waiting is a page notice, announced and linked from the header 
   );
   await go(page, app, `contexts/${CONTEXT}`, "app-context");
   release();
-  const notice = `2 decisions wait: “${ASKING_MESSAGE}”`;
+  const notice = `2 calls wait for decisions: start_subagent, extract, in “${ASKING_MESSAGE}”`;
   await until(page, `document.querySelector(".notices-live").textContent !== ""`);
   const sessionHref = `${app.origin}${app.base}${sessionPath}`;
   assert.deepEqual(await noticesShown(page), {
@@ -2030,7 +2150,8 @@ test("a stored session's undecided calls set its notice on its read", async (t) 
   const session = CHATS.asking.session.id;
   const page = await open(app, `contexts/${context}/chat/${session}`, "app-session", t);
   await asking(page, 1);
-  const notice = "2 decisions wait: “Sweep the signals, then read their history.”";
+  const notice =
+    "2 calls wait for decisions: history, extract, in “Sweep the signals, then read their history.”";
   await until(page, `${NOTICES_BUTTON}.querySelector(".notices-count").hidden === false`);
   assert.deepEqual(await noticesShown(page), {
     label: "Notices, 1",
