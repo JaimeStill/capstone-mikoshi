@@ -20,6 +20,7 @@ import (
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/format/completions"
 	"github.com/standards-lab/go-core/process/processtest"
+	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-messaging/memory"
 	"github.com/standards-lab/go-web-sdk/webtest"
 
@@ -257,4 +258,162 @@ func TestChat_ExtractionRefusalsSaveNothing(t *testing.T) {
 	if after := countRows(t, f.db, "SELECT count(*) FROM analysis"); after != before {
 		t.Errorf("analyses = %d, want %d: a refused extraction saves nothing", after, before)
 	}
+}
+
+func saveCall(t *testing.T, id, name, content string) aitest.RawReply {
+	t.Helper()
+	args := map[string]string{"content": content}
+	if name != "" {
+		args["name"] = name
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return toolReply(t, modelCall{id, "save_analysis", string(raw)})
+}
+
+type savedOutput struct {
+	ItemID string `json:"item_id"`
+	Name   string `json:"name"`
+}
+
+func saveResult(t *testing.T, events []sse.Event) chat.ToolResult {
+	t.Helper()
+	for _, e := range events {
+		if e.Type == chat.EventToolResult {
+			if r := decodeData[chat.ToolResult](t, e); r.Name == "save_analysis" {
+				return r
+			}
+		}
+	}
+	t.Fatalf("events = %v, want a save_analysis tool_result", eventNames(events))
+	return chat.ToolResult{}
+}
+
+func analysesOfSession(t *testing.T, f searchFixture, sessionID string) int {
+	t.Helper()
+	return countRows(t, f.db, `SELECT count(*) FROM analysis WHERE session_id = $1`, sessionID)
+}
+
+func TestChat_TheModelsSaveAnalysisCallSavesItsMarkdownAsASavedAnswer(t *testing.T) {
+	f := newSearchFixture(t, nil)
+	c := seedCorpus(t, f)
+	summary := "# Harbor\n\nThe harbor is north [h1], not [h99]."
+	endpoint := agentEndpoint(t,
+		toolReply(t, modelCall{"call-1", "search", `{"query":"harbor","size":3}`}),
+		saveCall(t, "call-2", "harbor.md", summary),
+		textReply(t, "Saved."),
+		saveCall(t, "call-3", "", "Kept."),
+		textReply(t, "Kept it."),
+	)
+	bucket := integration.BucketName(t)
+	prompt := "Answer from the shelf, citing [hN]."
+	opts := agentOptions(f.db, endpoint)
+	opts.Env = append(opts.Env, "MIKOSHI_STORAGE_CONTAINER="+bucket, "MIKOSHI_AGENT_SYSTEM_PROMPT="+prompt)
+	s := integration.Start(t, opts)
+	client := s.Client()
+	session := createSession(t, client, c.shelf)
+
+	events, err := openStream(t, t.Context(), s, messagesOf(c.shelf, session.ID), "where is the harbor? save a summary").rest()
+	if err != nil || eventNames(events)[len(events)-1] != chat.EventDone {
+		t.Fatalf("stream = %v, %v, want an answer ending with done", eventNames(events), err)
+	}
+	hits := decodeOutput[searchToolOutput](t, decodeData[chat.ToolResult](t, events[2]).Output).Hits
+	if len(hits) == 0 || hits[0].Handle != "h1" {
+		t.Fatalf("search output = %s, want hits from h1", events[2].Data)
+	}
+	var out savedOutput
+	if err := json.Unmarshal([]byte(saveResult(t, events).Output), &out); err != nil || out.ItemID == "" || out.Name != "harbor.md" {
+		t.Fatalf("save_analysis output = %+v (%v), want the new item's id and name", out, err)
+	}
+
+	read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+out.ItemID), http.StatusOK)
+	if read.Type != items.TypeAnalysis || read.Name != "harbor.md" || read.MediaType != "text/markdown; charset=utf-8" ||
+		read.Size != int64(len(summary)) {
+		t.Errorf("read = %+v, want the harbor.md analysis, markdown, the content's size", read)
+	}
+	if got := objectOf(t, integration.Bucket(t, bucket), read.SHA256); !bytes.Equal(got, []byte(summary)) {
+		t.Errorf("content = %q, want the model's Markdown byte for byte %q", got, summary)
+	}
+	o := read.Origin
+	if o == nil || o.ContextID != c.shelf || o.SessionID != session.ID || o.TurnSeq == nil || *o.TurnSeq != 2 ||
+		o.Model != "served" || o.SystemPrompt == nil || *o.SystemPrompt != prompt ||
+		!slices.Equal(o.Messages, []string{"where is the harbor? save a summary"}) || o.Instruction != nil || o.Schema != nil {
+		t.Fatalf("origin = %+v, want a saved answer's: the shelf, the session, the calling turn 2, the served model, the prompt, and the message", o)
+	}
+	if len(o.Citations) != 1 || o.Citations[0].Handle != "h1" || len(o.Citations[0].Occurrences) != len(hits[0].Occurrences) ||
+		o.Citations[0].Occurrences[0].ItemID != hits[0].Occurrences[0].ItemID ||
+		o.Citations[0].Occurrences[0].Span != (items.Span{Start: hits[0].Occurrences[0].Span.Start, End: hits[0].Occurrences[0].Span.End}) {
+		t.Errorf("origin citations = %+v, want h1 resolved to the search hit's occurrences, h99 dropped", o.Citations)
+	}
+	transcript := webtest.Decode[chat.Transcript](t, client.Get(t, sessionsOf(c.shelf)+"/"+session.ID), http.StatusOK)
+	if len(transcript.Turns) != 3 || transcript.Turns[1].Seq != 2 {
+		t.Fatalf("transcript = %+v, want three turns, the save_analysis call in turn 2", transcript.Turns)
+	}
+
+	events, err = openStream(t, t.Context(), s, messagesOf(c.shelf, session.ID), "keep that too").rest()
+	if err != nil || eventNames(events)[len(events)-1] != chat.EventDone {
+		t.Fatalf("second stream = %v, %v, want an answer ending with done", eventNames(events), err)
+	}
+	if err := json.Unmarshal([]byte(saveResult(t, events).Output), &out); err != nil || out.Name != "answer-4.md" {
+		t.Fatalf("second save_analysis output = %+v (%v), want the default name of turn 4", out, err)
+	}
+	second := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+out.ItemID), http.StatusOK)
+	if o := second.Origin; o == nil || o.TurnSeq == nil || *o.TurnSeq != 4 || !slices.Equal(o.Messages, []string{"keep that too"}) ||
+		o.Citations == nil || len(o.Citations) != 0 {
+		t.Errorf("second origin = %+v, want turn 4, only the second answer's message, and no citations", o)
+	}
+}
+
+func TestChat_ARuleDecidesTheSaveAnalysisCall(t *testing.T) {
+	t.Run("deny", func(t *testing.T) {
+		f := newSearchFixture(t, nil)
+		c := seedCorpus(t, f)
+		endpoint := agentEndpoint(t, saveCall(t, "call-1", "n.md", "Notes."), textReply(t, "Could not save."))
+		s := integration.Start(t, agentOptions(f.db, endpoint))
+		client := s.Client()
+		addRule(t, client, c.shelf, `{"tool":"save_analysis","effect":"deny"}`)
+		session := createSession(t, client, c.shelf)
+
+		events, err := openStream(t, t.Context(), s, messagesOf(c.shelf, session.ID), "save notes").rest()
+		if err != nil || eventNames(events)[len(events)-1] != chat.EventDone {
+			t.Fatalf("stream = %v, %v, want an answer ending with done", eventNames(events), err)
+		}
+		if got := saveResult(t, events).Output; !strings.Contains(got, `"error"`) {
+			t.Errorf("save_analysis output = %s, want the policy's denial", got)
+		}
+		if got := analysesOfSession(t, f, session.ID); got != 0 {
+			t.Errorf("analyses of the session = %d, want none", got)
+		}
+	})
+	t.Run("ask", func(t *testing.T) {
+		f := newSearchFixture(t, nil)
+		c := seedCorpus(t, f)
+		endpoint := agentEndpoint(t, saveCall(t, "call-1", "n.md", "Notes."), textReply(t, "Saved."))
+		s := integration.Start(t, agentOptions(f.db, endpoint))
+		client := s.Client()
+		addRule(t, client, c.shelf, `{"tool":"save_analysis","effect":"ask"}`)
+		session := createSession(t, client, c.shelf)
+
+		events, err := openStream(t, t.Context(), s, messagesOf(c.shelf, session.ID), "save notes").rest()
+		if err != nil {
+			t.Fatalf("read the stream: %v", err)
+		}
+		if asked := required(t, events); len(asked) != 1 || asked[0].Name != "save_analysis" {
+			t.Fatalf("interactions = %+v, want the save_analysis call", asked)
+		}
+		if got := analysesOfSession(t, f, session.ID); got != 0 {
+			t.Fatalf("analyses of the session before the approval = %d, want none", got)
+		}
+		resumed := decide(t, s, decisionsOf(c.shelf, session.ID), chat.Decision{CallID: "call-1", Decision: chat.DecisionApprove})
+		var out savedOutput
+		if err := json.Unmarshal([]byte(saveResult(t, resumed).Output), &out); err != nil || out.ItemID == "" {
+			t.Fatalf("approved save_analysis output = %s (%v), want the new item's id", saveResult(t, resumed).Output, err)
+		}
+		read := webtest.Decode[items.Item](t, client.Get(t, "/api/items/"+out.ItemID), http.StatusOK)
+		if o := read.Origin; o == nil || o.TurnSeq == nil || *o.TurnSeq != 1 || !slices.Equal(o.Messages, []string{"save notes"}) {
+			t.Errorf("origin = %+v, want turn 1, the turn holding the approved call, and its message", o)
+		}
+	})
 }

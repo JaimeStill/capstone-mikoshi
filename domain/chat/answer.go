@@ -218,6 +218,8 @@ type Answer struct {
 	children  *children
 	kept      *kept
 	late      []protocol.Item
+	input     []protocol.Item
+	reported  string
 	emit      func(Event)
 	wake      chan struct{}
 	watching  func()
@@ -493,11 +495,17 @@ func (a *Answer) Run(ctx context.Context, emit func(Event)) error {
 			if err := proceed(ctx); err != nil {
 				return nil, err
 			}
+			a.input, a.reported = items, ""
 			return items, nil
 		},
 		OnEvent: func(e protocol.Event) {
-			if d, ok := e.(protocol.OutputTextDelta); ok {
+			switch d := e.(type) {
+			case protocol.OutputTextDelta:
 				emit(Event{Name: EventTextDelta, Data: TextDelta{Delta: d.Delta}})
+			case protocol.ResponseCompleted:
+				if d.Response != nil {
+					a.reported = d.Response.Model
+				}
 			}
 		},
 		OnToolCall: func(fc protocol.FunctionCall) {

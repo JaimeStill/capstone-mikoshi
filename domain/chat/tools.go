@@ -27,6 +27,7 @@ const (
 	listTool     = "list"
 	readTool     = "read"
 	extractTool  = "extract"
+	saveTool     = "save_analysis"
 	subagentTool = "start_subagent"
 	relayTool    = "relay_to_subagent"
 	stopTool     = "stop_subagent"
@@ -96,6 +97,18 @@ const extractParameters = `{
   "additionalProperties": false
 }`
 
+const saveDescription = `Save Markdown you write as an analysis item in this chat's context, text/markdown, under the name given. Call it when the person asks to save or keep an answer, a summary, or notes. The content is Markdown and may cite the passages it draws on by the handles search and read returned in this session, as [h3] or [h3, h5]; the analysis keeps each cited handle's occurrences. The analysis records this turn as a saved answer does: the session, the turn's number, the person's messages it answers, the system prompt, and the model. Without a name, it is named answer-N.md, N the turn's number. The output is the new item's id and its name.`
+
+const saveParameters = `{
+  "type": "object",
+  "properties": {
+    "name": {"type": "string", "description": "The name of the analysis item, such as harbor-summary.md; answer-N.md when empty."},
+    "content": {"type": "string", "description": "The Markdown to save, citing passages by handle, as [h3]."}
+  },
+  "required": ["content"],
+  "additionalProperties": false
+}`
+
 // Tools returns the agent tools a session's agent calls, bound to the
 // context with the given id and the session with the given id: search, the
 // search service's search of the context's covered items; list, a page of
@@ -114,21 +127,33 @@ const extractParameters = `{
 // also refuses until before since and a cursor at or before the reset;
 // extract, [Service.Extract] over those items, its origin naming the
 // session, which saves an analysis while it runs and outputs the new item's
-// id and its JSON content; and start_subagent, which takes a target context
-// by id or by path from the root, normalized to its id before the policy
-// check, its permission key, and defaults to ask, and which runs only
-// within an [Answer], starting its sub-agent in a child session over the
-// target and answering at once with the sub-agent's id; relay_to_subagent,
-// which takes a sub-agent's id and a text and, within an [Answer], queues
-// the text for a running sub-agent or resumes one that finished, stopped,
-// or failed; and stop_subagent, which takes a sub-agent's id and, within an
-// [Answer], cancels the running sub-agent. The others default to allow and
-// declare no permission key, so a call no rule decides runs without
-// approval. Each refuses malformed or missing arguments, an argument the
-// tool does not take, and an item outside the context with an error, and a
-// failed read of what it reads is its error, which the agent loop sends the
-// model as the call's output; extract also refuses, saving nothing, an item
-// with no chunks and model output that is not a JSON object.
+// id and its JSON content; save_analysis, which saves the Markdown content
+// it is given, byte for byte, as an analysis, text/markdown, in the
+// context, under the name given, or answer-<seq>.md when it is empty, and
+// outputs the new item's id and name, its origin a saved answer's, as
+// [Service.SaveAnswer] gives it, for the calling turn: the session's latest
+// turn holding the call while no output answers it, the turn a person
+// decided it in, or, when none does, one past the session's last turn, the
+// turn the running model call commits in, its messages those the answer
+// took ahead of that call and its model the one that call's response
+// reports, and its citations the content's handles resolved over the
+// session's items through that turn; and start_subagent, which takes a
+// target context by id or by path from the root, normalized to its id
+// before the policy check, its permission key, and defaults to ask, and
+// which runs only within an [Answer], starting its sub-agent in a child
+// session over the target and answering at once with the sub-agent's id;
+// relay_to_subagent, which takes a sub-agent's id and a text and, within an
+// [Answer], queues the text for a running sub-agent or resumes one that
+// finished, stopped, or failed; and stop_subagent, which takes a
+// sub-agent's id and, within an [Answer], cancels the running sub-agent.
+// The others default to allow and declare no permission key, so a call no
+// rule decides runs without approval. Each refuses malformed or missing
+// arguments, an argument the tool does not take, and an item outside the
+// context with an error, and a failed read of what it reads is its error,
+// which the agent loop sends the model as the call's output; extract also
+// refuses, saving nothing, an item with no chunks and model output that is
+// not a JSON object, and save_analysis content that is empty or only white
+// space and a name the items service refuses.
 //
 // Each search hit and each read chunk in a tool's output carries a handle,
 // h followed by a number, numbered past the highest handle in prior, the
@@ -161,6 +186,7 @@ func (b *binding) reading() []agent.Tool {
 func (b *binding) tools() []agent.Tool {
 	return append(b.reading(),
 		agent.Tool{Name: extractTool, Description: extractDescription, Parameters: jsontext.Value(extractParameters), Run: b.extract, Default: agent.Allow},
+		agent.Tool{Name: saveTool, Description: saveDescription, Parameters: jsontext.Value(saveParameters), Run: b.save, Default: agent.Allow},
 		agent.Tool{
 			Name: subagentTool, Description: subagentDescription, Parameters: jsontext.Value(subagentParameters),
 			Run: b.analyze, Key: subagentKey, Normalize: b.target, Default: agent.Ask,
@@ -485,6 +511,35 @@ func (b *binding) extract(ctx context.Context, args jsontext.Value) (string, err
 		out.Note = fmt.Sprintf("the items' text was capped at %d bytes: the model read the text up to the cap", b.service.policy.ExtractTextCap)
 	}
 	return encode(out)
+}
+
+type saveArgs struct {
+	Name    string `json:"name"`
+	Content string `json:"content"`
+}
+
+type saveOutput struct {
+	ItemID string `json:"item_id"`
+	Name   string `json:"name"`
+}
+
+func (b *binding) save(ctx context.Context, args jsontext.Value) (string, error) {
+	var a saveArgs
+	if err := decodeArgs(saveTool, args, &a); err != nil {
+		return "", err
+	}
+	var running storedTurn
+	if b.answer != nil {
+		running.Items = b.answer.input
+		if b.answer.reported != "" {
+			running.Model = new(b.service.served(ctx, b.answer.reported))
+		}
+	}
+	item, err := b.service.saveAnalysis(ctx, b.contextID, b.sessionID, agent.CallID(ctx), running, a.Name, a.Content)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", saveTool, err)
+	}
+	return encode(saveOutput{ItemID: item.ID, Name: item.Name})
 }
 
 func cut(text string, n int) string {

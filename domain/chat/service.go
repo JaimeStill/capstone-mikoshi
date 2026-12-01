@@ -252,18 +252,39 @@ func (s *Service) SaveAnswer(ctx context.Context, contextID, id string, in SaveA
 	if err != nil {
 		return items.Item{}, err
 	}
+	text := answerText(turns[len(turns)-1].Items)
+	if text == "" {
+		return items.Item{}, fmt.Errorf("%w: turn %d has no answer text", ErrValidation, in.Seq)
+	}
+	return s.saveAnswered(ctx, contextID, id, in.Name, text, turns)
+}
+
+func (s *Service) saveAnalysis(ctx context.Context, contextID, id, callID string, running storedTurn, name, content string) (items.Item, error) {
+	if err := ids(contextID, id); err != nil {
+		return items.Item{}, err
+	}
+	if strings.TrimSpace(content) == "" {
+		return items.Item{}, fmt.Errorf("%w: content must not be empty", ErrValidation)
+	}
+	seq, turns, err := s.store.callTurns(ctx, contextID, id, callID)
+	if err != nil {
+		return items.Item{}, err
+	}
+	if len(turns) == 0 || turns[len(turns)-1].Seq != seq {
+		running.Seq = seq
+		turns = append(turns, running)
+	}
+	return s.saveAnswered(ctx, contextID, id, name, content, turns)
+}
+
+func (s *Service) saveAnswered(ctx context.Context, contextID, id, name, text string, turns []storedTurn) (items.Item, error) {
 	var session []protocol.Item
 	for _, t := range turns {
 		session = append(session, t.Items...)
 	}
 	turn := turns[len(turns)-1]
-	text := answerText(turn.Items)
-	if text == "" {
-		return items.Item{}, fmt.Errorf("%w: turn %d has no answer text", ErrValidation, in.Seq)
-	}
-	name := in.Name
 	if name == "" {
-		name = fmt.Sprintf("answer-%d.md", in.Seq)
+		name = fmt.Sprintf("answer-%d.md", turn.Seq)
 	}
 	var model string
 	if turn.Model != nil && *turn.Model != "" {
@@ -277,7 +298,7 @@ func (s *Service) SaveAnswer(ctx context.Context, contextID, id string, in SaveA
 		Origin: items.Origin{
 			ContextID:    contextID,
 			SessionID:    id,
-			TurnSeq:      new(in.Seq),
+			TurnSeq:      new(turn.Seq),
 			Model:        model,
 			SystemPrompt: new(s.policy.Instructions),
 			Messages:     asked(turns),

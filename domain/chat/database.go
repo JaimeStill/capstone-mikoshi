@@ -418,6 +418,24 @@ func (s *store) answerTurns(ctx context.Context, contextID, id string, seq int) 
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
+func (s *store) callTurns(ctx context.Context, contextID, id, callID string) (int, []storedTurn, error) {
+	var seq int
+	turns, err := s.db.Transact(ctx, func(tx *sqlate.Tx) ([]storedTurn, error) {
+		if _, err := s.findRows.One(ctx, tx, query.Args{"id": id, "context_id": contextID}); errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		} else if err != nil {
+			return nil, err
+		}
+		turn, err := s.callTurn.One(ctx, tx, query.Args{"session_id": id, "call_id": callID})
+		if err != nil {
+			return nil, err
+		}
+		seq = turn.Seq
+		return s.answerRows.All(ctx, tx, query.Args{"session_id": id, "seq": seq})
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	return seq, turns, err
+}
+
 func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn, model *string) (Session, error) {
 	raw, err := json.Marshal(Items(turn.Items()))
 	if err != nil {

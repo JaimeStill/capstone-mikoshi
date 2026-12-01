@@ -14,6 +14,7 @@ import (
 	"github.com/standards-lab/sqlate/sqltest"
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
 	"github.com/JaimeStill/capstone-mikoshi/sdk/agent"
 )
@@ -99,7 +100,7 @@ func TestTools_DeclareTheirSchemas(t *testing.T) {
 			t.Errorf("%s has no description or no Run", tool.Name)
 		}
 	}
-	if want := []string{"search", "list", "read", "history", "extract", "start_subagent", "relay_to_subagent", "stop_subagent"}; !slices.Equal(names, want) {
+	if want := []string{"search", "list", "read", "history", "extract", "save_analysis", "start_subagent", "relay_to_subagent", "stop_subagent"}; !slices.Equal(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
 }
@@ -338,5 +339,96 @@ func TestHandles_MapsSearchHitsToTheirOccurrences(t *testing.T) {
 	got := chat.Handles(session)
 	if len(got) != 1 || !reflect.DeepEqual(got["h3"], []search.Occurrence{occ, occ}) {
 		t.Errorf("Handles = %+v, want h3 alone, with both its occurrences", got)
+	}
+}
+
+func TestTools_SaveAnalysisSavesTheContentWithTheRunningTurnsOrigin(t *testing.T) {
+	content := "# Harbor\n\nThe harbor is north [h1], not [h9]."
+	s, rec := serviceWith(t, savedPolicy(), sessionRows(sessionID), callTurn(2), answerTurnRows(
+		storedTurn(1, "model-a", priorSearch(t)),
+	), contextRow(), availableBlob(), analysisRow("answer-2.md", len(content)), affected(1), eventWritten(), affected(1), eventWritten())
+	args, err := json.Marshal(map[string]string{"content": content})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, tools(t, s)["save_analysis"], string(args))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["item_id"] != itemID || out["name"] != "answer-2.md" || len(out) != 2 {
+		t.Errorf("output = %v, want the new item's id and name", out)
+	}
+	if read := callsTo(rec, "SELECT seq, items, model FROM chat_turn"); len(read) != 1 || read[0].Args[1] != 2 {
+		t.Errorf("turn read = %+v, want the session's turns through the calling turn, 2", read)
+	}
+	insert := callsTo(rec, "INSERT INTO item")
+	if len(insert) != 1 || insert[0].Args[1] != "analysis" || insert[0].Args[2] != "answer-2.md" ||
+		insert[0].Args[3] != "text/markdown; charset=utf-8" || insert[0].Args[5] != int64(len(content)) {
+		t.Errorf("item insert = %+v, want answer-2.md, markdown, the content's size", insert)
+	}
+	origin := callsTo(rec, "INSERT INTO analysis")
+	if len(origin) != 1 {
+		t.Fatalf("origin inserts = %+v, want one", origin)
+	}
+	cited, err := json.Marshal([]items.Citation{{Handle: "h1", Occurrences: []items.Occurrence{{
+		ItemID: occurrence.ItemID, Source: occurrence.Source,
+		Chunk: items.ChunkKey{SourceTextSHA256: "ab", Chunker: 1, Index: 2},
+		Span:  items.Span{Start: 3, End: 9},
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []any{contextID, sessionID, 2, "agent", "Answer from the context.", `["harbor?"]`, nil, nil, string(cited), nil, nil, nil, nil, nil, nil}
+	if !slices.Equal(origin[0].Args[1:], want) {
+		t.Errorf("origin insert args = %v, want %v", origin[0].Args[1:], want)
+	}
+}
+
+func TestTools_SaveAnalysisOfADecidedCallNamesTheTurnThatHoldsIt(t *testing.T) {
+	asked := `[{"type":"message","role":"user","content":[{"type":"input_text","text":"keep it"}]},` +
+		`{"type":"function_call","call_id":"c1","name":"save_analysis","arguments":"{}"}]`
+	s, rec := serviceWith(t, savedPolicy(), sessionRows(sessionID), callTurn(2), answerTurnRows(
+		storedTurn(1, "model-a", userTurn("hi", "Hello.")),
+		storedTurn(2, "model-b", asked),
+	), contextRow(), availableBlob(), analysisRow("notes.md", 5), affected(1), eventWritten(), affected(1), eventWritten())
+	out, err := run(t, tools(t, s)["save_analysis"], `{"name":"notes.md","content":"Notes"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["name"] != "notes.md" {
+		t.Errorf("output = %v, want the given name", out)
+	}
+	if insert := callsTo(rec, "INSERT INTO item"); len(insert) != 1 || insert[0].Args[2] != "notes.md" {
+		t.Errorf("item insert = %+v, want the given name", insert)
+	}
+	origin := callsTo(rec, "INSERT INTO analysis")
+	if len(origin) != 1 || origin[0].Args[3] != 2 || origin[0].Args[4] != "model-b" || origin[0].Args[6] != `["keep it"]` {
+		t.Errorf("origin insert = %+v, want turn 2, its recorded model, and its message", origin)
+	}
+}
+
+func TestTools_SaveAnalysisRefusals(t *testing.T) {
+	cases := []struct {
+		name, args, want string
+		responses        []sqltest.Response
+	}{
+		{"not an object", `[1]`, "arguments must be", nil},
+		{"an argument it does not take", `{"content":"x","model":"m"}`, "arguments must be", nil},
+		{"no content", `{"name":"n.md"}`, "content must not be empty", nil},
+		{"content of white space", `{"content":" \n\t"}`, "content must not be empty", nil},
+		{"an unknown session", `{"content":"x"}`, "session does not exist", []sqltest.Response{sessionRows()}},
+		{"a context deleted before the save", `{"content":"x"}`, "context does not exist", []sqltest.Response{sessionRows(sessionID), callTurn(2), answerTurnRows(storedTurn(1, "m", priorSearch(t))), none()}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, rec := serviceWith(t, savedPolicy(), c.responses...)
+			_, err := run(t, tools(t, s)["save_analysis"], c.args)
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.HasPrefix(err.Error(), "save_analysis: ") {
+				t.Errorf("Run = %v, want a save_analysis error containing %q", err, c.want)
+			}
+			if got := callsTo(rec, "INSERT"); len(got) != 0 {
+				t.Errorf("inserts = %+v, want none", got)
+			}
+		})
 	}
 }

@@ -1068,11 +1068,11 @@ func TestAnswer_ARelayToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T) 
 	}
 	for _, req := range child {
 		if got := toolNames(t, req); !reflect.DeepEqual(got, []string{"search", "list", "read", "history"}) {
-			t.Errorf("child tools = %v, want search, list, read, and history, without relay_to_subagent or stop_subagent", got)
+			t.Errorf("child tools = %v, want search, list, read, and history, without save_analysis, relay_to_subagent, or stop_subagent", got)
 		}
 	}
-	if got := toolNames(t, g.requests(true)[0]); !slices.Contains(got, "relay_to_subagent") || !slices.Contains(got, "stop_subagent") {
-		t.Errorf("main tools = %v, want relay_to_subagent and stop_subagent among them", got)
+	if got := toolNames(t, g.requests(true)[0]); !slices.Contains(got, "save_analysis") || !slices.Contains(got, "relay_to_subagent") || !slices.Contains(got, "stop_subagent") {
+		t.Errorf("main tools = %v, want save_analysis, relay_to_subagent, and stop_subagent among them", got)
 	}
 	if got := agentEvents(events, childID); !slices.Contains(got, chat.EventMessageStarted) {
 		t.Errorf("child's events = %v, want the relayed message started by the sub-agent", got)

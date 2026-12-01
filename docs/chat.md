@@ -272,9 +272,27 @@ are resolved as the turn's `turn_committed`'s were, so a client resolves the ans
 the origin alone. Saving reads the session without writing to it: its saved flag and its last
 activity, and so its expiry, are unchanged.
 
+### Saving an analysis from the model
+
+The main agent's `save_analysis` tool saves the Markdown `content` the model writes, byte for
+byte, as a `text/markdown; charset=utf-8` analysis in the session's context, named `name`, or
+`answer-<seq>.md` when `name` is empty, `seq` the calling turn's number. The tool's description
+tells the model to call it when the person asks to save or keep an answer, a summary, or notes.
+Its origin takes a saved answer's shape, so a client shows it as a saved answer: the context,
+the session, the calling turn's number as `turn_seq`, the person's messages the answer
+answered, the system prompt, the turn's served model, and the content's `[hN]` marks resolved
+over the session's items through the calling turn. The calling turn is the one the model call
+that made the call commits in, one past the session's last turn; for a call a person decided
+([The decisions](#the-decisions)), it is the turn that holds the call. Its messages are counted
+as a saved answer's are, the running turn's own among them.
+
+The analysis is saved while the tool runs and stands whatever becomes of the answer. Content
+that is empty or only white space, a name the items service refuses, and a malformed argument
+are error outputs the model reads, and save nothing.
+
 ## The tools
 
-Each session's agent has eight tools, bound to the session's context. All but `start_subagent`
+Each session's agent has nine tools, bound to the session's context. All but `start_subagent`
 default to `allow`, so with no rule stored they run without approval; `start_subagent` defaults
 to `ask` ([Tool rules](#tool-rules)).
 
@@ -293,6 +311,9 @@ to `ask` ([Tool rules](#tool-rules)).
   ([Extraction](#extraction)), with a `name`, an `instruction`, a JSON `schema`, and `item_ids`.
   Its output is `{"item_id", "content"}`, the new item's id and its JSON, adding `truncated` and
   a `note` when the text stopped at the cap.
+- **`save_analysis`** saves Markdown the model writes as an analysis
+  ([Saving an analysis from the model](#saving-an-analysis-from-the-model)), with the `content`
+  and an optional `name`. Its output is `{"item_id", "name"}`.
 - **`start_subagent`** starts a sub-agent over another context, the target
   ([Sub-agents](#starting)), with a `target`, by id or by path of names from the root such as
   `/projects/harbor`, an `instruction`, and a `name`. It answers at once,
@@ -302,7 +323,8 @@ to `ask` ([Tool rules](#tool-rules)).
   with a `subagent_id` and a `text` ([Relay, stop, and resume](#relay-stop-and-resume)).
 - **`stop_subagent`** stops a running sub-agent, with a `subagent_id`.
 
-A sub-agent has `search`, `list`, `read`, and `history` alone, over its target.
+A sub-agent has `search`, `list`, `read`, and `history` alone, over its target: no `extract`
+or `save_analysis`.
 
 A tool refuses an argument it does not take, a missing or malformed one, a cursor its list did
 not return, and an item the context does not cover, with an error output the model reads. Only
@@ -390,7 +412,7 @@ call, so a rule added or removed mid-answer applies to the next call:
    wins: a rule on an argument and its values over a rule on the whole tool; at equal
    specificity, `ask` over `allow`.
 3. A call no rule matches takes its tool's default: `ask` for `start_subagent`, `allow` for the
-   others.
+   others, `extract` and `save_analysis` among them, so a rule makes either ask or deny.
 
 A tool's permission key is the argument an `always` approval allows by ([The decisions](#the-decisions)):
 `start_subagent`'s is `target`, and the others declare none. `start_subagent` resolves its
