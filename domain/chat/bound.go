@@ -668,9 +668,9 @@ func (r subagentResult) encode() string {
 	return string(raw)
 }
 
-func (r subagentResult) presented() SubagentResult {
+func (r subagentResult) presented(item protocol.Item) SubagentResult {
 	return SubagentResult{
-		Item: userText(r.encode()), SubagentID: r.SubagentID, Target: r.Target, Name: r.Name,
+		Item: item, SubagentID: r.SubagentID, Target: r.Target, Name: r.Name,
 		Status: r.Status, ItemID: r.ItemID, Content: r.Content, Error: r.Error,
 	}
 }
@@ -701,9 +701,7 @@ func present(item protocol.Item, children map[string]bool) protocol.Item {
 	}
 	var r subagentResult
 	if json.Unmarshal([]byte(t.Text), &r, json.RejectUnknownMembers(true)) == nil && children[r.SubagentID] && knownStatus(r.Status) {
-		result := r.presented()
-		result.Item = item
-		return result
+		return r.presented(item)
 	}
 	if to, text, ok := redirected(t.Text, children); ok {
 		m.Content = []protocol.ContentPart{protocol.InputText{Text: text}}

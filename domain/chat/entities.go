@@ -432,7 +432,7 @@ func decodeRaw(raw json.RawMessage) (protocol.Item, error) {
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, err
 		}
-		return r.presented(), nil
+		return r.presented(userText(r.encode())), nil
 	}
 	var w wireItem
 	if err := json.Unmarshal(raw, &w); err != nil {
