@@ -104,6 +104,12 @@ adds the routes and fixtures its views read.
     the session's explicit context, with a saved answer's origin like the stored saved answer's.
     The route refuses a `seq` below 1 or a turn with no answer text with 400, and an unknown
     context, session, or turn with 404.
+- **Search.** A context's search answers a handful of texts holding "ghost" across share's
+  branches, each a hit when it holds every word of `q`, its occurrences only in the items the
+  context covers that the filters select (`eq`, `ne`, `in`, `like`, the comparisons, `null`, and
+  `notnull` over `type`, `kind`, `route`, `duration`, and `created_at`, and `source`). A server
+  may answer every search lexical-only, with a reason. A blank `q` and an unknown field are
+  refused with the search's 400.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text

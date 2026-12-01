@@ -67,10 +67,19 @@
 // ITEMS.summary's is: the context, the session, the turn, AGENT's model and system prompt, the
 // person's messages since the last earlier turn that called no tools, and the turn's citations. It
 // refuses a `seq` below 1 or a turn with no answer text with 400, and an unknown context, session,
-// or turn with 404. Each later client task adds the routes and fixtures its views read.
+// or turn with 404. A context's search answers SEARCH_TEXTS, each text holding every word of `q`,
+// case-insensitively, as a hit, best first, at most `size`, 20 by default, its occurrences only
+// those in the items the context covers, as the covered-items read finds them, that every item
+// filter selects, through a source every source filter allows, a hit with none left out; its
+// semantic status says the ranking ran, or that it didn't, for the routes' lexicalOnly reason. It
+// refuses with the search's 400 a blank or repeated `q`, a page, cursor, or sort, a size out of
+// range, a filter with no operator, one naming a field the search doesn't take, an operator it
+// doesn't know, or a value its field doesn't read. Each later client task adds the routes and
+// fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
+// See ../../../../docs/search.md
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -512,6 +521,68 @@ export const ITEMS = {
     },
   ),
 } satisfies Record<string, Placed>;
+
+/** A fixture search text, the chunk text a hit carries, and the places it occurs: each an item, the
+ * kind of source the text comes from, and the chunk's index. */
+export interface SearchText {
+  text: string;
+  occurs: { item: string; source: string; index: number }[];
+}
+
+const TAPE_ONE =
+  "The ghost tape opens with a numbers station: five groups of five digits, read twice in a flat " +
+  "voice, then a pause of eleven seconds. Under the digits a carrier hum rises and falls on a slow " +
+  "cycle, and near the end a second voice says the word ghost in English before the recording cuts " +
+  "out without a closing tone.";
+
+/** The fixture search's texts, in rank order, holding "ghost" across share's branches: the tapes'
+ * transcripts in psyops, the first tape's twice over two chunks, its summary and brief there too;
+ * the field notes, the contact report, and its entities in intelligence; and the operations order
+ * in share itself. */
+export const SEARCH_TEXTS: SearchText[] = [
+  {
+    text: TAPE_ONE,
+    occurs: [
+      { item: ITEMS.tape1.item.id, source: "transcript", index: 0 },
+      { item: ITEMS.tape1.item.id, source: "transcript", index: 3 },
+      { item: ITEMS.brief.item.id, source: "output", index: 0 },
+    ],
+  },
+  {
+    text: "Both ghost tapes play the same message in a different voice.",
+    occurs: [
+      { item: ITEMS.summary.item.id, source: "output", index: 0 },
+      { item: ITEMS.tape2.item.id, source: "transcript", index: 2 },
+    ],
+  },
+  {
+    text: "The relay on the ridge went quiet at 0400; the ghost signal came back at dawn.",
+    occurs: [{ item: ITEMS.notes.item.id, source: "output", index: 0 }],
+  },
+  {
+    text: "Kestrel carried two radios, one tuned to the ghost frequency.",
+    occurs: [
+      { item: ITEMS.contact.item.id, source: "output", index: 0 },
+      { item: ITEMS.entities.item.id, source: "output", index: 0 },
+    ],
+  },
+  {
+    text: "OPORD 26-03: collection against the ghost network begins at H-hour.",
+    occurs: [{ item: ITEMS.opord.item.id, source: "metadata", index: 0 }],
+  },
+  {
+    text: "Collection plan: the relay, the ridge, and the tapes.",
+    occurs: [{ item: ITEMS.plan.item.id, source: "output", index: 0 }],
+  },
+];
+
+/** Why a search's semantic ranking didn't run, as the search's status names it. */
+export type SemanticReason =
+  | "no_endpoint"
+  | "no_active_space"
+  | "endpoint_unreachable"
+  | "endpoint_error"
+  | "dimension_mismatch";
 
 /** How many items a page of the covered-items read holds unless the read names a size. */
 export const ITEMS_PAGE = 3;
@@ -1312,6 +1383,78 @@ export function filterErrors(filter: unknown): string[] {
   return shape.length > 0 ? shape : each(contractError);
 }
 
+/** The item fields a search's filter may name, then the source field, as the search names them. */
+const SEARCH_ITEM_FIELDS = ["type", "kind", "route", "duration", "created_at"];
+const SOURCE_FIELD = "source";
+
+/** A search's filter as the handler reads it: its field, its operator, and its values. */
+interface SearchFilter {
+  field: string;
+  op: string;
+  values: string[];
+}
+
+function searchValue(field: string, value: string): string | number {
+  if (field === "duration") return Number(value);
+  if (field === "created_at") return Date.parse(value);
+  return value;
+}
+
+/** Whether `item` meets the search's item filter `filter`, its values cast to the field's type. */
+function searchSelects({ field, op, values }: SearchFilter, item: Item): boolean {
+  const raw = item[field as "type" | "kind" | "route" | "duration" | "created_at"];
+  if (op === "null") return raw === null;
+  if (op === "notnull") return raw !== null;
+  if (raw === null) return false;
+  const have = field === "created_at" ? Date.parse(String(raw)) : raw;
+  const wants = values.map((value) => searchValue(field, value));
+  const want = wants[0];
+  switch (op) {
+    case "eq":
+      return have === want;
+    case "ne":
+      return have !== want;
+    case "gt":
+      return have > want;
+    case "ge":
+      return have >= want;
+    case "lt":
+      return have < want;
+    case "le":
+      return have <= want;
+    case "like":
+      return like(String(have), String(want));
+    case "in":
+      return wants.includes(have);
+  }
+  return false;
+}
+
+/** The refusal of the search's filter `filter`, the `index`th, as the search's service words it,
+ * or undefined when the search takes it. */
+function searchFilterError({ field, op, values }: SearchFilter, index: number): string | undefined {
+  const at = `invalid search request: filter[${index}]`;
+  if (field === SOURCE_FIELD) {
+    return ["eq", "ne", "in"].includes(op)
+      ? undefined
+      : `${at}: the source filter takes eq, ne, or in, not ${JSON.stringify(op)}`;
+  }
+  if (!SEARCH_ITEM_FIELDS.includes(field)) {
+    return `${at}: field ${JSON.stringify(field)} is not one of ${SEARCH_ITEM_FIELDS.join(", ")}, or ${SOURCE_FIELD}`;
+  }
+  if (!OPS.includes(op)) return `${at}: unknown operator ${JSON.stringify(op)}`;
+  if (field === "duration" && values.some((value) => Number.isNaN(Number(value)))) {
+    return `${at}: ${JSON.stringify(field)} reads a number`;
+  }
+  if (field === "created_at" && values.some((value) => Number.isNaN(Date.parse(value)))) {
+    return `${at}: ${JSON.stringify(field)} reads a time`;
+  }
+  return undefined;
+}
+
+const SEARCH_DEFAULT_SIZE = 20;
+const SEARCH_MAX_SIZE = 100;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function readJSON(request: IncomingMessage): Promise<Record<string, unknown> | undefined> {
@@ -1377,12 +1520,15 @@ interface Upload {
 
 /** How the fixture routes behave beyond their data: `appendDelay`, the milliseconds an append
  * waits after its content arrives before it commits, 0 by default; `answerHold`, which the
- * scripted answer waits on after its opening text, none by default; and `resultHold`, which the
- * DELEGATING answer waits on after its sub-agent finishes, none by default. */
+ * scripted answer waits on after its opening text, none by default; `resultHold`, which the
+ * DELEGATING answer waits on after its sub-agent finishes, none by default; and `lexicalOnly`,
+ * the reason every search answers that its semantic ranking didn't run, none by default, when
+ * each search's semantic ranking ran. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
   resultHold?: Promise<unknown>;
+  lexicalOnly?: SemanticReason;
 }
 
 /** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
@@ -1391,6 +1537,7 @@ export function fixtureRoutes({
   appendDelay = 0,
   answerHold,
   resultHold,
+  lexicalOnly,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     Object.values(CONTEXTS).map((c) => [c.id, structuredClone(c) as Context]),
@@ -1949,6 +2096,117 @@ export function fixtureRoutes({
               }),
               more,
               ...(more && { next: `after:${items.at(-1)?.id}` }),
+            },
+          };
+        });
+      },
+    },
+    {
+      method: "GET",
+      path: "contexts/:id/search",
+      answer: ({ id }, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const refused = (param: string, value: string, reason: string) =>
+          problem(400, `query ${param}=${JSON.stringify(value)}: ${reason}`);
+        for (const name of ["page", "cursor", "sort"]) {
+          if (query.has(name)) {
+            return refused(
+              name,
+              query.get(name) ?? "",
+              "a search returns one ranked list and takes no page, cursor, or sort",
+            );
+          }
+        }
+        const sizeValue = query.get("size");
+        const size = sizeValue === null ? SEARCH_DEFAULT_SIZE : Number(sizeValue);
+        if (!Number.isInteger(size) || size < 1 || size > SEARCH_MAX_SIZE) {
+          return refused(
+            "size",
+            sizeValue ?? "",
+            `must be an integer from 1 to ${SEARCH_MAX_SIZE}`,
+          );
+        }
+        const texts = query.getAll("q");
+        if (texts.length > 1) {
+          return refused("q", texts.join(","), "takes one value and no operator");
+        }
+        const q = texts[0] ?? "";
+        const filters: SearchFilter[] = [];
+        for (const [name, value] of query) {
+          if (name === "q" || name === "size") continue;
+          const parts = /^([^[\]]+)\[([^[\]]*)\]$/.exec(name);
+          if (!parts || parts[2] === "") {
+            return refused(
+              parts?.[1] ?? name,
+              value,
+              "a filter names its operator, as field[op]=value",
+            );
+          }
+          const [, field, op] = parts;
+          const listed = op === "in" ? value.split(",") : [value];
+          const known = filters.find((f) => f.field === field && f.op === op);
+          if (known) known.values.push(...listed);
+          else filters.push({ field, op, values: listed });
+        }
+        for (const filter of filters) {
+          if (!["in", "null", "notnull"].includes(filter.op) && filter.values.length !== 1) {
+            return refused(
+              `${filter.field}[${filter.op}]`,
+              filter.values.join(","),
+              `operator ${JSON.stringify(filter.op)} takes one value`,
+            );
+          }
+        }
+        if (q.trim() === "") return refused("q", q, "a search requires a non-empty query");
+        const error = filters.map(searchFilterError).find((e) => e !== undefined);
+        if (error) return problem(400, error);
+        return found(id, (context) => {
+          const inScope = new Map(covered(context).map((entry) => [entry.id, entry]));
+          const itemFilters = filters.filter(({ field }) => field !== SOURCE_FIELD);
+          const sources = filters
+            .filter(({ field }) => field === SOURCE_FIELD)
+            .map(
+              ({ op, values }) =>
+                (kind: string) =>
+                  op === "ne" ? kind !== values[0] : values.includes(kind),
+            );
+          const words = q
+            .toLowerCase()
+            .split(/\s+/)
+            .filter((word) => word !== "");
+          const hits = SEARCH_TEXTS.filter(({ text }) =>
+            words.every((word) => text.toLowerCase().includes(word)),
+          )
+            .map(({ text, occurs }) => ({
+              text,
+              occurrences: occurs.filter(({ item, source }) => {
+                const entry = inScope.get(item);
+                return (
+                  entry !== undefined &&
+                  itemFilters.every((filter) => searchSelects(filter, entry)) &&
+                  sources.every((allows) => allows(source))
+                );
+              }),
+            }))
+            .filter(({ occurrences }) => occurrences.length > 0)
+            .slice(0, size)
+            .map(({ text, occurrences }, rank) => ({
+              text_sha256: sha256(Buffer.from(text)),
+              text,
+              score: (lexicalOnly ? 1 : 2) / (61 + rank),
+              ranks: { lexical: rank + 1, semantic: lexicalOnly ? null : rank + 1 },
+              occurrences: occurrences.map(({ item, source, index }) => ({
+                item_id: item,
+                source,
+                chunk: chunk(`${item} ${source}`, index),
+                span: { start: index * 512, end: index * 512 + Buffer.byteLength(text) },
+              })),
+            }));
+          return {
+            status: 200,
+            body: {
+              hits,
+              semantic: lexicalOnly ? { ran: false, reason: lexicalOnly } : { ran: true },
             },
           };
         });

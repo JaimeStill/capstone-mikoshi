@@ -18,8 +18,8 @@
  * by the page module, before its own module loads with the entry, and is kept out of sight until it
  * is defined: its track held wide, its children hidden narrow. The main pane, the router's outlet,
  * places every view on the layout's full line, the whole width inside its padding, not the 80ch
- * reading column, its sections' headings --space-m apart, but a heading after the tab row or first
- * in a region.
+ * reading column, its sections' headings --space-m apart, but a heading after the tab row, first
+ * in a region, or in a search view's toolbar.
  *
  * Custom properties:
  *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
@@ -60,6 +60,15 @@
  *   .context-items  a context view's sl-document-list of the items it covers, the view's region:
  *                   it takes the height the fixed rows leave it, its entries scrolling inside, a
  *                   space below it.
+ *   .search-toolbar a search view's toolbar, a wrapping row: its heading at its inline start and
+ *                   the Filters button, .search-filters, at its inline end, the count of the
+ *                   applied filters, .search-filters-count, drawn as the Notices button's count is,
+ *                   over the button's corner, taking no room.
+ *   .search-summary a search view's one-line summary of its applied filters, in the muted small
+ *                   type, a line tall while empty, cut with an ellipsis.
+ *   .search-lexical a search view's lexical-only row, a status line, a line tall while empty.
+ *   .search-results a search view's sl-search-results, the view's region: it takes the height the
+ *                   fixed rows leave it, its matches scrolling inside, a space below it.
  *   .item-name      an item view's heading, its name, which wraps anywhere.
  *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
  *                   muted text color over its value.
@@ -182,7 +191,7 @@
     position: relative;
   }
 
-  .notices-count {
+  :is(.notices-count, .search-filters-count) {
     position: absolute;
     inset-block-start: 0;
     inset-inline-end: 0;
@@ -241,7 +250,9 @@
     margin-block-start: var(--space-m);
   }
 
-  body.page-app > main :where(.context-tabs + h2, .view-region > h2:first-child) {
+  body.page-app
+    > main
+    :where(.context-tabs + h2, .view-region > h2:first-child, .search-toolbar > h2) {
     margin-block-start: 0;
   }
 
@@ -359,6 +370,37 @@
       color: var(--fg);
       border-block-end-color: var(--color-accent);
     }
+  }
+
+  .search-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2xs) var(--space-s);
+    margin-block-end: var(--space-2xs);
+  }
+
+  .search-filters {
+    position: relative;
+  }
+
+  .search-summary {
+    min-block-size: 1lh;
+    margin: 0;
+    color: var(--fg-2);
+    font-size: var(--text-s);
+  }
+
+  .search-lexical {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .search-results {
+    flex: 1 1 0;
+    min-block-size: 0;
+    margin-block: var(--space-2xs) var(--space-s);
   }
 
   .context-items {

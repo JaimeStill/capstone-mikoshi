@@ -149,14 +149,7 @@ const routes: {
     tag: "app-search",
     attributes: { context: CONTEXT },
     current: null,
-    says: [
-      "the search view, a placeholder",
-      "chat-client task fills it",
-      "sl-search-results",
-      `the filters, ${NEW}`,
-      "lineage task adds to it",
-      `the lineage walk, ${NEW}`,
-    ],
+    says: [],
   },
   {
     name: "a context's chat sessions",

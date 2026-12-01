@@ -31,7 +31,7 @@ after(async () => {
 
 const CONTEXT = CONTEXTS.psyops.id;
 const FIELD = `document.querySelector('body > header form[role="search"] input[type="search"]')`;
-const QUERY = `document.querySelector("main > app-search .search-query")?.textContent`;
+const QUERY = `document.querySelector("main > app-search sl-search-results")?.query`;
 
 async function open(
   width: number,
@@ -118,7 +118,7 @@ for (const width of [390, 1280]) {
         "?q=ghost+tape",
         "the query alone, no filters",
       );
-      await until(page, `${QUERY} === "Query: ghost tape"`);
+      await until(page, `${QUERY} === "ghost tape"`);
       assert.equal(await value(page), "ghost tape");
 
       const filters = "type%5Beq%5D=file&duration%5Bgt%5D=10";
@@ -126,7 +126,7 @@ for (const width of [390, 1280]) {
         `void navigation.navigate(${JSON.stringify(`${app.base}${searchPath}?q=tape&${filters}`)})`,
       );
       await at(page, searchPath, "tape");
-      await until(page, `${QUERY} === "Query: tape"`);
+      await until(page, `${QUERY} === "tape"`);
       assert.equal(await value(page), "tape");
       await search(page, "brief");
       await at(page, searchPath, "brief");
@@ -139,15 +139,15 @@ for (const width of [390, 1280]) {
         ],
         "the filters kept",
       );
-      await until(page, `${QUERY} === "Query: brief"`);
+      await until(page, `${QUERY} === "brief"`);
       assert.equal(await value(page), "brief");
 
       await page.evaluate("history.back()");
       await at(page, searchPath, "tape");
-      await until(page, `${QUERY} === "Query: tape" && ${FIELD}.value === "tape"`);
+      await until(page, `${QUERY} === "tape" && ${FIELD}.value === "tape"`);
       await page.evaluate("history.back()");
       await at(page, searchPath, "ghost tape");
-      await until(page, `${QUERY} === "Query: ghost tape" && ${FIELD}.value === "ghost tape"`);
+      await until(page, `${QUERY} === "ghost tape" && ${FIELD}.value === "ghost tape"`);
       await page.evaluate("history.back()");
       await until(
         page,

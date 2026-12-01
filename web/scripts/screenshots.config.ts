@@ -3,25 +3,26 @@
 // context's view, its search, its chat sessions, a file's item view, and an analysis's, then two
 // session views and the signal-flow view, each at 390px and at 1280px, text at 100%, served by the
 // browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/ from
-// fixtures, with no service. The `session` page is share/psyops's saved session: its turns with
-// their tool calls, the answer's citations, and its answer to save. The `session-agents` page is
-// share/intelligence's session that waits on decisions: the agent select naming its paused
-// sub-agents and its main agent's call to decide at the end of the main thread; the
-// `session-subagent-decisions` page is the same session showing its held sub-agent's thread, that
-// sub-agent's call to decide at its end; and the `notices` page is the same session with the
-// header's notices popover open, listing the decision waiting. The `session-results` page is
-// share/intelligence's reported session: its main thread's result lines, a finished sub-agent's and
-// a failed one's, and a message redirected from the ended one. The `session` page adds viewport
-// captures at each width of its Citations dialog open, its Answers dialog open, and its toolbar
-// with the save toggle's hint shown. Each capture waits for every context path in the side pane and
-// the main pane to show, for the side pane's context tree to finish reading, expanded down to the
-// selected context, for a context view's list of items to finish reading its first page, for an
-// item view's content to finish reading and its origin's links to show their labels, for a chat
-// sessions view's first page of sessions and a session view's turns to finish reading, its
-// citations' links to show their items' names, and its agent select to name each target. The facets
-// are the foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes
-// the four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
-// schemes, and output.
+// fixtures, with no service. The `search` page searches share/psyops for "ghost" under a filter on
+// the items' creation, its matches named and its filter summed up. The `session` page is
+// share/psyops's saved session: its turns with their tool calls, the answer's citations, and its
+// answer to save. The `session-agents` page is share/intelligence's session that waits on
+// decisions: the agent select naming its paused sub-agents and its main agent's call to decide at
+// the end of the main thread; the `session-subagent-decisions` page is the same session showing its
+// held sub-agent's thread, that sub-agent's call to decide at its end; and the `notices` page is
+// the same session with the header's notices popover open, listing the decision waiting. The
+// `session-results` page is share/intelligence's reported session: its main thread's result lines,
+// a finished sub-agent's and a failed one's, and a message redirected from the ended one. The
+// `session` page adds viewport captures at each width of its Citations dialog open, its Answers
+// dialog open, and its toolbar with the save toggle's hint shown. Each capture waits for every
+// context path in the side pane and the main pane to show, for the side pane's context tree to
+// finish reading, expanded down to the selected context, for a context view's list of items to
+// finish reading its first page, for an item view's content to finish reading and its origin's
+// links to show their labels, for a search's matches to show, named, for a chat sessions view's
+// first page of sessions and a session view's turns to finish reading, its citations' links to show
+// their items' names, and its agent select to name each target. The facets are the foundation's,
+// palette, space, and type, at zen, regular, and mono by default; --all takes the four palettes,
+// compact space, and sans type. The bin's flags choose the profiles, pages, schemes, and output.
 // See README.md
 
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
@@ -41,6 +42,8 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
   tree.shadowRoot?.querySelector('[aria-selected="true"]') && !tree.matches(":state(loading)"),
 ) && [...document.querySelectorAll("main sl-document-list")].every((list) =>
   list.getAttribute("state") === "ready",
+) && [...document.querySelectorAll("main sl-search-results")].every((results) =>
+  results.getAttribute("state") === "ready" && results.items.length > 0,
 ) && [...document.querySelectorAll("main sl-artifact-viewer")].every((viewer) =>
   viewer.getAttribute("state") === "ready",
 ) && !document.querySelector("main :is(.session-list, sl-chat-thread)[aria-busy]",
@@ -177,7 +180,11 @@ type Kind = "session" | "notices";
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
   ["context", "a context's view", `contexts/${CONTEXT}`],
-  ["search", "a context's search", `contexts/${CONTEXT}/search`],
+  [
+    "search",
+    "a context's search for ghost, narrowed to the items created since November",
+    `contexts/${CONTEXT}/search?q=ghost&created_at%5Bge%5D=2026-11-01T00:00:00Z`,
+  ],
   ["chat", "a context's chat sessions", `contexts/${CONTEXT}/chat`],
   ["session", "a chat session", `contexts/${CONTEXT}/chat/${SESSION}`, "session"],
   [
