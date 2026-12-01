@@ -154,7 +154,7 @@ const routes: {
       "the search view, a placeholder",
       "chat-client task fills it",
       "sl-search-results",
-      `the facet filters, ${NEW}`,
+      `the filters, ${NEW}`,
       "lineage task adds to it",
       `the lineage walk, ${NEW}`,
     ],

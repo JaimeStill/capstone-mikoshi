@@ -114,7 +114,7 @@ func TestTools_SearchListAndReadStayInTheSessionsContext(t *testing.T) {
 	c := f.corpus
 	ts := f.tools(c.shelf, nil)
 
-	found, err := callTool(t, ts["search"], `{"query":"harbor","size":10,"facets":[{"field":"source","op":"eq","value":"output"}]}`, 1)
+	found, err := callTool(t, ts["search"], `{"query":"harbor","size":10,"filters":[{"field":"source","op":"eq","value":"output"}]}`, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestTools_RefuseMalformedArgumentsAndAnUnknownContext(t *testing.T) {
 	cases := []struct{ tool, args, want string }{
 		{"search", `{"size":2}`, "query is required"},
 		{"search", `{"query":"harbor","size":1000}`, "size must be between"},
-		{"search", `{"query":"harbor","facets":[{"field":"source","op":"eq","value":"radio"}]}`, "source radio is not one of"},
+		{"search", `{"query":"harbor","filters":[{"field":"source","op":"eq","value":"radio"}]}`, "source radio is not one of"},
 		{"read", `{"item":"x"}`, "arguments must be"},
 		{"list", `{"size":"ten"}`, "arguments must be"},
 	}

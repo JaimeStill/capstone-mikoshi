@@ -435,7 +435,7 @@ func TestSearch_Refusals(t *testing.T) {
 		{"an unknown context", search.Request{Context: uuid.NewV7().String(), Query: "q"}, search.ErrContextNotFound},
 		{"an empty query", search.Request{Context: shelf, Query: " "}, search.ErrValidation},
 		{"a size above the maximum", search.Request{Context: shelf, Query: "q", Size: searchPolicy.MaxSize + 1}, search.ErrValidation},
-		{"a facet the search does not take", search.Request{Context: shelf, Query: "q", Filters: []query.Filter{{Field: "name", Op: query.OpEq, Value: "n"}}}, search.ErrValidation},
+		{"a filter the search does not take", search.Request{Context: shelf, Query: "q", Filters: []query.Filter{{Field: "name", Op: query.OpEq, Value: "n"}}}, search.ErrValidation},
 		{"an unknown source kind", search.Request{Context: shelf, Query: "q", Filters: []query.Filter{{Field: "source", Op: query.OpEq, Value: "summary"}}}, search.ErrValidation},
 		{"a value its field does not read", search.Request{Context: shelf, Query: "q", Filters: []query.Filter{{Field: "duration", Op: query.OpGt, Value: "long"}}}, search.ErrValidation},
 	}
@@ -466,7 +466,7 @@ func responseItems(r search.Response) []string {
 	return occurrenceItems(search.Result{Hits: r.Hits})
 }
 
-func TestSearch_RouteAnswersHybridHitsNarrowedByFacets(t *testing.T) {
+func TestSearch_RouteAnswersHybridHitsNarrowedByFilters(t *testing.T) {
 	endpoint := aitest.Serve(t, aitest.Routes{
 		Embeddings: func(context.Context, aitest.EmbeddingRequest) aitest.Reply {
 			return aitest.EmbeddingsReply{Vectors: [][]float32{vectorOf(1024, 8)}}
@@ -658,10 +658,10 @@ func TestSearch_RouteRefusals(t *testing.T) {
 		{"a blank query", url.Values{"q": {"  "}}},
 		{"two queries", url.Values{"q": {"a", "b"}}},
 		{"a query with an operator", url.Values{"q[eq]": {"a"}}},
-		{"a facet the search does not take", url.Values{"q": {"a"}, "name[eq]": {"n"}}},
+		{"a filter the search does not take", url.Values{"q": {"a"}, "name[eq]": {"n"}}},
 		{"an unknown operator", url.Values{"q": {"a"}, "type[about]": {"record"}}},
-		{"a facet with no operator", url.Values{"q": {"a"}, "type": {"record"}}},
-		{"an unknown operator on the source facet", url.Values{"q": {"a"}, "source[like]": {"out%"}}},
+		{"a filter with no operator", url.Values{"q": {"a"}, "type": {"record"}}},
+		{"an unknown operator on the source filter", url.Values{"q": {"a"}, "source[like]": {"out%"}}},
 		{"an unknown source kind", url.Values{"q": {"a"}, "source[eq]": {"summary"}}},
 		{"a wrongly typed value", url.Values{"q": {"a"}, "duration[gt]": {"long"}}},
 		{"a wrongly typed time", url.Values{"q": {"a"}, "created_at[ge]": {"the day before"}}},

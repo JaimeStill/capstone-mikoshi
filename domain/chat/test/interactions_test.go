@@ -533,3 +533,70 @@ func TestAnswer_APlainMessageWhileCallsArePendingIsAnsweredOnceTheResumedAnswerS
 	}
 	wantTakenWithTheirTurns(t, rec, []string{queuedID})
 }
+
+const facetsArgs = `{"query":"harbor","facets":[{"field":"source","op":"eq","value":"output"}]}`
+
+func TestAnswer_AStoredSearchCallWithFacetsIsReplayedAsHistoryOnly(t *testing.T) {
+	seen := new(requests)
+	turn := turnJSON(t, userItem("harbor?"), callItem("c0", "search", facetsArgs),
+		map[string]any{"type": "function_call_output", "call_id": "c0", "output": `{"hits":[]}`})
+	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "Nothing found.")), script(
+		begun(), read(turn),
+		claimed(queued(ownID, question)), committed(queued(ownID, question)),
+		released(),
+	)...)
+	events, err := answer(t.Context(), beginAnswer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{chat.EventMessageStarted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	calls := seen.Messages()
+	if len(calls) != 1 {
+		t.Fatalf("model calls = %d, want 1", len(calls))
+	}
+	if got, want := roles(calls[0]), []string{"system", "user", "assistant", "tool", "user"}; !reflect.DeepEqual(got, want) || calls[0][3].Text != `{"hits":[]}` {
+		t.Errorf("model call = %v, want the stored search call and its output as history, then the question", calls[0])
+	}
+	if got := callsTo(rec, "WITH RECURSIVE down"); len(got) != 0 {
+		t.Errorf("subtree walks = %d, want none: the stored call never runs again", len(got))
+	}
+}
+
+func TestAnswer_AnApprovedSearchCallWithFacetsIsRefusedAsAnUnknownArgumentAndTheAnswerContinues(t *testing.T) {
+	seen := new(requests)
+	pending := chat.Interaction{ID: interactionID, CallID: "c1", Name: "search", Arguments: facetsArgs}
+	turn := turnJSON(t, userItem(question), callItem("c1", "search", facetsArgs))
+	s, rec := serviceWith(t, recordingPolicy(t, 2, seen, textReply(t, "I will search with filters.")), script(
+		opened(pending),
+		read(turn),
+		[]sqltest.Response{pathRows(stepRule{Context: contextID, ID: ruleA, Tool: "search", Effect: agent.Ask}, stepRule{Context: contexts.Root, Depth: 1})},
+		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+		claimed(), committed(), released(),
+	)...)
+	a := resumeAnswer(t, s, chat.Decision{CallID: "c1", Decision: chat.DecisionApprove})
+	events, err := answer(web.WithRequestID(t.Context(), requestID), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{chat.EventToolResult, chat.EventTurnCommitted, chat.EventTextDelta, chat.EventTurnCommitted, chat.EventDone}
+	if got := names(events); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	refusal := events[0].Data.(chat.ToolResult)
+	if refusal.CallID != "c1" || !strings.Contains(refusal.Output, "the parameters the tool declares") || !strings.Contains(refusal.Output, "unknown") || !strings.Contains(refusal.Output, "facets") {
+		t.Errorf("tool_result = %+v, want the search's refusal of the unknown facets argument", refusal)
+	}
+	calls := seen.Messages()
+	if len(calls) != 1 {
+		t.Fatalf("model calls = %d, want 1", len(calls))
+	}
+	if got, want := roles(calls[0]), []string{"system", "user", "assistant", "tool"}; !reflect.DeepEqual(got, want) || calls[0][3].Text != refusal.Output {
+		t.Errorf("resumed model call = %v, want the refusal as the call's output", calls[0])
+	}
+	if got := callsTo(rec, "WITH RECURSIVE down"); len(got) != 0 {
+		t.Errorf("subtree walks = %d, want none: the refused search never runs", len(got))
+	}
+}

@@ -302,7 +302,7 @@ default to `allow`, so with no rule stored they run without approval; `start_sub
 to `ask` ([Tool rules](#tool-rules)).
 
 - **`search`** runs [search](search.md) over the context, with the query, an optional size, and
-  optional facets, the item facets and the source facet search takes. Its output is the hits,
+  optional filters, the item filters and the source filter search takes. Its output is the hits,
   each with its handle, its text, and its occurrences.
 - **`list`** pages the items the context covers
   ([Items](items.md#reads-references-and-covered-items)), in creation order, with an optional

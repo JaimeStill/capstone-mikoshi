@@ -22,7 +22,7 @@ class AppSearch extends HTMLElement {
         fills: [
           {
             task: "chat-client",
-            uses: ["sl-search-results", "the facet filters, a new element in web/src/components"],
+            uses: ["sl-search-results", "the filters, a new element in web/src/components"],
           },
           { task: "lineage", uses: ["the lineage walk, a new element in web/src/components"] },
         ],

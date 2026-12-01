@@ -4,13 +4,13 @@ import "github.com/standards-lab/sqlate/query"
 
 // Request is one search: Context, the id of the context whose covered
 // items it searches; Query, the text the lexical ranking matches and the
-// semantic ranking embeds; Filters, the facets that narrow it; and Size,
+// semantic ranking embeds; Filters, the conditions that narrow it; and Size,
 // the number of hits to return, 0 for the service's default.
 //
 // A filter is in the shape of sqlate's query.Filter, under a query
-// context filter's operators. An item facet names a field of the items a
+// context filter's operators. An item filter names a field of the items a
 // context covers: type, kind, route, duration, or created_at. The source
-// facet, source, names the kind of the source a chunk's text comes from,
+// filter, source, names the kind of the source a chunk's text comes from,
 // one of [SourceKinds], under eq, ne, or in.
 type Request struct {
 	Context string
@@ -121,7 +121,7 @@ type Space struct {
 }
 
 // SourceKinds returns the kinds a source may be, the values the source
-// facet takes: output, metadata, vision, and transcript.
+// filter takes: output, metadata, vision, and transcript.
 func SourceKinds() []string {
 	return []string{"output", "metadata", "vision", "transcript"}
 }

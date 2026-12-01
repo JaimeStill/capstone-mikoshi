@@ -114,7 +114,7 @@ func TestTools_SearchReturnsHandledHitsInTheContext(t *testing.T) {
 		},
 	}
 	s, rec := service(t, subtree(), itemRows(itemA), sqltest.Response{Columns: []string{"text_sha256"}, Rows: [][]driver.Value{{"t1"}, {"t2"}}}, occurrences)
-	out, err := run(t, tools(t, s)["search"], `{"query":"harbor","size":2,"facets":[{"field":"source","op":"in","value":["output","vision"]}]}`)
+	out, err := run(t, tools(t, s)["search"], `{"query":"harbor","size":2,"filters":[{"field":"source","op":"in","value":["output","vision"]}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,12 +262,12 @@ func TestTools_RefuseMalformedAndMissingArguments(t *testing.T) {
 		{"search", `[1]`, "arguments must be"},
 		{"search", `{"query":"a","size":"2"}`, "arguments must be"},
 		{"search", `{"query":"a","size":-1}`, "size must be positive"},
-		{"search", `{"query":"a","facets":[{"op":"eq","value":"x"}]}`, "field is required"},
-		{"search", `{"query":"a","facets":[{"field":"type","value":"x"}]}`, "op is required"},
-		{"search", `{"query":"a","facets":[{"field":"type","op":"eq"}]}`, "takes one value"},
-		{"search", `{"query":"a","facets":[{"field":"type","op":"in","value":[]}]}`, "non-empty array"},
-		{"search", `{"query":"a","facets":[{"field":"type","op":"in","value":[{"a":1}]}]}`, "strings or numbers"},
-		{"search", `{"query":"a","facets":[{"field":"type","op":"null","value":"x"}]}`, "takes no value"},
+		{"search", `{"query":"a","filters":[{"op":"eq","value":"x"}]}`, "field is required"},
+		{"search", `{"query":"a","filters":[{"field":"type","value":"x"}]}`, "op is required"},
+		{"search", `{"query":"a","filters":[{"field":"type","op":"eq"}]}`, "takes one value"},
+		{"search", `{"query":"a","filters":[{"field":"type","op":"in","value":[]}]}`, "non-empty array"},
+		{"search", `{"query":"a","filters":[{"field":"type","op":"in","value":[{"a":1}]}]}`, "strings or numbers"},
+		{"search", `{"query":"a","filters":[{"field":"type","op":"null","value":"x"}]}`, "takes no value"},
 		{"list", `{"size":-1}`, "size must be between 1 and 3"},
 		{"list", `{"size":4}`, "size must be between 1 and 3"},
 		{"list", `{"page":2}`, "arguments must be"},
@@ -287,9 +287,9 @@ func TestTools_RefuseMalformedAndMissingArguments(t *testing.T) {
 	}
 }
 
-func TestTools_ASearchFacetTheSearchDoesNotTakeIsRefused(t *testing.T) {
+func TestTools_ASearchFilterTheSearchDoesNotTakeIsRefused(t *testing.T) {
 	s, _ := service(t)
-	_, err := run(t, tools(t, s)["search"], `{"query":"a","facets":[{"field":"context","op":"eq","value":"`+contextID+`"}]}`)
+	_, err := run(t, tools(t, s)["search"], `{"query":"a","filters":[{"field":"context","op":"eq","value":"`+contextID+`"}]}`)
 	if err == nil || !strings.Contains(err.Error(), `field "context" is not one of`) {
 		t.Errorf("Run = %v, want the search's refusal of the field", err)
 	}
