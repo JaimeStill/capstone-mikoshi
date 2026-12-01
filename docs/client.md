@@ -301,9 +301,9 @@ row, its work column holds:
 [thread's scroll: the rest of the pane's height, scrolling on its own
   [thread: the agent shown's items]
   [decisions: the agent's calls, while calls wait]]
-[ended agent's note, while one shows]
 [status bar: the answer's state                          the context's usage]
 [alert, while it holds a problem]
+[ended agent's note, while one shows]
 [queued strip, while messages wait]
 [composer: the field, the full width but the control]       [Send | Stop]
 ```
@@ -317,9 +317,9 @@ tall in every state: at its inline start the status line, "Answering…", "The a
 it ended.", "The answer waits for your decisions.", or nothing, its text cut to the line with an
 ellipsis and announced whole by the polite region; at its inline end `.session-usage`, the slot
 the `chat-usage` task fills with the context's usage, empty for now. The bar sits `--space-3xs`
-from the rows about it, so between the thread's frame and the composer there is only the bar and
-that spacing; the ended agent's note and the alert take room only while they have something to
-say. The scroll follows its end while the reader is at it, as the thread
+from the rows about it, so the bar sits directly under the thread's frame, with only that spacing
+between them; the alert and the ended agent's note, which sits with the composer it disables, take
+room only while they have something to say. The scroll follows its end while the reader is at it, as the thread
 would, and a message sent brings it there. Where the other rows leave the scroll less than four
 lines, the column grows past the pane and the pane scrolls. The citations and the answers to save
 open in modal dialogs from the toolbar, not below the column, so the pane doesn't scroll for any
@@ -395,10 +395,11 @@ every side, so its scroll never clips the focused field's outline. Its parts:
 - **The decision notice.** A session whose calls wait on decisions has a notice among the page's
   notices ([The layout](#the-layout)), keyed by the session, naming the calls and quoting the session's
   first message, cut at 60 characters. One call names its tool and whose it is, the main agent or
-  the sub-agent by name: "start_subagent (main agent) waits for a decision, in “Hello?”", or
-  "extract (Tape survey) waits for a decision, in “…”". Several say how many and list their
-  distinct tools, the first three then how many more: "3 calls wait for decisions:
-  start_subagent, search, in “…”". With no message said, it ends ", in a chat session". The
+  the sub-agent by name, or "a sub-agent" while its name is unknown: "start_subagent (main
+  agent) waits for a decision, in “Hello?”", or "extract (Tape survey) waits for a decision, in
+  “…”". Several say how many and name every call's tool and whose it is, the calls of one tool
+  and caller once with their count: "3 calls wait for decisions: search ×2 (main agent), extract
+  (Tape sweep), in “…”". With no message said, it ends ", in a chat session". The
   page's polite live region announces the same text. The page's answers set it when an answer ends
   with `interaction_required`, whichever view shows, and the session's view sets it when its read
   finds calls undecided. It links to the session's view, showing the main agent while one of the

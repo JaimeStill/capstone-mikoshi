@@ -66,7 +66,7 @@
  *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
  *   .session-work   a session view's work column, filling the main pane, whose rows are the
  *                   container's: the path and tab row, the toolbar, the thread's scroll taking the
- *                   rest of the height, then the ended agent's note, the status bar, the alert, the
+ *                   rest of the height, then the status bar, the alert, the ended agent's note, the
  *                   queued strip, and the composer at the foot, --space-2xs apart, the status bar
  *                   --space-3xs from its neighbours; a note or alert with nothing to say takes no
  *                   room; where those leave the scroll less than four lines the column grows past

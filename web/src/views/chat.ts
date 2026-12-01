@@ -600,9 +600,9 @@ class AppSession extends HTMLElement {
       contextTabs(context, "chat"),
       toolbar,
       scroll,
-      ended,
       bar,
       alert,
+      ended,
       waiting,
       composer,
     );

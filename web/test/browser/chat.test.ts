@@ -781,6 +781,8 @@ const ASKING_TEXT = "The answer waits for your decisions.";
 
 interface Foot {
   gap: number;
+  barGap: number;
+  endedBetween: boolean;
   bound: number;
   bar: number;
   line: number;
@@ -811,6 +813,12 @@ const foot = (page: Page): Promise<Foot> =>
     const last = decisions.hidden ? ${THREAD} : decisions;
     return {
       gap: box(${composer(SESSION_VIEW)}).top - box(scroll).bottom,
+      barGap: box(bar).top - box(scroll).bottom,
+      endedBetween: (() => {
+        const ended = work.querySelector(".agent-ended");
+        return ended.hidden || (box(ended).top >= box(bar).bottom &&
+          box(ended).bottom <= box(${composer(SESSION_VIEW)}).top);
+      })(),
       bound: line + space + 0.5,
       bar: box(bar).height,
       line,
@@ -864,6 +872,21 @@ test("under the thread only the one-line status bar, the usage slot at its end, 
   const stored = await foot(page);
   assert.ok(stored.gap <= stored.bound, "with content, the same spacing under the thread");
   assert.equal(stored.bar, idle.bar);
+
+  await go(page, app, DELEGATED, "app-session");
+  await send(page, SESSION_VIEW, DELEGATING_MESSAGE);
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  await agentShows(page, DELEGATE.id, "finished");
+  await pick(page, DELEGATE.id);
+  await until(page, `!${SESSION_VIEW}.querySelector(".agent-ended").hidden`);
+  const ended = await foot(page);
+  assert.equal(
+    ended.barGap,
+    idle.barGap,
+    "an ended sub-agent shown, the bar stays under the thread",
+  );
+  assert.equal(ended.bar, idle.bar);
+  assert.equal(ended.endedBetween, true, "the ended note sits under the bar, above the composer");
 });
 
 test("at 390px with text at 200%, a long status is cut to the bar's one line", async (t) => {
@@ -2099,7 +2122,7 @@ test("a decision waiting is a page notice, announced and linked from the header 
   );
   await go(page, app, `contexts/${CONTEXT}`, "app-context");
   release();
-  const notice = `2 calls wait for decisions: start_subagent, extract, in “${ASKING_MESSAGE}”`;
+  const notice = `2 calls wait for decisions: start_subagent (main agent), extract (${survey.name}), in “${ASKING_MESSAGE}”`;
   await until(page, `document.querySelector(".notices-live").textContent !== ""`);
   const sessionHref = `${app.origin}${app.base}${sessionPath}`;
   assert.deepEqual(await noticesShown(page), {
@@ -2150,8 +2173,7 @@ test("a stored session's undecided calls set its notice on its read", async (t) 
   const session = CHATS.asking.session.id;
   const page = await open(app, `contexts/${context}/chat/${session}`, "app-session", t);
   await asking(page, 1);
-  const notice =
-    "2 calls wait for decisions: history, extract, in “Sweep the signals, then read their history.”";
+  const notice = `2 calls wait for decisions: history (main agent), extract (${ASKING_AGENTS.held.name}), in “Sweep the signals, then read their history.”`;
   await until(page, `${NOTICES_BUTTON}.querySelector(".notices-count").hidden === false`);
   assert.deepEqual(await noticesShown(page), {
     label: "Notices, 1",

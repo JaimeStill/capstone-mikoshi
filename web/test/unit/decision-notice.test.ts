@@ -1,9 +1,10 @@
 // A session's decision-waiting notice: keyed by the session, it names one call's tool and whose
-// call it is, the main agent or the sub-agent by name, or, for several, says how many and lists
-// their distinct tools, the first three then how many more; then it quotes the first message a
-// person said, cut at 60 characters, or names a chat session when none was said; it links to the
-// session's view, showing the main agent while one of the calls is the main agent's, and otherwise
-// the sub-agent whose call is first, by the agent query parameter.
+// call it is, the main agent or the sub-agent by name, or, for several, says how many and names
+// every call's tool and whose call it is, the calls of one tool and caller once with their count;
+// then it quotes the first message a person said, cut at 60 characters, or names a chat session
+// when none was said; it links to the session's view, showing the main agent while one of the
+// calls is the main agent's, and otherwise the sub-agent whose call is first, by the agent query
+// parameter.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -40,7 +41,7 @@ test("a main agent's call links to the session's view, the main agent shown", ()
   ]);
   assert.deepEqual(notice, {
     key: decisionKey("s-1"),
-    text: "2 calls wait for decisions: extract, in “Survey the tapes.”",
+    text: "2 calls wait for decisions: extract (Sweep), extract (main agent), in “Survey the tapes.”",
     href: HREF,
   });
 });
@@ -54,7 +55,10 @@ test("sub-agents' calls alone link to the sub-agent of the first", () => {
     [],
   );
   assert.equal(notice.href, `${HREF}?agent=a-2`);
-  assert.equal(notice.text, "2 calls wait for decisions: extract, in a chat session");
+  assert.equal(
+    notice.text,
+    "2 calls wait for decisions: extract (Sweep), extract (Survey), in a chat session",
+  );
 });
 
 test("one main agent's call names its tool and the main agent, the first message quoted cut at 60 characters", () => {
@@ -84,7 +88,7 @@ test("one sub-agent's call names its tool and the sub-agent, or a sub-agent whil
   );
 });
 
-test("several calls list their distinct tools, the first three then how many more", () => {
+test("several calls name every call's tool and caller, the same tool and caller once with a count", () => {
   const said = [user("Hello?")];
   const three = [
     call("call-3", "start_subagent"),
@@ -93,11 +97,17 @@ test("several calls list their distinct tools, the first three then how many mor
   ];
   assert.equal(
     decisionNotice("s-1", HREF, three, SUBAGENTS, said).text,
-    "3 calls wait for decisions: start_subagent, search, in “Hello?”",
+    "3 calls wait for decisions: start_subagent (main agent), search (Survey), search (main agent), in “Hello?”",
   );
-  const five = ["a", "b", "c", "d", "e"].map((name, at) => call(`call-${at + 3}`, name));
+  const five = [
+    call("call-3", "search"),
+    call("call-7/call-4", "history"),
+    call("call-5", "search"),
+    call("call-2/call-6", "extract"),
+    call("call-8", "a"),
+  ];
   assert.equal(
     decisionNotice("s-1", HREF, five, SUBAGENTS, said).text,
-    "5 calls wait for decisions: a, b, c, and 2 more, in “Hello?”",
+    "5 calls wait for decisions: search ×2 (main agent), history (a sub-agent), extract (Sweep), a (main agent), in “Hello?”",
   );
 });
