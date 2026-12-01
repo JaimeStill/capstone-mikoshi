@@ -1,7 +1,7 @@
-// The answers a chat session's main agent committed, Lit with a shadow root, each saved as an
-// analysis under a name a person gives or the service's default, then linked to the analysis. It
-// fetches nothing; the host sets the answers and the analyses saved from them, and saves the answer
-// the element's `save` event names.
+// The answers a chat session's main agent committed, Lit with a shadow root, each previewed as plain
+// text and saved as an analysis under a name a person gives or the service's default, then linked
+// to the analysis. It fetches nothing; the host sets the answers and the analyses saved from them,
+// and saves the answer the element's `save` event names.
 // See ../../../docs/chat.md
 
 import { css, html, LitElement, nothing, type PropertyDeclarations } from "lit";
@@ -14,13 +14,15 @@ import reset from "@standards-lab/web-foundation/baseline/reset.css" with { type
 import utilities from "@standards-lab/web-foundation/utilities.css" with { type: "css" };
 import { define, emit } from "@standards-lab/web-foundation/dom.js";
 
+import { plainText } from "./plain-text.ts";
+
 /** The tag the element defines. */
 export const tagName = "sl-answer-saves";
 
 /** What the button that saves an answer says. */
 export const SAVE_LABEL = "Save as analysis";
 
-/** A committed answer that can be saved: its turn's number and its text. */
+/** A committed answer that can be saved: its turn's number and its text, as Markdown. */
 export interface SavableAnswer {
   seq: number;
   text: string;
@@ -43,8 +45,8 @@ export interface SaveDetail {
 export const defaultName = (seq: number): string => `answer-${seq}.md`;
 
 /**
- * The answers `answers`, in order, each an entry whose `data-seq` is its turn's number: its text,
- * cut to two lines, then, once `saved` holds an analysis for the turn, a link to it, and otherwise
+ * The answers `answers`, in order, each an entry whose `data-seq` is its turn's number: its text
+ * as plain text, its Markdown's marks dropped (plainText), cut to two lines, then, once `saved` holds an analysis for the turn, a link to it, and otherwise
  * a form labelled with the turn, a name field whose placeholder is the default name, and the Save
  * as analysis button, which fires a bubbling, composed `save` CustomEvent whose detail, a
  * SaveDetail, names the turn and the name given, trimmed, absent when blank. While `busy`, no
@@ -152,7 +154,7 @@ export class AnswerSaves extends LitElement {
   #entry({ seq, text }: SavableAnswer): TemplateResult {
     const saved = this.saved[seq];
     return html`<li data-seq=${seq}>
-      <p class="text"><span class="turn">Turn ${seq}</span> ${text}</p>
+      <p class="text"><span class="turn">Turn ${seq}</span> ${plainText(text)}</p>
       ${
         saved
           ? html`<p class="saved">Saved as <a href=${saved.href}>${saved.name}</a></p>`

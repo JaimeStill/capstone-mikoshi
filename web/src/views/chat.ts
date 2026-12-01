@@ -17,10 +17,13 @@
 // composer, an interrupting one marked, until the answer's `message_started` takes it into the
 // thread; the session's read lists its queued messages the same way, so they show after a reload.
 // Each `[hN]` an answer cites links to the view of the item of the handle's first occurrence, under
-// the session's context, and sl-citations, after the work column, lists each handle the session's
-// answers cite with its occurrences, each item named as its read arrives and linked to its view:
-// from the turns' citations once the session is read, and from each committed turn's as the answer
-// streams. The answer belongs to the page: a session's view that mounts while the session's answer
+// the session's context. The toolbar's actions, at its end, are glyph buttons, each with its hint:
+// Citations, Answers, and the save toggle. Citations, shown while the agent shown cites anything,
+// opens a modal dialog where sl-citations lists each handle the agent's answers cite with its
+// occurrences, each item named as its read arrives and linked to its view, from the turns'
+// citations once the session is read and from each committed turn's as the answer streams, then
+// the placeholder that stands for what lineage adds. Following a link in either dialog closes it
+// and navigates. The answer belongs to the page: a session's view that mounts while the session's answer
 // streams shows the answer as it stands, and follows it, in place of reading the session. While the
 // answer streams, the status line above the composer says so; the stop control, and Escape while no
 // modal dialog or drawer is open, cancel the answer, the thread keeping what was committed and the
@@ -40,14 +43,15 @@
 // its `[hN]` links and its citations point at items under its target, and its saved analysis links
 // to its item view under the target, from the toolbar. The composer sends to the agent shown, a
 // sub-agent's id as the message's `to`; while the sub-agent shown has ended, the composer is
-// disabled and a note says so. A queued message sent to a sub-agent names it. The toolbar's actions
-// say whether the session is saved, as its read gives it, and its button saves or unsaves it. While
-// the main agent shows, sl-answer-saves, after the work column, lists each turn the main agent
-// committed with answer text, the turns numbered from the session's read and from each committed
-// turn the answer streams, and saves one as an analysis under the name given or the service's
-// default, then links to the analysis's item view under the session's context. A refusal, of a
-// save or an unsave, shows its problem in the alert. The placeholder after the citations stands for
-// what lineage adds. Their routes set the context's id as the `context` attribute, and a session's
+// disabled and a note says so. A queued message sent to a sub-agent names it. The save toggle, a
+// bookmark pressed while the session is saved, as its read gives it, saves or unsaves the session,
+// its hint saying that an unsaved session expires once idle 30 days, and a refusal shows its
+// problem in the view's alert. Answers, shown while the main agent shows and has committed answer
+// text, opens a modal dialog where sl-answer-saves lists each turn the main agent committed with
+// answer text, previewed as plain text, the turns numbered from the session's read and from each
+// committed turn the answer streams, and saves one as an analysis under the name given or the
+// service's default, then links to the analysis's item view under the session's context; a refused
+// save shows its problem in the dialog's alert. Their routes set the context's id as the `context` attribute, and a session's
 // route its id as `session`. They render into light DOM, as the context view does. Loaded on the
 // first visit to either.
 // See ../../../docs/chat.md
@@ -58,6 +62,11 @@ import "@standards-lab/web-components/composer.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 import { register } from "@standards-lab/web-foundation/keys.js";
+import bookmarkFill from "@standards-lab/web-icons/octicon/bookmark-fill-16";
+import bookmark from "@standards-lab/web-icons/octicon/bookmark-16";
+import note from "@standards-lab/web-icons/octicon/note-16";
+import quote from "@standards-lab/web-icons/octicon/quote-16";
+import x from "@standards-lab/web-icons/octicon/x-16";
 
 import { answers, sendDecisions, sendMessage } from "../answers.ts";
 import { api, problemText } from "../api.ts";
@@ -116,11 +125,21 @@ export const ASKING = "The answer waits for your decisions.";
 export const AGENT_ENDED =
   "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one.";
 
-/** What a session's view says of a saved session. */
-export const SESSION_SAVED = "Saved: expiry passes this session over.";
+/** What the toolbar's button that opens a session's citations is named. */
+export const CITATIONS_LABEL = "Citations";
 
-/** What a session's view says of a session that isn't saved. */
-export const SESSION_UNSAVED = "Not saved: this session expires once it has been idle a while.";
+/** What the toolbar's button that opens a session's answers to save is named. */
+export const ANSWERS_LABEL = "Answers";
+
+/** What the toolbar's toggle that saves a session is named; it is pressed while the session is
+ * saved. */
+export const KEEP_LABEL = "Save session";
+
+/** What the save toggle's hint says while the session isn't saved. */
+export const KEEP_HINT = "Save session — an unsaved session expires once idle 30 days";
+
+/** What the save toggle's hint says while the session is saved. */
+export const UNKEEP_HINT = "Unsave session — it then expires once idle 30 days";
 
 /** The query parameter that names the sub-agent a session's view shows, absent for the main
  * agent. */
@@ -192,6 +211,77 @@ const time = (at: string): HTMLTimeElement => {
   element.textContent = formatDateTime(new Date(at));
   return element;
 };
+
+function glyphButton(
+  label: string,
+  glyph: string,
+  hintId: string,
+  hintText: string,
+): [HTMLButtonElement, HTMLElement] {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "glyph-button";
+  button.setAttribute("aria-label", label);
+  button.setAttribute("aria-description", "");
+  button.setAttribute("interestfor", hintId);
+  button.innerHTML = glyph;
+  const hint = document.createElement("div");
+  hint.id = hintId;
+  hint.className = "glyph-hint";
+  hint.setAttribute("popover", "hint");
+  hint.setAttribute("aria-hidden", "true");
+  hint.textContent = hintText;
+  return [button, hint];
+}
+
+function dialogOpener(
+  dialog: HTMLDialogElement,
+  label: string,
+  glyph: string,
+): [HTMLButtonElement, HTMLElement] {
+  const [button, hint] = glyphButton(label, glyph, `${dialog.id}-hint`, label);
+  button.setAttribute("commandfor", dialog.id);
+  button.setAttribute("command", "show-modal");
+  button.hidden = true;
+  return [button, hint];
+}
+
+const followed = (event: MouseEvent): boolean =>
+  event.button === 0 &&
+  !event.ctrlKey &&
+  !event.metaKey &&
+  !event.shiftKey &&
+  !event.altKey &&
+  event.composedPath().some((target) => target instanceof HTMLAnchorElement && target.href !== "");
+
+function sessionDialog(id: string, heading: string, ...body: Node[]): HTMLDialogElement {
+  const dialog = document.createElement("dialog");
+  dialog.id = id;
+  dialog.className = "dialog-wide session-dialog";
+  dialog.setAttribute("aria-labelledby", `${id}-title`);
+  const header = document.createElement("header");
+  header.className = "dialog-header";
+  const title = document.createElement("h2");
+  title.id = `${id}-title`;
+  title.tabIndex = -1;
+  title.autofocus = true;
+  title.textContent = heading;
+  const [close, hint] = glyphButton("Close", x, `${id}-close-hint`, "Close");
+  close.setAttribute("commandfor", id);
+  close.setAttribute("command", "close");
+  const keys = document.createElement("span");
+  keys.setAttribute("aria-hidden", "true");
+  const escape = document.createElement("kbd");
+  escape.textContent = "Esc";
+  keys.append(escape);
+  close.append(keys);
+  header.append(title, close, hint);
+  dialog.append(header, ...body);
+  dialog.addEventListener("click", (event) => {
+    if (followed(event)) dialog.close();
+  });
+  return dialog;
+}
 
 function sessionEntry(context: string, session: Session): HTMLLIElement {
   const entry = document.createElement("li");
@@ -372,15 +462,10 @@ class AppSession extends HTMLElement {
   connectedCallback() {
     const context = this.getAttribute("context") ?? ROOT;
     const session = this.getAttribute("session") ?? "";
-    const keeping = document.createElement("div");
-    keeping.className = "session-keep";
-    keeping.hidden = true;
-    const kept = document.createElement("span");
-    kept.className = "session-kept";
-    const keep = document.createElement("button");
-    keep.type = "button";
-    keep.className = "session-keep-toggle";
-    keeping.append(kept, keep);
+    const [keep, keepHint] = glyphButton(KEEP_LABEL, bookmark, "session-keep-hint", KEEP_HINT);
+    keep.classList.add("session-keep");
+    keep.setAttribute("aria-pressed", "false");
+    keep.hidden = true;
     const switcher = document.createElement("sl-agent-switch");
     switcher.className = "session-agents";
     const analysis = document.createElement("p");
@@ -391,9 +476,29 @@ class AppSession extends HTMLElement {
     const toolbarStart = document.createElement("div");
     toolbarStart.className = "session-toolbar-start";
     toolbarStart.append(switcher);
+    const saves = document.createElement("sl-answer-saves");
+    const savesProblem = document.createElement("p");
+    savesProblem.className = "session-dialog-problem";
+    savesProblem.setAttribute("role", "alert");
+    const answered = sessionDialog("session-answers", ANSWERS_LABEL, savesProblem, saves);
+    const citations = document.createElement("sl-citations");
+    citations.itemHref = (item) => itemHref(context, item);
+    const cited = sessionDialog(
+      "session-citations",
+      CITATIONS_LABEL,
+      citations,
+      placeholder({
+        view: "a chat session's lineage walk",
+        fills: [
+          { task: "lineage", uses: ["the lineage walk, a new element in web/src/components"] },
+        ],
+      }),
+    );
+    const [citing, citingHint] = dialogOpener(cited, CITATIONS_LABEL, quote);
+    const [answering, answeringHint] = dialogOpener(answered, ANSWERS_LABEL, note);
     const toolbarActions = document.createElement("div");
     toolbarActions.className = "session-toolbar-actions";
-    toolbarActions.append(analysis, keeping);
+    toolbarActions.append(analysis, citing, citingHint, answering, answeringHint, keep, keepHint);
     const toolbar = document.createElement("div");
     toolbar.className = "session-toolbar";
     toolbar.append(toolbarStart, toolbarActions);
@@ -442,31 +547,7 @@ class AppSession extends HTMLElement {
       waiting,
       composer,
     );
-    const answered = document.createElement("section");
-    answered.className = "session-answers";
-    answered.hidden = true;
-    const answeredHeading = document.createElement("h2");
-    answeredHeading.textContent = "Answers";
-    const saves = document.createElement("sl-answer-saves");
-    answered.append(answeredHeading, saves);
-    const cited = document.createElement("section");
-    cited.className = "session-citations";
-    cited.hidden = true;
-    const citedHeading = document.createElement("h2");
-    citedHeading.textContent = "Citations";
-    const citations = document.createElement("sl-citations");
-    citations.itemHref = (item) => itemHref(context, item);
-    cited.append(
-      citedHeading,
-      citations,
-      placeholder({
-        view: "a chat session's lineage walk",
-        fills: [
-          { task: "lineage", uses: ["the lineage walk, a new element in web/src/components"] },
-        ],
-      }),
-    );
-    this.replaceChildren(work, answered, cited);
+    this.replaceChildren(work, cited, answered);
     const listening = new AbortController();
     this.#listening = listening;
     this.#thread = EMPTY;
@@ -527,10 +608,11 @@ class AppSession extends HTMLElement {
       }
     };
     const showKept = (saved: boolean) => {
-      keeping.hidden = false;
-      keeping.dataset.saved = String(saved);
-      kept.textContent = saved ? SESSION_SAVED : SESSION_UNSAVED;
-      keep.textContent = saved ? "Unsave session" : "Save session";
+      keep.hidden = false;
+      keep.setAttribute("aria-pressed", String(saved));
+      keep.innerHTML = saved ? bookmarkFill : bookmark;
+      keepHint.textContent = saved ? UNKEEP_HINT : KEEP_HINT;
+      keep.setAttribute("aria-description", keepHint.textContent);
     };
     const render = () => {
       const { items, turns, citations: cites, queued, pending, subagents, threads } = this.#thread;
@@ -553,7 +635,7 @@ class AppSession extends HTMLElement {
       thread.items = linkedItems(own.items, own.citations, href);
       saves.answers = agent === undefined ? savableAnswers(items, turns) : [];
       saves.saved = this.#analyses;
-      answered.hidden = saves.answers.length === 0;
+      answering.hidden = saves.answers.length === 0;
       analysis.hidden = agent?.item_id === undefined;
       if (agent?.item_id !== undefined) {
         analysisLink.href = itemHref(agent.target, agent.item_id);
@@ -568,7 +650,7 @@ class AppSession extends HTMLElement {
       asking.hidden = streaming || pending.length === 0;
       citations.itemHref = href;
       citations.citations = own.citations;
-      cited.hidden = own.citations.length === 0;
+      citing.hidden = own.citations.length === 0;
       this.#name(citations, own.citations, listening.signal);
       sendable();
     };
@@ -686,14 +768,14 @@ class AppSession extends HTMLElement {
     saves.addEventListener(
       "save",
       async (event) => {
-        alert.textContent = "";
+        savesProblem.textContent = "";
         saves.busy = true;
         const { seq } = event.detail;
         const result = await chat(api()).saveAnswer(context, session, event.detail);
         if (listening.signal.aborted) return;
         saves.busy = false;
         if (!result.ok) {
-          alert.textContent = problemText(result.problem);
+          savesProblem.textContent = problemText(result.problem);
           return;
         }
         const { id, name } = result.data;
@@ -705,7 +787,7 @@ class AppSession extends HTMLElement {
     keep.addEventListener(
       "click",
       async () => {
-        const saved = keeping.dataset.saved !== "true";
+        const saved = keep.getAttribute("aria-pressed") !== "true";
         alert.textContent = "";
         keep.disabled = true;
         const result = await chat(api()).keep(context, session, saved);

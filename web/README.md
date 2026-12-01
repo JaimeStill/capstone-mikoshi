@@ -125,11 +125,11 @@ and the `analysis` page the item view of a bound analysis there. The `chat` page
 `share/psyops`'s chat sessions view, its first page and More. The `session` page is its saved
 session: its turns, their tool calls, the answer's citations, and the answer to save. The
 `session-agents` page is `share/intelligence`'s session waiting on decisions, its agent switch
-naming the paused sub-agent and the calls to decide. A session's view fills the main pane, its
-thread scrolling on its own, so each session page adds a viewport capture at each width,
-`-past-thread-390px` and `-past-thread-wide`, with the main pane scrolled to what follows the work
-column: the answers to save or the citations. The captures go to `screenshots/`, which git ignores. The check never runs the
-screenshots.
+naming the paused sub-agent and the calls to decide. The `session` page adds viewport captures at
+each width of its dialogs open and its toolbar: `-citations-390px` and `-citations-wide`, the
+Citations dialog; `-answers-390px` and `-answers-wide`, the Answers dialog; and `-toolbar-390px` and
+`-toolbar-wide`, the save toggle's hint shown. The captures go to `screenshots/`, which git ignores.
+The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -282,7 +282,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
   - **Layout and keys.** A session's view is a work column the main pane's height, sized by a
     container query on `<main>` (`.session-work` in `src/app.css`): the toolbar, the thread
-    scrolling on its own, the queued strip, and the composer at the foot. `sl-composer` binds no
+    scrolling on its own, the queued strip, and the composer at the foot; nothing follows it, the
+    citations and the answers to save opening in dialogs from the toolbar. `sl-composer` binds no
     key, so the views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter on macOS), and Escape on it
     (`bindComposerKeys` in `src/views/chat.ts`), passing over a key an input method composes.
   - **Answers.** A message's answer streams through `src/answers.ts`, which keeps one
@@ -294,7 +295,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     by rewriting the text before `sl-chat-thread` renders it (`linkedItems` in
     `src/domains/chat.ts`, which the unit tier tests). It lists the citations in `sl-citations`
     (`src/components/citations.ts`), which takes the citations, the items' names, and how to link
-    them.
+    them, in a `<dialog>` the toolbar's Citations glyph button opens by the `show-modal` command.
   - **Decisions.** When an answer stops for decisions, or the session's read lists calls with no
     `decision`, the view asks for them in `sl-call-decisions` (`src/components/call-decisions.ts`).
     The element takes the calls and the sub-agents' names, keyed by their start call's id, and
@@ -314,9 +315,12 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     from the turns the answer started from; `turnMarks` (`src/domains/chat.ts`) marks a read's
     turns, and `savableAnswers` takes each marked turn's answer text, both pure logic the unit tier
     tests. The view lists those answers in `sl-answer-saves` (`src/components/answer-saves.ts`),
-    which takes the answers and the analyses saved from them, and fires `save` with a turn and the
-    name given. The view saves the answer through the chat service's `saveAnswer`, and saves or
-    unsaves the session through its `keep`.
+    in a `<dialog>` the toolbar's Answers glyph button opens, which takes the answers and the
+    analyses saved from them, previews each as plain text through `plainText`
+    (`src/components/plain-text.ts`, pure logic the unit tier tests), and fires `save` with a turn
+    and the name given. The view saves the answer through the chat service's `saveAnswer`, and
+    saves or unsaves the session through its `keep`, from the toolbar's save toggle, a glyph button
+    whose `aria-pressed` is the session's saved state.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn

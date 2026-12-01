@@ -44,8 +44,6 @@
  *   .item-content   an item view's sl-artifact-viewer, at most 70% of the viewport tall, and that
  *                   tall for a PDF, data-view="pdf", whose frame takes the height it is given.
  *   .item-origin    an item view's section of an analysis's origin, a space above it.
- *   .session-citations
- *                   a session view's section of its answers' citations, spaced as .item-origin.
  *   .session-list   a chat sessions view's list of sessions, unmarked, each entry a wrapping row:
  *                   its link, then when it was last active, .session-active, in the muted text
  *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
@@ -57,9 +55,8 @@
  *   .session-toolbar
  *                   a session view's toolbar, a wrapping row: .session-toolbar-start, the agent
  *                   switch, at its inline start, and .session-toolbar-actions, the saved analysis's
- *                   link and .session-keep, at its inline end.
- *   .session-keep   a session view's saving: whether the session is saved, .session-kept, small in
- *                   the muted text color, then the button that saves or unsaves it.
+ *                   link and the glyph buttons, Citations, Answers, and the save toggle,
+ *                   .session-keep, at its inline end, a wrapping row aligned on their centres.
  *   .session-thread a session view's sl-chat-thread, taking the rest of the work column's height,
  *                   so it scrolls on its own and follows the newest item.
  *   .session-decisions
@@ -70,9 +67,12 @@
  *                   wrapping row: its text, then, for one sent to a sub-agent, .queued-to, in the
  *                   muted text color, and, for an interrupting one, .queued-interrupt, in the
  *                   accent hook.
- *   .session-answers
- *                   a session view's section of the answers it can save, after the work column, a
- *                   space around it.
+ *   .session-dialog a session view's dialog, its citations or its answers to save: its header's
+ *                   heading with none of the main pane's heading space, Close wrapping under it,
+ *                   at the inline end, where the row can't hold both, as at 390px with 200% text,
+ *                   and the heading wrapping anywhere past that, and its content stacked --space-s
+ *                   apart, the refusal it shows, .session-dialog-problem, in the danger hook,
+ *                   var(--color-danger, var(--red)), taking no room while it is empty.
  *   .chat-problem, .session-problem
  *                   a chat view's alert, in the danger hook, var(--color-danger, var(--red)),
  *                   taking no room while it is empty.
@@ -287,7 +287,7 @@
     block-size: 70vh;
   }
 
-  :is(.item-origin, .session-citations) {
+  .item-origin {
     margin-block-end: var(--space-s);
   }
 
@@ -359,9 +359,9 @@
   .session-toolbar-actions {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     justify-content: end;
-    gap: var(--space-2xs) var(--space-s);
+    gap: var(--space-2xs);
     min-inline-size: 0;
     margin-inline-start: auto;
 
@@ -369,22 +369,6 @@
       margin: 0;
       overflow-wrap: anywhere;
     }
-  }
-
-  .session-keep {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2xs) var(--space-s);
-    align-items: baseline;
-  }
-
-  .session-keep[hidden] {
-    display: none;
-  }
-
-  .session-kept {
-    color: var(--fg-2);
-    font-size: var(--text-s);
   }
 
   .session-decisions {
@@ -397,8 +381,37 @@
     }
   }
 
-  .session-answers {
-    margin-block: var(--space-s);
+  .session-dialog {
+    & > .dialog-header {
+      flex-wrap: wrap;
+    }
+
+    & > .dialog-header > h2 {
+      min-inline-size: 0;
+      margin-block: 0;
+      overflow-wrap: anywhere;
+    }
+
+    & > .dialog-header > .glyph-button {
+      margin-inline-start: auto;
+    }
+
+    & > :not(.dialog-header) {
+      margin-block: 0 var(--space-s);
+    }
+
+    & > :last-child {
+      margin-block-end: 0;
+    }
+
+    & .session-dialog-problem {
+      color: var(--color-danger, var(--red));
+      overflow-wrap: anywhere;
+    }
+
+    & .session-dialog-problem:empty {
+      display: none;
+    }
   }
 
   .session-queued {

@@ -13,8 +13,8 @@
 // in the session's view the answer streams to its end with `done`: the composer no longer busy, no
 // status, no problem. A live answer's words are the model's, so the walk checks structure: at least
 // one answer turn offered to save, and each citation, when there are any, an item the context
-// covers linked under it. It saves the last answer turn from the view under a name it gives,
-// follows its link to the analysis's item view, and checks the heading is that name and the
+// covers linked under it. It saves the last answer turn from the Answers dialog under a name it
+// gives, follows its link to the analysis's item view, and checks the heading is that name and the
 // origin a saved answer of that session and turn.
 
 import assert from "node:assert/strict";
@@ -394,7 +394,10 @@ function walk(url: string): void {
         "nothing in the thread still streams",
       );
 
-      await until(page, `!${SESSION_VIEW}.querySelector(".session-answers").hidden`);
+      const answers = `${SESSION_VIEW}.querySelector('[commandfor="session-answers"]')`;
+      await until(page, `!${answers}.hidden`);
+      await clickAt(page, answers);
+      await until(page, `${SESSION_VIEW}.querySelector("dialog#session-answers").open`);
       const seqs: number[] = await page.evaluate(`${SAVES}.updateComplete.then(() =>
         [...${SAVES}.shadowRoot.querySelectorAll("li[data-seq]")].map((entry) => Number(entry.dataset.seq)))`);
       assert.ok(seqs.length > 0, "at least one answer turn can be saved");
@@ -408,10 +411,10 @@ function walk(url: string): void {
       await clickAt(page, `${entry}.querySelector("button.save")`);
       await until(
         page,
-        `${entry}?.querySelector(".saved a") || ${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`,
+        `${entry}?.querySelector(".saved a") || ${SESSION_VIEW}.querySelector(".session-dialog-problem").textContent !== ""`,
         30_000,
       );
-      assert.equal(await text(`${SESSION_VIEW}.querySelector(".session-problem")`), "");
+      assert.equal(await text(`${SESSION_VIEW}.querySelector(".session-dialog-problem")`), "");
       assert.equal(await text(`${entry}.querySelector(".saved a")`), "live-answer.md");
       await clickAt(page, `${entry}.querySelector(".saved a")`);
 

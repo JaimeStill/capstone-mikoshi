@@ -270,7 +270,7 @@ the text back to the composer. The composer's keys are a session's composer's ([
 row, its work column holds:
 
 ```
-[agent switch]                         [saved analysis] [saved? Save session]
+[agent switch]          [saved analysis] [Citations] [Answers] [Save session]
 [thread: the rest of the pane's height, scrolling on its own]
 [decisions, while calls wait]
 [status line] [alert]
@@ -281,14 +281,24 @@ row, its work column holds:
 The main pane doesn't scroll for the column: the column is the pane's height, a container query
 on `<main>` sizing it, and the thread takes what the rest leaves, scrolling on its own and
 following the newest item. Where the rest leaves the thread less than four lines, the column grows
-past the pane and the pane scrolls. The Answers and Citations sections, with the lineage
-placeholder, follow the column, below the pane's foot, until they move into dialogs. At 390px with
-200% text no part of the view reaches past the pane sideways; `sl-composer` scrolls sideways on its
-own there ([Gaps](#gaps-in-the-chat-views)). Its parts:
+past the pane and the pane scrolls. Nothing follows the column: the citations and the answers to
+save open in modal dialogs from the toolbar, so the pane doesn't scroll for any session at
+1280×720. At 390px with 200% text no part of the view, nor of either dialog, reaches past the pane
+or the dialog sideways; `sl-composer` scrolls sideways on its own there
+([Gaps](#gaps-in-the-chat-views)). Its parts:
 
-- **Saving the session.** At the toolbar's end, the view says whether the session is saved, from
-  the read's `saved`. Its button saves the session (`PUT /api/contexts/{id}/sessions/{session}/saved`)
-  or unsaves it (`DELETE`), and the sessions list then shows the change.
+- **The toolbar's actions.** At the toolbar's end, after the saved analysis's link while a
+  sub-agent with one shows, sit three glyph buttons, each with its hint, in this order: Citations,
+  Answers, and the save toggle. Citations shows while the agent shown cites anything, and Answers
+  while the main agent shows and has committed answer text; each is hidden otherwise. Each opens
+  its dialog by the `show-modal` command, focus on the dialog's heading, and Escape or Close closes
+  it. Following a link in either dialog closes it and navigates.
+- **Saving the session.** The save toggle is a bookmark glyph button, `aria-pressed` true and the
+  bookmark filled while the session is saved, from the read's `saved`. Its hint says what unsaved
+  means: "Save session — an unsaved session expires once idle 30 days", or, while saved, "Unsave
+  session — it then expires once idle 30 days". It saves the session
+  (`PUT /api/contexts/{id}/sessions/{session}/saved`) or unsaves it (`DELETE`), and the sessions
+  list then shows the change. A refusal shows its problem in the view's alert.
 - **The thread.** A verbose `sl-chat-thread` shows the session's turns: the person's messages as
   text, the answer as Markdown, and each tool call and output, the `history` tool's included, as a
   verbose item. A message sent from the composer streams its answer after the turns, through
@@ -301,10 +311,11 @@ own there ([Gaps](#gaps-in-the-chat-views)). Its parts:
 - **Citations.** Before `sl-chat-thread` renders an answer, the view rewrites each `[hN]` it cites,
   and each handle of `[hN, hM]`, into a relative Markdown link to the item view of the handle's
   first occurrence under the session's context. A handle the citations don't hold stays plain
-  text. `sl-citations` ([`web/src/components/citations.ts`](../web/src/components/citations.ts))
-  lists each handle the session's answers cite with every occurrence: the item, linked to its view
-  and named once its read (`GET /api/items/{id}`) arrives, the source's kind, and the span. The
-  view takes the citations from the turns' `citations` when it reads the session, and from each
+  text. In the Citations dialog, `sl-citations`
+  ([`web/src/components/citations.ts`](../web/src/components/citations.ts)) lists each handle the
+  agent shown's answers cite with every occurrence: the item, linked to its view and named once its
+  read (`GET /api/items/{id}`) arrives, the source's kind, and the span. The lineage placeholder
+  follows the list. The view takes the citations from the turns' `citations` when it reads the session, and from each
   main-agent `turn_committed`'s `citations` while the answer streams, so they show the same after
   a reload as live.
 - **Interrupt, queue, and stop.** While the answer streams, the composer's keys
@@ -344,20 +355,22 @@ own there ([Gaps](#gaps-in-the-chat-views)). Its parts:
   to item views under its target. The composer sends to the agent shown, a sub-agent's id as the
   message's `to`, and a queued message sent to a sub-agent names it. While the sub-agent shown has
   finished, stopped, or failed, the composer is disabled, with a note that it has ended.
-- **Saving an answer.** While the main agent shows, `sl-answer-saves`
+- **Saving an answer.** In the Answers dialog, `sl-answer-saves`
   ([`web/src/components/answer-saves.ts`](../web/src/components/answer-saves.ts)) lists each turn
   the main agent committed with answer text, leaving out a turn still streaming and a sub-agent's.
+  Each shows as a two-line plain-text preview, its Markdown's marks dropped and a table's cells as
+  words (`plainText`, [`web/src/components/plain-text.ts`](../web/src/components/plain-text.ts)).
   A turn's number is the read's `seq`; while the answer streams, each main-agent `turn_committed`
   counts one on from the last turn the answer started from. Each turn saves as an analysis
   (`POST /api/contexts/{id}/sessions/{session}/analyses`, `{seq, name}`) under the name given or,
   left blank, the service's default, `answer-<seq>.md`, which the field shows as its placeholder.
   Once saved, the turn links to the analysis's item view under the session's context, where
-  `sl-analysis-origin` shows its origin. A refused save or unsave shows its problem in the alert
+  `sl-analysis-origin` shows its origin. A refused save shows its problem in the dialog's alert
   and keeps the name given.
 
 Each new element lives in `web/src/components` and fetches nothing; the view does every read and
-send. A placeholder after the citations stands for a citation's walk to the source bytes, which
-`lineage` adds.
+send. A placeholder after the citations, in their dialog, stands for a citation's walk to the
+source bytes, which `lineage` adds.
 
 ### Keys
 
@@ -392,8 +405,11 @@ never streams, so its keys are the first column's.
   than the thread showing several agents.
 - The session read's `queued` doesn't name a message's sub-agent, so after a reload a queued
   message to a sub-agent no longer says so.
-- `sl-chat-thread` has no per-item actions, so the answers to save list apart, after the work
-  column.
+- `sl-chat-thread` has no per-item actions, so the answers to save list apart, in the Answers
+  dialog.
+- `sl-answer-saves` previews an answer by stripping its Markdown line by line, since the components
+  layer can't import web-components' renderer, so an edge of the syntax, such as an escaped
+  emphasis mark, may preview otherwise than the thread renders it.
 - The session read doesn't name the analyses saved from its turns, so after a reload a saved answer
   no longer links to its analysis and can be saved again, as a new analysis.
 
