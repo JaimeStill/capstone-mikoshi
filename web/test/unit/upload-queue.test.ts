@@ -1,5 +1,5 @@
-// The stored queue of unfinished uploads: what it puts, replaces, and removes, kept as JSON under its
-// key in the order first put; a storage that is missing, throws on each call or on being handed
+// The stored queue of unfinished uploads: what it puts, replaces, and removes, kept as JSON under
+// its key in the order first put; a storage that is missing, throws on each call or on being handed
 // out, or holds what isn't a queue reads as empty, and a write it refuses is dropped. The storage
 // is the test's own, a Map behind the Web Storage calls.
 

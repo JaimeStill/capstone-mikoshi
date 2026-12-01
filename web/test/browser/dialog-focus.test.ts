@@ -1,13 +1,14 @@
 // Where focus lands as each dialog opens, and how a long dialog lays out. Each of the nine dialogs,
-// opened as a person opens it, focuses its first control that edits or chooses, or else its heading,
-// held out of the Tab order, and never its Close: Help its heading, Settings sl-settings' checked
-// colour, Upload its target tree's current row, New context and Rename their Name field, Move its
-// tree's current row, Delete its heading, a session's Citations its heading, and Answers its first
-// unsaved answer's name field. Below 48rem the modal Contexts drawer opens on the side tree's current
-// row; docked, the drawer takes no focus. At 390px and at 1280px, 720px tall, text at 100%, Move,
-// its tree taller than the dialog holds, scrolls the tree inside its body, and New context, its
-// filter longer than the dialog holds, scrolls its body, each between its header and its actions
-// row, which stay in view, the dialog inside the viewport and nothing in it scrolling sideways.
+// opened as a person opens it, focuses its first control that edits or chooses, or else its
+// heading, held out of the Tab order, and never its Close: Help its heading, Settings sl-settings'
+// checked colour, Upload its target tree's current row, New context and Rename their Name field,
+// Move its tree's current row, Delete its heading, a session's Citations its heading, and Answers
+// its first unsaved answer's name field. Below 48rem the modal Contexts drawer opens on the side
+// tree's current row; docked, the drawer takes no focus. At 390px and at 1280px, 720px tall, text
+// at 100%, Move, its tree taller than the dialog holds, scrolls the tree inside its body, and New
+// context, its filter longer than the dialog holds, scrolls its body, each between its header and
+// its actions row, which stay in view, the dialog inside the viewport and nothing in it scrolling
+// sideways.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
