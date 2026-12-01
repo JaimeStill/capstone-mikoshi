@@ -261,6 +261,37 @@ describe("at 1280px", () => {
     );
   });
 
+  test("the side pane's head breaks the selected path between its names, never inside one", async (t) => {
+    const page = await open(1280, t, { path: `contexts/${CONTEXTS.intelligence.id}` });
+    const selected = "sl-drawer .context-selected sl-context-path";
+    assert.equal(await shownPath(page, selected), "share/intelligence");
+    for (const width of ["auto", "16ch", "13ch"]) {
+      const lines: string[] = await page.evaluate(`(() => {
+        const path = document.querySelector(${JSON.stringify(selected)});
+        path.closest(".side-head").style.inlineSize = ${JSON.stringify(width)};
+        const walker = document.createTreeWalker(path.shadowRoot, NodeFilter.SHOW_TEXT);
+        const lines = new Map();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (let at = 0; at < node.length; at += 1) {
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + 1);
+            const top = Math.round(range.getBoundingClientRect().top);
+            lines.set(top, (lines.get(top) ?? "") + node.data[at]);
+          }
+        }
+        return [...lines.entries()].sort(([a], [b]) => a - b).map(([, text]) => text);
+      })()`);
+      assert.equal(lines.join(""), "share/intelligence", width);
+      for (const line of lines) {
+        assert.ok(
+          line.split("/").every((name) => ["", "share", "intelligence"].includes(name)),
+          `${width}: the line ${JSON.stringify(line)} holds whole names`,
+        );
+      }
+    }
+  });
+
   test("frameless, the docked side pane draws no frame and no heading, the heading its name", async (t) => {
     const page = await open(1280, t);
     const frame: {
