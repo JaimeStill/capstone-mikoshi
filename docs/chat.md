@@ -137,10 +137,10 @@ it, and `[]` for a turn that cites nothing ([Citations](#citations)); `queued`, 
 `{"id", "text", "interrupt", "queued_at"}`; and `pending`, the calls the session waits on a
 decision for, each `{"id", "call_id", "name", "arguments"}` ([The stop](#the-stop)); and
 `children`, its sub-agents ([Sub-agents](#statuses-and-the-session-read)). A turn's items read
-as they are stored, `message`, `function_call`, `function_call_output`, and `reasoning`, but for
-two the session read alone gives: a sub-agent's result the service delivered reads as a
-`subagent_result` item, and a message redirected from a sub-agent as the person's message with a
-`to` ([The read of results and redirects](#the-read-of-results-and-redirects)). The page of
+as they are stored, `message`, `function_call`, `function_call_output`, and `reasoning`, except
+for two that the session read gives in its own shape: a sub-agent's result the service delivered
+reads as a `subagent_result` item, and a message redirected from a sub-agent as the person's
+message with a `to` ([The read of results and redirects](#the-read-of-results-and-redirects)). The page of
 sessions takes a cursor and a size as the other collection reads do, and no `sort` or `filter`.
 A child session is in no page, and every session route answers 404 for it. Its transcript is
 read under its parent, at `/api/contexts/{id}/sessions/{session}/children/{child}`, where `{id}`
@@ -583,19 +583,19 @@ The session read gives each result the service delivered as a `subagent_result` 
 that took it, `{"type": "subagent_result", "subagent_id", "target", "name", "status", "item_id",
 "content"}` for a finished sub-agent and `{"type": "subagent_result", "subagent_id", "target",
 "name", "status", "error"}` for one that stopped or failed, the members of the JSON the main agent
-received. It knows one as a user message of one text part whose text is a JSON object of a
-result's members alone, with a `subagent_id` naming a child of the session and a child status. A
-message whose JSON names no child of the session, holds another member, or is no JSON object stays
-a `message`.
+received. The read recognizes a result as a user message of one text part whose text is a JSON
+object holding only a result's members, with a `subagent_id` naming a child of the session and a
+child status. A message whose JSON names no child of the session, holds another member, or isn't
+a JSON object stays a `message`.
 
 A message the main agent took in place of an ended sub-agent ([Messages to a
 sub-agent](#messages-to-a-sub-agent)) reads as the person's message, its text without the
 service's note, with `to`, the id of the sub-agent it was sent to: `{"type": "message", "role":
-"user", "content": [{"type": "input_text", "text"}], "to"}`. It is known by the note naming a child
-of the session and a child status.
+"user", "content": [{"type": "input_text", "text"}], "to"}`. The read recognizes one by the
+service's note naming a child of the session and a child status.
 
-Only the read changes: the stored turns keep the user messages the model received, so turns stored
-before the read knew results read so too, and the model receives what it did. The read of a
+Only the read changes. The stored turns keep the user messages the model received, so turns stored
+before the read recognized results read the same way, and the model still receives what it did. The read of a
 sub-agent's transcript gives its items as stored, since a sub-agent starts no sub-agent.
 
 ### The stream

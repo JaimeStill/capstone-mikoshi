@@ -156,7 +156,7 @@ two-way: Mikoshi's API changes ship with the embedded client, their only reader.
 ## Progress
 
 slices 23/25 committed (24–25 after the tag; 10–11, 20 in web-components) · standards done (de9ccd3; d8408bd, c52e91b)
-  · spec: two gaps (notice agents, ended note), closed 011c804 · editor —
+  · spec: two gaps (notice agents, ended note), closed 011c804 · editor done
 - brief 2 shown, not yet accepted: the architect reviews the live app first. Notes so far: a
   narrow-layout strategy (one workspace, tools in one consolidated place, mobile-app feel); and
   capture this session's emerging standard (a workspace focuses one interactive feature, its tools
@@ -290,21 +290,16 @@ slices 23/25 committed (24–25 after the tag; 10–11, 20 in web-components) ·
   answer by reference, and ask by default.
 - chat-client: rejected a send-mode toggle, and the composer's keys in web-components.
 - chat-client: rejected a decisions dialog, partial decisions, and toasts for the page's notices.
-- chat-client: unsave sets `active_at` to now. Rejected: an `unsaved_at` column.
-- chat-client: the flush pane uses `sl-drawer`'s frameless docked mode (web-components v0.3.0),
-  tagged at SHIP before Mikoshi's pin moves on `chat-client`. Rejected: a local pane element; a
-  separate web-components task.
-- chat-client: the session thread is the view's only scroll; waiting calls sit in
-  `sl-chat-thread`'s slot after its items (v0.3.0). Rejected: a decisions strip above the composer.
-- chat-client: sending jumps to the end; an arriving answer is followed only while the reader is
-  at the end. Rejected: always following.
-- chat-client: the read gives a delivered sub-agent result as a `subagent_result` item, known by
-  its id naming a child of the session (no migration), shown as its own thread line. Rejected:
-  the client parsing its JSON; a second `start_subagent` output.
-- chat-client: the accent is `--cyan`, as `--color-accent` in app.css; the tree's selection is an
-  accent tint. Rejected: `--purple`, `--orange`, web-foundation's default now; an edge bar.
-- chat-client: a person's messages render as Markdown, breaks kept; a one-line status bar holds
-  the state at its start and usage at its end. Rejected: plain text; collapsing the status line.
+- chat-client: rejected an `unsaved_at` column for an unsave.
+- chat-client: rejected a local pane element for the flush side pane, and a separate
+  web-components task for v0.3.0.
+- chat-client: rejected a decisions strip above the composer, and always following an arriving
+  answer.
+- chat-client: rejected the client parsing a delivered sub-agent result's JSON, and a second
+  `start_subagent` output.
+- chat-client: rejected `--purple`, `--orange`, and web-foundation's default as the accent for
+  now, and an edge bar on the tree's selected row.
+- chat-client: rejected plain text for a person's messages, and collapsing the status line.
 - search-client: search is a `role="search"` field in the header between the title and the
   actions, bound to `/`; the tab row is Context and Chat. Rejected: a Search tab.
 - search-client: results stay at `/contexts/{context}/search`, `q` and the facets in the URL

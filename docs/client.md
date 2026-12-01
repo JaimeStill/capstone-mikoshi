@@ -55,11 +55,11 @@ tree's rows inset their text a little from the pane's edge, so the panes take th
 dialog opens with focus on its first field, or on its heading when it has none, never on its Close
 button, whose hint would then show.
 
-The accent, web-foundation's `--color-accent` hook for what is current, active, or in progress, is
-each palette's cyan, not web-foundation's default magenta: [`web/src/app.css`](../web/src/app.css)
-sets it on the root to `--cyan`, and it inherits into every component's shadow root. It marks the
-current tab, the notices count, a saved session, an interrupting queued message, and the selected
-row of the context tree.
+The client's accent is each palette's cyan, not web-foundation's default magenta:
+[`web/src/app.css`](../web/src/app.css) sets web-foundation's `--color-accent` hook, which marks
+what is current, active, or in progress, to `--cyan` on the root, and the hook inherits into every
+component's shadow root. The accent marks the current tab, the notices count, a saved session, an
+interrupting queued message, and the selected row of the context tree.
 
 A context's views open with the context's path, then a tab row linking its three views: context,
 search, and chat ([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The
@@ -135,8 +135,8 @@ and a target picker can reuse it with nodes of their own.
 - **The selection.** Selecting a context navigates to its view. On each selection, the tree
   expands down to the selected context and marks it: the row is tinted in the accent, at
   web-foundation's `--tint` strength, and its text is strong, with no edge drawn on any side, so it
-  reads apart from a hovered row's fill and the focus outline. It follows the path the side pane read,
-  `GET /api/contexts/{id}/path`, and reads further pages of an ancestor's children until the next
+  reads apart from a hovered row's fill and the focus outline. It follows the path the side pane
+  read, `GET /api/contexts/{id}/path`, and reads further pages of an ancestor's children until the next
   context down shows, so a deep link or a reload opens the tree at the selected context. A docked
   tree keeps the focus on the chosen row; the modal drawer closes, as on any navigation.
 
@@ -310,23 +310,26 @@ row, its work column holds:
 
 The column is the main pane's height, sized by a container query on `<main>`, so the main pane
 doesn't scroll for it. The thread's scroll takes the height the other rows leave and scrolls on its
-own. It holds the thread, as tall as its items and growing into the scroll's free height, so its
+own. It holds the thread, which grows past its items' height into the scroll's free height, so its
 frame reaches the scroll's foot even at a session's start, then the agent's decisions, so the calls
-waiting read as the thread's end. Under the scroll sits the status bar, one line of the small type
-tall in every state: at its inline start the status line, "Answering…", "The answer stopped before
-it ended.", "The answer waits for your decisions.", or nothing, its text cut to the line with an
-ellipsis and announced whole by the polite region; at its inline end `.session-usage`, the slot
-the `chat-usage` task fills with the context's usage, empty for now. The bar sits `--space-3xs`
-from the rows about it, so the bar sits directly under the thread's frame, with only that spacing
-between them; the alert and the ended agent's note, which sits with the composer it disables, take
-room only while they have something to say. The scroll follows its end while the reader is at it, as the thread
-would, and a message sent brings it there. Where the other rows leave the scroll less than four
-lines, the column grows past the pane and the pane scrolls. The citations and the answers to save
-open in modal dialogs from the toolbar, not below the column, so the pane doesn't scroll for any
-session at 1280×720. At 390px with 200% text no part of the view, nor of either dialog, reaches past
-the pane or the dialog sideways; `sl-composer` scrolls sideways on its own there
-([Gaps](#gaps-in-the-chat-views)). The composer is padded by web-foundation's `--focus-reach` on
-every side, so its scroll never clips the focused field's outline. Its parts:
+waiting read as the thread's end. The scroll follows its end while the reader is at it, as the
+thread would, and a message sent brings it there. Where the other rows leave the scroll less than
+four lines, the column grows past the pane and the pane scrolls.
+
+The status bar sits directly under the thread's frame, `--space-3xs` from the rows on either side,
+and is one line of the small type tall in every state. At its inline start, the status line says
+"Answering…", "The answer stopped before it ended.", "The answer waits for your decisions.", or
+nothing; it cuts its text to the line with an ellipsis, and the polite region announces the whole
+text. At its inline end, `.session-usage` is the slot that the `chat-usage` task fills with the
+context's usage; it stays empty until then. The alert and the ended agent's note take room only
+while they have something to say; the note sits with the composer it disables.
+
+The citations and the answers to save open in modal dialogs from the toolbar, not below the
+column, so the pane doesn't scroll for any session at 1280×720. At 390px with 200% text no part of
+the view, nor of either dialog, reaches past the pane or the dialog sideways; `sl-composer` scrolls
+sideways on its own there ([Gaps](#gaps-in-the-chat-views)). The composer is padded by
+web-foundation's `--focus-reach` on every side, so its scroll never clips the focused field's
+outline. The view's parts:
 
 - **The toolbar's actions.** At the toolbar's end, after the saved analysis's link while a
   sub-agent with one shows, sit three glyph buttons, each with its hint, in this order: Citations,
@@ -393,19 +396,18 @@ every side, so its scroll never clips the focused field's outline. Its parts:
   "Decidable once the answer stops.", since the service takes its decision only once the answer ends
   with `interaction_required` ([Chat](chat.md#the-decisions)).
 - **The decision notice.** A session whose calls wait on decisions has a notice among the page's
-  notices ([The layout](#the-layout)), keyed by the session, naming the calls and quoting the session's
-  first message, cut at 60 characters. One call names its tool and whose it is, the main agent or
-  the sub-agent by name, or "a sub-agent" while its name is unknown: "start_subagent (main
-  agent) waits for a decision, in “Hello?”", or "extract (Tape survey) waits for a decision, in
-  “…”". Several say how many and name every call's tool and whose it is, the calls of one tool
-  and caller once with their count: "3 calls wait for decisions: search ×2 (main agent), extract
-  (Tape sweep), in “…”". With no message said, it ends ", in a chat session". The
-  page's polite live region announces the same text. The page's answers set it when an answer ends
-  with `interaction_required`, whichever view shows, and the session's view sets it when its read
-  finds calls undecided. It links to the session's view, showing the main agent while one of the
-  calls is the main agent's, and otherwise the sub-agent of the first call, by `?agent=`. It
-  clears once the session's answer, or its read, holds no call waiting, as a resumed answer does
-  from its start.
+  notices ([The layout](#the-layout)), keyed by the session. The notice names the calls and quotes
+  the session's first message, cut at 60 characters. For one call, it names the tool and whose
+  call it is, the main agent, the sub-agent by name, or "a sub-agent" while its name is unknown:
+  "start_subagent (main agent) waits for a decision, in “Hello?”". For several, it says how many
+  and names every call's tool and caller, the calls of one tool and caller once with their count:
+  "3 calls wait for decisions: search ×2 (main agent), extract (Tape sweep), in “…”". With no
+  message said, it ends ", in a chat session". The page's polite live region announces the same text. The page's
+  answers set it when an answer ends with `interaction_required`, whichever view shows, and the
+  session's view sets it when its read finds calls undecided. It links to the session's view,
+  showing the main agent while one of the calls is the main agent's, and otherwise the sub-agent of
+  the first call, by `?agent=`. It clears once the session's answer, or its read, holds no call
+  waiting, as a resumed answer does from its start.
 - **The agent select.** A native `<select>` at the toolbar's start, labelled "Agent" and always
   shown, has an option for the main agent, "Main agent", the only one until a sub-agent starts, then
   one for each sub-agent naming it, its target's path, and its status ("psyops-brief.md ·
