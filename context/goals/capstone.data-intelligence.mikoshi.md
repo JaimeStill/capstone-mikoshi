@@ -43,111 +43,111 @@
 
 **Problem**
 
-Mikoshi's chat answers, cites, asks for decisions, and runs sub-agents in the browser. But the session view crowds every tool into one scrolling column: the thread is
-held short inside a pane that scrolls too, the answers to save show raw Markdown, and the save
-form doesn't fit. The chat view should be only the chat, sized to the pane, with its other tools
-on demand, and the agent able to save an analysis itself. The side pane should give its space to
-the workspace.
+Mikoshi's chat runs in the browser, but the session view crowds its tools into one scrolling
+column. The live review found more: the thread's box neither fills the pane nor keeps its border,
+it stops following an answer, a sub-agent's result reads as the person's message after a reload,
+and focus and selection marks are clipped or one-sided. The chat view should be only the chat,
+sized to the pane, its tools on demand, and the agent able to save an analysis itself.
 
 **Behaviors**
 
-1. The session read gives each turn its `citations`, each a handle and its occurrences, resolved
-   as `turn_committed` resolves them; a turn citing nothing has an empty list.
-2. A new read returns a sub-agent's transcript under its parent session, as `children` lists it,
-   with its turns and their citations; 404 for an id that isn't the session's child, or a parent
-   of another context.
-3. The main agent's `save_analysis` tool saves the Markdown `content` it is given under `name` as
-   an analysis in the session's context. The origin takes a saved answer's shape: context,
-   session, the calling turn's number, the messages asked, the system prompt, the model, and the
-   content's `[hN]` resolved over the session. The tool outputs the item's id. It defaults to
-   allow, and rules can make it ask or deny. Sub-agents don't get it.
-4. Unsaving a session sets its last activity to now, so it is idle from the unsave.
-5. The chat sessions view lists the context's sessions a page at a time, newest first, each
-   linking to its view, saved ones marked. Its composer creates a session on the first message,
-   opens its view, and streams the answer there.
-6. The session view fills the main pane: a toolbar row (the agent select at the start, the action
-   buttons at the end), the thread taking the remaining height and scrolling alone, and the input
-   row at the foot. It shows no heading, and at 390px with 200% text nothing scrolls sideways.
-7. The thread shows the person's messages as text, the answer as Markdown, and each tool call and
-   output as verbose items. A streaming answer grows in place until `done`; `error` shows its
-   message. The answer belongs to the page, so navigating away and back finds it still streaming.
-8. In any composer, Enter sends and Shift+Enter adds a newline; a key pressed during IME
-   composition does neither. While an answer streams, the send control is Stop, Enter queues,
-   Ctrl+Enter (⌘+Enter on macOS) sends as an interrupt, and the placeholder says so. Stop and
-   Escape cancel the answer, Escape only when no dialog or modal drawer is open. The thread keeps
-   what was committed.
-9. A queued message (202) shows in a strip above the input until `message_started` takes it into
-   the thread, as do the read's queued messages after a reload and those a cancelled answer took.
-10. Each `[hN]` links to the item view of the handle's first occurrence. The Citations button
-    opens a dialog listing every handle with each occurrence (item by name, source kind, span,
-    linked), and the lineage placeholder; it shows the same after a reload.
-11. Calls waiting on a decision show inline at the end of their agent's thread, with the tool, its
-    arguments, and approve or deny (a note on a denial, "always allow" on an approval). Choices
-    made in any thread go into one draft. Send decisions sends them all once each call is chosen,
-    and until then it says how many are chosen and links to the agent still waiting. A sub-agent's
-    paused calls show as waiting while the answer streams. The resumed answer streams. A refusal
-    shows its problem and the choices stay.
-12. A page-level notices service holds keyed notices and announces each once in a polite live
-    region. The header's Notices button shows their count and opens a list of them as links. A
-    session with calls waiting has a notice linking to it, cleared once they are decided.
-13. The agent select names the main agent, then each sub-agent with its target and status, marking
-    an agent with a decision waiting, and updates as events arrive. It shows one agent's thread,
-    keeps it in the URL, and sends to it (`to`). A shown sub-agent's saved analysis links from the
-    toolbar. While an ended sub-agent shows, the input is disabled with a note.
-14. The Answers button opens a dialog listing the main agent's committed answers as plain-text
-    previews. Each saves as an analysis under a name given or the service's default, then links
-    to its item view.
-15. The save-session toggle saves and unsaves the session, pressed while saved, its hint saying
-    what unsaved means.
-16. The docked side pane meets the screen's edge, the header, and the main pane with no gutter,
-    gap, frame, or visible heading, and `t` toggles it in place of `c`; Help lists `t`.
-17. In `sl-chat-thread`, a Markdown table's cells don't break mid-word, and a wide table scrolls
-    sideways. `sl-drawer` gains a frameless docked mode whose heading stays for assistive
-    technology alone.
-18. In the browser tier, a streamed answer cites items in the selected context. In the live tier,
-    the walk sends a message from the session view, the answer streams to its end, and the walk
-    saves it from the Answers dialog and opens the analysis's origin.
+1. The session read gives each turn its `citations`, as `turn_committed` resolves them, empty
+   when it cites nothing.
+2. A child read returns a sub-agent's transcript, turns and citations, under its parent session;
+   404 for an id that isn't the session's child, or a parent of another context.
+3. The main agent's `save_analysis` tool saves Markdown `content` under `name` as an analysis in
+   the session's context, its origin a saved answer's, and outputs the item's id. It defaults to
+   allow; rules can make it ask or deny. Sub-agents don't get it.
+4. Unsaving a session sets its last activity to now.
+5. The session read gives each sub-agent result the service delivered as a `subagent_result`
+   item (subagent_id, target, name, status, item_id, and content or error), recognised by its id
+   naming one of the session's children, so stored sessions read so too. A redirected message
+   reads as the person's text, naming the sub-agent it was sent to.
+6. The sessions view lists the context's sessions a page at a time, newest first, saved ones
+   marked; its composer creates a session, opens it, and streams the answer there.
+7. The session view fills the main pane with no heading: a toolbar (agent select at the start,
+   actions at the end), the thread taking the remaining height as the view's only scroll, its
+   border whole from the first message on, then a one-line status bar (the answer's state at its
+   start, its end reserved for context usage), then the composer. Under the thread is only the
+   status bar and token spacing. At 390px with 200% text nothing scrolls sideways.
+8. The thread shows the person's messages as Markdown with their line breaks kept, the answer as
+   Markdown, each tool call and output as verbose items, and each sub-agent result as a collapsed
+   line, "Sub-agent <name> · <status>", its analysis linked and its content inside, live (from
+   `subagent_finished`) and after a reload. A streaming answer grows in place until `done`;
+   `error` shows its message; navigating away and back finds it still streaming.
+9. Sending brings the thread to its end. An arriving answer is followed while the reader is at the
+   end; a reader who scrolled up keeps their place.
+10. Enter sends and Shift+Enter adds a newline, neither during IME composition. While an answer
+    streams, the control is Stop, Enter queues, Ctrl+Enter (⌘+Enter) interrupts, as the
+    placeholder says; Stop and Escape (no dialog open) cancel, keeping what was committed.
+11. Queued messages (202, the read's, a cancelled answer's) show in a strip above the input
+    until `message_started` takes them.
+12. Each `[hN]` links to its first occurrence; the Citations dialog lists every handle's
+    occurrences and the lineage placeholder.
+13. Calls waiting on a decision show at the end of their agent's thread, inside its scroll:
+    tool, arguments, approve or deny (a note, "always allow"). Choices in any thread go into one
+    draft, which Send decisions sends once every call is chosen, counting and linking to the agent
+    still waiting until then. A sub-agent's paused calls show as waiting while the answer
+    streams; a refusal keeps the choices.
+14. Page notices are announced once each, politely, and listed as links from the header's
+    counting Notices button. A session's waiting calls have a notice naming each tool and its
+    agent and quoting the session's first message, cleared once decided.
+15. The agent select lists the main agent and each sub-agent (target, status, a decision
+    waiting), live, keeps the one shown in the URL, and sends to it (`to`); a sub-agent's analysis
+    links from the toolbar, and an ended one's input is disabled with a note.
+16. The Answers dialog previews the main agent's committed answers, each saving as a named
+    analysis, then linked. The save toggle saves and unsaves the session, its hint saying what
+    unsaved means.
+17. The docked side pane meets the screen's edge, the header, and the main pane with no gutter or
+    frame, and `t` toggles it in place of `c`; Help lists `t`.
+18. The accent is each palette's cyan. The context tree's selected row has an accent-tinted
+    background and strong text, with no edge mark. A focused composer's outline is never clipped.
+19. `sl-chat-thread` keeps a Markdown table's words whole, scrolling a wide one sideways; gains a
+    slot after its items, inside its frame and followed; and renders behavior 8's person's
+    Markdown and sub-agent result line. `sl-drawer` gains a frameless docked mode whose heading
+    stays for assistive technology.
+20. In the browser tier, a streamed answer cites items in the selected context. In the live tier,
+    the walk sends a message, streams the answer to its end, saves it from Answers, and opens the
+    analysis's origin.
 
 **Test seams**
-- The chat's HTTP API, through the domain's handler and integration tests, the `save_analysis`
-  tool included.
+- The chat's HTTP API, through the domain's handler and integration tests.
 - web-components' unit and browser tiers.
 - The client against the browser tier's fixture API; the live tier against a running Mikoshi.
 
 **Slices**
 
-Committed: 1–9 (citations and the child read; the views, streaming, queue, decisions, agents,
-saving, the live walk).
+Committed: 1–19 (the first brief's reads, views, and live walk; web-components current with its
+table and drawer fixes; `save_analysis`; the unsave clock; the pane-filling view, toolbar tools,
+decisions and notices, agent select, side pane, and live walk).
 
-10. **web-components current.** Node 26.14.0 and marked 18.4.0, done when its currency command
-    exits 0.
-11. **web-components fixes.** Behavior 17, with tests, examples, docs, and the changelog's v0.3.0
-    section; tagged at SHIP.
-12. **`save_analysis`.** Behavior 3, with docs.
-13. **The unsave clock.** Behavior 4, with docs.
-14. **The pane-filling session view.** Behaviors 5–9: the layout, keys, and the queued strip.
-15. **Toolbar tools.** Behaviors 10, 14, and 15.
-16. **Inline decisions and notices.** Behaviors 11 and 12.
-17. **The agent select.** Behavior 13.
-18. **The side pane's gutters and `t`.** Behavior 16 as far as the page's own CSS and keys reach.
-19. **The live walk and the review.** Behavior 18, the captures, and the client docs.
-20. **Checkpoint after SHIP tags web-components v0.3.0**, on `chat-client`: the client's pin moves
-    to v0.3.0, the side pane takes the frameless docked mode (behavior 16 complete), the captures
-    are retaken, and the check passes before Mikoshi publishes.
+20. **web-components thread additions.** Behavior 19's slot, sub-agent result item, and the
+    person's Markdown, with tests, examples, docs, and the v0.3.0 changelog; tagged at SHIP.
+21. **`subagent_result` in the read.** Behavior 5, with docs and integration tests.
+22. **The look.** Behavior 18 on v0.2.0: the accent, the tree's selection, the unclipped focus
+    outline.
+23. **The status bar and the notice.** Behavior 7's status bar and 14's wording, on v0.2.0.
+24. **Checkpoint after SHIP tags web-components v0.3.0**, on `chat-client`: the pin moves to
+    v0.3.0; the side pane takes the frameless docked mode; the decisions move into the thread's
+    slot, the view's own scroll wrapper and racy follower dropped for the thread's, tested with a
+    streamed answer (behaviors 7, 9, 13); the sub-agent
+    result line live and after a reload, and the person's Markdown (behavior 8).
+25. **The live walk and captures**, retaken on v0.3.0, with the client docs; the check passes
+    before Mikoshi publishes.
 
 **Out of scope**
 
-- Search, its header field, its facets, and `/` (`search-client`).
-- The global Upload dialog and the event log (`search-client`, `signal-flow`).
-- The tool-rules dialog (`rules-client`), and the lineage walk (`lineage`).
-- Changes to web-app-sdk; resuming an ended sub-agent from a message; cancelling another page's
-  answer; deciding a sub-agent's call mid-answer.
+- Search, its header field, facets, and `/` (`search-client`); the global Upload dialog and the
+  event log (`search-client`, `signal-flow`); the tool-rules dialog (`rules-client`); lineage.
+- Context-window usage (`chat-usage`); the narrow layout (`narrow-layout`); the workspace layout
+  standard (retro).
+- Changes to web-app-sdk or web-foundation; resuming an ended sub-agent from a message; cancelling
+  another page's answer; deciding a sub-agent's call mid-answer.
 
 **Door**
 
-One-way for the web-components v0.3.0 tag, which outside consumers install.
-Everything else is two-way: Mikoshi's tool and unsave change add to the API without breaking it,
-and the client ships embedded in the service.
+One-way for the web-components v0.3.0 tag, which outside consumers install. Everything else is
+two-way: Mikoshi's API changes ship with the embedded client, their only reader.
 
 **Release**
 
@@ -155,7 +155,7 @@ and the client ships embedded in the service.
 
 ## Progress
 
-slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components) · standards done
+slices 19/25 committed (24–25 after the tag; 10–11 in web-components) · standards done
   (0eac0d4; 9deaf40, 87b2932, 2d0350f) · spec: one gap (visible Decisions heading), closed · editor done
 - brief 2 shown, not yet accepted: the architect reviews the live app first. Notes so far: a
   narrow-layout strategy (one workspace, tools in one consolidated place, mobile-app feel); and
@@ -165,7 +165,7 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
   its top border when it scrolls; the thread always follows new messages; a sub-agent's result
   shows as a User message after a reload; no curved one-sided selection marks; an accent other
   than pink; markdown in the person's messages. Back to PLAN on this branch.
-- slice 20 also deletes panes.test.ts's `"frameless" in drawer` skip guard and the "v0.2.0 ignores
+- slice 24 also deletes panes.test.ts's `"frameless" in drawer` skip guard and the "v0.2.0 ignores
   it" wording in the test header and web/README.md.
 - redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
   the space / full-width input + send; save session on demand; save-as-analysis as an agent tool;
@@ -294,6 +294,17 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
 - chat-client: the flush pane uses `sl-drawer`'s frameless docked mode (web-components v0.3.0),
   tagged at SHIP before Mikoshi's pin moves on `chat-client`. Rejected: a local pane element; a
   separate web-components task.
+- chat-client: the session thread is the view's only scroll; waiting calls sit in
+  `sl-chat-thread`'s slot after its items (v0.3.0). Rejected: a decisions strip above the composer.
+- chat-client: sending jumps to the end; an arriving answer is followed only while the reader is
+  at the end. Rejected: always following.
+- chat-client: the read gives a delivered sub-agent result as a `subagent_result` item, known by
+  its id naming a child of the session (no migration), shown as its own thread line. Rejected:
+  the client parsing its JSON; a second `start_subagent` output.
+- chat-client: the accent is `--cyan`, as `--color-accent` in app.css; the tree's selection is an
+  accent tint. Rejected: `--purple`, `--orange`, web-foundation's default now; an edge bar.
+- chat-client: a person's messages render as Markdown, breaks kept; a one-line status bar holds
+  the state at its start and usage at its end. Rejected: plain text; collapsing the status line.
 - search-client: search is a `role="search"` field in the header between the title and the
   actions, bound to `/`; the tab row is Context and Chat. Rejected: a Search tab.
 - search-client: results stay at `/contexts/{context}/search`, `q` and the facets in the URL
@@ -304,41 +315,41 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
 
 ## Pending edits
 
-- coordinator · context/web-client.md (its backlog summary is at budget), webappgen findings from
-  web-shell's inject: with base `/`, `mountClient` emits the not-found and `Mount` branches
-  and a dead `strings` import; the root's `doc.go` layer list lacks `client.go`; the
-  required `# Written by webappgen` header breaks comments.md; the browser tier's `ENTRY` and
-  `RENDER_BLOCKING` aren't tied to Go's `Entry` and `RenderBlocking`; the client builds twice in
-  the check, again in ci.yml; root `currency` skips `mise -C web run currency`.
-  go-web-sdk-template and go-web-sdk ship older `scripts/currency.sh` (no Dockerfile scans or
-  HOLDS); sqlate's and go-database's are current. web-app-sdk is the stack's first JavaScript library
-  to pin Go, for its browser tier's test-only Go peer.
+- coordinator · context/web-client.md (backlog summary at budget), webappgen findings from
+  web-shell: with base `/`, `mountClient` emits the not-found and `Mount` branches and a dead
+  `strings` import; `doc.go`'s layer list lacks `client.go`; the `# Written by webappgen` header
+  breaks comments.md; the browser tier's `ENTRY` and `RENDER_BLOCKING` aren't tied to Go's; the
+  client builds twice in the check, again in ci.yml; root `currency` skips `mise -C web run
+  currency`. go-web-sdk-template and go-web-sdk ship older `scripts/currency.sh` (no
+  Dockerfile scans or HOLDS); sqlate's and go-database's are current. web-app-sdk is the first
+  JavaScript library to pin Go.
 - coordinator · retro topics:
-  - Settle how a document references another repository's: lint-references can't resolve
-    capstone-data-intelligence's `context/chunks.md`, so Mikoshi's migration headers link it by
-    GitHub URL.
-  - go-database's admin `Verify` checks statements only through a `Seeder`, and Mikoshi's
-    `data.Seeder` checks none, so `POST /admin/database/schema/verify` checks none; Mikoshi checks
-    them at startup (`data.Database.Verify`, docs/admin.md).
+  - Settle cross-repository references: lint-references can't resolve
+    capstone-data-intelligence's `context/chunks.md`, so migration headers link it by GitHub URL.
+  - go-database's admin `Verify` checks statements only through a `Seeder`; Mikoshi's checks
+    none, so the verify route checks none (Mikoshi checks them at startup, docs/admin.md).
   - sqlate's postgres native forms don't flag full-text search (`@@`, `ts_rank_cd`, `*_tsquery`,
     `to_tsvector`).
-  - sqlate doesn't classify PostgreSQL's shutdown errors (57P01, 57P03, an unexpected EOF on
-    connect) as `ErrConnectionFailed`, so Mikoshi's reads (items' covered read, likely items' and
-    contexts' routes) answer 500, not 503, while the database shuts down.
+  - sqlate doesn't classify PostgreSQL's shutdown errors (57P01, 57P03, EOF on connect) as
+    `ErrConnectionFailed`, so Mikoshi's reads answer 500, not 503, during shutdown.
   - The chat's session create, save, unsave, and queue change state but emit no event, despite messaging.md's one-event rule.
   - `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
-  - lint-references skips every `See ../docs/...` reference under `web/`, finding no `docs/` in
-    the repository or beside it, so a stale one passes the check.
-  - `TestChat_AMessageToARunningSubAgentReachesItsNextModelCallAndOneToAFinishedSubAgentIsRedirected`
-    (integration/bound_test.go) flaked once: a relay queued before the sub-agent's
-    first call reads its input joins that call, a race predating `chat-client`.
+  - lint-references skips `See ../docs/...` references under `web/` (it finds no `docs/`), so
+    stale ones pass.
+  - `TestChat_AMessageToARunningSubAgent…IsRedirected` (integration/bound_test.go) flaked once: a
+    relay queued before the sub-agent's first input read joins that call, a race predating
+    `chat-client`.
+  - A workspace focuses one interactive feature, its tools on demand: a web-elemental principle
+    page, pointed to from consumers' STANDARDS.md.
 - coordinator · backlog:
-  - A Mikoshi reset leaves the bucket's objects with no blob rows, which the orphan reclaimer
-    never finds; an `OnReset` step could clear the bucket.
+  - A Mikoshi reset leaves bucket objects without blob rows, beyond the orphan reclaimer; an
+    `OnReset` step could clear them.
   - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
   - An ingest retry route (fresh idempotency ID).
-  - At 390px with 200% text the page scrolls vertically beside the main pane, though
-    `web/src/app.css` says it never scrolls (may predate `chat-client`).
+  - At 390px with 200% text the page scrolls vertically beside the main pane, though app.css
+    says it never does (may predate `chat-client`).
+  - At the capstone's end, promote `--cyan` to web-foundation's default accent if it reads well.
+  - Accent-hued small text fails 4.5:1 in catppuccin, everforest, and zen light.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml:
   - `sse-codec`: the summary ends "Released as go-core v0.14.0." in place of "which carries its
     unreleased main" (v0.13.0 shipped it).
@@ -346,18 +357,21 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
     (nats/v0.6.0, postgres/v0.5.0) with `Setup.Recorder` in place of v0.4.0.
   - `hybrid-search`'s summary reads "source kind" for "metadata" and adds the active marker;
     `analyses`' and `bound-analyses`' read "origin" for "provenance".
-  - `space-switch`'s summary drops "the active marker" and settles which chunker search reads, as
-    a re-chunk leaves the old chunks and search returns both. The live tier read space 1's 3,978 rows
-    through `ix_embedding_space_1` in 5.1 ms at the default depth (100 candidates, `ef_search`
-    100); a smaller space may scan and sort sequentially; the index proof runs at depth 10.
+  - `space-switch` drops "the active marker" and settles which chunker search reads (a re-chunk
+    leaves both). The live tier read space 1's 3,978 rows through its index in 5.1 ms at depth
+    100; a small space may scan sequentially; the index proof runs at depth 10.
   - `ingest`: `client/v0.4.0`, each job's subject followed; `repos` capstone-mikoshi and
     capstone-data-intelligence. `standing-analyses`: content events resolve through covered
     items' SHA-256s.
   - Add `search-client` after `chat-client` (its Decisions; proof: a search shows only the
-    selected context's matches under a facet); `chat-client` drops search; adds web-components, the child
-    read, citations, `save_analysis`, notices, the flush pane, `t` (`c` freed). Plan with search-client: a global
-    Upload dialog targeting the selected context, else root, changeable in it; and the
-    context's activity log's design (`signal-flow`).
+    selected context's matches under a facet), with the global Upload dialog (the selected
+    context, else root, changeable in it) and the activity log's design (`signal-flow`).
+    `chat-client` drops search; adds web-components v0.3.0, the child read, citations,
+    `save_analysis`, `subagent_result`, notices, the flush pane, `t` (`c` freed).
+  - Add `chat-usage` after `chat-client`: per-turn token usage stored and sent, against
+    `/v1/models`' `max_model_len`, at the status bar's end.
+  - Add `narrow-layout` after `search-client`: one workspace at narrow widths, its tools in one
+    place, in every view.
 - coordinator · roadmap/capstone.data-intelligence.bunrei.toml, `event-stream`: its wait on
   `event-extensions` holds only if Bunrei raises through an outbox; it appends via
   `messaging.Journal`, which already sets extensions.
@@ -372,8 +386,7 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
   (placement rides `content_type`); at 390px with 200% text, `sl-document-list`'s pagination
   overflows, and `sl-composer` doesn't wrap (its row needs ~382px in a 327px pane; no parts reach
   it); web-app-sdk's upload `Result` hides the completion status; `sl-chat-thread` lacks an agent
-  field, citations, per-item actions, and a slot after its items (the view wraps its own scroll);
-  `sl-composer` binds no key and lacks `to`.
+  field, citations, and per-item actions; `sl-composer` binds no key and lacks `to`.
 - coordinator · docs/data-intelligence.md, "The presentation": `.showcase` `acceptance` owns the
   scripted recovery; `.mikoshi` `admin-overlay` covers Bunrei's pending prompt-tuning backlog
   edit, which Bunrei's sync drops.
@@ -386,18 +399,18 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
 - capstone-data-intelligence · context/events.md, on `event-relay`'s branch: "The browser's
   transport" says the relay also serves Bunrei's job subjects for Mikoshi's jobs.
 - capstone-data-intelligence · dataset/dataset.json: OPORD v2's (`opord-26-03-v2.docx`)
-  `contexts` names `share/operations-planning/exercise-quiet-harbor`, which `.showcase` `demo-load` can't
-  resolve once the live move step relocates it under `share`. Name the moved path, or resolve the
-  placement first.
+  `contexts` names `share/operations-planning/exercise-quiet-harbor`, which `.showcase`
+  `demo-load` can't resolve once the live move relocates it under `share`; name the moved path,
+  or settle placement first.
 - capstone-bunrei · goal record: whichever of `.bunrei` `prompts` and `.mikoshi`
   `agent-prompt` is planned first decides override-library sharing.
 - go-ai · next-minor list: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools`
-  and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item` (Mikoshi's
-  chat keeps its own Open Responses-shaped one, `domain/chat/entities.go`), and `protocol.Usage`
+  and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item` (Mikoshi keeps
+  its own, `domain/chat/entities.go`), and `protocol.Usage`
   has no JSON tags.
 - go-web-sdk · next-minor list: `EventSender` refuses sends once the stream's context ends, so
-  Mikoshi's chat writes its shutdown `error` with go-core's `sse.Encoder` after `Serve` returns
-  (`domain/chat/handler.go`); a final-event hook on `EventStream` would carry it.
+  Mikoshi writes its shutdown `error` with go-core's `sse.Encoder` after `Serve` returns; a
+  final-event hook on `EventStream` would carry it.
 - go-messaging · next-minor list: a changed `ack_wait` or `max_deliver` refuses startup
   ("consumer already exists"); the outbox can't enqueue on a work queue, so `ingest` enqueues
   inside its transaction before commit.
