@@ -7,21 +7,22 @@
 // plain text. A session waits on a person's decision for its pending calls, those with no
 // `decision` yet: a sub-agent's call decided already waits for a slot, not for a person. A
 // sub-agent's transcript reads as its child, with its turns, and a message names the sub-agent it
-// is sent to, absent for the main agent. The agent select's option for an agent names it, a
-// sub-agent with its target and status, and marks a decision of its waiting. A session is saved,
-// or unsaved, by its own route, and a committed turn's answer, the text of its assistant messages,
-// is saved as an analysis item; a turn with no answer text has none to save.
+// is sent to, absent for the main agent. A sub-agent's result in the turns becomes the thread's
+// result line, its analysis linked under its target. The agent select's option for an agent names
+// it, a sub-agent with its target and status, and marks a decision of its waiting. A session is
+// saved, or unsaved, by its own route, and a committed turn's answer, the text of its assistant
+// messages, is saved as an analysis item; a turn with no answer text has none to save.
 // See ../../../docs/chat.md
 
 import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
 import type { Service } from "@standards-lab/web-app-sdk/service.js";
-import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
+import type { SubagentResultItem, ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 
 import type { Citation } from "../components/origin-fields.ts";
 import { parentCall } from "../components/pending-calls.ts";
 import type { Decision, PendingCall } from "../components/pending-calls.ts";
 import { mergeCitations } from "../sdk/answer.ts";
-import type { SubAgent, SubAgentStatus, TurnMark } from "../sdk/answer.ts";
+import type { SubAgent, SubAgentStatus, SubagentResult, TurnMark } from "../sdk/answer.ts";
 import type { Notice } from "../sdk/notices.ts";
 import type { Item } from "./items.ts";
 
@@ -35,11 +36,15 @@ export interface Session {
   active_at: string;
 }
 
+/** An item of a session's turns: an item the chat thread shows as it is, or a sub-agent's result
+ * as the read gives it. */
+export type SessionItem = Exclude<ThreadItem, SubagentResultItem> | SubagentResult;
+
 /** One committed model call of a session: its place from 1, its items, when it was committed, and
  * the handles its answer text cites. */
 export interface Turn {
   seq: number;
-  items: ThreadItem[];
+  items: SessionItem[];
   created_at: string;
   citations: Citation[];
 }
@@ -276,9 +281,38 @@ export function agentOption(
   return waiting ? `${named}${DECISION_WAITING}` : named;
 }
 
-/** The items a session's thread shows: each turn's, in order. */
-export function threadItems(turns: readonly Turn[]): ThreadItem[] {
+/** The items of a session's turns: each turn's, in order. */
+export function threadItems(turns: readonly Turn[]): SessionItem[] {
   return turns.flatMap(({ items }) => items);
+}
+
+/** What a sub-agent result's link says while the analysis's name is unknown. */
+export const ANALYSIS_LABEL = "Analysis";
+
+/** The session's items `items` as the chat thread shows them: each sub-agent's result as the
+ * thread's result item, by its name and status, its analysis, when it saved one, linked to `href`
+ * of its target and the analysis's id and labelled by its name in `names`, or ANALYSIS_LABEL while
+ * unknown, then its content or its error; every other item as it is. */
+export function shownItems(
+  items: readonly SessionItem[],
+  href: (target: string, item: string) => string,
+  names: Readonly<Record<string, string>>,
+): ThreadItem[] {
+  return items.map((item) => {
+    if (item.type !== "subagent_result") return item;
+    const { name, status, target, item_id, content, error } = item;
+    return {
+      type: "subagent_result",
+      name,
+      status,
+      ...(item_id !== undefined && {
+        href: href(target, item_id),
+        label: names[item_id] ?? ANALYSIS_LABEL,
+      }),
+      ...(content !== undefined && { content }),
+      ...(error !== undefined && { error }),
+    };
+  });
 }
 
 /** Where each of a session's turns `turns` ends in the items `threadItems` gives them. */
@@ -299,7 +333,7 @@ export interface TurnAnswer {
 /** The answers of the turns `turns` marks in the thread's items `items`, in order: each turn's
  * assistant messages' text, a turn with none left out. */
 export function savableAnswers(
-  items: readonly ThreadItem[],
+  items: readonly SessionItem[],
   turns: readonly TurnMark[],
 ): TurnAnswer[] {
   let start = 0;

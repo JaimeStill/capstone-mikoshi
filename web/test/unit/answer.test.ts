@@ -14,7 +14,8 @@
 // the stream's first event of the main agent. A sub-agent's start adds the sub-agent, once by its
 // id, running, a restart keeping its place, and its thread begins with the start call's
 // instruction. Its tagged events build its own thread and citations, its pause and end mark its
-// status, its end holding its analysis, its pause holding the calls it waits on, by its start call,
+// status, its end holding its analysis and adding its result to the main thread, ahead of the main
+// agent's message in progress, its pause holding the calls it waits on, by its start call,
 // until it starts again or ends, and a message it takes leaves the queue for its thread, never
 // going back on a stop.
 
@@ -422,12 +423,41 @@ test("a sub-agent's tagged events build its own thread, its status following its
     item_id: "item-9",
   });
   assert.deepEqual(finished.threads.a1.items.at(-1), assistant("More", "completed"));
+  assert.deepEqual(
+    finished.items.at(-1),
+    {
+      type: "subagent_result",
+      subagent_id: "a1",
+      target: "psyops",
+      name: "Brief",
+      status: "finished",
+      item_id: "item-9",
+    },
+    "its end adds its result to the main thread, its analysis linked",
+  );
   const failed = applyEvent(
-    applyEvent(committed, sub("text_delta", { delta: "More" })),
-    sub("subagent_finished", { status: "failed" }),
+    fold(committed, [sub("text_delta", { delta: "More" }), event("text_delta", { delta: "So " })]),
+    sub("subagent_finished", { status: "failed", error: "the model call failed" }),
   );
   assert.equal(failed.subagents[0].status, "failed");
   assert.deepEqual(failed.threads.a1.items.at(-1), assistant("More", "incomplete"));
+  assert.deepEqual(
+    failed.items.slice(-2),
+    [
+      {
+        type: "subagent_result",
+        subagent_id: "a1",
+        target: "psyops",
+        name: "Brief",
+        status: "failed",
+        error: "the model call failed",
+      },
+      assistant("So ", "in_progress"),
+    ],
+    "the result goes ahead of the main agent's message in progress, its error kept",
+  );
+  const grown = applyEvent(failed, event("text_delta", { delta: "on." }));
+  assert.deepEqual(grown.items.at(-1), assistant("So on.", "in_progress"));
   const redirected = applyEvent(finished, sub("message_redirected", { status: "stopped" }));
   assert.equal(redirected.subagents[0].status, "stopped");
 });

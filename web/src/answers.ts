@@ -11,19 +11,17 @@
 // start.
 // See ../../docs/chat.md
 
-import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
-
 import { api } from "./api.ts";
 import type { Choice, Decision, PendingCall } from "./components/pending-calls.ts";
 import { chat, decisionKey, decisionNotice } from "./domains/chat.ts";
-import type { Message } from "./domains/chat.ts";
+import type { Message, SessionItem } from "./domains/chat.ts";
 import { notices } from "./notices.ts";
 import type { SubAgent, Thread } from "./sdk/answer.ts";
 import type { AnswerChangeDetail } from "./sdk/session-streams.ts";
 import { SessionStreams, refusalText } from "./sdk/session-streams.ts";
 import { sessionHref } from "./views/context-tabs.ts";
 
-let shared: SessionStreams<ThreadItem> | undefined;
+let shared: SessionStreams<SessionItem> | undefined;
 
 const contextOf = new Map<string, string>();
 
@@ -50,9 +48,9 @@ export function noticeDecisions(
 }
 
 /** The page's answers, made on the first call. */
-export function answers(): SessionStreams<ThreadItem> {
+export function answers(): SessionStreams<SessionItem> {
   if (shared) return shared;
-  const made = new SessionStreams<ThreadItem>();
+  const made = new SessionStreams<SessionItem>();
   made.addEventListener("change", (event) => {
     const { session } = (event as CustomEvent<AnswerChangeDetail>).detail;
     const answer = made.answer(session);
@@ -82,7 +80,7 @@ export async function sendMessage(
   context: string,
   session: string,
   message: Message,
-  thread: Thread<ThreadItem>,
+  thread: Thread<SessionItem>,
 ): Promise<string | undefined> {
   contextOf.set(session, context);
   const open = (signal: AbortSignal) => chat(api()).send(context, session, message, signal);
@@ -100,7 +98,7 @@ export async function sendDecisions(
   context: string,
   session: string,
   decisions: readonly Decision[],
-  thread: Thread<ThreadItem>,
+  thread: Thread<SessionItem>,
 ): Promise<string | undefined> {
   contextOf.set(session, context);
   const problem = await answers().resume(session, { ...thread, pending: [] }, (signal) =>

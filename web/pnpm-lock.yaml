@@ -12,8 +12,8 @@ importers:
         specifier: github:standards-lab/web-app-sdk#v0.3.0
         version: https://codeload.github.com/standards-lab/web-app-sdk/tar.gz/da484f450c42339d539546c7ac63b90d5b345376
       '@standards-lab/web-components':
-        specifier: github:standards-lab/web-components#v0.2.0
-        version: https://codeload.github.com/standards-lab/web-components/tar.gz/5ab6eb335389f38ac2b8465d6bf17a5a78f38646(@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/67b3b6cd1a60dc4ce420039a2b584961f68d201f)(@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11))
+        specifier: github:standards-lab/web-components#v0.3.0
+        version: https://codeload.github.com/standards-lab/web-components/tar.gz/468a9c74d5529d0c436613d83f649dec9cba0211(@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/67b3b6cd1a60dc4ce420039a2b584961f68d201f)(@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11))
       '@standards-lab/web-foundation':
         specifier: github:standards-lab/web-foundation#v0.4.0
         version: https://codeload.github.com/standards-lab/web-foundation/tar.gz/67b3b6cd1a60dc4ce420039a2b584961f68d201f
@@ -415,9 +415,9 @@ packages:
       '@nats-io/nats-core':
         optional: true
 
-  '@standards-lab/web-components@https://codeload.github.com/standards-lab/web-components/tar.gz/5ab6eb335389f38ac2b8465d6bf17a5a78f38646':
-    resolution: {gitHosted: true, integrity: sha512-ykIUL3BLBko47MuaKlvSzGRIJ1Geg5y87Hu/DJqfABMr3i/nLwdt7uTYaiRXV0O6JojjjzMzs82nq87Zbkzr1w==, tarball: https://codeload.github.com/standards-lab/web-components/tar.gz/5ab6eb335389f38ac2b8465d6bf17a5a78f38646}
-    version: 0.2.0
+  '@standards-lab/web-components@https://codeload.github.com/standards-lab/web-components/tar.gz/468a9c74d5529d0c436613d83f649dec9cba0211':
+    resolution: {gitHosted: true, integrity: sha512-aJoQHgcz3bis2DYuz4ZCOudrKOwuZSJ/gDGnu2+c+PW55q+tGbvsFUDzI+1M442sXiIhOANorVAzDHo4ShaJgg==, tarball: https://codeload.github.com/standards-lab/web-components/tar.gz/468a9c74d5529d0c436613d83f649dec9cba0211}
+    version: 0.3.0
     peerDependencies:
       '@standards-lab/web-foundation': ^0.4.0
       '@standards-lab/web-icons': ^0.1.0
@@ -1033,8 +1033,8 @@ packages:
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
 
-  marked@18.2.1:
-    resolution: {integrity: sha512-ii4bxCTCqqwpT86XZWgJNs+ZnAIZksmLGYMViWA7PDIXYIeNo1x6cDdX3JOip9NM/cI6p8z57FxliACboTruMA==}
+  marked@18.4.0:
+    resolution: {integrity: sha512-evbvoaiBPFO2lk2kSkIbrwjPMuX/HjKyefPdZbtwccsJWY91xlLF/SzB5hRsAOwStztmKC09i+IGsUcTYMt//A==}
     engines: {node: '>= 20'}
     hasBin: true
 
@@ -1569,12 +1569,12 @@ snapshots:
 
   '@standards-lab/web-app-sdk@https://codeload.github.com/standards-lab/web-app-sdk/tar.gz/da484f450c42339d539546c7ac63b90d5b345376': {}
 
-  '@standards-lab/web-components@https://codeload.github.com/standards-lab/web-components/tar.gz/5ab6eb335389f38ac2b8465d6bf17a5a78f38646(@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/67b3b6cd1a60dc4ce420039a2b584961f68d201f)(@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11))':
+  '@standards-lab/web-components@https://codeload.github.com/standards-lab/web-components/tar.gz/468a9c74d5529d0c436613d83f649dec9cba0211(@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/67b3b6cd1a60dc4ce420039a2b584961f68d201f)(@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11))':
     dependencies:
       '@standards-lab/web-foundation': https://codeload.github.com/standards-lab/web-foundation/tar.gz/67b3b6cd1a60dc4ce420039a2b584961f68d201f
       '@standards-lab/web-icons': https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11)
       lit: 3.3.3
-      marked: 18.2.1
+      marked: 18.4.0
 
   '@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/67b3b6cd1a60dc4ce420039a2b584961f68d201f': {}
 
@@ -2161,7 +2161,7 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  marked@18.2.1: {}
+  marked@18.4.0: {}
 
   minimatch@11.0.9:
     dependencies:

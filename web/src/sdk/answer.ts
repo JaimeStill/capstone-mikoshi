@@ -21,13 +21,14 @@
 // new start, its call still without an output, begins the sub-agent's thread with the call's
 // instruction. A sub-agent's pause (`subagent_paused`) marks it paused and holds the calls it waits
 // on, each call's id the start call's, a `/`, and the sub-agent's own, until it starts again or
-// ends; its end (`subagent_finished`) marks it finished, stopped, or failed and holds the analysis
-// it saved, and a redirected message (`message_redirected`) marks it with the status the event
-// names. Every other event whose data names an `agent` is the sub-agent's, folded into its own
-// thread as the main agent's are into the answer's: a person's message it takes leaves the queue as
-// the main agent's do, though no stop puts it back, and each committed turn adds the handles it
-// cites to the sub-agent's citations. An event of a type the answer doesn't know is skipped, as is
-// one whose data isn't a JSON object.
+// ends; its end (`subagent_finished`) marks it finished, stopped, or failed, holds the analysis it
+// saved, and adds its result to the answer's items, with the content or error the event gives,
+// ahead of the main agent's message in progress, and a redirected message (`message_redirected`)
+// marks it with the status the event names. Every other event whose data names an `agent` is the
+// sub-agent's, folded into its own thread as the main agent's are into the answer's: a person's
+// message it takes leaves the queue as the main agent's do, though no stop puts it back, and each
+// committed turn adds the handles it cites to the sub-agent's citations. An event of a type the
+// answer doesn't know is skipped, as is one whose data isn't a JSON object.
 // See ../../../docs/chat.md
 
 /** An item's status: still being produced, finished, or stopped before finishing. */
@@ -58,8 +59,24 @@ export interface AnswerFunctionCallOutput {
   output: string;
 }
 
+/** A sub-agent's result as the session read gives it and as its end adds it: the sub-agent's id,
+ * its target, its name, and its status, then, for one that finished, the analysis it saved and its
+ * content, and, for one that stopped or failed, its error; a result its end adds holds what the
+ * event gives. */
+export interface SubagentResult {
+  type: "subagent_result";
+  subagent_id: string;
+  target: string;
+  name: string;
+  status: SubAgentStatus;
+  item_id?: string;
+  content?: string;
+  error?: string;
+}
+
 /** An item an answer's stream adds. */
-export type AnswerItem = AnswerMessage | AnswerFunctionCall | AnswerFunctionCallOutput;
+export type AnswerItem =
+  AnswerMessage | AnswerFunctionCall | AnswerFunctionCallOutput | SubagentResult;
 
 /** Whether an answer is still streaming, ended with `done`, ended with `error` or a failure to
  * read its stream, stopped: aborted, or its stream ended with no event that ends it, queued: the
@@ -272,7 +289,9 @@ const settled = <T>(
   status: AnswerItemStatus,
 ): (T | AnswerItem)[] =>
   items.map((item) =>
-    isAnswerItem(item) && item.type !== "function_call_output" && item.status === "in_progress"
+    isAnswerItem(item) &&
+    (item.type === "message" || item.type === "function_call") &&
+    item.status === "in_progress"
       ? { ...item, status }
       : item,
   );
@@ -483,10 +502,29 @@ const agentEvent = <T>(
     case "subagent_finished": {
       const status = isStatus(fields.status) ? fields.status : "failed";
       const item = typeof fields.item_id === "string" ? fields.item_id : undefined;
-      return withThread(withStatus(answer, agent, status, item), {
-        ...thread,
-        items: settled(thread.items, status === "finished" ? "completed" : "incomplete"),
-      });
+      const ended = withStatus(answer, agent, status, item);
+      const held = answer.subagents.find((sub) => sub.agent === agent);
+      const result: SubagentResult = {
+        type: "subagent_result",
+        subagent_id: agent,
+        target: held?.target ?? "",
+        name: held?.name ?? "",
+        status,
+        ...(item !== undefined && { item_id: item }),
+        ...(typeof fields.content === "string" && { content: fields.content }),
+        ...(typeof fields.error === "string" && { error: fields.error }),
+      };
+      const last = ended.items.at(-1);
+      const items = inProgress(last)
+        ? [...ended.items.slice(0, -1), result, last]
+        : [...ended.items, result];
+      return withThread(
+        { ...ended, items },
+        {
+          ...thread,
+          items: settled(thread.items, status === "finished" ? "completed" : "incomplete"),
+        },
+      );
     }
     case "message_redirected":
       return isStatus(fields.status) ? withStatus(answer, agent, fields.status) : answer;

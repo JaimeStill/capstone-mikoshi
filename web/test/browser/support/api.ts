@@ -53,19 +53,21 @@
 // adds an allow rule, at the session's context or a sub-agent's target, which the rules read lists.
 // To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
 // then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
-// and its end, finished with the brief analysis saved; the child read answers a sub-agent with its
-// transcript's turns, 404 for one that is no child of the session. A message's `to` names a child
-// of the session, else 404: queued while a sub-agent runs, the sub-agent takes it, and a message to
-// one that has ended goes to the main agent after message_redirected; the 202 and the read leave
-// `to` out. A session's saved route saves it (PUT) or unsaves it (DELETE), 204, which its reads
-// then show. Saving a turn's answer (POST .../analyses, `{seq, name}`) answers 201 with a new
-// analysis item, its Location under /api/items/, holding the turn's assistant text as
-// text/markdown; charset=utf-8, named `name` or `answer-<seq>.md`, placed in the session's explicit
-// context, and its origin a saved answer's, as ITEMS.summary's is: the context, the session, the
-// turn, AGENT's model and system prompt, the person's messages since the last earlier turn that
-// called no tools, and the turn's citations. It refuses a `seq` below 1 or a turn with no answer
-// text with 400, and an unknown context, session, or turn with 404. Each later client task adds the
-// routes and fixtures its views read.
+// and its end, finished with the brief analysis saved, then, once resultHold settles, the main
+// agent's turn holding the sub-agent's result as the read gives it; CHATS.reported holds a finished
+// and a failed sub-agent's results and a message redirected from an ended one, as the read gives
+// them; the child read answers a sub-agent with its transcript's turns, 404 for one that is no
+// child of the session. A message's `to` names a child of the session, else 404: queued while a
+// sub-agent runs, the sub-agent takes it, and a message to one that has ended goes to the main
+// agent after message_redirected; the 202 and the read leave `to` out. A session's saved route
+// saves it (PUT) or unsaves it (DELETE), 204, which its reads then show. Saving a turn's answer
+// (POST .../analyses, `{seq, name}`) answers 201 with a new analysis item, its Location under
+// /api/items/, holding the turn's assistant text as text/markdown; charset=utf-8, named `name` or
+// `answer-<seq>.md`, placed in the session's explicit context, and its origin a saved answer's, as
+// ITEMS.summary's is: the context, the session, the turn, AGENT's model and system prompt, the
+// person's messages since the last earlier turn that called no tools, and the turn's citations. It
+// refuses a `seq` below 1 or a turn with no answer text with 400, and an unknown context, session,
+// or turn with 404. Each later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -593,6 +595,13 @@ const functionOutput = (call_id: string, output: string) => ({
   output,
 });
 
+const subagentResult = (
+  { id, target, name }: { id: string; target: string; name: string },
+  ended:
+    | { status: "finished"; item_id: string; content: string }
+    | { status: "stopped" | "failed"; error: string },
+) => ({ type: "subagent_result", subagent_id: id, target, name, ...ended });
+
 const messageText = (item: Record<string, unknown>, type: string): string =>
   ((item.content ?? []) as { type: string; text: string }[])
     .flatMap((part) => (part.type === type ? [part.text] : []))
@@ -705,12 +714,41 @@ export const APPROVED_OUTPUT = JSON.stringify({ status: "finished" });
 export const deniedOutput = (note?: string): string =>
   JSON.stringify({ error: "the person denied the call", ...(note !== undefined && { note }) });
 
+/** The sub-agents the stored reported session holds, each by its id, the main agent's call that
+ * started it, its target, and its name: `brief` finished, having saved the brief analysis, and
+ * `sweep` failed. */
+export const REPORTED_AGENTS = {
+  brief: {
+    id: "a1c2e3f4-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+    call_id: "call-r1",
+    target: CONTEXTS.psyops.id,
+    name: "Tape brief",
+  },
+  sweep: {
+    id: "b2d3f4a5-6c7e-4f8a-9b0c-1d2e3f4a5b6c",
+    call_id: "call-r2",
+    target: CONTEXTS.intelligence.id,
+    name: "Signal sweep",
+  },
+};
+
+/** What the stored reported session's results and messages say: the brief's content, the sweep's
+ * error, and the person's message redirected to the ended sweep, Markdown over two lines. */
+export const REPORTED = {
+  content: "The first tape opens with a **numbers station**.",
+  error: "the model call failed: upstream 502",
+  redirected: "Run the sweep again, **slowly**.\nOne channel at a time.",
+};
+
 /** The fixture sessions, by a name of their own: three in share/psyops, newest first the two
  * empty ones and then the saved session the saved answer's origin names, whose turns hold the
  * person's messages, a search and a history call with their outputs, and the answer, citing
  * TAPE_CITATIONS; the session in share the bound analyses' origins name, with no turns; and the
  * session in share/intelligence that waits on decisions: its main agent's history call, waiting on
- * a person, and its paused sub-agent's call, decided already and waiting for a slot. */
+ * a person, and its paused sub-agent's call, decided already and waiting for a slot; and the
+ * reported session in share/intelligence, whose second turn took REPORTED_AGENTS' results, the
+ * brief's finished with its analysis and content and the sweep's failed with its error, and whose
+ * third took the person's message to the ended sweep, redirected to the main agent. */
 export const CHATS = {
   psyops: {
     session: {
@@ -854,6 +892,68 @@ export const CHATS = {
       ],
     },
   },
+  reported: {
+    session: session(
+      "c4e5a6b7-8d9f-4a0b-8c1d-2e3f4a5b6c7d",
+      CONTEXTS.intelligence,
+      "2026-11-22T10:00:00Z",
+    ),
+    turns: [
+      {
+        seq: 1,
+        items: [
+          userMessage("Brief the tapes and sweep the signals."),
+          ...Object.values(REPORTED_AGENTS).flatMap(({ call_id, target, name }) => [
+            functionCall(call_id, "start_subagent", startSubagent(target, name)),
+            functionOutput(call_id, JSON.stringify({ status: "running" })),
+          ]),
+        ],
+        created_at: "2026-11-22T10:01:00Z",
+        citations: [],
+      },
+      {
+        seq: 2,
+        items: [
+          subagentResult(REPORTED_AGENTS.brief, {
+            status: "finished",
+            item_id: ITEMS.brief.item.id,
+            content: REPORTED.content,
+          }),
+          subagentResult(REPORTED_AGENTS.sweep, { status: "failed", error: REPORTED.error }),
+          assistantMessage("The brief is in; the sweep failed."),
+        ],
+        created_at: "2026-11-22T10:05:00Z",
+        citations: [],
+      },
+      {
+        seq: 3,
+        items: [
+          { ...userMessage(REPORTED.redirected), to: REPORTED_AGENTS.sweep.id },
+          assistantMessage("The sweep has ended, so I'll run it again myself."),
+        ],
+        created_at: "2026-11-22T10:06:00Z",
+        citations: [],
+      },
+    ],
+    children: [
+      {
+        ...REPORTED_AGENTS.brief,
+        turn: 1,
+        status: "finished",
+        item_id: ITEMS.brief.item.id,
+        started_at: "2026-11-22T10:01:00Z",
+        ended_at: "2026-11-22T10:04:00Z",
+      },
+      {
+        ...REPORTED_AGENTS.sweep,
+        turn: 1,
+        status: "failed",
+        item_id: null,
+        started_at: "2026-11-22T10:01:00Z",
+        ended_at: "2026-11-22T10:03:00Z",
+      },
+    ],
+  },
 } satisfies Record<string, Chat>;
 
 /** How many sessions a page of the sessions read holds unless the read names a size. */
@@ -958,7 +1058,8 @@ export const DELEGATE_CITATIONS = [
  * sub-agent's tagged events, its search call and output, its first turn committed, and the main
  * agent's turn committed. Once the routes' answerHold settles, the sub-agent takes the messages
  * queued to it, writes `brief`, commits its second turn citing DELEGATE_CITATIONS, and finishes,
- * having saved the brief analysis; the main agent then writes `closing`, commits, and is done. */
+ * having saved the brief analysis; once the routes' resultHold settles, the main agent then writes
+ * `closing`, commits the turn that took the sub-agent's result and `closing`, and is done. */
 export const DELEGATING = {
   opening: "I'll have a sub-agent brief the tapes.",
   search: {
@@ -1275,16 +1376,22 @@ interface Upload {
 }
 
 /** How the fixture routes behave beyond their data: `appendDelay`, the milliseconds an append
- * waits after its content arrives before it commits, 0 by default; and `answerHold`, which the
- * scripted answer waits on after its opening text, none by default. */
+ * waits after its content arrives before it commits, 0 by default; `answerHold`, which the
+ * scripted answer waits on after its opening text, none by default; and `resultHold`, which the
+ * DELEGATING answer waits on after its sub-agent finishes, none by default. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
+  resultHold?: Promise<unknown>;
 }
 
 /** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
  * change, and uploads of their own. */
-export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = {}): Route[] {
+export function fixtureRoutes({
+  appendDelay = 0,
+  answerHold,
+  resultHold,
+}: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     Object.values(CONTEXTS).map((c) => [c.id, structuredClone(c) as Context]),
   );
@@ -1452,8 +1559,16 @@ export function fixtureRoutes({ appendDelay = 0, answerHold }: FixtureOptions = 
       event: "subagent_finished",
       data: { agent, status: "finished", item_id: DELEGATING.item_id },
     };
+    if (await Promise.race([Promise.resolve(resultHold).then(() => false), gone])) return false;
     yield { event: "text_delta", data: { delta: DELEGATING.closing } };
-    commit(chat, [assistantMessage(DELEGATING.closing)]);
+    commit(chat, [
+      subagentResult(DELEGATE, {
+        status: "finished",
+        item_id: DELEGATING.item_id,
+        content: DELEGATING.brief,
+      }),
+      assistantMessage(DELEGATING.closing),
+    ]);
     yield { event: "turn_committed", data: { call: 2, citations: [] } };
     yield { event: "done", data: {} };
     return true;

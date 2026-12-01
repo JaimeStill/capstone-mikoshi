@@ -1,10 +1,11 @@
 // The header's Help and Settings: ? and S, bound through the foundation's keys.js by each glyph
-// button's data-keys, open the Help and Settings dialogs as modals, focus on each one's heading,
-// not its Close; Help, fit to its content, lists their keys, the Contexts button's T, and the
-// Notices button's N in its sl-shortcuts, and Settings, wide, lists every built-in profile in its
-// sl-settings. Escape, and each dialog's Close, close it with no script of the app's, and focus
-// returns to the button that opened it, whether focused before its key or clicked. N opens the
-// notices popover, which says there are none, and Escape closes it.
+// button's data-keys, open the Help and Settings dialogs as modals, focus never on the Close: Help
+// on its heading, and Settings on sl-settings' checked colour, its first row's checked radio; Help,
+// fit to its content, lists their keys, the Contexts button's T, and the Notices button's N in its
+// sl-shortcuts, and Settings, wide, lists every built-in profile in its sl-settings. Escape, and
+// each dialog's Close, close it with no script of the app's, and focus returns to the button that
+// opened it, whether focused before its key or clicked. N opens the notices popover, which says
+// there are none, and Escape closes it.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -17,8 +18,14 @@ import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
 const DIALOGS = [
-  { id: "help", key: "?", name: "Help", width: "fit" },
-  { id: "settings", key: "s", name: "Settings", width: "wide" },
+  { id: "help", key: "?", name: "Help", width: "fit", focus: "help-title" },
+  {
+    id: "settings",
+    key: "s",
+    name: "Settings",
+    width: "wide",
+    focus: "sl-settings:color:checked",
+  },
 ] as const;
 
 type Dialog = (typeof DIALOGS)[number];
@@ -29,17 +36,30 @@ const opener = (dialog: Dialog): string =>
 const closer = (dialog: Dialog): string =>
   `document.querySelector('#${dialog.id} > .dialog-header [commandfor="${dialog.id}"][command="close"]')`;
 
+const focused = (dialog: Dialog): string => `(() => {
+  const active = document.activeElement;
+  const inner = active.shadowRoot?.activeElement;
+  return active === ${opener(dialog)}
+    ? "opener"
+    : inner instanceof HTMLInputElement
+      ? [
+          active.localName,
+          inner.closest("[data-section]")?.dataset.section,
+          inner.checked ? "checked" : "unchecked",
+        ].join(":")
+      : active.id || active.localName;
+})()`;
+
 const shown = (
   page: Page,
   dialog: Dialog,
 ): Promise<{ open: boolean; modal: boolean; focus: string }> =>
   page.evaluate(`(() => {
     const dialog = document.querySelector("#${dialog.id}");
-    const active = document.activeElement;
     return {
       open: dialog.open,
       modal: dialog.matches(":modal"),
-      focus: active === ${opener(dialog)} ? "opener" : active.id || active.localName,
+      focus: ${focused(dialog)},
     };
   })()`);
 
@@ -100,15 +120,16 @@ test("each header button shows its key, and opens Help fit to its content and Se
   }
 });
 
-test("? and S open their dialogs as modals, focus on the heading, Escape closes each, and focus returns to the opener", async (t) => {
+test("? and S open their dialogs as modals, Help's focus on its heading and Settings' on its checked colour, Escape closes each, and focus returns to the opener", async (t) => {
   const page = await open(t);
   for (const dialog of DIALOGS) {
     await page.evaluate(`${opener(dialog)}.focus()`);
     await press(page, dialog.key);
     await until(page, `document.querySelector("#${dialog.id}").open`);
+    await until(page, `${focused(dialog)} === ${JSON.stringify(dialog.focus)}`);
     const opened = await shown(page, dialog);
     assert.equal(opened.open && opened.modal, true, `${dialog.key} opens ${dialog.name}`);
-    assert.equal(opened.focus, `${dialog.id}-title`, `focus moves to ${dialog.name}'s heading`);
+    assert.equal(opened.focus, dialog.focus, `focus moves into ${dialog.name}`);
     await press(page, "Escape");
     await until(page, `!document.querySelector("#${dialog.id}").open`);
     assert.deepEqual(

@@ -1,21 +1,21 @@
 // The two panes under the header: at 1280px the side pane, the sl-drawer labelled Contexts, is
 // docked against the viewport's inline start, its block end, and the header's foot, and the main
 // pane meets it, no gap between them, the header and the main pane reaching the viewport's inline
-// end; once the drawer draws frameless, as web-components v0.3.0's does, the docked side pane shows
-// no frame and no heading, its heading still its name. At 390px the drawer is a modal dialog the
-// header's Contexts button opens and Escape closes, focus back on the button, its heading shown,
-// and the main pane fills the row; with text at 200% nothing reaches past the viewport. At either
-// width the main pane, the router's outlet, holds the view across its whole width inside its own
-// padding, not the 80ch reading column, and Help and Settings still open on ? and S. The app fills
-// the viewport: the page itself never scrolls, the side pane's tree and the main pane scroll on
-// their own, and the header and the view's tab row stay in place. Docked, the Contexts button and T
-// collapse the side pane, the main pane taking its width, and show it again, and C does nothing;
-// the choice holds across a reload, and with a storage that throws the button still works for the
-// page's life. The button's aria-expanded says whether the side pane shows. The side pane's head is
-// the selected context's path beside the actions, glyph buttons each named and hinted, over the
-// context tree, and the root context's view at the base shows the path "root", read from the
-// fixture API, a tab row linking the root's context, search, and chat views with the context link
-// current, the upload's dropzone, and the placeholder for the context view's activity.
+// end; frameless, the docked side pane shows no frame and no heading, its heading still its name.
+// At 390px the drawer is a modal dialog the header's Contexts button opens and Escape closes, focus
+// back on the button, its heading shown, and the main pane fills the row; with text at 200% nothing
+// reaches past the viewport. At either width the main pane, the router's outlet, holds the view
+// across its whole width inside its own padding, not the 80ch reading column, and Help and Settings
+// still open on ? and S. The app fills the viewport: the page itself never scrolls, the side pane's
+// tree and the main pane scroll on their own, and the header and the view's tab row stay in place.
+// Docked, the Contexts button and T collapse the side pane, the main pane taking its width, and
+// show it again, and C does nothing; the choice holds across a reload, and with a storage that
+// throws the button still works for the page's life. The button's aria-expanded says whether the
+// side pane shows. The side pane's head is the selected context's path beside the actions, glyph
+// buttons each named and hinted, over the context tree, and the root context's view at the base
+// shows the path "root", read from the fixture API, a tab row linking the root's context, search,
+// and chat views with the context link current, the upload's dropzone, and the placeholder for the
+// context view's activity.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -177,7 +177,6 @@ const FRAME = `(() => {
   const host = drawer.getBoundingClientRect();
   const end = parseFloat(getComputedStyle(drawer).borderInlineEndWidth);
   return {
-    frameless: "frameless" in drawer,
     border: ["Top", "Right", "Bottom", "Left"].map((side) => parseFloat(style["border" + side + "Width"])),
     radius: parseFloat(style.borderTopLeftRadius) + parseFloat(style.borderTopRightRadius),
     heading: { width: heading.width, height: heading.height },
@@ -295,17 +294,12 @@ describe("at 1280px", () => {
   test("frameless, the docked side pane draws no frame and no heading, the heading its name", async (t) => {
     const page = await open(1280, t);
     const frame: {
-      frameless: boolean;
       border: number[];
       radius: number;
       heading: { width: number; height: number };
       name: string | null;
       pane: { left: number; right: number; top: number; bottom: number };
     } = await page.evaluate(FRAME);
-    if (!frame.frameless) {
-      t.skip("web-components v0.2.0's sl-drawer has no frameless; v0.3.0's draws it");
-      return;
-    }
     assert.equal(
       await page.evaluate(`document.querySelector("sl-drawer").frameless`),
       true,

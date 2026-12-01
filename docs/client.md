@@ -298,9 +298,9 @@ row, its work column holds:
 
 ```
 [agent select]          [saved analysis] [Citations] [Answers] [Save session]
-[thread's scroll: the rest of the pane's height, scrolling on its own
-  [thread: the agent shown's items]
-  [decisions: the agent's calls, while calls wait]]
+[thread: the rest of the pane's height, its frame the view's only scroll
+  [the agent shown's items]
+  [decisions, in the thread's `after` slot: the agent's calls, while calls wait]]
 [status bar: the answer's state                          the context's usage]
 [alert, while it holds a problem]
 [ended agent's note, while one shows]
@@ -309,12 +309,14 @@ row, its work column holds:
 ```
 
 The column is the main pane's height, sized by a container query on `<main>`, so the main pane
-doesn't scroll for it. The thread's scroll takes the height the other rows leave and scrolls on its
-own. It holds the thread, which grows past its items' height into the scroll's free height, so its
-frame reaches the scroll's foot even at a session's start, then the agent's decisions, so the calls
-waiting read as the thread's end. The scroll follows its end while the reader is at it, as the
-thread would, and a message sent brings it there. Where the other rows leave the scroll less than
-four lines, the column grows past the pane and the pane scrolls.
+doesn't scroll for it. The thread takes the height the other rows leave, and its frame is the
+view's only scroll: the frame fills that height from the first message on, its border whole, and
+its scrollbar runs the frame's full height inside the border. The agent's decisions sit in the
+thread's `after` slot, inside the frame after the items, so the calls waiting read as the thread's
+end and scroll with it. The thread follows its own end: a message the person sent brings the
+frame there, an arriving answer, and the decisions as they grow, are followed while the reader is
+at the end, and a reader who scrolled up keeps their place. Where the other rows leave the thread
+less than four lines, the column grows past the pane and the pane scrolls.
 
 The status bar sits directly under the thread's frame, `--space-3xs` from the rows on either side,
 and is one line of the small type tall in every state. At its inline start, the status line says
@@ -344,10 +346,21 @@ outline. The view's parts:
   (`PUT /api/contexts/{id}/sessions/{session}/saved`) or unsaves it (`DELETE`), and the sessions
   list then shows the change. A refusal shows its problem in the view's alert.
 - **The thread.** A verbose `sl-chat-thread` shows the session's turns: the person's messages as
-  text, the answer as Markdown, and each tool call and output, the `history` tool's included, as a
-  verbose item. A message sent from the composer streams its answer after the turns, through
-  web-app-sdk's `Client.stream`. The answer grows in place and shows as streaming until `done` ends
-  it; an `error` shows its message in the alert.
+  Markdown with their line breaks kept, the answer as Markdown, and each tool call and output, the
+  `history` tool's included, as a verbose item. A message the main agent took in place of an ended
+  sub-agent reads as the person's message, as the read gives it. A message sent from the composer
+  streams its answer after the turns, through web-app-sdk's `Client.stream`. The answer grows in
+  place and shows as streaming until `done` ends it; an `error` shows its message in the alert.
+- **Sub-agent results.** Each sub-agent's result shows in the main thread as the thread's result
+  line, collapsed: "Sub-agent", its name, and its status (`shownItems`,
+  [`web/src/domains/chat.ts`](../web/src/domains/chat.ts)). Opened, it links the analysis the
+  sub-agent saved, when it saved one, to its item view under the sub-agent's target, labelled by
+  the analysis's name once its read (`GET /api/items/{id}`) arrives, else "Analysis", then shows
+  its content as Markdown, or its error. After a reload the line comes from the read's
+  `subagent_result` items ([Chat](chat.md#the-read-of-results-and-redirects)). Live, the stream's
+  `subagent_finished` adds it with its analysis, ahead of the main agent's message in progress;
+  the event carries no content, so once the answer ends holding a result with neither content nor
+  error, the view reads the session again and the line takes the read's.
 - **The page's answers.** The page owns each answer, not the view. A session stream service
   ([`web/src/sdk/session-streams.ts`](../web/src/sdk/session-streams.ts)) holds each running
   answer, so the answer streams on while another view shows, and the session's view shows it
@@ -378,7 +391,7 @@ outline. The view's parts:
 - **Decisions.** When the answer ends with `interaction_required`, or the read's `pending` lists
   calls with no `decision`, `sl-call-decisions`
   ([`web/src/components/call-decisions.ts`](../web/src/components/call-decisions.ts)) asks for a
-  decision on each call at the end of its agent's thread, after its items in the thread's scroll:
+  decision on each call at the end of its agent's thread, in the thread's `after` slot:
   the main agent's calls in the main thread, and, for a call id `call-1/call-2`, the sub-agent
   `call-1` started in that sub-agent's thread. Each shows the call's tool, its arguments, and whose
   call it is, the sub-agent named from the stream's `subagent_started` or the read's `children`.
@@ -472,8 +485,8 @@ never streams, so its keys are the first column's.
   `Client.stream`.
 - `sl-chat-thread` holds one thread, so the view swaps its items as the agent shown changes rather
   than the thread showing several agents.
-- `sl-chat-thread` has no slot after its items, so the view sets the thread in a scroll of its own,
-  unconstrained, with the decisions after it, and follows the scroll's end itself.
+- `sl-chat-thread` labels no message with its addressee, so a message redirected from an ended
+  sub-agent shows as the person's without naming the sub-agent it was sent to.
 - The session read's `queued` doesn't name a message's sub-agent, so after a reload a queued
   message to a sub-agent no longer says so.
 - `sl-chat-thread` has no per-item actions, so the answers to save list apart, in the Answers

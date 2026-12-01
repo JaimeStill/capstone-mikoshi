@@ -143,7 +143,7 @@ document.body.innerHTML = `
   </dialog>
   <dialog id="settings" class="dialog-wide" aria-labelledby="settings-title">
     <header class="dialog-header">
-      <h2 id="settings-title" tabindex="-1" autofocus>Settings</h2>
+      <h2 id="settings-title">Settings</h2>
       <button
         type="button"
         class="glyph-button"

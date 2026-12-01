@@ -85,11 +85,17 @@ adds the routes and fixtures its views read.
     `turn_committed`. Once the case releases the answer, the stream goes on with the messages sent
     `to` the sub-agent, each announced with `message_started` carrying `agent`; its brief, citing
     `h1`, the first tape's transcript; its second `turn_committed`; and `subagent_finished` with
-    the brief analysis's `item_id`. The fixture commits each turn to the sub-agent's transcript,
+    the brief analysis's `item_id`, the answer then held until the case's `resultHold` settles,
+    when given. The main agent's turn that follows holds the sub-agent's result as the session read
+    gives it, a `subagent_result` item with the brief's content. The fixture commits each turn to the sub-agent's transcript,
     which the child read (`GET .../sessions/{session}/children/{child}`) answers, with 404 for no
     child of the session. A message's `to` must name a child of the session, else 404. A message
     queued while the sub-agent runs goes to it, and a message to an ended sub-agent goes to the
     main agent after `message_redirected`. The 202 and the session's read leave `to` out.
+  - **Results.** `share/intelligence`'s reported session holds the results its turns took as the
+    session read gives them: a finished sub-agent's `subagent_result` with the brief analysis's
+    `item_id` and its content, a failed one's with its error, and a message redirected from the
+    ended sub-agent, the person's Markdown over two lines with `to` naming it.
   - **Saving.** A session's saved route saves it (`PUT`) or unsaves it (`DELETE`) with 204, which
     its read and the sessions read then show. Saving a turn's answer
     (`POST .../sessions/{session}/analyses`, `{seq, name}`) answers 201 with a new analysis item
@@ -240,8 +246,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   ([Client](../docs/client.md#the-layout) says how they scroll and collapse). The side pane is
   web-components' `sl-drawer`, labelled Contexts and `frameless`, docked at 48rem and wider and a
   modal drawer below; docked, it meets the viewport's edge, the header, and the main pane with no
-  gap, and `frameless` takes its frame and visible heading away from web-components v0.3.0 on
-  (v0.2.0 ignores it). `src/side-pane.ts` answers the Contexts button's custom invoker command
+  gap, and `frameless` takes its frame and visible heading away. `src/side-pane.ts` answers the Contexts button's custom invoker command
   `--toggle`. The collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`),
   which the page module applies before first paint. The drawer's module loads with the entry, so
   `src/app.css` hides the drawer until it is defined. The main pane is `<main>`, where the router
@@ -294,9 +299,10 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
   - **Layout and keys.** A session's view is a work column the main pane's height, sized by a
     container query on `<main>` (`.session-work` in `src/app.css`). It stacks the toolbar, the
-    thread's scroll (`.session-scroll`), the queued strip, and the composer. The thread's scroll
-    holds the thread and then the agent's decisions, and `follow` in `src/views/chat.ts` keeps it
-    at its end while the reader is there. The citations and the answers to save open in dialogs from the toolbar.
+    thread (`.session-thread`), held to the height left it so its frame is the view's only scroll,
+    the status bar, the queued strip, and the composer. The agent's decisions sit in the thread's
+    `after` slot, and the thread follows its own end. The citations and the answers to save open
+    in dialogs from the toolbar.
     `sl-composer` binds no key, so the views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter
     on macOS), and Escape on it (`bindComposerKeys` in `src/views/chat.ts`), passing over a key an
     input method composes.
@@ -312,7 +318,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     them, in a `<dialog>` the toolbar's Citations glyph button opens by the `show-modal` command.
   - **Decisions.** When an answer stops for decisions, or the session's read lists calls with no
     `decision`, the view asks for them in `sl-call-decisions` (`src/components/call-decisions.ts`),
-    after the thread's items in the thread's scroll, the agent shown's calls alone. The element
+    slotted after the thread's items, inside its frame, the agent shown's calls alone. The element
     holds no choice: it takes the agent's calls, the calls a paused sub-agent waits on while the
     answer streams (`applyEvent` holds them from `subagent_paused`), the sub-agents' names, keyed
     by their start call's id, the draft of choices, the count chosen across every agent's calls,
@@ -332,7 +338,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     choice and focus stay; `agentOption` (`src/domains/chat.ts`, which the unit tier tests) writes
     each option's text, the sub-agent's name, target, and status, and the decision-waiting mark, and
     `hasEnded` says whether a status has ended. `applyEvent` folds each sub-agent's tagged
-    events into a thread of its own and its status. The view reads an ended sub-agent's transcript
+    events into a thread of its own and its status, and its end adds its result to the main
+    thread; `shownItems` (`src/domains/chat.ts`, which the unit tier tests) turns each result into
+    the thread's result line, its analysis linked under its target. The view reads an ended sub-agent's transcript
     through the chat service's `child`, and sends the composer's text to the agent shown, a
     sub-agent's id as `to`. It keeps the agent shown in the `agent` query parameter through
     `src/route-query.ts`, to which `src/main.ts` hands the router's `query`.

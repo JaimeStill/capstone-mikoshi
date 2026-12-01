@@ -1,57 +1,65 @@
 // The chat views against the fixture API's sessions. The chat sessions view lists a context's
 // sessions newest first, a page at a time, each linking to its session's view and the saved one
-// marked. A session's view shows its turns in sl-chat-thread: the person's messages as text, the
-// answer as Markdown, and each tool call and output, the history tool's among them, as verbose
-// items. A message sent from the sessions view's composer creates a session and opens its view,
-// where the answer streams: its text grows in place, shown as streaming, a sub-agent's tagged text
-// stays out of the thread, the tool call and its output join, and `done` ends it quietly, the
-// committed turns read back after a reload. The answer belongs to the page: navigating to an item
-// and back mid-answer finds it still streaming, with what it streamed so far. A message sent from a
-// session's view streams the same way, and an answer that ends with `error` shows its message. A
-// streamed answer cites items in the selected context: each `[hN]` links to the view of its first
-// occurrence's item under the session's context, and the toolbar's Citations button opens a modal
-// dialog, focus on its heading, where sl-citations lists each handle with every occurrence, the
-// item by its name and linked, its source kind and span, the same after a reload as live, and a
-// stored session's the same from its turns' citations, the lineage placeholder after them;
-// following a link closes the dialog and navigates. Neither Citations nor Answers shows while there
-// is nothing to list. In either composer Enter sends and Shift+Enter adds a newline, and an Enter
-// an input method composes does neither. A session's view fills the main pane, with no heading: the
-// toolbar at the top, the thread scrolling on its own, a wheel over it leaving the pane in place,
-// its frame reaching the scroll's foot, then the status bar, one line tall whether idle, answering,
-// or waiting on decisions, the empty usage slot at its inline end and a long status cut to the
-// line, and only token spacing about it, and the composer at the pane's foot; a session with
-// citations and answers to save fits the pane at 1280×720, nothing after the work column, its
-// actions Citations, Answers, and Save session in that order; at 390px with text at 200% no part of
-// it, nor of either dialog, reaches past the pane or the dialog sideways. In either composer, at
-// 1280px and at 390px with text at 200%, the focused field's outline shows whole, inside the
-// composer's scroll and the main pane. While an answer streams, the placeholder names the keys, and
-// a message queued by Enter, plain, or by Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in
-// the queued strip directly above the composer until the stream announces it, the interrupt joining
-// the answer's second turn and the plain one the run after it settles. The composer's stop control,
-// and Escape while no modal dialog is open, cancel the answer: the thread keeps what was committed,
-// the messages it took show as queued, after a reload too, and the next message's answer takes them
+// marked. A session's view shows its turns in sl-chat-thread: the person's messages as Markdown,
+// their line breaks kept, the answer as Markdown, and each tool call and output, the history tool's
+// among them, as verbose items. A message sent from the sessions view's composer creates a session
+// and opens its view, where the answer streams: its text grows in place, shown as streaming, a
+// sub-agent's tagged text stays out of the thread, the tool call and its output join, and `done`
+// ends it quietly, the committed turns read back after a reload. The answer belongs to the page:
+// navigating to an item and back mid-answer finds it still streaming, with what it streamed so far.
+// A message sent from a session's view streams the same way, and an answer that ends with `error`
+// shows its message. A streamed answer cites items in the selected context: each `[hN]` links to
+// the view of its first occurrence's item under the session's context, and the toolbar's Citations
+// button opens a modal dialog, focus on its heading, where sl-citations lists each handle with
+// every occurrence, the item by its name and linked, its source kind and span, the same after a
+// reload as live, and a stored session's the same from its turns' citations, the lineage
+// placeholder after them; following a link closes the dialog and navigates. Neither Citations nor
+// Answers shows while there is nothing to list. In either composer Enter sends and Shift+Enter adds
+// a newline, and an Enter an input method composes does neither. A session's view fills the main
+// pane, with no heading: the toolbar at the top, the thread's frame the view's only scroll, a wheel
+// over it leaving the pane in place, filling the space left it with its border whole and its
+// scrollport, so its scrollbar, its whole height, at a session's start and overflowing; sending
+// brings it to its end, a streamed answer is followed while the reader is at the end, and a reader
+// scrolled up keeps their place; then the status bar, one line tall whether idle, answering, or
+// waiting on decisions, the empty usage slot at its inline end and a long status cut to the line,
+// and only token spacing about it, and the composer at the pane's foot; a session with citations
+// and answers to save fits the pane at 1280×720, nothing after the work column, its actions
+// Citations, Answers, and Save session in that order; at 390px with text at 200% no part of it, nor
+// of either dialog, reaches past the pane or the dialog sideways. In either composer, at 1280px and
+// at 390px with text at 200%, the focused field's outline shows whole, inside the composer's scroll
+// and the main pane. While an answer streams, the placeholder names the keys, and a message queued
+// by Enter, plain, or by Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in the queued strip
+// directly above the composer until the stream announces it, the interrupt joining the answer's
+// second turn and the plain one the run after it settles. The composer's stop control, and Escape
+// while no modal dialog is open, cancel the answer: the thread keeps what was committed, the
+// messages it took show as queued, after a reload too, and the next message's answer takes them
 // ahead of its own. While an answer streams, a paused sub-agent's call waits, not decidable, at the
 // end of its thread, and the agent select marks it; once the answer stops for decisions, each call
-// it lists asks at the end of its agent's thread, in the thread's scroll, the main agent's in the
-// main thread and the named sub-agent's in its own, live and after a reload, each agent with one
-// marked. The choices go into one draft that switching agents keeps; until each call is chosen it
-// counts those chosen and links to the agent still waiting, the link switching to it; then the
-// decisions, a denial with its note and an "always allow" approval, go together and resume the
-// answer, which writes the rule. A stored session asks only its undecided calls, and a refusal
-// shows its problem, the calls left as chosen. A decision waiting is a page notice: set when the
-// answer stops while another route shows, or when a stored session's read finds one, announced in
-// the polite live region, counted on the header's Notices button, and listed as a link to the
-// session in its popover, following which closes it; sending the decisions clears it. The agent
-// select, labelled Agent at the toolbar's start, holds only the main agent until a sub-agent
+// it lists asks at the end of its agent's thread, slotted after its items inside its frame, the
+// main agent's in the main thread and the named sub-agent's in its own, live and after a reload,
+// each agent with one marked. The choices go into one draft that switching agents keeps; until each
+// call is chosen it counts those chosen and links to the agent still waiting, the link switching to
+// it; then the decisions, a denial with its note and an "always allow" approval, go together and
+// resume the answer, which writes the rule. A stored session asks only its undecided calls, and a
+// refusal shows its problem, the calls left as chosen. A decision waiting is a page notice: set
+// when the answer stops while another route shows, or when a stored session's read finds one,
+// announced in the polite live region, counted on the header's Notices button, and listed as a link
+// to the session in its popover, following which closes it; sending the decisions clears it. The
+// agent select, labelled Agent at the toolbar's start, holds only the main agent until a sub-agent
 // starts, then names each with its target and status, changing in place as the answer's events
 // arrive, the agent chosen and focus kept, and, chosen by keyboard, it shows one agent's thread at
 // a time: a running sub-agent's live from its tagged events, a message to it queued with `to` and
 // taken into its thread, and an ended one's from its transcript, after a reload kept by the query,
 // its marks and citations linked under its target and its saved analysis linked, the composer
-// disabled with a note until the main agent shows again. Each answer the main agent commits with
-// text, not one still streaming nor a sub-agent's, shows in the dialog the toolbar's Answers button
-// opens, previewed as plain text, its Markdown's marks dropped, and saves as an analysis under the
-// name given, by Enter or the button, or under the default, then links to the analysis's item view,
+// disabled with a note until the main agent shows again. A sub-agent's result shows in the main
+// thread as a collapsed line, "Sub-agent", its name, and its status: live from its end, its
+// analysis linked under its target and named once read, its content filled by the session's read
+// once the answer ends; and after a reload, a finished one's with its content and a failed one's
+// with its error, no result read as the person's message, and a message redirected from an ended
+// sub-agent read as the person's Markdown. Each answer the main agent commits with text, not one
+// still streaming nor a sub-agent's, shows in the dialog the toolbar's Answers button opens,
+// previewed as plain text, its Markdown's marks dropped, and saves as an analysis under the name
+// given, by Enter or the button, or under the default, then links to the analysis's item view,
 // which shows its origin, following the link closing the dialog; a stored session's answers come
 // from its read, and a refused save shows its problem in the dialog, the name kept. A session's
 // view saves and unsaves the session by its toggle, a bookmark pressed while the session is saved,
@@ -87,6 +95,8 @@ import {
   FAILING_TEXT,
   ITEMS,
   QUEUED_ANSWER,
+  REPORTED,
+  REPORTED_AGENTS,
   TAPE_CITATIONS,
   deniedOutput,
 } from "./support/api.ts";
@@ -184,8 +194,8 @@ const shown = (page: Page): Promise<Shown[]> =>
       const view = item.firstElementChild;
       return {
         kind: item.classList[1],
-        type: view.localName === "article" ? "message" : view.classList[1],
-        name: view.querySelector("code.name")?.textContent ?? null,
+        type: view.localName === "article" ? "message" : (view.classList[1] ?? view.classList[0]),
+        name: view.querySelector("code.name, summary > .name")?.textContent ?? null,
         text: (view.querySelector(".content") ?? view).textContent.replace(/\\s+/g, " ").trim(),
         busy: view.getAttribute("aria-busy") === "true",
         strong: [...view.querySelectorAll(".markdown strong")].map((strong) => strong.textContent),
@@ -670,12 +680,19 @@ test("in either composer, Enter sends and Shift+Enter adds a newline, and a key 
   await until(page, `${composer(SESSION_VIEW)}.busy === false && ${THREAD}.items.length === 10`);
   assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.value`), "");
   assert.deepEqual(said(withoutBodies(await shown(page))).slice(5, 7), [
-    ["user", "Line one line two"],
+    ["user", "Line oneline two"],
     ["assistant", opening],
   ]);
+  assert.equal(
+    await page.evaluate(`${THREAD}.shadowRoot.querySelectorAll("li.user")[1]
+      .querySelector(".markdown").innerText.trim()`),
+    "Line one\nline two",
+    "the message keeps its line break",
+  );
 });
 
 const WORK = `${SESSION_VIEW}?.querySelector(".session-work")`;
+const FRAME = `${THREAD}.shadowRoot.querySelector(".frame")`;
 
 interface Layout {
   parts: string[];
@@ -693,7 +710,7 @@ const layout = (page: Page): Promise<Layout> =>
     const main = document.querySelector("main");
     const work = ${WORK};
     const box = (element) => element.getBoundingClientRect();
-    const frame = work.querySelector(".session-scroll");
+    const frame = ${FRAME};
     const style = getComputedStyle(main);
     const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     return {
@@ -726,7 +743,7 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
   assert.deepEqual(quiet.parts, [
     "context-tabs",
     "session-toolbar",
-    "session-scroll",
+    "session-thread",
     "session-bar",
     "session-problem",
     "session-composer",
@@ -759,7 +776,7 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
     "the composer sits at the pane's foot, inside its padding",
   );
   assert.equal(stored.threadScrolls, true, "the thread scrolls on its own");
-  const frame = `${WORK}.querySelector(".session-scroll")`;
+  const frame = FRAME;
   const end: number = await page.evaluate(`${frame}.scrollTop`);
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
     const thread = ${THREAD}.getBoundingClientRect();
@@ -775,6 +792,127 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
     0,
     "the wheel over the thread scrolls the thread, not the pane",
   );
+});
+
+interface FrameShown {
+  fills: boolean;
+  spaced: boolean;
+  border: number[];
+  inner: boolean;
+  scrolls: boolean;
+  outer: string[];
+}
+
+const frameShown = (page: Page): Promise<FrameShown> =>
+  page.evaluate(`(() => {
+    const box = (element) => element.getBoundingClientRect();
+    const main = document.querySelector("main");
+    const work = ${WORK};
+    const thread = ${THREAD};
+    const frame = ${FRAME};
+    const style = getComputedStyle(frame);
+    const border = ["Top", "Right", "Bottom", "Left"].map((side) =>
+      parseFloat(style["border" + side + "Width"]));
+    const gap = parseFloat(getComputedStyle(work).rowGap);
+    const toolbar = box(work.querySelector(".session-toolbar"));
+    const bar = box(work.querySelector(".session-bar"));
+    return {
+      fills: ["top", "right", "bottom", "left"].every((side) =>
+        Math.abs(box(frame)[side] - box(thread)[side]) <= 1),
+      spaced: box(thread).top - toolbar.bottom <= gap + 1 && bar.top - box(thread).bottom <= gap + 1 &&
+        box(thread).top >= box(main).top && box(thread).bottom <= box(main).bottom,
+      border,
+      inner: Math.abs(frame.clientHeight - (box(frame).height - border[0] - border[2])) <= 1,
+      scrolls: frame.scrollHeight > frame.clientHeight,
+      outer: [main, work, thread]
+        .filter((part) => part.scrollHeight > part.clientHeight + 1)
+        .map((part) => part.localName),
+    };
+  })()`);
+
+test("the thread is the view's only scroll: its frame fills the space, its border whole and its scrollbar its height, at a session's start and overflowing", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+    { height: 480 },
+  );
+  await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
+  const empty = await frameShown(page);
+  assert.equal(empty.fills, true, "at a session's start the frame fills the thread's space");
+  assert.equal(empty.spaced, true, "the thread takes the height between the toolbar and the bar");
+  assert.ok(
+    empty.border.every((width) => width > 0),
+    `the frame's border is whole: ${empty.border}`,
+  );
+  assert.equal(empty.scrolls, false);
+  assert.deepEqual(empty.outer, [], "nothing around the thread scrolls");
+
+  await go(page, app, `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`, "app-session");
+  await threadShows(page, "items.length === 7");
+  const full = await frameShown(page);
+  assert.equal(full.fills, true, "overflowing, the frame still fills the thread's space");
+  assert.equal(full.spaced, true);
+  assert.ok(
+    full.border.every((width) => width > 0),
+    "overflowing, the border stays whole",
+  );
+  assert.equal(full.scrolls, true, "the frame itself scrolls");
+  assert.equal(full.inner, true, "the frame's scrollport, and so its scrollbar, spans its height");
+  assert.deepEqual(full.outer, [], "nothing around the thread scrolls");
+});
+
+const AT_END = `(() => {
+  const frame = ${FRAME};
+  return frame.scrollHeight - frame.clientHeight - frame.scrollTop <= 2;
+})()`;
+
+async function wheel(page: Page, deltaY: number): Promise<void> {
+  const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
+    const frame = ${FRAME}.getBoundingClientRect();
+    return { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+  })()`);
+  await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY });
+}
+
+test("sending brings the thread to its end, a streamed answer is followed while the reader is at the end, and a reader scrolled up keeps their place", async (t) => {
+  const psyops = `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`;
+  const followed = await serve(t);
+  const page = await open(followed.app, psyops, "app-session", t, { height: 480 });
+  await threadShows(page, "items.length === 7");
+  await until(page, AT_END);
+  const end: number = await page.evaluate(`${FRAME}.scrollTop`);
+  await wheel(page, -200);
+  await until(page, `${FRAME}.scrollTop < ${end}`);
+  await send(page, SESSION_VIEW, "Follow the answer.");
+  await threadShows(page, "items.length === 9");
+  await until(page, AT_END);
+  followed.release();
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  await threadShows(page, "items.length === 12");
+  assert.equal(await page.evaluate(AT_END), true, "the answer is followed to its end");
+
+  const kept = await serve(t);
+  const scrolled = await open(kept.app, psyops, "app-session", t, { height: 480 });
+  await threadShows(scrolled, "items.length === 7");
+  await send(scrolled, SESSION_VIEW, "Keep my place.");
+  await threadShows(scrolled, "items.length === 9");
+  await until(scrolled, AT_END);
+  const top: number = await scrolled.evaluate(`${FRAME}.scrollTop`);
+  await wheel(scrolled, -200);
+  await until(scrolled, `${FRAME}.scrollTop < ${top}`);
+  const place: number = await scrolled.evaluate(`${FRAME}.scrollTop`);
+  kept.release();
+  await until(scrolled, `${composer(SESSION_VIEW)}.busy === false`);
+  await threadShows(scrolled, "items.length === 12");
+  assert.equal(
+    await scrolled.evaluate(`${FRAME}.scrollTop`),
+    place,
+    "a reader scrolled up keeps their place as the answer streams on",
+  );
+  assert.equal(await scrolled.evaluate(AT_END), false);
 });
 
 const ASKING_TEXT = "The answer waits for your decisions.";
@@ -795,7 +933,8 @@ const foot = (page: Page): Promise<Foot> =>
   page.evaluate(`(() => {
     const work = ${WORK};
     const box = (element) => element.getBoundingClientRect();
-    const scroll = work.querySelector(".session-scroll");
+    const scroll = ${THREAD};
+    const frame = ${FRAME};
     const bar = work.querySelector(".session-bar");
     const status = bar.querySelector(".session-status");
     const usage = bar.querySelector(".session-usage");
@@ -810,7 +949,7 @@ const foot = (page: Page): Promise<Foot> =>
     const line = probe("block-size: 1lh").height;
     const space = probe("inline-size: var(--space-2xs)").width;
     const decisions = scroll.querySelector(".session-decisions");
-    const last = decisions.hidden ? ${THREAD} : decisions;
+    const last = decisions.hidden ? frame.querySelector("ol, .empty-thread") : decisions;
     return {
       gap: box(${composer(SESSION_VIEW)}).top - box(scroll).bottom,
       barGap: box(bar).top - box(scroll).bottom,
@@ -823,7 +962,9 @@ const foot = (page: Page): Promise<Foot> =>
       bar: box(bar).height,
       line,
       threadReachesFoot:
-        box(last).bottom - box(scroll).top + scroll.scrollTop >= scroll.scrollHeight - 1,
+        Math.abs(box(frame).top - box(scroll).top) <= 1 &&
+        Math.abs(box(frame).bottom - box(scroll).bottom) <= 1 &&
+        box(last).bottom <= box(frame).bottom + 1,
       usageAtEnd:
         Math.abs(box(usage).right - box(bar).right) <= 1 && box(usage).left >= box(status).right,
       usageEmpty: usage.textContent === "",
@@ -840,7 +981,7 @@ test("under the thread only the one-line status bar, the usage slot at its end, 
   );
   await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
   const idle = await foot(page);
-  assert.equal(idle.threadReachesFoot, true, "the thread's frame reaches the scroll's foot");
+  assert.equal(idle.threadReachesFoot, true, "the thread's frame fills the space left it");
   assert.ok(idle.gap <= idle.bound, `${idle.gap}px under the thread, at most ${idle.bound}px`);
   assert.ok(idle.gap >= idle.bar, "the bar sits between the thread and the composer");
   assert.ok(Math.abs(idle.bar - idle.line) <= 0.5, "the bar is one line tall");
@@ -862,10 +1003,11 @@ test("under the thread only the one-line status bar, the usage slot at its end, 
     page,
     `${SESSION_VIEW}.querySelector(".session-status").textContent === ${JSON.stringify(ASKING_TEXT)}`,
   );
+  await until(page, AT_END);
   const waiting = await foot(page);
   assert.equal(waiting.bar, idle.bar, "with decisions waiting, the bar keeps its height");
   assert.equal(waiting.gap, idle.gap);
-  assert.equal(waiting.threadReachesFoot, true, "the decisions reach the scroll's foot");
+  assert.equal(waiting.threadReachesFoot, true, "the decisions sit inside the frame");
 
   await go(page, app, `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`, "app-session");
   await threadShows(page, "items.length === 7");
@@ -967,7 +1109,7 @@ test("at 390px with text at 200%, no part of a session's view scrolls sideways",
     const wide: string[] = await page.evaluate(`(() => {
       const main = document.querySelector("main").getBoundingClientRect();
       const parts = [...${SESSION_VIEW}.querySelectorAll(
-        ".session-work > *, .session-scroll > *, .session-toolbar > *, .session-toolbar-start *, .session-toolbar-actions > *",
+        ".session-work > *, .session-thread > *, .session-toolbar > *, .session-toolbar-start *, .session-toolbar-actions > *",
       )];
       return parts
         .filter((part) => {
@@ -1342,8 +1484,11 @@ const progress = (page: Page): Promise<Progress> =>
 const placedInScroll = (page: Page): Promise<boolean> =>
   page.evaluate(`(() => {
     const section = ${DECISIONS}.closest("section");
-    return section.parentElement.classList.contains("session-scroll") &&
-      section.previousElementSibling === ${THREAD};
+    const slot = section.assignedSlot;
+    return section.parentElement === ${THREAD} &&
+      slot?.name === "after" &&
+      slot.closest(".frame") === ${FRAME} &&
+      slot.parentElement.previousElementSibling.matches("ol.thread");
   })()`);
 
 const NOTICES_BUTTON = `document.querySelector("body > header .notices-button")`;
@@ -1430,7 +1575,7 @@ const subThread: [string, string, string | null][] = [
 
 const kinds = (items: Shown[]) =>
   items.map(({ kind, type, name, text }): [string, string, string | null] =>
-    kind === "verbose" ? [kind, type, name] : [kind, text, null],
+    kind === "verbose" || kind === "result" ? [kind, type, name] : [kind, text, null],
   );
 
 const MAIN_AGENT_ENTRY: Agent = { agent: "", text: "Main agent", selected: true };
@@ -1507,8 +1652,11 @@ test("the agent select shows a sub-agent's thread live from its events, and a me
   );
 
   await pick(page, "");
-  await threadShows(page, "items.length === 5");
-  assert.deepEqual(kinds(await shown(page)).at(-1), ["assistant", DELEGATING.closing, null]);
+  await threadShows(page, "items.length === 6");
+  assert.deepEqual(kinds(await shown(page)).slice(-2), [
+    ["result", "result", DELEGATE.name],
+    ["assistant", DELEGATING.closing, null],
+  ]);
   assert.equal(
     await page.evaluate("new URLSearchParams(location.search).has('agent')"),
     false,
@@ -1585,7 +1733,7 @@ test("an ended sub-agent reads from its transcript, links under its target, and 
   );
 
   await pick(page, "");
-  await threadShows(page, "items.length === 5");
+  await threadShows(page, "items.length === 6");
   assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.disabled`), false);
   assert.equal(await page.evaluate(`${SESSION_VIEW}.querySelector(".agent-ended").hidden`), true);
   assert.equal(
@@ -1636,6 +1784,128 @@ async function nameAnswer(page: Page, seq: number, name: string): Promise<void> 
 }
 
 const savedLink = (seq: number) => `${answerEntry(seq)}?.querySelector(".saved a")`;
+
+interface ResultShown {
+  line: string;
+  open: boolean;
+  href: string | null;
+  label: string | null;
+  content: string | null;
+  strong: string[];
+  error: string | null;
+}
+
+const results = (page: Page): Promise<ResultShown[]> =>
+  page.evaluate(`${THREAD}.updateComplete.then(() =>
+    [...${THREAD}.shadowRoot.querySelectorAll("li.result > details")].map((details) => ({
+      line: details.querySelector("summary").textContent.replace(/\\s+/g, " ").trim(),
+      open: details.open,
+      href: details.querySelector(".link a")?.href ?? null,
+      label: details.querySelector(".link")?.textContent.trim() ?? null,
+      content: details.querySelector(".markdown")?.textContent.trim() ?? null,
+      strong: [...details.querySelectorAll(".markdown strong")].map((strong) => strong.textContent),
+      error: details.querySelector(".error")?.textContent ?? null,
+    })))`);
+
+const resultShows = (page: Page, condition: string): Promise<unknown> =>
+  until(
+    page,
+    `${THREAD}?.shadowRoot && (() => {
+      const lines = [...${THREAD}.shadowRoot.querySelectorAll("li.result > details")];
+      return ${condition};
+    })()`,
+  );
+
+test("a stored session's sub-agent results show as collapsed lines, each analysis linked under its target, and a redirected message as the person's Markdown", async (t) => {
+  const { app } = await serve(t);
+  const context = CHATS.reported.session.context_id;
+  const page = await open(
+    app,
+    `contexts/${context}/chat/${CHATS.reported.session.id}`,
+    "app-session",
+    t,
+  );
+  await threadShows(page, "items.length === 10");
+  await resultShows(
+    page,
+    `lines[0]?.querySelector(".link")?.textContent.trim() === ${JSON.stringify(ITEMS.brief.item.name)}`,
+  );
+  const { brief, sweep } = REPORTED_AGENTS;
+  assert.deepEqual(await results(page), [
+    {
+      line: `Sub-agent ${brief.name} finished`,
+      open: false,
+      href: `${app.origin}${app.base}contexts/${brief.target}/items/${ITEMS.brief.item.id}`,
+      label: ITEMS.brief.item.name,
+      content: "The first tape opens with a numbers station.",
+      strong: ["numbers station"],
+      error: null,
+    },
+    {
+      line: `Sub-agent ${sweep.name} failed`,
+      open: false,
+      href: null,
+      label: null,
+      content: null,
+      strong: [],
+      error: REPORTED.error,
+    },
+  ]);
+  const people = (await shown(page)).filter(({ kind }) => kind === "user");
+  assert.equal(people.length, 2, "no result reads as the person's message");
+  assert.deepEqual(people[1].strong, ["slowly"], "the person's message renders as Markdown");
+  assert.equal(
+    await page.evaluate(`${THREAD}.shadowRoot.querySelectorAll("li.user")[1]
+      .querySelector(".markdown").innerText.trim()`),
+    REPORTED.redirected.replaceAll("**", ""),
+    "the redirected message reads as the person's text, its line break kept",
+  );
+});
+
+test("a sub-agent's result shows live as its line, its analysis linked, and its content once the answer ends", async (t) => {
+  let release = () => {};
+  const resultHold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const app = await serveBuild({ fixture: { resultHold } });
+  t.after(async () => {
+    release();
+    await app.stop();
+  });
+  const page = await open(app, DELEGATED, "app-session", t);
+  await send(page, SESSION_VIEW, DELEGATING_MESSAGE);
+  await resultShows(
+    page,
+    `lines[0]?.querySelector(".link")?.textContent.trim() === ${JSON.stringify(ITEMS.brief.item.name)}`,
+  );
+  assert.equal(
+    await page.evaluate(`${composer(SESSION_VIEW)}.busy`),
+    true,
+    "the line shows while the answer streams",
+  );
+  const href = `${app.origin}${app.base}contexts/${DELEGATE.target}/items/${DELEGATING.item_id}`;
+  const [live] = await results(page);
+  assert.deepEqual(live, {
+    line: `Sub-agent ${DELEGATE.name} finished`,
+    open: false,
+    href,
+    label: ITEMS.brief.item.name,
+    content: null,
+    strong: [],
+    error: null,
+  });
+
+  release();
+  await until(page, `${composer(SESSION_VIEW)}.busy === false`);
+  await resultShows(page, `lines[0]?.querySelector(".markdown") != null`);
+  const [read] = await results(page);
+  assert.equal(read.content, DELEGATING.brief, "the session's read fills its content");
+  assert.equal(read.href, href);
+  assert.deepEqual(kinds(await shown(page)).slice(-2), [
+    ["result", "result", DELEGATE.name],
+    ["assistant", DELEGATING.closing, null],
+  ]);
+});
 
 test("each answer the main agent commits saves as an analysis, by name or by default, linked to its item view", async (t) => {
   const { app, release } = await serve(t);
@@ -1868,7 +2138,11 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
     "Decidable once the answer stops.",
   );
   assert.deepEqual(await progress(page), { progress: null, elsewhere: null, sendable: null });
-  assert.equal(await placedInScroll(page), true, "after the thread's items, in its scroll");
+  assert.equal(
+    await placedInScroll(page),
+    true,
+    "slotted after the thread's items, inside its frame",
+  );
   assert.deepEqual(
     (await agents(page)).map(({ text }) => text),
     ["Main agent", `${survey.name} · share · paused · decision waiting`],
@@ -2075,7 +2349,11 @@ test("a stored session asks only its undecided calls, each in its agent's thread
       waiting: false,
     },
   ]);
-  assert.equal(await placedInScroll(page), true, "after the sub-agent's items, in its scroll");
+  assert.equal(
+    await placedInScroll(page),
+    true,
+    "slotted after the sub-agent's items, inside its frame",
+  );
   await choose(page, `${callEntry(heldWaiting.call_id)}.querySelector("input.deny")`);
   await until(page, `!${sendButton}.disabled`);
   await choose(page, sendButton);

@@ -5,25 +5,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
-
 import { savableAnswers, threadItems, turnMarks } from "../../src/domains/chat.ts";
-import type { Turn } from "../../src/domains/chat.ts";
+import type { SessionItem, Turn } from "../../src/domains/chat.ts";
 
-const user = (text: string): ThreadItem => ({
+const user = (text: string): SessionItem => ({
   type: "message",
   role: "user",
   content: [{ type: "input_text", text }],
 });
 
-const assistant = (text: string): ThreadItem => ({
+const assistant = (text: string): SessionItem => ({
   type: "message",
   role: "assistant",
   status: "completed",
   content: [{ type: "output_text", text }],
 });
 
-const call: ThreadItem = {
+const call: SessionItem = {
   type: "function_call",
   status: "completed",
   call_id: "call-1",
@@ -31,9 +29,9 @@ const call: ThreadItem = {
   arguments: "{}",
 };
 
-const output: ThreadItem = { type: "function_call_output", call_id: "call-1", output: "{}" };
+const output: SessionItem = { type: "function_call_output", call_id: "call-1", output: "{}" };
 
-const turn = (seq: number, items: ThreadItem[]): Turn => ({
+const turn = (seq: number, items: SessionItem[]): Turn => ({
   seq,
   items,
   created_at: "2026-11-10T09:00:00Z",
