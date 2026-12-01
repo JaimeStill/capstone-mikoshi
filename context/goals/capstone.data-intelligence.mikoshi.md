@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
+- **State:** brief ready
 - **Task:** chat-client
 - **Branch:** chat-client
 
@@ -97,7 +97,7 @@ sized to the pane, its tools on demand, and the agent able to save an analysis i
     links from the toolbar, and an ended one's input is disabled with a note.
 16. The Answers dialog previews the main agent's committed answers, each saving as a named
     analysis, then linked. The save toggle saves and unsaves the session, its hint saying what
-    unsaved means.
+    unsaved means. Settings opens on its checked colour.
 17. The docked side pane meets the screen's edge, the header, and the main pane with no gutter or
     frame, and `t` toggles it in place of `c`; Help lists `t`.
 18. The accent is each palette's cyan. The context tree's selected row has an accent-tinted
@@ -130,8 +130,8 @@ decisions and notices, agent select, side pane, and live walk).
 24. **Checkpoint after SHIP tags web-components v0.3.0**, on `chat-client`: the pin moves to
     v0.3.0; the side pane takes the frameless docked mode; the decisions move into the thread's
     slot, the view's own scroll wrapper and racy follower dropped for the thread's, tested with a
-    streamed answer (behaviors 7, 9, 13); the sub-agent
-    result line live and after a reload, and the person's Markdown (behavior 8).
+    streamed answer (behaviors 7, 9, 13); the sub-agent result line live and after a reload, and
+    the person's Markdown (behavior 8); Settings' heading loses `autofocus` (behavior 16).
 25. **The live walk and captures**, retaken on v0.3.0, with the client docs; the check passes
     before Mikoshi publishes.
 
@@ -141,7 +141,7 @@ decisions and notices, agent select, side pane, and live walk).
   event log (`search-client`, `signal-flow`); the tool-rules dialog (`rules-client`); lineage.
 - Context-window usage (`chat-usage`); the narrow layout (`narrow-layout`); the workspace layout
   standard (retro).
-- Changes to web-app-sdk or web-foundation; resuming an ended sub-agent from a message; cancelling
+- Scroll regions and dialog focus (`scroll-regions`); changes to web-app-sdk or web-foundation; resuming an ended sub-agent from a message; cancelling
   another page's answer; deciding a sub-agent's call mid-answer.
 
 **Door**
@@ -304,6 +304,13 @@ slices 23/25 committed (24–25 after the tag; 10–11, 20 in web-components) ·
 - chat-client: rejected `--purple`, `--orange`, and web-foundation's default as the accent for
   now, and an edge bar on the tree's selected row.
 - chat-client: rejected plain text for a person's messages, and collapsing the status line.
+- scroll-regions: content that scrolls sits in its own region so adjacent tools stay in view;
+  web-foundation v0.5.0 holds `page-app` to the viewport (`page-prose` keeps document scroll), adds
+  a fixed-rows view class, and gives dialogs header / scrolling body / fixed actions (all eight in
+  Mikoshi); web-components v0.4.0 regions `sl-pagination`, `sl-document-list`,
+  `sl-search-results`. Rejected: dialog-only regions; an opt-in v0.4.1.
+- scroll-regions: a dialog opens on its first editing or choosing control by `autofocus`, else its
+  heading. Rejected: a focus script; Close last in DOM order.
 - search-client: search is a `role="search"` field in the header between the title and the
   actions, bound to `/`; the tab row is Context and Chat. Rejected: a Search tab.
 - search-client: results stay at `/contexts/{context}/search`, `q` and the facets in the URL
@@ -368,9 +375,10 @@ slices 23/25 committed (24–25 after the tag; 10–11, 20 in web-components) ·
     `chat-client` drops search; adds web-components v0.3.0, the child read, citations,
     `save_analysis`, `subagent_result`, notices, the flush pane, `t` (`c` freed).
   - Add `chat-usage` after `chat-client`: per-turn token usage stored and sent, against
-    `/v1/models`' `max_model_len`, at the status bar's end.
-  - Add `narrow-layout` after `search-client`: one workspace at narrow widths, its tools in one
-    place, in every view.
+    `max_model_len`, at the status bar's end.
+  - Add `narrow-layout` after `search-client`: one workspace at narrow widths, tools in one
+    place.
+  - Add `scroll-regions` after `chat-client` (its Decisions).
 - coordinator · roadmap/capstone.data-intelligence.bunrei.toml, `event-stream`: its wait on
   `event-extensions` holds only if Bunrei raises through an outbox; it appends via
   `messaging.Journal`, which already sets extensions.
