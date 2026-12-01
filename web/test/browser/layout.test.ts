@@ -1,10 +1,14 @@
 // Each view's layout at 390px and at 1280px, 720px tall, text at 100%: the page is the viewport, so
 // neither the document nor the main pane scrolls, and nothing in the view is wider than its box or
 // reaches past the main pane's sides. The view fills the main pane, its fixed rows inside it, and
-// its one region, a frame that scrolls inside, takes the height they leave it. The root context's
-// list at a page size of 100 holds more items than its region shows: they scroll inside the region,
-// while its summary and page controls stay in view, in place. A session's queued strip, given more
-// messages than it holds, stays at most a quarter of the view tall and scrolls on its own.
+// its one region, a frame that scrolls inside, takes the height they leave it. A region given more
+// than it shows scrolls inside, while the page and the main pane don't and the rows around it stay
+// in view, in place: the root context's list at a page size of 100, its summary and page controls
+// around it; a context's sessions list, with sessions created through the fixture API and every
+// page read, its path and tabs and its composer around it; and a session's thread, with messages
+// sent through the fixture API, its agent row, status line, and composer around it. A session's
+// queued strip, given more messages than it holds, stays at most a quarter of the view tall and
+// scrolls on its own.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -12,7 +16,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
+import { API, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
 import { mounted, openWith } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -35,6 +39,9 @@ const LIST = `document.querySelector("main > app-context sl-document-list")`;
 const PAGINATION = `${LIST}.shadowRoot.querySelector("sl-pagination").shadowRoot`;
 const THREAD_FRAME = `document.querySelector("main sl-chat-thread").shadowRoot.querySelector(".frame")`;
 const REGION = `document.querySelector("main .view-region")`;
+
+const LONG_LIST = 30;
+const LONG_THREAD = 8;
 
 interface View {
   name: string;
@@ -191,6 +198,54 @@ function inside(inner: Edges, outer: Edges): boolean {
   );
 }
 
+interface Placed {
+  main: Edges;
+  overflows: boolean;
+  scrolled: number;
+  parts: Edges[];
+  document: number;
+  mainScrolls: boolean;
+}
+
+async function scrollsInside(
+  page: Page,
+  region: string,
+  parts: Record<string, string>,
+): Promise<void> {
+  const names = Object.keys(parts);
+  const place = `(() => {
+    const main = document.querySelector("main");
+    const region = ${region};
+    const edges = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [rect.top, rect.bottom, rect.left, rect.right];
+    };
+    return {
+      main: edges(main),
+      overflows: region.scrollHeight > region.clientHeight,
+      scrolled: region.scrollTop,
+      parts: [${Object.values(parts).join(", ")}].map(edges),
+      document: document.documentElement.scrollHeight - innerHeight,
+      mainScrolls: main.scrollHeight > main.clientHeight,
+    };
+  })()`;
+  await page.evaluate(`${region}.scrollTop = 0`);
+  const before: Placed = await page.evaluate(place);
+  assert.equal(before.overflows, true, "the region holds more than it shows");
+  assert.equal(before.scrolled, 0, "the region starts at its top");
+  assert.equal(before.document, 0, "the page doesn't scroll");
+  assert.equal(before.mainScrolls, false, "the main pane doesn't scroll");
+  before.parts.forEach((box, index) => {
+    assert.ok(inside(box, before.main), `${names[index]} ${box} in view`);
+  });
+  await page.evaluate(`${region}.scrollTop = 100000`);
+  const after: Placed = await page.evaluate(place);
+  assert.ok(after.scrolled > 0, "the content scrolls inside the region");
+  assert.equal(after.document, 0, "the page still doesn't scroll");
+  assert.equal(after.mainScrolls, false, "the main pane still doesn't scroll");
+  assert.deepEqual(after.parts, before.parts, `${names.join(", ")} stay in place`);
+}
+
 for (const width of [390, 1280]) {
   describe(`at ${width}px`, () => {
     for (const { name, path, tag, ready, fixed, region } of VIEWS) {
@@ -256,46 +311,63 @@ for (const width of [390, 1280]) {
         `${LIST}.getAttribute("state") === "ready" && ${LIST}.size === 100 &&
           ${LIST}.shadowRoot.querySelectorAll("sl-entry").length > 3`,
       );
-      const parts = [".summary", ".pagination"];
-      const place = `(() => {
-        const main = document.querySelector("main").getBoundingClientRect();
-        const page = ${PAGINATION}.querySelector(".page");
-        const edges = (element) => {
-          const rect = element.getBoundingClientRect();
-          return [rect.top, rect.bottom, rect.left, rect.right];
-        };
-        return {
-          main: [main.top, main.bottom, main.left, main.right],
-          overflows: page.scrollHeight > page.clientHeight,
-          scrolled: page.scrollTop,
-          parts: ${JSON.stringify(parts)}.map((part) => edges(${PAGINATION}.querySelector(part))),
-          document: document.documentElement.scrollHeight - innerHeight,
-          mainScrolls: document.querySelector("main").scrollHeight > document.querySelector("main").clientHeight,
-        };
-      })()`;
-      interface Placed {
-        main: Edges;
-        overflows: boolean;
-        scrolled: number;
-        parts: Edges[];
-        document: number;
-        mainScrolls: boolean;
-      }
-      const before: Placed = await page.evaluate(place);
-      assert.equal(before.overflows, true, "the list holds more than its region shows");
-      assert.equal(before.document, 0, "the page doesn't scroll");
-      assert.equal(before.mainScrolls, false, "the main pane doesn't scroll");
-      before.parts.forEach((box, index) => {
-        assert.ok(inside(box, before.main), `${parts[index]} ${box} in view`);
+      await scrollsInside(page, `${PAGINATION}.querySelector(".page")`, {
+        "the summary": `${PAGINATION}.querySelector(".summary")`,
+        "the page controls": `${PAGINATION}.querySelector(".pagination")`,
       });
-      await page.evaluate(`${PAGINATION}.querySelector(".page").scrollTop = 100000`);
-      const after: Placed = await page.evaluate(place);
-      assert.ok(after.scrolled > 0, "the entries scroll inside the region");
-      assert.deepEqual(
-        after.parts,
-        before.parts,
-        "the summary and the page controls stay in place",
+    });
+
+    test("a long sessions list scrolls inside its region, the composer in view and in place", async (t) => {
+      for (let index = 0; index < LONG_LIST; index += 1) {
+        const created = await fetch(`${app.origin}${API}contexts/${CONTEXT}/sessions`, {
+          method: "POST",
+        });
+        assert.equal(created.status, 201, "the fixture API creates a session");
+      }
+      const page = await open(width, `contexts/${CONTEXT}/chat`, "app-chat", t);
+      const more = `document.querySelector("main .sessions-more")`;
+      await until(
+        page,
+        `(() => {
+          if (document.querySelector("main .session-list[aria-busy]")) return false;
+          if (${more}.hidden) return true;
+          ${more}.click();
+          return false;
+        })()`,
       );
+      await scrollsInside(page, REGION, {
+        "the path and tabs": `document.querySelector("main .context-tabs")`,
+        "the composer": `document.querySelector("main > app-chat > sl-composer")`,
+      });
+    });
+
+    test("a long thread scrolls inside its region, the agent row, status line, and composer in view and in place", async (t) => {
+      const sessions = `${app.origin}${API}contexts/${CONTEXT}/sessions`;
+      const created = await fetch(sessions, { method: "POST" });
+      assert.equal(created.status, 201, "the fixture API creates a session");
+      const { id } = (await created.json()) as { id: string };
+      for (let index = 0; index < LONG_THREAD; index += 1) {
+        const sent = await fetch(`${sessions}/${id}/messages`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: `A message ${index}` }),
+        });
+        assert.equal(sent.status, 200, "the fixture API answers the message");
+        await sent.text();
+      }
+      const page = await open(width, `contexts/${CONTEXT}/chat/${id}`, "app-session", t);
+      const thread = `document.querySelector("main sl-chat-thread")`;
+      await until(
+        page,
+        `document.querySelector("main sl-composer")?.disabled === false &&
+          !${thread}.hasAttribute("aria-busy") && ${thread}.items.length > 0`,
+      );
+      await page.evaluate(`${thread}.updateComplete`);
+      await scrollsInside(page, THREAD_FRAME, {
+        "the agent row": `document.querySelector("main .session-toolbar")`,
+        "the status line": `document.querySelector("main .session-bar")`,
+        "the composer": `document.querySelector("main > app-session > sl-composer")`,
+      });
     });
   });
 }
