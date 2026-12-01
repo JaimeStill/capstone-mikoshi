@@ -16,6 +16,8 @@ import {
   DUPLICATE_REASON,
   duplicates,
   entries,
+  incomplete,
+  INCOMPLETE_REASON,
   newDraft,
   operatorsOf,
   serialize,
@@ -39,7 +41,7 @@ export const REFUSED_LABEL = "Refused";
  * row of a field select, an operator select offering only the operators the field allows (its own
  * list, or its type's: a number field has no `like`, a time field no `like` or `in`), a value
  * control, and a Remove button; then an Add condition button. It starts with one condition over the
- * first field.
+ * first field, or, with `optional` set, with none, each condition then removable.
  *
  * The value control is absent for `null` and `notnull`. A field whose values are closed takes one
  * value from a select and `in`'s list from a checkbox for each value. Otherwise a time field takes
@@ -52,8 +54,12 @@ export const REFUSED_LABEL = "Refused";
  * marked `aria-invalid` and says "Refused", until the host clears it. With `unique` set, the filter
  * takes one value per field and operator: each condition that repeats an earlier one's field and
  * operator, `in` aside, is marked the same way and says why, and `duplicates` holds their indexes,
- * so the host sends nothing while it has any. Each edit fires a bubbling, composed `change` at the
- * host.
+ * so the host sends nothing while it has any. `incomplete` holds the indexes of the conditions
+ * whose operator takes a value they don't hold; `reportValidity` marks those the same way, saying
+ * so, until each holds one. Each edit fires a bubbling, composed `change` at the host.
+ *
+ * As the dialog holding it opens, it focuses its first control, the first condition's field select
+ * or else Add condition, unless the dialog marks something `autofocus` or the editor is hidden.
  */
 export class FilterEditor extends LitElement {
   static styles = [
@@ -142,6 +148,8 @@ export class FilterEditor extends LitElement {
     refused: { attribute: false },
     label: { type: String },
     unique: { type: Boolean },
+    optional: { type: Boolean },
+    reported: { state: true },
   } satisfies PropertyDeclarations;
 
   declare fields: readonly FilterField[];
@@ -149,6 +157,10 @@ export class FilterEditor extends LitElement {
   declare refused: readonly number[];
   declare label: string;
   declare unique: boolean;
+  declare optional: boolean;
+  declare protected reported: boolean;
+
+  #dialog: HTMLDialogElement | null = null;
 
   constructor() {
     super();
@@ -157,7 +169,28 @@ export class FilterEditor extends LitElement {
     this.refused = [];
     this.label = "Filter";
     this.unique = false;
+    this.optional = false;
+    this.reported = false;
   }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.#dialog = this.closest("dialog");
+    this.#dialog?.addEventListener("toggle", this.#toggled);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#dialog?.removeEventListener("toggle", this.#toggled);
+    this.#dialog = null;
+  }
+
+  #toggled = async (event: Event): Promise<void> => {
+    if ((event as ToggleEvent).newState !== "open" || this.hidden) return;
+    if (this.#dialog?.querySelector("[autofocus]")) return;
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>("select, input, button")?.focus();
+  };
 
   /** The filter the conditions send. */
   get filter(): Condition[] {
@@ -170,34 +203,68 @@ export class FilterEditor extends LitElement {
     return this.unique ? duplicates(this.drafts) : [];
   }
 
-  /** Starts over with one condition over the first field, none refused. */
+  /** The indexes of the conditions whose operator takes a value they don't hold. */
+  get incomplete(): number[] {
+    return incomplete(this.drafts);
+  }
+
+  /** Starts over with one condition over the first field, or none when `optional` is set, none
+   * refused. */
   reset(): void {
-    this.drafts = [newDraft(this.fields)];
-    this.refused = [];
+    this.load(this.optional ? [] : [newDraft(this.fields)]);
+  }
+
+  /** Starts over from `drafts`, the conditions at the indexes in `refused` marked refused, none
+   * marked as needing a value. */
+  load(drafts: readonly Draft[], refused: readonly number[] = []): void {
+    this.drafts = drafts;
+    this.refused = refused;
+    this.reported = false;
+  }
+
+  /** Whether the filter can be sent, no condition repeated nor lacking its value; when it can't,
+   * marks each condition lacking its value and focuses the first condition marked. */
+  reportValidity(): boolean {
+    this.reported = true;
+    const marked = [...this.duplicates, ...this.incomplete].sort((a, b) => a - b);
+    if (marked.length === 0) return true;
+    void this.updateComplete.then(() => {
+      const row = this.renderRoot.querySelector(`li[data-index="${marked[0]}"]`);
+      const control = [".value", ".values input", "select.field"]
+        .map((selector) => row?.querySelector<HTMLElement>(selector))
+        .find((found) => found);
+      control?.focus();
+    });
+    return false;
   }
 
   protected willUpdate(): void {
-    if (this.drafts.length === 0 && this.fields.length > 0) this.drafts = [newDraft(this.fields)];
+    if (this.drafts.length === 0 && this.fields.length > 0 && !this.optional) {
+      this.drafts = [newDraft(this.fields)];
+    }
   }
 
   render() {
     const repeated = this.duplicates;
+    const lacking = this.reported ? this.incomplete : [];
     return html`<fieldset>
       <legend>${this.label}</legend>
       <ol>
-        ${this.drafts.map((draft, index) => this.#row(draft, index, repeated.includes(index)))}
+        ${this.drafts.map((draft, index) =>
+          this.#row(draft, index, repeated.includes(index), lacking.includes(index)),
+        )}
       </ol>
       <button type="button" class="add" @click=${this.#add}>Add condition</button>
     </fieldset>`;
   }
 
-  #row(draft: Draft, index: number, repeated: boolean) {
+  #row(draft: Draft, index: number, repeated: boolean, lacking: boolean) {
     const n = index + 1;
     const field = this.fields.find(({ name }) => name === draft.field);
     const refused = repeated || this.refused.includes(index);
     return html`<li
       data-index=${index}
-      aria-invalid=${refused ? "true" : nothing}
+      aria-invalid=${refused || lacking ? "true" : nothing}
       aria-label=${`Condition ${n}`}
     >
       <span class="number" aria-hidden="true">${n}.</span>
@@ -233,11 +300,12 @@ export class FilterEditor extends LitElement {
       ${this.#value(draft, field, index)}
       ${refused ? html`<span class="refused">${REFUSED_LABEL}</span>` : nothing}
       ${repeated ? html`<span class="reason">${DUPLICATE_REASON}</span>` : nothing}
+      ${lacking ? html`<span class="reason">${INCOMPLETE_REASON}</span>` : nothing}
       <button
         type="button"
         class="remove"
         aria-label=${`Remove condition ${n}`}
-        ?disabled=${this.drafts.length === 1}
+        ?disabled=${!this.optional && this.drafts.length === 1}
         @click=${() => this.#remove(index)}
       >
         Remove

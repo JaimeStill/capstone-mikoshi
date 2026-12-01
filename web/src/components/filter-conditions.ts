@@ -83,6 +83,9 @@ export interface Condition {
 /** What the editor says of a condition that repeats an earlier one's field and operator. */
 export const DUPLICATE_REASON = "filters: one value per field and operator";
 
+/** What the editor says of a condition whose operator takes a value it doesn't hold. */
+export const INCOMPLETE_REASON = "needs a value";
+
 /** The entries of `value`, an `in` list: split on commas, each trimmed, the empty ones dropped. */
 export function entries(value: string): string[] {
   return value
@@ -160,6 +163,17 @@ export function duplicates(drafts: readonly Draft[]): number[] {
     if (seen.has(key)) return [index];
     seen.add(key);
     return [];
+  });
+}
+
+/** The indexes of the drafts whose operator takes a value they don't hold: one value left blank,
+ * or an `in` list with no entry. */
+export function incomplete(drafts: readonly Draft[]): number[] {
+  return drafts.flatMap(({ op, value }, index) => {
+    const values = arity(op);
+    if (values === "none") return [];
+    const empty = values === "list" ? entries(value).length === 0 : value.trim() === "";
+    return empty ? [index] : [];
   });
 }
 

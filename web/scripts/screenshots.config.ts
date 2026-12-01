@@ -4,7 +4,8 @@
 // session views and the signal-flow view, each at 390px and at 1280px, text at 100%, served by the
 // browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/ from
 // fixtures, with no service. The `search` page searches share/psyops for "ghost" under a filter on
-// the items' creation, its matches named and its filter summed up. The `session` page is
+// the items' creation, its matches named and its filter summed up, and adds viewport captures at
+// each width of its Filters dialog open on that filter. The `session` page is
 // share/psyops's saved session: its turns with their tool calls, the answer's citations, and its
 // answer to save. The `session-agents` page is share/intelligence's session that waits on
 // decisions: the agent select naming its paused sub-agents and its main agent's call to decide at
@@ -75,6 +76,14 @@ const dialogOpen =
     await page.evaluate(SETTLED);
   };
 
+const filtersOpen: Step = async (page) => {
+  await shown(page);
+  await page.evaluate(`document.querySelector("main .search-filters").click()`);
+  await until(page, `document.getElementById("search-filters").open`);
+  await page.evaluate(`document.querySelector("#search-filters sl-filter-editor").updateComplete`);
+  await page.evaluate(SETTLED);
+};
+
 const toolbarHint: Step = async (page) => {
   await shown(page);
   const keep = `document.querySelector("main .session-toolbar-actions .session-keep")`;
@@ -134,6 +143,23 @@ const sessionStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
+const searchStates = (name: string, caption: string): DescribedState[] => [
+  {
+    name: `${name}-filters-390px`,
+    caption: `${caption}, its Filters dialog open, 390px`,
+    viewport: narrow,
+    full: false,
+    open: filtersOpen,
+  },
+  {
+    name: `${name}-filters-wide`,
+    caption: `${caption}, its Filters dialog open, 1280px`,
+    viewport: wide,
+    full: false,
+    open: filtersOpen,
+  },
+];
+
 const noticesStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
@@ -175,7 +201,7 @@ const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
-type Kind = "session" | "notices";
+type Kind = "search" | "session" | "notices";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
@@ -184,6 +210,7 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
     "search",
     "a context's search for ghost, narrowed to the items created since November",
     `contexts/${CONTEXT}/search?q=ghost&created_at%5Bge%5D=2026-11-01T00:00:00Z`,
+    "search",
   ],
   ["chat", "a context's chat sessions", `contexts/${CONTEXT}/chat`],
   ["session", "a chat session", `contexts/${CONTEXT}/chat/${SESSION}`, "session"],
@@ -224,6 +251,7 @@ const description: Description = {
         : [
             ...layoutStates(name, caption),
             ...(kind === "session" ? sessionStates(name, caption) : []),
+            ...(kind === "search" ? searchStates(name, caption) : []),
           ],
   })),
   facets: [

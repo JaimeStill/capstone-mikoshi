@@ -3,8 +3,10 @@
 // the query doesn't occur, cut at a word's edge, an ellipsis at each end it cuts short, the whole
 // text where it fits. Each hit gives one match per distinct item it occurs in, in the hits' order,
 // its id the text's SHA-256 and the item's, named by the item's name or else its id. The URL's
-// `field[op]=value` parameters are its filters, summed up on one line, a time in local time, and a
-// lexical-only answer names its reason in a phrase of its own.
+// `field[op]=value` parameters are its filters, summed up on one line, a time in local time; the
+// Filters dialog's conditions are seeded from them and written back, an `in` list's entries joined,
+// the parameters no longer present deleted; a refused search names its filters as `filter[<i>]` or
+// as `field[op]`; and a lexical-only answer names its reason in a short phrase of its own.
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -12,12 +14,16 @@ import { describe, test } from "node:test";
 import {
   LEXICAL_ONLY,
   SNIPPET_WIDTH,
+  draftsOf,
+  filterChanges,
   filterSummary,
+  filtersFrom,
   filtersOf,
   hitItems,
   lexicalOnly,
   matchItem,
   matchesOf,
+  refusedFilters,
   snippet,
 } from "../../src/domains/search.ts";
 import type { Hit, Reason } from "../../src/domains/search.ts";
@@ -174,6 +180,98 @@ describe("the filters", () => {
   });
 });
 
+describe("the Filters dialog", () => {
+  test("its conditions are the URL's filters, each value as the URL holds it", () => {
+    assert.deepEqual(
+      draftsOf([
+        { field: "type", op: "in", value: "file,record" },
+        { field: "created_at", op: "ge", value: "2026-01-01T05:00:00Z" },
+      ]),
+      [
+        { field: "type", op: "in", value: "file,record" },
+        { field: "created_at", op: "ge", value: "2026-01-01T05:00:00Z" },
+      ],
+    );
+  });
+
+  test("the filters it writes hold each value as text, one in list per field", () => {
+    assert.deepEqual(
+      filtersFrom([
+        { field: "duration", op: "gt", value: 90.5 },
+        { field: "type", op: "in", value: ["file", "record"] },
+        { field: "kind", op: "null" },
+        { field: "created_at", op: "ge", value: "2026-01-01T05:00:00Z" },
+        { field: "type", op: "in", value: ["analysis"] },
+      ]),
+      [
+        { field: "duration", op: "gt", value: "90.5" },
+        { field: "type", op: "in", value: "file,record,analysis" },
+        { field: "kind", op: "null", value: "" },
+        { field: "created_at", op: "ge", value: "2026-01-01T05:00:00Z" },
+      ],
+    );
+  });
+
+  test("its changes set each filter and delete each no longer present", () => {
+    assert.deepEqual(
+      filterChanges(
+        [
+          { field: "route", op: "eq", value: "audio" },
+          { field: "type", op: "in", value: "file" },
+        ],
+        [
+          { field: "type", op: "in", value: "file,record" },
+          { field: "kind", op: "null", value: "" },
+        ],
+      ),
+      { "route[eq]": undefined, "type[in]": "file,record", "kind[null]": "" },
+    );
+  });
+});
+
+describe("a refused search's filters", () => {
+  const filters = [
+    { field: "route", op: "eq", value: "audio" },
+    { field: "type", op: "eq", value: "file" },
+    { field: "duration", op: "in", value: "1,x" },
+  ];
+  const problem = (status: number, detail: string) => ({
+    type: "about:blank",
+    title: "x",
+    status,
+    detail,
+  });
+
+  test("filter[<i>] names the i-th filter sent", () => {
+    assert.deepEqual(
+      refusedFilters(
+        problem(400, 'invalid search request: filter[2]: "duration" reads a number'),
+        filters,
+      ),
+      [2],
+    );
+    assert.deepEqual(refusedFilters(problem(400, "filter[7]: out of range"), filters), []);
+  });
+
+  test("field[op] names each filter with that field and operator", () => {
+    assert.deepEqual(
+      refusedFilters(
+        problem(400, 'query type[eq]="file,record": operator "eq" takes one value'),
+        filters,
+      ),
+      [1],
+    );
+    assert.deepEqual(
+      refusedFilters(problem(400, 'query q="": a search requires a non-empty query'), filters),
+      [],
+    );
+  });
+
+  test("no other problem names any", () => {
+    assert.deepEqual(refusedFilters(problem(503, "filter[0] route[eq]=x"), filters), []);
+  });
+});
+
 describe("the lexical-only row", () => {
   test("a ranking that ran says nothing", () => {
     assert.equal(lexicalOnly({ ran: true }), "");
@@ -191,9 +289,9 @@ describe("the lexical-only row", () => {
     assert.equal(new Set(phrases).size, reasons.length);
     assert.equal(
       lexicalOnly({ ran: false, reason: "no_endpoint" }),
-      "Lexical matches only: no embedding endpoint is configured",
+      "Lexical only: no embedding endpoint",
     );
-    for (const phrase of phrases) assert.match(phrase, /^Lexical matches only: \S/);
+    for (const phrase of phrases) assert.match(phrase, /^Lexical only: \S/);
     assert.deepEqual(Object.keys(LEXICAL_ONLY).sort(), [...reasons].sort());
   });
 });

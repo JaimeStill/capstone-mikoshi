@@ -2,18 +2,21 @@
 // pattern writes one, and what the search view makes of its answer. A filter is a `field[op]=value`
 // parameter: the fields it may name, the operators each narrows by, and the values each offers; the
 // search view's URL holds its filters in the same form, which the view reads, counts, and sums up
-// on one line, a time in local time. Each hit becomes one match per distinct item it occurs in,
+// on one line, a time in local time, which the Filters dialog edits as the filter editor's
+// conditions and writes back, and whose refused ones a search's problem names, as `field[op]` or
+// as `filter[<i>]`. Each hit becomes one match per distinct item it occurs in,
 // named by the item's name, its snippet a window of the hit's text around the query's first
 // occurrence. A search the semantic ranking didn't join says why in a plain phrase.
 // See ../../../docs/search.md
 
-import type { Client } from "@standards-lab/web-app-sdk/api.js";
+import type { Client, Problem } from "@standards-lab/web-app-sdk/api.js";
 import type { Service } from "@standards-lab/web-app-sdk/service.js";
 import type { SearchMatch } from "@standards-lab/web-components/search-results.js";
 
-import type { FilterField } from "../components/filter-conditions.ts";
+import type { Condition, Draft, FilterField, Operator } from "../components/filter-conditions.ts";
 import { browserZone, utcToLocal } from "../components/local-time.ts";
 import type { Zone } from "../components/local-time.ts";
+import { refusedConditions } from "./contexts.ts";
 
 /** docproc's routes at v0.12.0, the values a search's `route` suggests. */
 export const ROUTES: readonly string[] = [
@@ -118,6 +121,56 @@ export function filtersOf(params: URLSearchParams): SearchFilter[] {
     const parts = FILTER_PARAM.exec(name);
     return parts ? [{ field: parts[1], op: parts[2], value }] : [];
   });
+}
+
+/** The filter editor's conditions of `filters`, each its field, operator, and value as the URL
+ * holds it. */
+export function draftsOf(filters: readonly SearchFilter[]): Draft[] {
+  return filters.map(({ field, op, value }) => ({ field, op: op as Operator, value }));
+}
+
+/** The filters `conditions`, the filter editor's, write into the URL: each value as text, an `in`
+ * list's entries joined by commas, none for `null` and `notnull`, and the `in` lists of one field
+ * joined into one, where the first stands. */
+export function filtersFrom(conditions: readonly Condition[]): SearchFilter[] {
+  const filters: SearchFilter[] = [];
+  for (const { field, op, value } of conditions) {
+    const text = Array.isArray(value) ? value.join(",") : value === undefined ? "" : String(value);
+    const listed = op === "in" && filters.find((f) => f.field === field && f.op === "in");
+    if (listed) listed.value = [listed.value, text].filter((v) => v !== "").join(",");
+    else filters.push({ field, op, value: text });
+  }
+  return filters;
+}
+
+/** The query changes that take a search URL's filters from `from` to `to`: each of `to`'s
+ * parameters set to its value, and each of `from`'s that `to` lacks deleted. */
+export function filterChanges(
+  from: readonly SearchFilter[],
+  to: readonly SearchFilter[],
+): Record<string, string | undefined> {
+  const param = ({ field, op }: SearchFilter) => `${field}[${op}]`;
+  return {
+    ...Object.fromEntries(from.map((filter) => [param(filter), undefined])),
+    ...Object.fromEntries(to.map((filter) => [param(filter), filter.value])),
+  };
+}
+
+const NAMED_FILTER = /([^\s[\]="]+)\[([^\s[\]="]+)\]=/g;
+
+/** The indexes of `filters`, the filters a search sent in order, that its 400 `problem` names: the
+ * `index`th for each `filter[<index>]`, and each with the field and operator of each
+ * `field[op]=value`, in order and each once; empty for any other problem. */
+export function refusedFilters(problem: Problem, filters: readonly SearchFilter[]): number[] {
+  if (problem.status !== 400 || !problem.detail) return [];
+  const named = [...problem.detail.matchAll(NAMED_FILTER)];
+  const found = [
+    ...refusedConditions(problem).filter((index) => index < filters.length),
+    ...filters.flatMap(({ field, op }, index) =>
+      named.some(([, f, o]) => f === field && o === op) ? [index] : [],
+    ),
+  ];
+  return [...new Set(found)].sort((a, b) => a - b);
 }
 
 /** The search service over `client`: `search`, the context with id `context` searched for `query`
@@ -239,13 +292,14 @@ export function matchItem(id: string): string {
   return id.slice(id.indexOf("/") + 1);
 }
 
-/** What a lexical-only answer says, one plain phrase per reason the semantic ranking didn't run. */
+/** What a lexical-only answer says, one short plain phrase per reason the semantic ranking didn't
+ * run, each fitting one line at 390px. */
 export const LEXICAL_ONLY: Record<Reason, string> = {
-  no_endpoint: "Lexical matches only: no embedding endpoint is configured",
-  no_active_space: "Lexical matches only: no embedding space is active",
-  endpoint_unreachable: "Lexical matches only: the embedding endpoint couldn't be reached",
-  endpoint_error: "Lexical matches only: the embedding endpoint answered with an error",
-  dimension_mismatch: "Lexical matches only: the query's embedding doesn't fit the active space",
+  no_endpoint: "Lexical only: no embedding endpoint",
+  no_active_space: "Lexical only: no active embedding space",
+  endpoint_unreachable: "Lexical only: endpoint unreachable",
+  endpoint_error: "Lexical only: endpoint error",
+  dimension_mismatch: "Lexical only: embedding size mismatch",
 };
 
 /** What `semantic` says: nothing when the ranking ran, else its reason's phrase, or a plain one
@@ -253,7 +307,5 @@ export const LEXICAL_ONLY: Record<Reason, string> = {
 export function lexicalOnly(semantic: Semantic): string {
   if (semantic.ran) return "";
   const reason = semantic.reason;
-  return reason && Object.hasOwn(LEXICAL_ONLY, reason)
-    ? LEXICAL_ONLY[reason]
-    : "Lexical matches only";
+  return reason && Object.hasOwn(LEXICAL_ONLY, reason) ? LEXICAL_ONLY[reason] : "Lexical only";
 }

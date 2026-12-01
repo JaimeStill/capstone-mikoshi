@@ -66,7 +66,8 @@
  *                   over the button's corner, taking no room.
  *   .search-summary a search view's one-line summary of its applied filters, in the muted small
  *                   type, a line tall while empty, cut with an ellipsis.
- *   .search-lexical a search view's lexical-only row, a status line, a line tall while empty.
+ *   .search-lexical a search view's lexical-only row, a status line one line tall whatever it
+ *                   says, cut with an ellipsis.
  *   .search-results a search view's sl-search-results, the view's region: it takes the height the
  *                   fixed rows leave it, its matches scrolling inside, a space below it.
  *   .item-name      an item view's heading, its name, which wraps anywhere.
@@ -394,7 +395,6 @@
 
   .search-lexical {
     margin: 0;
-    overflow-wrap: anywhere;
   }
 
   .search-results {

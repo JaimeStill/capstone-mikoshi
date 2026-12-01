@@ -4,7 +4,8 @@
 // operators that narrow it; changing a draft's field or operator keeps an operator the field allows
 // and fits the value to the field, a closed list's value or values, a time's instant or nothing;
 // in's checked values follow their list's order; a filter of one value per field and operator
-// refuses each condition that repeats an earlier one's, in aside; and the filter the drafts send
+// refuses each condition that repeats an earlier one's, in aside; a condition whose operator takes
+// a value it doesn't hold is incomplete; and the filter the drafts send
 // types each value by its field, splits in's list, and sends no value for null, notnull, or a
 // number or time left empty. The refused conditions and the descendants a problem names are read
 // from the contexts domain's problem documents.
@@ -15,6 +16,7 @@ import { test } from "node:test";
 import {
   arity,
   duplicates,
+  incomplete,
   newDraft,
   operatorsFor,
   operatorsOf,
@@ -181,6 +183,18 @@ test("a condition repeating an earlier one's field and operator is refused, in a
   ];
   assert.deepEqual(duplicates(drafts), [2, 6]);
   assert.deepEqual(duplicates(drafts.slice(0, 2)), []);
+});
+
+test("a condition lacking the value its operator takes is incomplete, null and notnull aside", () => {
+  const drafts: Draft[] = [
+    { field: "route", op: "eq", value: "audio" },
+    { field: "route", op: "ne", value: "  " },
+    { field: "kind", op: "in", value: " , ," },
+    { field: "kind", op: "in", value: "a," },
+    { field: "kind", op: "null", value: "" },
+    { field: "created_at", op: "ge", value: "" },
+  ];
+  assert.deepEqual(incomplete(drafts), [1, 2, 5]);
 });
 
 test("a draft moved to a number field drops like for eq and keeps any other operator", () => {
