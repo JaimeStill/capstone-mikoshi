@@ -134,6 +134,26 @@ async function open(
   return page;
 }
 
+async function sessionWith(texts: string[]): Promise<string> {
+  const sessions = `${app.origin}${API}contexts/${CONTEXT}/sessions`;
+  const created = await fetch(sessions, { method: "POST" });
+  assert.equal(created.status, 201, "the fixture API creates a session");
+  const { id } = (await created.json()) as { id: string };
+  for (const text of texts) {
+    const sent = await fetch(`${sessions}/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    assert.equal(sent.status, 200, "the fixture API answers the message");
+    await sent.text();
+  }
+  return id;
+}
+
+const messages = (count: number): string[] =>
+  Array.from({ length: count }, (_, index) => `A message ${index}`);
+
 type Edges = [number, number, number, number];
 
 interface Measured {
@@ -322,10 +342,7 @@ for (const width of [390, 1280]) {
 
     test("a long sessions list scrolls inside its region, the composer in view and in place", async (t) => {
       for (let index = 0; index < LONG_LIST; index += 1) {
-        const created = await fetch(`${app.origin}${API}contexts/${CONTEXT}/sessions`, {
-          method: "POST",
-        });
-        assert.equal(created.status, 201, "the fixture API creates a session");
+        await sessionWith([]);
       }
       const page = await open(width, `contexts/${CONTEXT}/chat`, "app-chat", t);
       const more = `document.querySelector("main .sessions-more")`;
@@ -345,19 +362,7 @@ for (const width of [390, 1280]) {
     });
 
     test("a long thread scrolls inside its region, the agent row, status line, and composer in view and in place", async (t) => {
-      const sessions = `${app.origin}${API}contexts/${CONTEXT}/sessions`;
-      const created = await fetch(sessions, { method: "POST" });
-      assert.equal(created.status, 201, "the fixture API creates a session");
-      const { id } = (await created.json()) as { id: string };
-      for (let index = 0; index < LONG_THREAD; index += 1) {
-        const sent = await fetch(`${sessions}/${id}/messages`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text: `A message ${index}` }),
-        });
-        assert.equal(sent.status, 200, "the fixture API answers the message");
-        await sent.text();
-      }
+      const id = await sessionWith(messages(LONG_THREAD));
       const page = await open(width, `contexts/${CONTEXT}/chat/${id}`, "app-session", t);
       const thread = `document.querySelector("main sl-chat-thread")`;
       await until(
@@ -381,22 +386,7 @@ for (const [width, height] of [
   [1700, 1390],
 ]) {
   test(`at ${width}×${height}px, a long thread ending in calls waiting on decisions leaves the page the viewport`, async (t) => {
-    const sessions = `${app.origin}${API}contexts/${CONTEXT}/sessions`;
-    const created = await fetch(sessions, { method: "POST" });
-    assert.equal(created.status, 201, "the fixture API creates a session");
-    const { id } = (await created.json()) as { id: string };
-    for (const text of [
-      ...Array.from({ length: LONG_THREAD }, (_, index) => `A message ${index}`),
-      ASKING_MESSAGE,
-    ]) {
-      const sent = await fetch(`${sessions}/${id}/messages`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      assert.equal(sent.status, 200, "the fixture API answers the message");
-      await sent.text();
-    }
+    const id = await sessionWith([...messages(LONG_THREAD), ASKING_MESSAGE]);
     const page = await open(width, `contexts/${CONTEXT}/chat/${id}`, "app-session", t, height);
     const thread = `document.querySelector("main sl-chat-thread")`;
     await until(
