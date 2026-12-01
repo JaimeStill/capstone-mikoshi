@@ -4,7 +4,8 @@
 // before the browser first paints. The first-paint case holds every script's fetch, and the same
 // build with blocking="render" stripped from its shell paints first, before the theme is applied
 // and the page drawn: the case fails without the render-blocking modules, the theme module and the
-// page module, which the shell loads in that order.
+// page module, which the shell loads in that order. The accent hook, --color-accent, is each
+// palette's cyan, in either scheme, on the page and inside a component's shadow root.
 // A recorder, run ahead of the page's own scripts from Page.addScriptToEvaluateOnNewDocument,
 // records in window.flash the first paint, from a PerformanceObserver, and the moments data-scheme
 // lands on the root and the header in the body, from MutationObservers; every script's fetch is
@@ -79,6 +80,43 @@ test("a color picked in Settings is on the root and stored at once, and a reload
     await page.evaluate("document.documentElement.getAttribute('data-palette')"),
     "everforest",
   );
+});
+
+test("the accent is the palette's cyan, in either scheme, on the page and in a shadow root", async (t) => {
+  const page = await browser.open(`${app.origin}${app.base}`);
+  t.after(() => page.close());
+  await mounted(page, "app-context");
+  await until(page, `!!document.querySelector("sl-drawer .side-tree")?.shadowRoot`);
+  for (const palette of ["zen", "catppuccin", "github"]) {
+    for (const scheme of ["light", "dark"]) {
+      const shown: { accent: string; cyan: string; page: string[]; shadow: string[] } =
+        await page.evaluate(`(() => {
+          const root = document.documentElement;
+          root.setAttribute("data-palette", ${JSON.stringify(palette)});
+          root.setAttribute("data-scheme", ${JSON.stringify(scheme)});
+          const style = getComputedStyle(root);
+          const resolved = (parent) => ["var(--color-accent)", "var(--cyan)"].map((color) => {
+            const probe = document.createElement("span");
+            probe.style.color = color;
+            parent.append(probe);
+            const value = getComputedStyle(probe).color;
+            probe.remove();
+            return value;
+          });
+          return {
+            accent: style.getPropertyValue("--color-accent").trim(),
+            cyan: style.getPropertyValue("--cyan").trim(),
+            page: resolved(document.body),
+            shadow: resolved(document.querySelector("sl-drawer .side-tree").shadowRoot),
+          };
+        })()`);
+      const at = `${palette}, ${scheme}`;
+      assert.notEqual(shown.cyan, "", `${at}: the palette declares --cyan`);
+      assert.equal(shown.accent, shown.cyan, `${at}: --color-accent is --cyan`);
+      assert.equal(shown.page[0], shown.page[1], `${at}: the accent resolves to the cyan`);
+      assert.deepEqual(shown.shadow, shown.page, `${at}: the shadow root resolves the same`);
+    }
+  }
 });
 
 describe("the stored choice at first paint", () => {

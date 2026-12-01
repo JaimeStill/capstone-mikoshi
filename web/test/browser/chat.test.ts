@@ -20,7 +20,8 @@
 // and the composer at the pane's foot; a session with citations and answers to save fits the pane
 // at 1280×720, nothing after the work column, its actions Citations, Answers, and Save session in
 // that order; at 390px with text at 200% no part of it, nor of either dialog, reaches past the pane
-// or the dialog sideways. While an answer streams, the placeholder names the keys, and a message
+// or the dialog sideways. In either composer, at 1280px and at 390px with text at 200%, the focused
+// field's outline shows whole, inside the composer's scroll and the main pane. While an answer streams, the placeholder names the keys, and a message
 // queued by Enter, plain, or by Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in the queued
 // strip directly above the composer until the stream announces it, the interrupt joining the
 // answer's second turn and the plain one the run after it settles. The composer's stop control, and
@@ -876,6 +877,56 @@ test("at 390px with text at 200%, no part of a session's view scrolls sideways",
     assert.deepEqual(wide, [], `${dialog}: every part within the dialog, inside the viewport`);
     await press(page, "Escape");
     await until(page, `!${DIALOG(dialog)}.open`);
+  }
+});
+
+test("in either composer, at 1280px and at 390px with text at 200%, the focused field's outline shows whole", async (t) => {
+  const { app } = await serve(t);
+  for (const [path, tag, view] of [
+    [`contexts/${CONTEXT}/chat`, "app-chat", SESSIONS_VIEW],
+    [`contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`, "app-session", SESSION_VIEW],
+  ]) {
+    for (const narrow of [false, true]) {
+      const at = `${path} at ${narrow ? "390px with text at 200%" : "1280px"}`;
+      const page = await open(app, path, tag, t, narrow ? { width: 390, height: 720 } : {});
+      await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
+      if (narrow) {
+        await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+      }
+      const element = composer(view);
+      await until(page, `${element} && !${element}.disabled`);
+      await page.evaluate(`${element}.updateComplete.then(() =>
+        ${element}.shadowRoot.querySelector("textarea").focus())`);
+      await page.evaluate(`${element}.scrollIntoView({ block: "nearest" })`);
+      const shown: { outline: string; clipped: string[] } = await page.evaluate(`(() => {
+        const field = ${element}.shadowRoot.querySelector("textarea");
+        const style = getComputedStyle(field);
+        const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        const at = field.getBoundingClientRect();
+        const ring = {
+          left: at.left - reach,
+          top: at.top - reach,
+          right: at.right + reach,
+          bottom: at.bottom + reach,
+        };
+        const visible = (box) => {
+          const rect = box.getBoundingClientRect();
+          const left = rect.left + box.clientLeft;
+          const top = rect.top + box.clientTop;
+          return { left, top, right: left + box.clientWidth, bottom: top + box.clientHeight };
+        };
+        const boxes = { composer: visible(${element}), main: visible(document.querySelector("main")) };
+        return {
+          outline: field.matches(":focus-visible") ? style.outlineStyle : "none",
+          clipped: Object.entries(boxes)
+            .filter(([, box]) => ring.left < box.left - 0.5 || ring.top < box.top - 0.5 ||
+              ring.right > box.right + 0.5 || ring.bottom > box.bottom + 0.5)
+            .map(([name]) => name),
+        };
+      })()`);
+      assert.equal(shown.outline, "solid", `${at}: the focused field shows its outline`);
+      assert.deepEqual(shown.clipped, [], `${at}: the outline lies inside the visible box`);
+    }
   }
 });
 

@@ -6,7 +6,9 @@
 // reads more or selects. Selecting a context, by Enter or a click, navigates to its view, whose
 // path shows and whose row is marked, the focus kept on the row; a click on a chevron expands
 // without navigating. A deep link and a reload expand the tree down to the selected context,
-// reading further pages to reach it, and mark it.
+// reading further pages to reach it, and mark it. The selected row is marked by an accent tint
+// and strong text, no edge drawn on any side, its fill unlike an unselected row's or a hovered
+// one's.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -214,6 +216,34 @@ test("the keys move between rows, expand and collapse them, and read more, one r
     app.base,
     "moving, expanding, and collapsing navigate nowhere",
   );
+});
+
+test("the selected row is tinted in the accent, its text strong, with no edge, unlike a hovered row", async (t) => {
+  const page = await open("", t);
+  await showing(page, ["root", "share", "tour", "More"]);
+  const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
+    const box = ${row("tour")}.querySelector(":scope > .row").getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  })()`);
+  await page.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await until(page, `${row("tour")}.querySelector(":scope > .row").matches(":hover")`);
+  const styles: Record<string, { background: string; edge: string; weight: string }> =
+    await page.evaluate(`Object.fromEntries(["root", "share", "tour"].map((name) => {
+      const style = getComputedStyle(${ROWS}.find((row) => ${NAME("row")} === name).querySelector(":scope > .row"));
+      return [name, {
+        background: style.backgroundColor,
+        edge: [style.boxShadow, style.borderInlineStartWidth, style.borderInlineEndWidth,
+          style.borderTopLeftRadius, style.borderTopRightRadius].join(" "),
+        weight: style.fontWeight,
+      }];
+    }))`);
+  const { root: selected, share: unselected, tour: hovered } = styles;
+  assert.deepEqual(await selectedRow(page), ["root"]);
+  assert.equal(selected.edge, "none 0px 0px 0px 0px", "no shadow, border, or rounding");
+  assert.notEqual(selected.background, unselected.background, "unlike an unselected row");
+  assert.notEqual(selected.background, hovered.background, "unlike a hovered row");
+  assert.notEqual(hovered.background, unselected.background, "the hovered row is filled");
+  assert.ok(Number(selected.weight) > Number(unselected.weight), "its text is strong");
 });
 
 describe("selecting a context", () => {

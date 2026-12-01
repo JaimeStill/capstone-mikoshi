@@ -20,6 +20,12 @@
  * layout's full line, the whole width inside its padding, not the 80ch reading column, its
  * sections' headings --space-m apart.
  *
+ * Custom properties:
+ *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
+ *                   the root to the palette's cyan, var(--cyan), in place of the foundation's
+ *                   magenta; it inherits into every element's shadow root, so the components draw
+ *                   their accent in it too.
+ *
  * Classes:
  *   .notices-button the header's Notices button, its count, .notices-count, a small pill in the
  *                   accent hook over the glyph's corner, taking no room, so it shows and hides
@@ -43,9 +49,9 @@
  *                   on its own.
  *   .context-tabs   a context view's head: its path, .context-path, over the tab row, a nav of
  *                   links, the current one, aria-current="page", underlined in the accent hook,
- *                   var(--color-accent, var(--magenta)); it takes the main pane's padding above it
- *                   as its own and sticks to the main pane's top as the view scrolls, on the
- *                   page's background.
+ *                   var(--color-accent); it takes the main pane's padding above it as its own
+ *                   and sticks to the main pane's top as the view scrolls, on the page's
+ *                   background.
  *   .context-items  a context view's sl-document-list of the items it covers, a space below it.
  *   .upload-status  a context view's status line under its dropzone, of what its uploads note.
  *   .upload-note    why a context view's dropzone takes no files, in the muted text color.
@@ -92,7 +98,8 @@
  *   .chat-composer, .session-composer
  *                   a chat view's sl-composer, scrolling sideways on its own where its field's
  *                   least width and its control don't fit, as at 390px with 200% text, so the main
- *                   pane never does.
+ *                   pane never does, and padded by --focus-reach on every side, so the scroll
+ *                   never clips its focused field's outline.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
  *                   wrapping anywhere.
  *   .context-dialog an action's dialog: its form's fields stacked, the refusal it shows,
@@ -101,6 +108,10 @@
  */
 
 @layer app {
+  :root {
+    --color-accent: var(--cyan);
+  }
+
   body.page-app {
     --page-gutter: var(--space-xs);
     block-size: 100dvh;
@@ -134,7 +145,7 @@
     min-inline-size: 1lh;
     padding-inline: var(--space-3xs);
     border-radius: var(--radius-full);
-    background-color: var(--color-accent, var(--magenta));
+    background-color: var(--color-accent);
     color: var(--bg);
     font-family: var(--font-ui);
     font-size: var(--text-xs);
@@ -314,7 +325,7 @@
 
     & a[aria-current="page"] {
       color: var(--fg);
-      border-block-end-color: var(--color-accent, var(--magenta));
+      border-block-end-color: var(--color-accent);
     }
   }
 
@@ -384,7 +395,7 @@
   }
 
   .session-saved {
-    color: var(--color-accent, var(--magenta));
+    color: var(--color-accent);
     font-size: var(--text-s);
   }
 
@@ -537,7 +548,7 @@
   }
 
   .queued-interrupt {
-    color: var(--color-accent, var(--magenta));
+    color: var(--color-accent);
   }
 
   :is(.chat-problem, .session-problem) {
@@ -554,6 +565,7 @@
   }
 
   :is(.chat-composer, .session-composer) {
+    padding: var(--focus-reach);
     overflow-x: auto;
   }
 

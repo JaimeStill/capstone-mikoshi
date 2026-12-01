@@ -55,6 +55,12 @@ tree's rows inset their text a little from the pane's edge, so the panes take th
 dialog opens with focus on its first field, or on its heading when it has none, never on its Close
 button, whose hint would then show.
 
+The accent, web-foundation's `--color-accent` hook for what is current, active, or in progress, is
+each palette's cyan, not web-foundation's default magenta: [`web/src/app.css`](../web/src/app.css)
+sets it on the root to `--cyan`, and it inherits into every component's shadow root. It marks the
+current tab, the notices count, a saved session, an interrupting queued message, and the selected
+row of the context tree.
+
 A context's views open with the context's path, then a tab row linking its three views: context,
 search, and chat ([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The
 current view's link is marked `aria-current="page"`; an item's view marks none, as an item is none
@@ -127,7 +133,9 @@ and a target picker can reuse it with nodes of their own.
   `GET /api/contexts/{id}/children`, once. When more children follow, a "more" row ends the
   children shown, and choosing it reads the next page from the last page's cursor.
 - **The selection.** Selecting a context navigates to its view. On each selection, the tree
-  expands down to the selected context and marks it. It follows the path the side pane read,
+  expands down to the selected context and marks it: the row is tinted in the accent, at
+  web-foundation's `--tint` strength, and its text is strong, with no edge drawn on any side, so it
+  reads apart from a hovered row's fill and the focus outline. It follows the path the side pane read,
   `GET /api/contexts/{id}/path`, and reads further pages of an ancestor's children until the next
   context down shows, so a deep link or a reload opens the tree at the selected context. A docked
   tree keeps the focus on the chosen row; the modal drawer closes, as on any navigation.
@@ -307,7 +315,8 @@ lines, the column grows past the pane and the pane scrolls. The citations and th
 open in modal dialogs from the toolbar, not below the column, so the pane doesn't scroll for any
 session at 1280×720. At 390px with 200% text no part of the view, nor of either dialog, reaches past
 the pane or the dialog sideways; `sl-composer` scrolls sideways on its own there
-([Gaps](#gaps-in-the-chat-views)). Its parts:
+([Gaps](#gaps-in-the-chat-views)). The composer is padded by web-foundation's `--focus-reach` on
+every side, so its scroll never clips the focused field's outline. Its parts:
 
 - **The toolbar's actions.** At the toolbar's end, after the saved analysis's link while a
   sub-agent with one shows, sit three glyph buttons, each with its hint, in this order: Citations,
