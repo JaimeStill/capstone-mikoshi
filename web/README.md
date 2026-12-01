@@ -116,23 +116,23 @@ captures each route's page at 390px with text at 200% and at 1280px, light and d
 profiles of web-foundation's `--all`: zen with regular space and mono type (the default), github,
 catppuccin, everforest, compact, and sans. The browser tier's shell server,
 `test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
-service, or stack. Each capture waits until the page's context paths show, the side pane's
-context tree has finished reading and expanded down to the selected context, a context view's
-list has read its first page, an item view has read its content and labelled its origin's
-links, and a chat view has read its sessions or its session, its citations naming their items and
-its agent select its targets. The `item` page is the item view of an audio file in `share/psyops`,
-and the `analysis` page the item view of a bound analysis there. The `chat` page is
-`share/psyops`'s chat sessions view, its first page and More. The `session` page is its saved
-session: its turns, their tool calls, the answer's citations, and the answer to save. The
-`session-agents` page is `share/intelligence`'s session waiting on decisions, its agent select
-naming the paused sub-agents, each with a decision waiting marked, and the main agent's call to
-decide at the end of its thread. The `session-subagent-decisions` page is the same session showing
-a paused sub-agent's thread, its call to decide at the thread's end, and the `notices` page the
-same session with the header's notices popover open, listing the decision waiting. The `session` page adds viewport captures at
+service, or stack. Each capture waits until the page's context paths show, the side pane's context
+tree has finished reading and expanded down to the selected context, a context view's list has read
+its first page, an item view has read its content and labelled its origin's links, and a chat view
+has read its sessions or its session, its citations naming their items and its agent select its
+targets. The `item` page is the item view of an audio file in `share/psyops`, and the `analysis`
+page the item view of a bound analysis there. The `chat` page is `share/psyops`'s chat sessions
+view, its first page and More. The `session` page is its saved session: its turns, their tool
+calls, the answer's citations, and the answer to save. The `session-agents` page is
+`share/intelligence`'s session waiting on decisions, its agent select naming the paused sub-agents,
+each with a decision waiting marked, and the main agent's call to decide at the end of its thread.
+The `session-subagent-decisions` page is the same session showing a paused sub-agent's thread, its
+call to decide at the thread's end, and the `notices` page the same session with the header's
+notices popover open, listing the decision waiting. The `session` page adds viewport captures at
 each width of its dialogs open and its toolbar: `-citations-390px` and `-citations-wide`, the
-Citations dialog; `-answers-390px` and `-answers-wide`, the Answers dialog; and `-toolbar-390px` and
-`-toolbar-wide`, the save toggle's hint shown. The captures go to `screenshots/`, which git ignores.
-The check never runs the screenshots.
+Citations dialog; `-answers-390px` and `-answers-wide`, the Answers dialog; and `-toolbar-390px`
+and `-toolbar-wide`, the save toggle's hint shown. The captures go to `screenshots/`, which git
+ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -180,16 +180,17 @@ Over the tree `dataset tree load` leaves, it:
    is unchanged. The protocol's request interception holds the Ghost Tape's third append while the
    page reloads, so the server has the first two. The view lists the upload as waiting for its
    file, and picking the same file again finishes it.
-3. Sends a message from the composer in the chat sessions view of `share`, the context covering
-   both uploads, which creates a session and opens its view. There the answer streams to its
-   `done`: the composer is no longer busy, and the view shows no status and no problem. The model
-   writes the answer's words, so the walk checks its structure: at least one answer turn offered
-   to save, and each citation, when the answer cites any, an item `share` covers, linked under it.
-   An answer cites only chunks ingest committed, so the citation check runs only against a Mikoshi
-   with ingest on, its `bunrei` block naming a `base_url`
-   ([Ingest](../docs/ingest.md#configuration)). The walk then saves the last answer turn from the
-   view as the analysis `live-answer.md`, follows the link to its item view, and checks its origin:
-   a saved answer, its context, session, and turn.
+3. Presses Enter in the composer of `share`'s chat sessions view, `share` being the context
+   covering both uploads, to send a short message that creates a session and opens its view. There
+   the answer streams to its `done`: the composer is no longer busy, and the view shows no status
+   and no problem. Then Enter in the session view's composer sends the question about the uploads,
+   and its answer streams to its `done` the same way. The model writes the answer's words, so the
+   walk checks its structure: at least one answer turn offered to save, and each citation, when the
+   answer cites any, an item `share` covers, linked under it. An answer cites only chunks ingest
+   committed, so the citation check runs only against a Mikoshi with ingest on, its `bunrei` block
+   naming a `base_url` ([Ingest](../docs/ingest.md#configuration)). The walk then saves the last
+   answer turn from the Answers dialog as the analysis `live-answer.md`, follows the link to its
+   item view, and checks its origin: a saved answer, its context, session, and turn.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:
@@ -229,22 +230,23 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
   Help and Settings open their dialogs, and Contexts shows and hides the side pane. Notices opens
   the notices popover by `popovertarget`. Their `data-keys` bind T, N, ?, and S through the
-  foundation's `keys.js`, and Help's `sl-shortcuts` lists the keys.
+  foundation's `keys.js`, and Help's `sl-shortcuts` lists the keys. Each glyph is the markup of
+  web-icons' module for its icon, as no build fills a page the service renders.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
   `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,
-  the popover's list of links, and the page's one polite live region, which says each new notice. Each glyph is the markup of web-icons' module for its icon, as no build fills a page
-  the service renders.
+  the popover's list of links, and the page's one polite live region, which says each new notice.
 - The page is two panes under the header, held to the viewport
   ([Client](../docs/client.md#the-layout) says how they scroll and collapse). The side pane is
   web-components' `sl-drawer`, labelled Contexts and `frameless`, docked at 48rem and wider and a
   modal drawer below; docked, it meets the viewport's edge, the header, and the main pane with no
   gap, and `frameless` takes its frame and visible heading away from web-components v0.3.0 on
-  (v0.2.0 ignores it). `src/side-pane.ts` answers the Contexts button's custom invoker command `--toggle`. The
-  collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`), which the page
-  module applies before first paint. The drawer's module loads with the entry, so `src/app.css`
-  hides the drawer until it is defined. The main pane is `<main>`, where the router mounts each view. It spans the whole width
-  inside its own padding, the page's gutter, not the 80ch reading column.
+  (v0.2.0 ignores it). `src/side-pane.ts` answers the Contexts button's custom invoker command
+  `--toggle`. The collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`),
+  which the page module applies before first paint. The drawer's module loads with the entry, so
+  `src/app.css` hides the drawer until it is defined. The main pane is `<main>`, where the router
+  mounts each view. It spans the whole width inside its own padding, the page's gutter, not the
+  80ch reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
   context, search, and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
   context's path too. The tab row and the side pane each read `GET /api/contexts/{id}/path`
@@ -265,10 +267,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   down to the selected context and marks it.
 - The side pane's actions ([Client](../docs/client.md#the-context-actions)),
   `src/context-actions.ts`, are glyph buttons in the side pane's head. They act on the selected
-  context through the contexts service's create, rename, move, and delete, each in a native dialog that `src/page.ts` draws. New context writes a
-  query context's filter in `sl-filter-editor` (`src/components/filter-editor.ts`), whose fields
-  and each field type's operators are pure logic in `src/components/filter-conditions.ts`. Move
-  picks the new parent in a second `sl-context-tree` over a `ContextTreeModel` of its own.
+  context through the contexts service's create, rename, move, and delete, each in a native dialog
+  that `src/page.ts` draws. New context writes a query context's filter in `sl-filter-editor`
+  (`src/components/filter-editor.ts`), whose fields and each field type's operators are pure logic
+  in `src/components/filter-conditions.ts`. Move picks the new parent in a second `sl-context-tree`
+  over a `ContextTreeModel` of its own.
 - A context's view ([Client](../docs/client.md#the-context-view)) reads its items through the
   items service, `src/domains/items.ts`. The service's `documentItem`, a pure function the unit
   tier tests, maps each item to `sl-document-list`'s `DocumentItem`. The view's
@@ -292,10 +295,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   - **Layout and keys.** A session's view is a work column the main pane's height, sized by a
     container query on `<main>` (`.session-work` in `src/app.css`): the toolbar, the thread's
     scroll (`.session-scroll`), holding the thread and the agent's decisions after it and following
-    its end as `follow` in `src/views/chat.ts` keeps it, the queued strip, and the composer at the foot; nothing follows it, the
-    citations and the answers to save opening in dialogs from the toolbar. `sl-composer` binds no
-    key, so the views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter on macOS), and Escape on it
-    (`bindComposerKeys` in `src/views/chat.ts`), passing over a key an input method composes.
+    its end as `follow` in `src/views/chat.ts` keeps it, the queued strip, and the composer at the
+    foot; nothing follows it, the citations and the answers to save opening in dialogs from the
+    toolbar. `sl-composer` binds no key, so the views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter
+    on macOS), and Escape on it (`bindComposerKeys` in `src/views/chat.ts`), passing over a key an
+    input method composes.
   - **Answers.** A message's answer streams through `src/answers.ts`, which keeps one
     `SessionStreams` (`src/sdk/session-streams.ts`) for the page, so an answer goes on while
     another view shows. `SessionStreams` folds each of the stream's events into the answer's items
@@ -377,10 +381,10 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   direction. `src/components/` holds elements bound for web-components and imports only itself,
   lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
   web-app-sdk, among them the stored queue of unfinished uploads, the side pane's stored collapse
-  flag, the page's chat answers, and the page's notices, and imports only itself. The app, the rest of `src/`, imports
-  itself, both layers, and the dependencies `package.json` declares. The `layers` table in
-  `eslint.config.js` defines the rule, and `test/unit/layers.test.ts` proves it by linting a tree
-  of allowed and forbidden imports.
+  flag, the page's chat answers, and the page's notices, and imports only itself. The app, the rest
+  of `src/`, imports itself, both layers, and the dependencies `package.json` declares. The
+  `layers` table in `eslint.config.js` defines the rule, and `test/unit/layers.test.ts` proves it
+  by linting a tree of allowed and forbidden imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's
   sha256 and size from its download by hand. mise caches downloads by checksum, so a bump that
   keeps the old sha256 installs the old build; the browser tier refuses a binary whose version

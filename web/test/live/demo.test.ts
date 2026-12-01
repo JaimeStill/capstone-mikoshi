@@ -9,11 +9,12 @@
 // parsed, before the app's modules run. The Ghost Tape's third append is held by the protocol's
 // request interception while the page reloads, so the server holds its first two; the view then
 // lists it as waiting for its file, and the same file picked again finishes it. Last, in the chat
-// sessions view of the context covering the uploads, it sends a message that starts a session, and
-// in the session's view the answer streams to its end with `done`: the composer no longer busy, no
-// status, no problem. A live answer's words are the model's, so the walk checks structure: at least
-// one answer turn offered to save, and each citation, when there are any, an item the context
-// covers linked under it. It saves the last answer turn from the Answers dialog under a name it
+// sessions view of the context covering the uploads, Enter in the composer sends a short message
+// that starts a session, and in the session's view its answer streams to its end with `done`: the
+// composer no longer busy, no status, no problem. Then Enter in the session view's composer sends
+// the question about the uploads, and its answer streams to its end the same way. A live answer's
+// words are the model's, so the walk checks structure: at least one answer turn offered to save,
+// and each citation, when there are any, an item the context covers linked under it. It saves the last answer turn from the Answers dialog under a name it
 // gives, follows its link to the analysis's item view, and checks the heading is that name and the
 // origin a saved answer of that session and turn.
 
@@ -27,7 +28,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { QUEUE_KEY } from "../../src/sdk/upload-queue.ts";
-import { click, clickAt, mounted, openWith, reload } from "../browser/support/app.ts";
+import { click, clickAt, mounted, openWith, press, reload } from "../browser/support/app.ts";
 import { afterSteps, cachePath, definitionPath, readDataset } from "./support/dataset.ts";
 import type { DatasetFile, LiveStep } from "./support/dataset.ts";
 import { contextAt, covered, resolve, target } from "./support/mikoshi.ts";
@@ -331,14 +332,32 @@ function walk(url: string): void {
     const text = (element: string): Promise<string> =>
       page.evaluate(`${element}?.textContent ?? ""`);
 
-    async function send(message: string): Promise<void> {
-      const composer = `${SESSIONS_VIEW}?.querySelector("sl-composer")`;
+    async function send(composer: string, message: string): Promise<void> {
       await until(page, `${composer} && !${composer}.disabled && !${composer}.busy`);
       await page.evaluate(`${composer}.updateComplete.then(() =>
         ${composer}.shadowRoot.querySelector("textarea").focus())`);
       await page.cdp("Input.insertText", { text: message });
       await until(page, `${composer}.value === ${JSON.stringify(message)}`);
-      await clickAt(page, `${composer}.shadowRoot.querySelector("button.action")`);
+      await press(page, "Enter");
+    }
+
+    async function answered(before: number): Promise<void> {
+      await until(
+        page,
+        `${SESSION_COMPOSER}.busy === false && ${THREAD}?.items.slice(${before}).some((item) => item.role === "assistant")`,
+        600_000,
+      );
+      assert.equal(await text(`${SESSION_VIEW}.querySelector(".session-problem")`), "");
+      assert.equal(
+        await text(`${SESSION_VIEW}.querySelector(".session-status")`),
+        "",
+        "the answer ended with done, neither stopped nor waiting on decisions",
+      );
+      assert.equal(
+        await page.evaluate(`${THREAD}.shadowRoot.querySelectorAll('[aria-busy="true"]').length`),
+        0,
+        "nothing in the thread still streams",
+      );
     }
 
     async function cited(context: string): Promise<void> {
@@ -369,30 +388,21 @@ function walk(url: string): void {
       await page.goto(`${url}/contexts/${context}/chat`);
       await mounted(page, "app-chat");
       await send(
-        `Without starting a sub-agent, search this context for the files ${live.map((file) => file.name).join(" and ")}, and say in a sentence what each is, citing what you found.`,
+        `${SESSIONS_VIEW}?.querySelector("sl-composer")`,
+        "Without calling a tool or starting a sub-agent, answer in one word: are you ready?",
       );
       await mounted(page, "app-session");
       const path: string = await page.evaluate("location.pathname");
       const session = path.match(/\/chat\/([0-9a-f-]{36})$/)?.[1];
       assert.ok(session, `the session's view opened at ${path}`);
+      await answered(0);
 
-      await until(
-        page,
-        `${SESSION_COMPOSER}.busy || ${THREAD}?.shadowRoot?.querySelector("li.item.assistant")`,
-        60_000,
+      const before: number = await page.evaluate(`${THREAD}.items.length`);
+      await send(
+        SESSION_COMPOSER,
+        `Without starting a sub-agent, search this context for the files ${live.map((file) => file.name).join(" and ")}, and say in a sentence what each is, citing what you found.`,
       );
-      await until(page, `${SESSION_COMPOSER}.busy === false`, 600_000);
-      assert.equal(await text(`${SESSION_VIEW}.querySelector(".session-problem")`), "");
-      assert.equal(
-        await text(`${SESSION_VIEW}.querySelector(".session-status")`),
-        "",
-        "the answer ended with done, neither stopped nor waiting on decisions",
-      );
-      assert.equal(
-        await page.evaluate(`${THREAD}.shadowRoot.querySelectorAll('[aria-busy="true"]').length`),
-        0,
-        "nothing in the thread still streams",
-      );
+      await answered(before);
 
       const answers = `${SESSION_VIEW}.querySelector('[commandfor="session-answers"]')`;
       await until(page, `!${answers}.hidden`);

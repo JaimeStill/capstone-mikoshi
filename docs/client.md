@@ -516,14 +516,16 @@ its live files in the client, so each step lands on a view above:
    made `share/exercise-quiet-harbor`.
 7. **Search and chat.** The context's search and chat tabs find and cite what the uploads added,
    inside the selected context alone (`search-client`, `chat-client`), and a citation walks back to
-   the source bytes (`lineage`). In `share`'s chat tab, the presenter asks about the uploads: the
-   message starts a session, its answer streams in the session's view with its citations linked to
-   their items, and the presenter saves an answer as an analysis, whose item view shows its origin.
+   the source bytes (`lineage`). In `share`'s chat tab, the presenter's first message, sent with
+   Enter, starts a session and opens its view. There the presenter asks about the uploads, again
+   with Enter in the composer; the answer streams with its citations linked to their items, and
+   the presenter saves it from the Answers dialog as an analysis, whose item view shows its origin.
 
 The client's live tier ([README](../web/README.md#the-live-tier)), `mise -C web run live`, walks
 steps 2 to 6, and step 7's chat, through the client against a running Mikoshi over a freshly
-loaded tree. It interrupts the Ghost Tape's upload with a reload and resumes it, and it saves the
-chat's answer from the session's view. The model writes the answer, so the walk checks its
+loaded tree. It interrupts the Ghost Tape's upload with a reload and resumes it, sends each chat
+message with Enter, the question from the session's view, and saves the answer from its Answers
+dialog. The model writes the answer, so the walk checks its
 structure, not its words.
 
 ## The screenshot review
