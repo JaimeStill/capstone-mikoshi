@@ -6,9 +6,10 @@
 // from fixtures, with no service. The `session` page is share/psyops's saved session: its turns
 // with their tool calls, the answer's citations, and its answer to save. The `session-agents`
 // page is share/intelligence's session that waits on decisions: the agent switch naming its
-// paused sub-agent, and the calls to decide. Each session page adds two captures of the viewport
-// with the main pane scrolled to what follows the thread, the decisions, the answers to save, or
-// the citations, as a full-page capture doesn't reach past the main pane's own scroll. Each capture
+// paused sub-agent, and the calls to decide. A session's view fills the main pane, so each session
+// page adds two captures of the viewport with the main pane scrolled to what follows the work
+// column, the answers to save or the citations, as a full-page capture doesn't reach past the main
+// pane's own scroll. Each capture
 // waits for every context path in the side pane and the main pane to show, for the side pane's
 // context tree to finish reading, expanded down to the selected context, for a context view's list
 // of items to finish reading its first page, for an item view's content to finish reading and its
@@ -64,7 +65,7 @@ const textScale =
     await page.evaluate(SETTLED);
   };
 
-const AFTER_THREAD = "main :is(sl-call-decisions, .session-answers, .session-citations)";
+const AFTER_THREAD = "main :is(.session-answers, .session-citations)";
 
 const pastThread =
   (scale: number): Step =>

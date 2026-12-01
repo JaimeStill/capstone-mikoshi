@@ -49,25 +49,39 @@
  *   .session-list   a chat sessions view's list of sessions, unmarked, each entry a wrapping row:
  *                   its link, then when it was last active, .session-active, in the muted text
  *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
- *   .session-keep   a session view's row under its heading: whether the session is saved,
- *                   .session-kept, in the muted text color, then the button that saves or unsaves
- *                   it, a space between them.
- *   .session-answers
- *                   a session view's section of the answers it can save, spaced as .session-queued.
- *   .session-thread a session view's sl-chat-thread, at most 60% of the viewport tall, so it
- *                   scrolls on its own and follows the newest item.
+ *   .session-work   a session view's work column, filling the main pane, whose rows are the
+ *                   container's: the path and tab row, the toolbar, the thread taking the rest of
+ *                   the height, then the decisions, the notes and alert, the queued strip, and the
+ *                   composer at the foot, --space-2xs apart; where those leave the thread less than
+ *                   four lines the column grows past the pane, and the pane scrolls.
+ *   .session-toolbar
+ *                   a session view's toolbar, a wrapping row: .session-toolbar-start, the agent
+ *                   switch, at its inline start, and .session-toolbar-actions, the saved analysis's
+ *                   link and .session-keep, at its inline end.
+ *   .session-keep   a session view's saving: whether the session is saved, .session-kept, small in
+ *                   the muted text color, then the button that saves or unsaves it.
+ *   .session-thread a session view's sl-chat-thread, taking the rest of the work column's height,
+ *                   so it scrolls on its own and follows the newest item.
  *   .session-decisions
- *                   a session view's section of the calls waiting on decisions, spaced as
- *                   .session-queued.
- *   .session-queued a session view's section of its queued messages, each a wrapping row: its
- *                   text, then, for an interrupting one, .queued-interrupt, a small label in the
+ *                   a session view's section of the calls waiting on decisions, under the thread,
+ *                   at most 30% of the pane tall, scrolling on its own.
+ *   .session-queued a session view's strip of queued messages, directly above the composer, small
+ *                   and framed, at most a quarter of the pane tall, scrolling on its own; each a
+ *                   wrapping row: its text, then, for one sent to a sub-agent, .queued-to, in the
+ *                   muted text color, and, for an interrupting one, .queued-interrupt, in the
  *                   accent hook.
- *   .session-actions
- *                   a session view's row of send actions beside its composer, a space between them.
+ *   .session-answers
+ *                   a session view's section of the answers it can save, after the work column, a
+ *                   space around it.
  *   .chat-problem, .session-problem
  *                   a chat view's alert, in the danger hook, var(--color-danger, var(--red)),
  *                   taking no room while it is empty.
- *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color.
+ *   .chat-composer, .session-composer
+ *                   a chat view's sl-composer, scrolling sideways on its own where its field's
+ *                   least width and its control don't fit, as at 390px with 200% text, so the main
+ *                   pane never does.
+ *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
+ *                   wrapping anywhere.
  *   .context-dialog an action's dialog: its form's fields stacked, the refusal it shows,
  *                   .context-problem, in the danger hook, var(--color-danger, var(--red)), and the
  *                   move's tree browser held to a scrolling box.
@@ -305,8 +319,56 @@
     font-size: var(--text-s);
   }
 
-  .session-thread {
-    max-block-size: 60vh;
+  body.page-app > main:has(> app-session) {
+    container-type: size;
+  }
+
+  .session-work {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2xs);
+    min-block-size: 100cqb;
+
+    & > * {
+      flex: none;
+      margin-block: 0;
+    }
+
+    & > .context-tabs {
+      margin-block-end: var(--space-3xs);
+    }
+
+    & > .session-thread {
+      flex: 1 1 0;
+      min-block-size: 4lh;
+    }
+  }
+
+  .session-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2xs) var(--space-s);
+  }
+
+  .session-toolbar-start {
+    min-inline-size: 0;
+  }
+
+  .session-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: end;
+    gap: var(--space-2xs) var(--space-s);
+    min-inline-size: 0;
+    margin-inline-start: auto;
+
+    & p {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
   }
 
   .session-keep {
@@ -314,7 +376,6 @@
     flex-wrap: wrap;
     gap: var(--space-2xs) var(--space-s);
     align-items: baseline;
-    margin-block-end: var(--space-xs);
   }
 
   .session-keep[hidden] {
@@ -323,14 +384,31 @@
 
   .session-kept {
     color: var(--fg-2);
+    font-size: var(--text-s);
   }
 
-  :is(.session-decisions, .session-answers) {
+  .session-decisions {
+    max-block-size: 30cqb;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+
+    & > h2 {
+      margin-block-start: 0;
+    }
+  }
+
+  .session-answers {
     margin-block: var(--space-s);
   }
 
   .session-queued {
-    margin-block: var(--space-s);
+    max-block-size: 25cqb;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-3xs) var(--space-2xs);
+    border: var(--line-s) solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-s);
 
     & ol {
       padding: 0;
@@ -341,22 +419,22 @@
     & li {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-3xs) var(--space-s);
+      gap: 0 var(--space-xs);
       align-items: baseline;
-      padding-block: var(--space-3xs);
     }
+  }
+
+  .queued-text {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .queued-to {
+    color: var(--fg-2);
   }
 
   .queued-interrupt {
     color: var(--color-accent, var(--magenta));
-    font-size: var(--text-s);
-  }
-
-  .session-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-xs);
-    margin-block: var(--space-xs) var(--space-s);
   }
 
   :is(.chat-problem, .session-problem) {
@@ -369,6 +447,11 @@
 
   .placeholder {
     color: var(--fg-2);
+    overflow-wrap: anywhere;
+  }
+
+  :is(.chat-composer, .session-composer) {
+    overflow-x: auto;
   }
 
   .context-actions-note {

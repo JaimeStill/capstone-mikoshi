@@ -262,15 +262,32 @@ newest first, a page at a time; More reads the next page from the last page's cu
 links to its view, and a saved one is marked Saved. Above the list, `sl-composer`'s first message
 creates a session (`POST /api/contexts/{id}/sessions`), sends the message, and opens the session's
 view, where the answer streams. When the create is refused, the view shows its problem and gives
-the text back to the composer.
+the text back to the composer. The composer's keys are a session's composer's ([Keys](#keys)).
 
 ### A session's view
 
-`/contexts/{context}/chat/{session}` shows the session's heading, its thread, and the composer,
-with these parts:
+`/contexts/{context}/chat/{session}` fills the main pane, with no heading. Under the path and tab
+row, its work column holds:
 
-- **Saving the session.** Under the heading, the view says whether the session is saved, from the
-  read's `saved`. Its button saves the session (`PUT /api/contexts/{id}/sessions/{session}/saved`)
+```
+[agent switch]                         [saved analysis] [saved? Save session]
+[thread: the rest of the pane's height, scrolling on its own]
+[decisions, while calls wait]
+[status line] [alert]
+[queued strip, while messages wait]
+[composer: the field, the full width but the control]       [Send | Stop]
+```
+
+The main pane doesn't scroll for the column: the column is the pane's height, a container query
+on `<main>` sizing it, and the thread takes what the rest leaves, scrolling on its own and
+following the newest item. Where the rest leaves the thread less than four lines, the column grows
+past the pane and the pane scrolls. The Answers and Citations sections, with the lineage
+placeholder, follow the column, below the pane's foot, until they move into dialogs. At 390px with
+200% text no part of the view reaches past the pane sideways; `sl-composer` scrolls sideways on its
+own there ([Gaps](#gaps-in-the-chat-views)). Its parts:
+
+- **Saving the session.** At the toolbar's end, the view says whether the session is saved, from
+  the read's `saved`. Its button saves the session (`PUT /api/contexts/{id}/sessions/{session}/saved`)
   or unsaves it (`DELETE`), and the sessions list then shows the change.
 - **The thread.** A verbose `sl-chat-thread` shows the session's turns: the person's messages as
   text, the answer as Markdown, and each tool call and output, the `history` tool's included, as a
@@ -290,16 +307,17 @@ with these parts:
   view takes the citations from the turns' `citations` when it reads the session, and from each
   main-agent `turn_committed`'s `citations` while the answer streams, so they show the same after
   a reload as live.
-- **Interrupt, queue, and stop.** Beside the composer, Send as interrupt sends the composer's text
-  with `interrupt: true`, and, while the answer streams, Queue message sends it plain. A 202
+- **Interrupt, queue, and stop.** While the answer streams, the composer's keys
+  ([Keys](#keys)) queue the composer's text plain or send it with `interrupt: true`. A 202
   reaches the client through `Client.stream` as a decode problem with status 202, which the client
-  takes as queued. The message then shows in a Queued list after the thread, an interrupting one
-  marked, until the stream's `message_started` takes it into the thread, matched by its id, else
-  by its text. After a reload, the read's `queued` messages show the same way. While the answer
-  streams, the composer's stop control and Escape abort the page's stream for the session. Escape
-  does so only while no modal dialog or drawer is open: the composer handles its own Escape, and
-  the view binds Escape through web-foundation's `keys.js`, which passes over bindings under a
-  modal. The thread keeps what was committed. The messages the cancelled answer took that no
+  takes as queued. The message then shows in the queued strip directly above the composer, shown
+  only while messages wait, an interrupting one marked and one sent to a sub-agent naming it,
+  until the stream's `message_started` takes it into the thread, matched by its id, else by its
+  text. After a reload, the read's `queued` messages show the same way. While the answer streams,
+  the composer's control is Stop, and Stop and Escape abort the page's stream for the session.
+  Escape does so only while no modal dialog or drawer is open: the view handles Escape in the
+  composer, and binds it elsewhere through web-foundation's `keys.js`, which passes over bindings
+  under a modal. The thread keeps what was committed. The messages the cancelled answer took that no
   committed turn holds show as queued, ahead of the rest, as Mikoshi keeps them.
 - **Decisions.** When the answer ends with `interaction_required`, or the read's `pending` lists
   calls with no `decision`, `sl-call-decisions`
@@ -325,8 +343,7 @@ with these parts:
   answer ends. A sub-agent's `[hN]` marks, its citations, and its saved analysis (`item_id`) link
   to item views under its target. The composer sends to the agent shown, a sub-agent's id as the
   message's `to`, and a queued message sent to a sub-agent names it. While the sub-agent shown has
-  finished, stopped, or failed, the composer and its buttons are disabled, with a note that it has
-  ended.
+  finished, stopped, or failed, the composer is disabled, with a note that it has ended.
 - **Saving an answer.** While the main agent shows, `sl-answer-saves`
   ([`web/src/components/answer-saves.ts`](../web/src/components/answer-saves.ts)) lists each turn
   the main agent committed with answer text, leaving out a turn still streaming and a sub-agent's.
@@ -339,16 +356,35 @@ with these parts:
   and keeps the name given.
 
 Each new element lives in `web/src/components` and fetches nothing; the view does every read and
-send. A placeholder after the thread stands for a citation's walk to the source bytes, which
+send. A placeholder after the citations stands for a citation's walk to the source bytes, which
 `lineage` adds.
+
+### Keys
+
+`sl-composer` binds no key, so each view binds its composer's keys on the composer, for keys
+pressed in its field:
+
+| Keys | While nothing streams | While the answer streams |
+|---|---|---|
+| Enter | Sends, through the composer's `send()` | Queues the text as a plain message (202) |
+| Ctrl+Enter, ⌘+Enter on macOS | Sends, as Enter does | Sends the text as an interrupting message |
+| Shift+Enter | Adds a newline | Adds a newline |
+| Escape | Not bound by the view | Cancels the answer |
+
+A key pressed while an input method composes (`isComposing`, or `keyCode` 229) does none of these,
+so Enter commits the composition. While the answer streams, the placeholder names the keys:
+"Enter queues · Ctrl+Enter interrupts", ⌘+Enter on macOS. The chat sessions view's composer
+never streams, so its keys are the first column's.
 
 ### Gaps in the chat views
 
 - The session read's `pending` lists the decided calls of sub-agents waiting for a slot, each with
   a `decision` field, which the client filters out before asking
   ([Chat](chat.md#the-stop)).
-- `sl-composer` has no interrupt control and sends nothing while busy, so the view adds Send as
-  interrupt and Queue message beside it.
+- `sl-composer` binds no key and sends nothing while busy, so the views bind Enter, Ctrl+Enter, and
+  Escape, and queue or interrupt from the composer's text themselves.
+- `sl-composer`'s field keeps 12ch with its control beside it, wider than the main pane at 390px
+  with 200% text, so the composer scrolls sideways on its own there.
 - `sl-chat-thread` has no queued state, so the view lists queued messages apart. The 202's body,
   the queued message's id, is lost until web-app-sdk returns a non-stream 2xx body from
   `Client.stream`.
@@ -356,7 +392,8 @@ send. A placeholder after the thread stands for a citation's walk to the source 
   than the thread showing several agents.
 - The session read's `queued` doesn't name a message's sub-agent, so after a reload a queued
   message to a sub-agent no longer says so.
-- `sl-chat-thread` has no per-item actions, so the answers to save list apart, after the composer.
+- `sl-chat-thread` has no per-item actions, so the answers to save list apart, after the work
+  column.
 - The session read doesn't name the analyses saved from its turns, so after a reload a saved answer
   no longer links to its analysis and can be saved again, as a new analysis.
 

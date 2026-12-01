@@ -11,10 +11,16 @@
 // streamed answer cites items in the selected context: each `[hN]` links to the view of its first
 // occurrence's item under the session's context, and sl-citations lists each handle with every
 // occurrence, the item by its name and linked, its source kind and span, the same after a reload as
-// live, and a stored session's the same from its turns' citations. While an answer streams, a
-// message queued, plain or as an interrupt, shows in the Queued list until the stream announces it,
-// the interrupt joining the answer's second turn and the plain one the run after it settles. The
-// composer's stop control, and Escape while no modal dialog is open, cancel the answer: the thread
+// live, and a stored session's the same from its turns' citations. In either composer Enter sends
+// and Shift+Enter adds a newline, and an Enter an input method composes does neither. A session's
+// view fills the main pane, with no heading: the toolbar at the top, the thread scrolling on its
+// own, a wheel over it leaving the pane in place, and the composer at the pane's foot; at 390px with
+// text at 200% no part of it reaches past the pane sideways. While an answer streams, the
+// placeholder names the keys, and a message queued by Enter, plain, or by Ctrl+Enter (⌘+Enter on
+// macOS), as an interrupt, shows in the queued strip directly above the composer until the stream
+// announces it, the interrupt joining the answer's second turn and the plain one the run after it
+// settles. The composer's stop control, and Escape while no modal dialog is open, cancel the
+// answer: the thread
 // keeps what was committed, the messages it took show as queued, after a reload too, and the next
 // message's answer takes them ahead of its own. An answer that stops for decisions asks for each
 // call it lists, the main agent's and a named sub-agent's, live and after a reload; the decisions,
@@ -95,11 +101,17 @@ async function serve(t: Context): Promise<Held> {
   return { app, release };
 }
 
-async function open(app: Served, path: string, tag: string, t: Context): Promise<Page> {
+async function open(
+  app: Served,
+  path: string,
+  tag: string,
+  t: Context,
+  { width = 1280, height = 720 } = {},
+): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
-      width: 1280,
-      height: 720,
+      width,
+      height,
       deviceScaleFactor: 1,
       mobile: false,
     });
@@ -204,6 +216,15 @@ const answered = (message: string): Shown[] => [
     strong: ["6 November"],
   },
 ];
+
+const said = (items: Shown[]) => items.map(({ kind, text }) => [kind, text]);
+
+const interruptKey = async (page: Page): Promise<"Ctrl+Enter" | "Meta+Enter"> =>
+  (await page.evaluate(
+    `/mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform)`,
+  ))
+    ? "Meta+Enter"
+    : "Ctrl+Enter";
 
 const withoutBodies = (items: Shown[]): Shown[] =>
   items.map((item) => (item.kind === "verbose" ? { ...item, text: "" } : item));
@@ -507,13 +528,182 @@ test("a session that cites nothing shows no citations", async (t) => {
   );
 });
 
-async function draft(page: Page, message: string): Promise<void> {
-  const element = composer(SESSION_VIEW);
+async function draft(page: Page, message: string, view = SESSION_VIEW): Promise<void> {
+  const element = composer(view);
   await page.evaluate(`${element}.updateComplete.then(() =>
     ${element}.shadowRoot.querySelector("textarea").focus())`);
   await page.cdp("Input.insertText", { text: message });
   await until(page, `${element}.value === ${JSON.stringify(message)}`);
 }
+
+const composing = (page: Page, init: string, keyCode?: number): Promise<boolean> =>
+  page.evaluate(`(() => {
+    const field = ${composer(SESSION_VIEW)}.shadowRoot.querySelector("textarea");
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      code: "Enter",
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+      ${init}
+    });
+    ${keyCode === undefined ? "" : `Object.defineProperty(event, "keyCode", { value: ${keyCode} });`}
+    return field.dispatchEvent(event);
+  })()`);
+
+test("in either composer, Enter sends and Shift+Enter adds a newline, and a key an input method composes does neither", async (t) => {
+  const { app, release } = await serve(t);
+  release();
+  const page = await open(app, `contexts/${CONTEXT}/chat`, "app-chat", t);
+  const first = "What was added to psyops?";
+  await until(page, `${composer(SESSIONS_VIEW)} && !${composer(SESSIONS_VIEW)}.disabled`);
+  await draft(page, first, SESSIONS_VIEW);
+  await press(page, "Enter");
+  await mounted(page, "app-session");
+  await until(page, `${composer(SESSION_VIEW)}.busy === false && ${THREAD}.items.length === 5`);
+  assert.deepEqual(withoutBodies(await shown(page)), answered(first));
+
+  await draft(page, "Line one");
+  await press(page, "Shift+Enter");
+  await page.cdp("Input.insertText", { text: "line two" });
+  await until(page, `${composer(SESSION_VIEW)}.value === "Line one\\nline two"`);
+  assert.equal(await page.evaluate(`${THREAD}.items.length`), 5, "Shift+Enter sent nothing");
+
+  assert.equal(await composing(page, "isComposing: true"), true, "composing passes Enter on");
+  assert.equal(await composing(page, "", 229), true, "keyCode 229 passes Enter on");
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.value`), "Line one\nline two");
+  assert.equal(await page.evaluate(`${THREAD}.items.length`), 5, "composing sent nothing");
+
+  await press(page, "Enter");
+  await until(page, `${composer(SESSION_VIEW)}.busy === false && ${THREAD}.items.length === 10`);
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.value`), "");
+  assert.deepEqual(said(withoutBodies(await shown(page))).slice(5, 7), [
+    ["user", "Line one line two"],
+    ["assistant", opening],
+  ]);
+});
+
+const WORK = `${SESSION_VIEW}?.querySelector(".session-work")`;
+
+interface Layout {
+  parts: string[];
+  headings: number;
+  mainScrolls: boolean;
+  mainScrollTop: number;
+  workFills: boolean;
+  composerAtFoot: boolean;
+  toolbarAboveThread: boolean;
+  threadScrolls: boolean;
+}
+
+const layout = (page: Page): Promise<Layout> =>
+  page.evaluate(`(() => {
+    const main = document.querySelector("main");
+    const work = ${WORK};
+    const box = (element) => element.getBoundingClientRect();
+    const frame = ${THREAD}.shadowRoot.querySelector(".frame");
+    return {
+      parts: [...work.children].filter((part) => !part.hidden).map((part) =>
+        part.classList[0] ?? part.localName),
+      headings: [...work.querySelectorAll("h1, h2, h3")].filter((heading) =>
+        heading.checkVisibility()).length,
+      mainScrolls: main.scrollHeight > main.clientHeight,
+      mainScrollTop: main.scrollTop,
+      workFills: Math.abs(box(work).height - main.clientHeight) <= 1,
+      composerAtFoot: Math.abs(box(${composer(SESSION_VIEW)}).bottom - box(main).bottom) <= 1,
+      toolbarAboveThread:
+        box(work.querySelector(".session-toolbar")).bottom <= box(${THREAD}).top,
+      threadScrolls: frame.scrollHeight > frame.clientHeight,
+    };
+  })()`);
+
+test("a session's view fills the main pane: the toolbar at the top, the thread scrolling alone, the composer at the foot", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+    { height: 480 },
+  );
+  await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
+  const quiet = await layout(page);
+  assert.deepEqual(quiet.parts, [
+    "context-tabs",
+    "session-toolbar",
+    "session-thread",
+    "session-status",
+    "session-problem",
+    "session-composer",
+  ]);
+  assert.equal(quiet.headings, 0, "no heading over the thread");
+  assert.equal(
+    await page.evaluate(
+      `[...${SESSION_VIEW}.querySelectorAll("h2")].some((h) => h.textContent === "Chat session")`,
+    ),
+    false,
+  );
+  assert.equal(quiet.mainScrolls, false, "the main pane holds the view without scrolling");
+  assert.equal(quiet.workFills, true, "the work column is the main pane's height");
+  assert.equal(quiet.composerAtFoot, true, "the composer sits at the pane's foot");
+  assert.equal(quiet.toolbarAboveThread, true);
+
+  await go(page, app, `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`, "app-session");
+  await threadShows(page, "items.length === 7");
+  const stored = await layout(page);
+  assert.equal(stored.workFills, true, "the work column is the main pane's height");
+  assert.equal(stored.composerAtFoot, true, "the composer sits at the pane's foot");
+  assert.equal(stored.threadScrolls, true, "the thread scrolls on its own");
+  const frame = `${THREAD}.shadowRoot.querySelector(".frame")`;
+  const end: number = await page.evaluate(`${frame}.scrollTop`);
+  const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
+    const box = ${THREAD}.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  })()`);
+  await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: -200 });
+  await until(page, `${frame}.scrollTop < ${end}`);
+  assert.equal(
+    await page.evaluate(`document.querySelector("main").scrollTop`),
+    0,
+    "the wheel over the thread scrolls the thread, not the pane",
+  );
+});
+
+test("at 390px with text at 200%, no part of a session's view scrolls sideways", async (t) => {
+  const { app } = await serve(t);
+  for (const path of [
+    `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+    `contexts/${CHATS.asking.session.context_id}/chat/${CHATS.asking.session.id}`,
+  ]) {
+    const page = await open(app, path, "app-session", t, { width: 390, height: 720 });
+    await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
+    const wide: string[] = await page.evaluate(`(() => {
+      const main = document.querySelector("main").getBoundingClientRect();
+      const parts = [...${SESSION_VIEW}.querySelectorAll(
+        ".session-work > *, .session-toolbar > *, .session-toolbar-actions > *, :scope > section, :scope > section > *",
+      )];
+      return parts
+        .filter((part) => {
+          if (!part.checkVisibility()) return false;
+          const box = part.getBoundingClientRect();
+          const outside = box.left < main.left - 0.5 || box.right > main.right + 0.5;
+          return outside || (part.localName !== "sl-composer" && part.scrollWidth > part.clientWidth + 1);
+        })
+        .map((part) => part.className || part.localName);
+    })()`);
+    assert.deepEqual(wide, [], `${path}: every part within the main pane`);
+    assert.equal(
+      await page.evaluate(`(() => {
+        const main = document.querySelector("main");
+        return main.scrollWidth <= main.clientWidth &&
+          document.documentElement.scrollWidth <= innerWidth;
+      })()`),
+      true,
+      `${path}: nothing scrolls sideways`,
+    );
+  }
+});
 
 interface Waiting {
   text: string;
@@ -551,8 +741,6 @@ async function serverQueues(
   throw new Error(`the session never held ${count} queued messages`);
 }
 
-const said = (items: Shown[]) => items.map(({ kind, text }) => [kind, text]);
-
 test("messages sent while an answer streams show as queued, then take their place as the stream announces them", async (t) => {
   const { app, release } = await serve(t);
   const page = await open(
@@ -561,28 +749,43 @@ test("messages sent while an answer streams show as queued, then take their plac
     "app-session",
     t,
   );
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.placeholder`), "Ask a follow-up");
   const message = "What came in this week?";
   await send(page, SESSION_VIEW, message);
   await threadShows(page, `items[1]?.textContent.includes(${JSON.stringify(opening)})`);
+  const interruptKeys = await interruptKey(page);
   assert.equal(
-    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-queue").hidden`),
-    false,
-    "Queue message shows while the answer streams",
+    await page.evaluate(`${composer(SESSION_VIEW)}.placeholder`),
+    `Enter queues · ${interruptKeys === "Meta+Enter" ? "⌘" : "Ctrl"}+Enter interrupts`,
+    "the placeholder names the keys while the answer streams",
+  );
+  assert.equal(
+    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-queue, .session-interrupt")`),
+    null,
+    "no queue or interrupt buttons beside the composer",
   );
 
   const plain = "Then list the transcripts.";
   await draft(page, plain);
-  await clickAt(page, `${SESSION_VIEW}.querySelector(".session-queue")`);
+  await press(page, "Enter");
   await queuedShown(page, 1);
   const interrupting = "Only the tapes, please.";
   await draft(page, interrupting);
-  await clickAt(page, `${SESSION_VIEW}.querySelector(".session-interrupt")`);
+  await press(page, interruptKeys);
   await queuedShown(page, 2);
   assert.deepEqual(await waiting(page), [
     { text: plain, interrupt: false, id: false },
     { text: interrupting, interrupt: true, id: false },
   ]);
+  assert.equal(
+    await page.evaluate(
+      `${SESSION_VIEW}.querySelector(".session-queued").nextElementSibling === ${composer(SESSION_VIEW)}`,
+    ),
+    true,
+    "the queued strip sits directly above the composer",
+  );
   assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.value`), "");
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), true, "still answering");
   assert.equal(await text(page, "main > app-session .session-problem"), "");
 
   release();
@@ -600,9 +803,9 @@ test("messages sent while an answer streams show as queued, then take their plac
   ];
   assert.deepEqual(said(withoutBodies(await shown(page))), thread);
   assert.equal(
-    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-queue").hidden`),
-    true,
-    "Queue message hides once the answer ends",
+    await page.evaluate(`${composer(SESSION_VIEW)}.placeholder`),
+    "Ask a follow-up",
+    "the placeholder drops the keys once the answer ends",
   );
 
   await reload(page);
@@ -625,7 +828,7 @@ test("the stop control cancels the answer: the thread keeps what was committed a
   await threadShows(page, `items[1]?.textContent.includes(${JSON.stringify(opening)})`);
   const plain = "And who recorded it?";
   await draft(page, plain);
-  await clickAt(page, `${SESSION_VIEW}.querySelector(".session-queue")`);
+  await press(page, "Enter");
   await queuedShown(page, 1);
 
   await clickAt(page, `${composer(SESSION_VIEW)}.shadowRoot.querySelector("button.action")`);
@@ -999,7 +1202,7 @@ test("the agent switch shows a sub-agent's thread live from its events, and a me
 
   const focus = "Start with the first tape.";
   await draft(page, focus);
-  await clickAt(page, `${SESSION_VIEW}.querySelector(".session-queue")`);
+  await press(page, "Enter");
   await queuedShown(page, 1);
   assert.deepEqual(
     await page.evaluate(`[...${SESSION_VIEW}.querySelectorAll(".session-queued li")].map((entry) =>
@@ -1087,13 +1290,11 @@ test("an ended sub-agent reads from its transcript, links under its target, and 
       disabled: ${composer(SESSION_VIEW)}.disabled,
       note: ${SESSION_VIEW}.querySelector(".agent-ended").hidden ? "" :
         ${SESSION_VIEW}.querySelector(".agent-ended").textContent,
-      queue: ${SESSION_VIEW}.querySelector(".session-interrupt").disabled,
       answers: ${SESSION_VIEW}.querySelector(".session-answers").hidden,
     })`),
     {
       disabled: true,
       note: "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one.",
-      queue: true,
       answers: true,
     },
   );

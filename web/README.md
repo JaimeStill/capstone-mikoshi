@@ -125,10 +125,10 @@ and the `analysis` page the item view of a bound analysis there. The `chat` page
 `share/psyops`'s chat sessions view, its first page and More. The `session` page is its saved
 session: its turns, their tool calls, the answer's citations, and the answer to save. The
 `session-agents` page is `share/intelligence`'s session waiting on decisions, its agent switch
-naming the paused sub-agent. A full-page capture stops at the main pane's own scroll, so each
-session page adds a viewport capture at each width, `-past-thread-390px` and `-past-thread-wide`,
-with the main pane scrolled to what follows the thread: the decisions, the answers to save, or the
-citations. The captures go to `screenshots/`, which git ignores. The check never runs the
+naming the paused sub-agent and the calls to decide. A session's view fills the main pane, its
+thread scrolling on its own, so each session page adds a viewport capture at each width,
+`-past-thread-390px` and `-past-thread-wide`, with the main pane scrolled to what follows the work
+column: the answers to save or the citations. The captures go to `screenshots/`, which git ignores. The check never runs the
 screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
@@ -280,6 +280,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   context's sessions and a session's turns through the chat service, `src/domains/chat.ts`, and
   show the turns in web-components' `sl-chat-thread` with an `sl-composer`. Their own elements, in
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
+  - **Layout and keys.** A session's view is a work column the main pane's height, sized by a
+    container query on `<main>` (`.session-work` in `src/app.css`): the toolbar, the thread
+    scrolling on its own, the queued strip, and the composer at the foot. `sl-composer` binds no
+    key, so the views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter on macOS), and Escape on it
+    (`bindComposerKeys` in `src/views/chat.ts`), passing over a key an input method composes.
   - **Answers.** A message's answer streams through `src/answers.ts`, which keeps one
     `SessionStreams` (`src/sdk/session-streams.ts`) for the page, so an answer goes on while
     another view shows. `SessionStreams` folds each of the stream's events into the answer's items
