@@ -296,7 +296,7 @@ function dialog(
       </button>
       <div id="${id}-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
     </header>
-    <form class="context-form">
+    <form>
       <div class="dialog-body">
         ${body}
         <p class="context-problem" role="alert"></p>
