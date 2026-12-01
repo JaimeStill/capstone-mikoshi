@@ -17,17 +17,17 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
   at its end. The popover lists the page's notices, each a link, and says "No notices." while there
   are none; following a link closes it and navigates. While notices are held, a small count sits
   over the bell's corner, taking no room, and the button's name says how many ("Notices, 2"). The
-  notices are the page's, not a view's: a notices service
-  ([`web/src/sdk/notices.ts`](../web/src/sdk/notices.ts)), a keyed set of `{key, text, href}`,
-  lives as long as the page ([`web/src/notices.ts`](../web/src/notices.ts)). Each notice newly set
-  is said once in the page's one polite live region (`role="status"`); a notice set again under its
-  key replaces it unannounced. The chat views set one notice per session while a decision waits
+  notices belong to the page, not a view: [`web/src/notices.ts`](../web/src/notices.ts) keeps one
+  notices service ([`web/src/sdk/notices.ts`](../web/src/sdk/notices.ts)), a keyed set of
+  `{key, text, href}`, for the page's life. The page's one polite live region (`role="status"`)
+  says each newly set notice once; a notice set again under its key replaces it unannounced. The
+  chat views set one notice per session while a decision waits
   ([A session's view](#a-sessions-view)).
 - **The side pane** is web-components' `sl-drawer`, labelled Contexts and `frameless`: docked, it
-  draws no frame and no visible heading, the heading still naming it for assistive technology,
-  while the modal drawer keeps both. Its head is one row: the
-  selected context's path, then the actions on that context, glyph buttons named New context,
-  Rename, Move, and Delete, each with a hint ([The context actions](#the-context-actions)). Under
+  draws no frame and no visible heading, though the heading still names it for assistive
+  technology; the modal drawer keeps both. Its head is one row: the selected context's path, then
+  the actions on that context, glyph buttons named New context, Rename, Move, and Delete, each
+  with a hint ([The context actions](#the-context-actions)). Under
   the head is the context tree ([The context tree](#the-context-tree)), whose root row selects the
   root context. At 48rem and wider the side pane is docked beside the main pane. Below 48rem it is
   a modal drawer, which Escape closes.
@@ -44,16 +44,16 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
   padding, not the 80ch reading column, so a tree, a thread, or a timeline has the room.
 
 The app fills the viewport, and the page itself never scrolls: the side pane's tree and the main
-pane each scroll on their own, and the header and a view's tab row stay in place. The page has no
-gutter of its own: the header and the panes meet the viewport's edges, and the docked side pane
-meets the header and the main pane with no gap, a hairline in the border color under the header and
-between the panes. The gutter, `--page-gutter`, `--space-xs` below 48rem and `--space-s` at 48rem
-and wider, is the header's inline padding and the main pane's padding, so a view's content never
-touches the pane's edge; a view's tab row takes the padding above it as its own, so it sticks at
-the main pane's top. The header is tight, its padding and the space between its items small, and
-the side pane's head and the tree's rows inset their text a little from the pane's edge, so the
-panes take the room. Each dialog opens with focus on its first
-field, or on its heading when it has none, never on its Close button, whose hint would then show.
+pane each scroll on their own, and the header and a view's tab row stay in place. The header and
+the panes meet the viewport's edges, and the docked side pane meets the header and the main pane
+with no gap, only a hairline in the border color under the header and between the panes. Inside
+them, `--page-gutter`, `--space-xs` below 48rem and `--space-s` at 48rem and wider, pads the
+header's inline ends and the main pane, so a view's content never touches the pane's edge. A
+view's tab row takes the padding above it as its own, so it sticks at the main pane's top. The
+header's padding and the space between its items are small, and the side pane's head and the
+tree's rows inset their text a little from the pane's edge, so the panes take the room. Each
+dialog opens with focus on its first field, or on its heading when it has none, never on its Close
+button, whose hint would then show.
 
 A context's views open with the context's path, then a tab row linking its three views: context,
 search, and chat ([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The
@@ -280,7 +280,8 @@ newest first, a page at a time; More reads the next page from the last page's cu
 links to its view, and a saved one is marked Saved. Above the list, `sl-composer`'s first message
 creates a session (`POST /api/contexts/{id}/sessions`), sends the message, and opens the session's
 view, where the answer streams. When the create is refused, the view shows its problem and gives
-the text back to the composer. The composer's keys are a session's composer's ([Keys](#keys)).
+the text back to the composer. The composer's keys are a session's composer's
+([The composer's keys](#the-composers-keys)).
 
 ### A session's view
 
@@ -297,15 +298,15 @@ row, its work column holds:
 [composer: the field, the full width but the control]       [Send | Stop]
 ```
 
-The main pane doesn't scroll for the column: the column is the pane's height, a container query
-on `<main>` sizing it, and the thread's scroll takes what the rest leaves, scrolling on its own.
-It holds the thread, as tall as its items, then the agent's decisions, so the calls waiting read as
-the thread's end. The scroll follows its end while the reader is at it, as the thread would, and a
-message sent brings it there. Where the rest leaves the scroll less than four lines, the column grows
-past the pane and the pane scrolls. Nothing follows the column: the citations and the answers to
-save open in modal dialogs from the toolbar, so the pane doesn't scroll for any session at
-1280×720. At 390px with 200% text no part of the view, nor of either dialog, reaches past the pane
-or the dialog sideways; `sl-composer` scrolls sideways on its own there
+The column is the main pane's height, sized by a container query on `<main>`, so the main pane
+doesn't scroll for it. The thread's scroll takes the height the other rows leave and scrolls on its
+own. It holds the thread, as tall as its items, then the agent's decisions, so the calls waiting
+read as the thread's end. The scroll follows its end while the reader is at it, as the thread
+would, and a message sent brings it there. Where the other rows leave the scroll less than four
+lines, the column grows past the pane and the pane scrolls. The citations and the answers to save
+open in modal dialogs from the toolbar, not below the column, so the pane doesn't scroll for any
+session at 1280×720. At 390px with 200% text no part of the view, nor of either dialog, reaches past
+the pane or the dialog sideways; `sl-composer` scrolls sideways on its own there
 ([Gaps](#gaps-in-the-chat-views)). Its parts:
 
 - **The toolbar's actions.** At the toolbar's end, after the saved analysis's link while a
@@ -335,15 +336,16 @@ or the dialog sideways; `sl-composer` scrolls sideways on its own there
   text. In the Citations dialog, `sl-citations`
   ([`web/src/components/citations.ts`](../web/src/components/citations.ts)) lists each handle the
   agent shown's answers cite with every occurrence: the item, linked to its view and named once its
-  read (`GET /api/items/{id}`) arrives, the source's kind, and the span. The lineage placeholder
-  follows the list. The view takes the citations from the turns' `citations` when it reads the session, and from each
-  main-agent `turn_committed`'s `citations` while the answer streams, so they show the same after
-  a reload as live.
-- **Interrupt, queue, and stop.** While the answer streams, the composer's keys
-  ([Keys](#keys)) queue the composer's text plain or send it with `interrupt: true`. A 202
-  reaches the client through `Client.stream` as a decode problem with status 202, which the client
-  takes as queued. The message then shows in the queued strip directly above the composer, shown
-  only while messages wait, an interrupting one marked and one sent to a sub-agent naming it,
+  read (`GET /api/items/{id}`) arrives, the source's kind, and the span. A placeholder after the
+  list stands for a citation's walk to the source bytes, which `lineage` adds. The view takes the
+  citations from the turns' `citations` when it reads the session, and from each main-agent
+  `turn_committed`'s `citations` while the answer streams, so they show the same after a reload as
+  live.
+- **Interrupt, queue, and stop.** While the answer streams, the composer's keys ([The composer's
+  keys](#the-composers-keys)) queue the composer's text plain or send it with `interrupt: true`. A
+  202 reaches the client through `Client.stream` as a decode problem with status 202, which the
+  client takes as queued. The message then shows in the queued strip directly above the composer,
+  shown only while messages wait, an interrupting one marked and one sent to a sub-agent naming it,
   until the stream's `message_started` takes it into the thread, matched by its id, else by its
   text. After a reload, the read's `queued` messages show the same way. While the answer streams,
   the composer's control is Stop, and Stop and Escape abort the page's stream for the session.
@@ -364,13 +366,13 @@ or the dialog sideways; `sl-composer` scrolls sideways on its own there
   ([`web/src/answers.ts`](../web/src/answers.ts)), so switching agents, or views, keeps it. Until
   every call is chosen, the decisions say how many are ("1 of 2 chosen") and link to an agent whose
   calls still wait ("Tape survey still waits for your choices"); the link sets the `agent` query
-  parameter, and the view follows it. Send decisions, enabled once every call is chosen, sends
-  them all in one request (`POST /api/contexts/{id}/sessions/{session}/decisions`), and the page's
-  stream service streams the resumed answer, starting it only once its stream opens. A refusal, a
-  409 included, shows its problem in the alert, and the choices stay. While the answer streams, a
-  sub-agent paused at a call (`subagent_paused`) shows that call in its thread as waiting, "Decidable
-  once the answer stops.", since the service takes its decision only once the answer ends with
-  `interaction_required` ([Chat](chat.md#the-decisions)).
+  parameter, and the view follows it. Send decisions, enabled once every call is chosen, sends them
+  all in one request (`POST /api/contexts/{id}/sessions/{session}/decisions`), and the page's stream
+  service streams the resumed answer, starting it only once its stream opens. A refusal, a 409
+  included, shows its problem in the alert, and the choices stay. While the answer streams, a
+  sub-agent paused at a call (`subagent_paused`) shows that call in its thread as waiting,
+  "Decidable once the answer stops.", since the service takes its decision only once the answer ends
+  with `interaction_required` ([Chat](chat.md#the-decisions)).
 - **The decision notice.** A session whose calls wait on decisions has a notice among the page's
   notices ([The layout](#the-layout)), keyed by the session: "2 decisions wait: “Survey the
   tapes…”", quoting the session's first message. The page's answers set it when an answer ends
@@ -380,24 +382,23 @@ or the dialog sideways; `sl-composer` scrolls sideways on its own there
   clears once the session's answer, or its read, holds no call waiting, as a resumed answer does
   from its start.
 - **The agent select.** A native `<select>` at the toolbar's start, labelled "Agent" and always
-  shown, has an option for the main agent, "Main agent", the only one until a sub-agent starts,
-  then one for each sub-agent naming it, its target's path, and its status ("psyops-brief.md ·
+  shown, has an option for the main agent, "Main agent", the only one until a sub-agent starts, then
+  one for each sub-agent naming it, its target's path, and its status ("psyops-brief.md ·
   share/psyops · finished"), an agent with a decision waiting marked " · decision waiting" at the
-  end (`agentOption`, [`web/src/domains/chat.ts`](../web/src/domains/chat.ts)). The view changes
-  the options in place as events arrive, so the agent chosen and the select's focus stay; the
-  browser's own select narrows to the toolbar at 390px with 200% text, cutting long option text
-  short. The view learns the sub-agents from
-  the stream's `subagent_started`, `subagent_paused`, `subagent_finished`, and
-  `message_redirected`, or from the read's `children`. The view shows one agent's thread at a time
-  and keeps the agent shown in the `agent` query parameter, so a reload shows it again. While the
-  answer streams, the view builds a sub-agent's thread from its tagged `message_started`,
-  `text_delta`, `tool_call`, `tool_result`, and `turn_committed`, starting with its start call's
-  instruction. Otherwise the view reads the sub-agent's transcript
-  (`GET /api/contexts/{id}/sessions/{session}/children/{child}`), and reads it again once the
-  answer ends. A sub-agent's `[hN]` marks, its citations, and its saved analysis (`item_id`) link
-  to item views under its target. The composer sends to the agent shown, a sub-agent's id as the
-  message's `to`, and a queued message sent to a sub-agent names it. While the sub-agent shown has
-  finished, stopped, or failed, the composer is disabled, with a note that it has ended.
+  end (`agentOption`, [`web/src/domains/chat.ts`](../web/src/domains/chat.ts)). The view changes the
+  options in place as events arrive, so the agent chosen and the select's focus stay; the browser's
+  own select narrows to the toolbar at 390px with 200% text, cutting long option text short. The
+  view learns the sub-agents from the stream's `subagent_started`, `subagent_paused`,
+  `subagent_finished`, and `message_redirected`, or from the read's `children`. The view shows one
+  agent's thread at a time and keeps the agent shown in the `agent` query parameter, so a reload
+  shows it again. While the answer streams, the view builds a sub-agent's thread from its tagged
+  `message_started`, `text_delta`, `tool_call`, `tool_result`, and `turn_committed`, starting with
+  its start call's instruction. Otherwise the view reads the sub-agent's transcript (`GET
+  /api/contexts/{id}/sessions/{session}/children/{child}`), and reads it again once the answer ends.
+  A sub-agent's `[hN]` marks, its citations, and its saved analysis (`item_id`) link to item views
+  under its target. The composer sends to the agent shown, a sub-agent's id as the message's `to`,
+  and a queued message sent to a sub-agent names it. While the sub-agent shown has finished,
+  stopped, or failed, the composer is disabled, with a note that it has ended.
 - **Saving an answer.** In the Answers dialog, `sl-answer-saves`
   ([`web/src/components/answer-saves.ts`](../web/src/components/answer-saves.ts)) lists each turn
   the main agent committed with answer text, leaving out a turn still streaming and a sub-agent's.
@@ -412,13 +413,11 @@ or the dialog sideways; `sl-composer` scrolls sideways on its own there
   and keeps the name given.
 
 Each new element lives in `web/src/components` and fetches nothing; the view does every read and
-send. A placeholder after the citations, in their dialog, stands for a citation's walk to the
-source bytes, which `lineage` adds.
+send.
 
-### Keys
+### The composer's keys
 
-`sl-composer` binds no key, so each view binds its composer's keys on the composer, for keys
-pressed in its field:
+`sl-composer` binds no key, so each chat view binds these to its composer's field:
 
 | Keys | While nothing streams | While the answer streams |
 |---|---|---|
@@ -534,13 +533,13 @@ structure, not its words.
 390px with text at 200%, light and dark, at web-foundation's six profiles: zen with regular space
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
 `root`, `context`, `search`, `chat`, `session` (a saved session's turns, citations, and answer to
-save), `session-agents` (a session with a paused sub-agent in the agent select, waiting on
-decisions in the main thread), `session-subagent-decisions` (the same session's paused sub-agent's
-thread, its call waiting as a decision there), `notices` (the notices popover open, listing a
-decision waiting), `item` (a file's item view), `analysis` (a bound analysis's item view), and `signals`
-([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). Each session page
-adds a capture at each width with the dialogs open, the answers to save and the citations, which
-a full-page capture doesn't reach. The browser tier's
+save), `session-agents` (a session with a paused sub-agent in the agent select, waiting on decisions
+in the main thread), `session-subagent-decisions` (the same session's paused sub-agent's thread, its
+call waiting as a decision there), `notices` (the notices popover open, listing a decision waiting),
+`item` (a file's item view), `analysis` (a bound analysis's item view), and `signals`
+([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The `session` page
+adds viewport captures at each width with the Citations dialog open, with the Answers dialog open,
+and with the save toggle's hint shown, which a full-page capture doesn't reach. The browser tier's
 shell server serves them and answers `/api/` from fixtures, so a run needs no service or stack.
 
 A review runs one profile, scheme, or page at a time through the flags after `--`, which the

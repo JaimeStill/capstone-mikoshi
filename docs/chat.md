@@ -83,13 +83,13 @@ A session is deleted, with its turns, its queued messages, its pending calls, an
 sessions with their held results ([Sub-agents](#sub-agents)), when its context is deleted, directly or with the
 subtree above it, by cascade. Nothing deletes a session by request.
 
-A session's last activity is its creation, a person's message reaching it, a committed model
-call, or its unsave, whichever came last, and it is idle from then. The `sessions` reclaimer on go-database's sweeper deletes the
-sessions idle longer than its `age`, longest idle first, skipping a saved session and one under
-a lease that has not expired ([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)).
-A child session is never reclaimed of its own; it goes with its parent. Saving a session exempts
-it until it is unsaved; saving changes no activity, and unsaving moves its last activity to now,
-so an unsaved session is idle from the unsave.
+A session's last activity is its creation, a person's message reaching it, a committed model call,
+or its unsave, whichever came last, and it is idle from then. The `sessions` reclaimer on
+go-database's sweeper deletes the sessions idle longer than its `age`, longest idle first, skipping
+a saved session and one under a lease that has not expired
+([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)). A child session is never
+reclaimed of its own; it goes with its parent. Saving a session exempts it until it is unsaved, and
+changes no activity.
 
 | Reclaimer | Owner | What it removes | Defaults |
 |-----------|-------|-----------------|----------|
@@ -282,8 +282,8 @@ tells the model to call it when the person asks to save or keep an answer, a sum
 Its origin takes a saved answer's shape, so a client shows it as a saved answer: the context,
 the session, the calling turn's number as `turn_seq`, the person's messages the answer
 answered, the system prompt, the turn's served model, and the content's `[hN]` marks resolved
-over the session's items through the calling turn. The calling turn is the one the model call
-that made the call commits in, one past the session's last turn; for a call a person decided
+over the session's items through the calling turn. The calling turn is the turn the model call
+that requested the tool commits, one past the session's last turn; for a call a person decided
 ([The decisions](#the-decisions)), it is the turn that holds the call. Its messages are counted
 as a saved answer's are, the running turn's own among them.
 

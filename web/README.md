@@ -293,11 +293,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   show the turns in web-components' `sl-chat-thread` with an `sl-composer`. Their own elements, in
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
   - **Layout and keys.** A session's view is a work column the main pane's height, sized by a
-    container query on `<main>` (`.session-work` in `src/app.css`): the toolbar, the thread's
-    scroll (`.session-scroll`), holding the thread and the agent's decisions after it and following
-    its end as `follow` in `src/views/chat.ts` keeps it, the queued strip, and the composer at the
-    foot; nothing follows it, the citations and the answers to save opening in dialogs from the
-    toolbar. `sl-composer` binds no key, so the views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter
+    container query on `<main>` (`.session-work` in `src/app.css`). It stacks the toolbar, the
+    thread's scroll (`.session-scroll`), the queued strip, and the composer. The thread's scroll
+    holds the thread and then the agent's decisions, and `follow` in `src/views/chat.ts` keeps it
+    at its end while the reader is there. The citations and the answers to save open in dialogs from the toolbar.
+    `sl-composer` binds no key, so the views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter
     on macOS), and Escape on it (`bindComposerKeys` in `src/views/chat.ts`), passing over a key an
     input method composes.
   - **Answers.** A message's answer streams through `src/answers.ts`, which keeps one
@@ -340,7 +340,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     from the turns the answer started from; `turnMarks` (`src/domains/chat.ts`) marks a read's
     turns, and `savableAnswers` takes each marked turn's answer text, both pure logic the unit tier
     tests. The view lists those answers in `sl-answer-saves` (`src/components/answer-saves.ts`),
-    in a `<dialog>` the toolbar's Answers glyph button opens, which takes the answers and the
+    in a `<dialog>` the toolbar's Answers glyph button opens. The element takes the answers and the
     analyses saved from them, previews each as plain text through `plainText`
     (`src/components/plain-text.ts`, pure logic the unit tier tests), and fires `save` with a turn
     and the name given. The view saves the answer through the chat service's `saveAnswer`, and

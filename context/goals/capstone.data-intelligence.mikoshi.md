@@ -156,7 +156,7 @@ and the client ships embedded in the service.
 ## Progress
 
 slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components) · standards done
-  (0eac0d4; 9deaf40, 87b2932, 2d0350f) · spec: one gap (visible Decisions heading), closed · editor —
+  (0eac0d4; 9deaf40, 87b2932, 2d0350f) · spec: one gap (visible Decisions heading), closed · editor done
 - slice 20 also deletes panes.test.ts's `"frameless" in drawer` skip guard and the "v0.2.0 ignores
   it" wording in the test header and web/README.md.
 - redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
@@ -272,26 +272,16 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
 - items-client: a waiting upload resumes only when the person drops the same file again.
   Rejected: keeping the File in IndexedDB.
 
-- chat-client: the message route's 202 arrives through `Client.stream` as a decode problem with
-  status 202, which the client treats as "queued" and matches through `message_started`; the
-  body is lost until web-app-sdk returns a non-stream 2xx body.
-- chat-client: the `history` tool's output shows as any tool's output in the verbose thread.
-  Rejected: a dedicated event rendering (`sl-event-log` is `signal-flow`'s).
-- chat-client: while an ended sub-agent is shown, the composer is disabled with a note. Rejected:
-  resuming it from a person's message (only the main agent's `relay_to_subagent` resumes).
-- chat-client: a saved answer's link doesn't survive a reload: the session read names no
-  analyses saved from its turns (a later task may add them).
-- chat-client: `sl-answer-saves` lists the answers to save in the Answers dialog, as
-  `sl-chat-thread` has no per-item actions.
-- chat-client: the session view is only the chat (agent select and actions / thread / input),
-  other tools on demand. Rejected: sections in one scrolling column.
-- chat-client: `save_analysis` saves model-written `name` and `content` with a saved answer's
-  origin, default allow; the Answers dialog stays. Rejected: the tool alone, the latest answer by
-  reference, ask by default.
-- chat-client: Enter sends, Shift+Enter newlines; streaming, Enter queues, Ctrl/⌘+Enter
-  interrupts, bound in the view. Rejected: a send-mode toggle; keys in web-components.
-- chat-client: decisions inline per agent thread, one client draft, one POST; a page notices
-  service. Rejected: a decisions dialog; partial decisions; toasts.
+- chat-client: rejected a dedicated rendering of the `history` tool's output (`sl-event-log` is
+  `signal-flow`'s).
+- chat-client: rejected resuming an ended sub-agent from a person's message; only the main
+  agent's `relay_to_subagent` resumes one.
+- chat-client: rejected a session view of sections in one scrolling column; its other tools open
+  on demand.
+- chat-client: rejected `save_analysis` alone (the Answers dialog stays), saving the latest
+  answer by reference, and ask by default.
+- chat-client: rejected a send-mode toggle, and the composer's keys in web-components.
+- chat-client: rejected a decisions dialog, partial decisions, and toasts for the page's notices.
 - chat-client: unsave sets `active_at` to now. Rejected: an `unsaved_at` column.
 - chat-client: the flush pane uses `sl-drawer`'s frameless docked mode (web-components v0.3.0),
   tagged at SHIP before Mikoshi's pin moves on `chat-client`. Rejected: a local pane element; a
@@ -307,34 +297,36 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
 ## Pending edits
 
 - coordinator · context/web-client.md (its backlog summary is at budget), webappgen findings from
-  web-shell's inject: with base `/`, `mountClient` emits both the not-found and `Mount` branches
-  and a dead `strings` import; `client.go` is missing from the root's `doc.go` layer list; the
+  web-shell's inject: with base `/`, `mountClient` emits the not-found and `Mount` branches
+  and a dead `strings` import; the root's `doc.go` layer list lacks `client.go`; the
   required `# Written by webappgen` header breaks comments.md; the browser tier's `ENTRY` and
   `RENDER_BLOCKING` aren't tied to Go's `Entry` and `RenderBlocking`; the client builds twice in
-  the check and again in ci.yml; root `currency` skips `mise -C web run currency`.
+  the check, again in ci.yml; root `currency` skips `mise -C web run currency`.
   go-web-sdk-template and go-web-sdk ship older `scripts/currency.sh` (no Dockerfile scans or
-  HOLDS); sqlate's and go-database's are current. And: web-app-sdk, the stack's first JavaScript
-  library to pin Go, pins it for its browser tier's test-only Go peer.
+  HOLDS); sqlate's and go-database's are current. web-app-sdk is the stack's first JavaScript library
+  to pin Go, for its browser tier's test-only Go peer.
 - coordinator · retro topics:
   - Settle how a document references another repository's: lint-references can't resolve
-    `context/chunks.md` in capstone-data-intelligence, so Mikoshi's migration headers link it by
+    capstone-data-intelligence's `context/chunks.md`, so Mikoshi's migration headers link it by
     GitHub URL.
-  - go-database's admin `Verify` checks statements only through a `Seeder`, so
-    `POST /admin/database/schema/verify` checks none of Mikoshi's, whose `data.Seeder` checks none;
-    Mikoshi checks them at startup (`data.Database.Verify`, docs/admin.md).
+  - go-database's admin `Verify` checks statements only through a `Seeder`, and Mikoshi's
+    `data.Seeder` checks none, so `POST /admin/database/schema/verify` checks none; Mikoshi checks
+    them at startup (`data.Database.Verify`, docs/admin.md).
   - sqlate's postgres native forms don't flag full-text search (`@@`, `ts_rank_cd`, `*_tsquery`,
     `to_tsvector`).
   - sqlate doesn't classify PostgreSQL's shutdown errors (57P01, 57P03, an unexpected EOF on
-    connect) as `ErrConnectionFailed`, so during a database shutdown Mikoshi's reads (items'
-    covered read, likely items' and contexts' routes) briefly answer 500, not 503.
-  - The chat's session create, save, unsave, and queue are state-changing public commands that
-    emit no event, despite messaging.md's one-event rule.
+    connect) as `ErrConnectionFailed`, so Mikoshi's reads (items' covered read, likely items' and
+    contexts' routes) answer 500, not 503, while the database shuts down.
+  - The chat's session create, save, unsave, and queue change state but emit no event, despite messaging.md's one-event rule.
   - `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
-  - lint-references skips every `See ../docs/...` reference under `web/` ("no docs/ in this
-    repository or beside it"), so a stale one there passes the check.
+  - lint-references skips every `See ../docs/...` reference under `web/`, finding no `docs/` in
+    the repository or beside it, so a stale one passes the check.
+  - `TestChat_AMessageToARunningSubAgentReachesItsNextModelCallAndOneToAFinishedSubAgentIsRedirected`
+    (integration/bound_test.go) flaked once: a relay queued before the sub-agent's
+    first call reads its input joins that call, a race predating `chat-client`.
 - coordinator · backlog:
   - A Mikoshi reset leaves the bucket's objects with no blob rows, which the orphan reclaimer
-    never finds; an `OnReset` step clearing the bucket could fix it.
+    never finds; an `OnReset` step could clear the bucket.
   - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
   - An ingest retry route (fresh idempotency ID).
   - At 390px with 200% text the page scrolls vertically beside the main pane, though
@@ -347,50 +339,50 @@ slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components
   - `hybrid-search`'s summary reads "source kind" for "metadata" and adds the active marker;
     `analyses`' and `bound-analyses`' read "origin" for "provenance".
   - `space-switch`'s summary drops "the active marker" and settles which chunker search reads, as
-    a re-chunk leaves the old chunks and search returns both. At the default depth (100
-    candidates, `ef_search` 100), the live tier read space 1's 3,978 rows through
-    `ix_embedding_space_1` (5.1 ms); a smaller space may read by sequential scan and sort, and
-    the index proof runs at depth 10.
+    a re-chunk leaves the old chunks and search returns both. The live tier read space 1's 3,978 rows
+    through `ix_embedding_space_1` in 5.1 ms at the default depth (100 candidates, `ef_search`
+    100); a smaller space may scan and sort sequentially; the index proof runs at depth 10.
   - `ingest`: `client/v0.4.0`, each job's subject followed; `repos` capstone-mikoshi and
     capstone-data-intelligence. `standing-analyses`: content events resolve through covered
     items' SHA-256s.
   - Add `search-client` after `chat-client` (its Decisions; proof: a search shows only the
     selected context's matches under a facet); `chat-client` drops search; adds web-components, the child
     read, citations, `save_analysis`, notices, the flush pane, `t` (`c` freed). Plan with search-client: a global
-    Upload dialog targeting the selected context (root if none), changeable in it; and the
+    Upload dialog targeting the selected context, else root, changeable in it; and the
     context's activity log's design (`signal-flow`).
 - coordinator · roadmap/capstone.data-intelligence.bunrei.toml, `event-stream`: its wait on
   `event-extensions` holds only if Bunrei raises through an outbox; it appends via
-  `messaging.Journal`, which sets extensions today.
-- coordinator · roadmap/retrieval.toml: record k 60, 100 candidates, `ef_search` 100, and the
-  `relaxed_order` scan re-sorted by exact distance, for the library to carry.
+  `messaging.Journal`, which already sets extensions.
+- coordinator · roadmap/retrieval.toml: the library carries k 60, 100 candidates, `ef_search` 100, and
+  the `relaxed_order` scan re-sorted by exact distance.
 - coordinator · roadmap/shared-secrets-lint.toml: `repos` gain `capstone-mikoshi` (fourth copy).
 - coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path`,
   `sl-filter-editor`, `sl-analysis-origin` and `sl-citations` (with `origin-fields.ts`),
-  `sl-call-decisions` (with `pending-calls.ts`), the notices and session stream services, and
-  the upload queue and stored flag (web-app-sdk). Gaps: `sl-upload-dropzone` lacks a waiting state
-  and a non-failed message; `DocumentItem` lacks a note (placement rides `content_type`); at 390px
-  with 200% text, `sl-document-list`'s pagination overflows, and `sl-composer` doesn't wrap (its row needs
-  ~382px in a 327px pane; no parts reach it); web-app-sdk's upload `Result` hides the completion status;
-  `sl-chat-thread` lacks an agent field and citations; `sl-composer` binds no key and lacks `to`.
+  `sl-call-decisions` (with `pending-calls.ts`), `sl-answer-saves` (with `plain-text.ts`), and
+  the notices and session stream services, upload queue, and stored flag (web-app-sdk). Gaps:
+  `sl-upload-dropzone` lacks a waiting state and a non-failed message; `DocumentItem` lacks a note
+  (placement rides `content_type`); at 390px with 200% text, `sl-document-list`'s pagination
+  overflows, and `sl-composer` doesn't wrap (its row needs ~382px in a 327px pane; no parts reach
+  it); web-app-sdk's upload `Result` hides the completion status; `sl-chat-thread` lacks an agent
+  field, citations, per-item actions, and a slot after its items (the view wraps its own scroll);
+  `sl-composer` binds no key and lacks `to`.
 - coordinator · docs/data-intelligence.md, "The presentation": `.showcase` `acceptance` owns the
   scripted recovery; `.mikoshi` `admin-overlay` covers Bunrei's pending prompt-tuning backlog
   edit, which Bunrei's sync drops.
 - architecture · standards/go-elemental/principles/construction-and-execution.md: state the
   exception for an interface that must stay standard-library-only (go-web-sdk's
-  `upload.Store.Create` takes six positional inputs after ctx, since a struct would make
+  `upload.Store.Create` takes six positional inputs after ctx: a struct would make
   implementers import go-web-sdk).
-- architecture · principles/rolling-currency.md: add a specification revision a library
-  implements (pinned in its source, read from its registry such as datatracker) to the versions
-  the principle covers, naming go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
+- architecture · principles/rolling-currency.md: cover a specification revision a library
+  implements (pinned in its source, read from its registry such as datatracker), naming go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
 - capstone-data-intelligence · context/events.md, on `event-relay`'s branch: "The browser's
   transport" says the relay also serves Bunrei's job subjects for Mikoshi's jobs.
 - capstone-data-intelligence · dataset/dataset.json: OPORD v2's (`opord-26-03-v2.docx`)
-  `contexts` names `share/operations-planning/exercise-quiet-harbor`, which the live move step
-  relocates under `share`, so `.showcase` `demo-load` fails to resolve it after the steps. Name the
-  moved path, or resolve the placement before the steps.
-- capstone-bunrei · goal record: override-library sharing is decided at whichever of `.bunrei`
-  `prompts` and `.mikoshi` `agent-prompt` is planned first.
+  `contexts` names `share/operations-planning/exercise-quiet-harbor`, which `.showcase` `demo-load` can't
+  resolve once the live move step relocates it under `share`. Name the moved path, or resolve the
+  placement first.
+- capstone-bunrei · goal record: whichever of `.bunrei` `prompts` and `.mikoshi`
+  `agent-prompt` is planned first decides override-library sharing.
 - go-ai · next-minor list: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools`
   and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item` (Mikoshi's
   chat keeps its own Open Responses-shaped one, `domain/chat/entities.go`), and `protocol.Usage`

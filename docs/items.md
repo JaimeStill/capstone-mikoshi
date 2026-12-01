@@ -89,9 +89,9 @@ same.
 ## Analyses
 
 An analysis is an item whose content a caller derived: a chat turn's saved answer
-([Chat](chat.md#saving-an-answer)), or Markdown the main agent saves with a saved answer's
-origin ([Chat](chat.md#saving-an-analysis-from-the-model)), an extraction ([Chat](chat.md#extraction)), or a bound
-analysis, a sub-agent's answer over another context ([Chat](chat.md#sub-agents)).
+([Chat](chat.md#saving-an-answer)), Markdown the main agent saves with a saved answer's origin
+([Chat](chat.md#saving-an-analysis-from-the-model)), an extraction ([Chat](chat.md#extraction)),
+or a bound analysis, a sub-agent's answer over another context ([Chat](chat.md#sub-agents)).
 `items.Service.CreateAnalysis` takes the name, the media type, and the origin from its caller. It
 stores the content as a record's is, by the blob protocol at `sha256/<hex>`, and routes it with
 docproc as a file's is. An analysis is idempotent on nothing.
