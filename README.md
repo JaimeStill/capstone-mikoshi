@@ -52,7 +52,7 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has
 | `mise run db:reset` | `docker compose down -v` | Stop the development stack and drop its volumes |
 | `mise run client:build` | `mise -C web run build` | Build the web client into `web/dist/`, which the service embeds |
 | `mise run client:check` | `mise -C web run check` | Run the web client's own check ([`web/`](web/README.md)) |
-| `mise run dev` | `vite build --watch` in `web/` beside `air` | Rebuild the client and restart the service on each change (`.air.toml`) |
+| `mise run dev` | `air` | Rebuild the client, then the service, and restart it on each change (`.air.toml`) |
 | `mise run fmt` | `gofmt -w .` | Format the source |
 | `mise run tidy` | `go mod tidy` | Reconcile module requirements |
 
