@@ -1,14 +1,15 @@
 // The page module, which the shell loads with blocking="render" after the theme module (theme.ts)
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
-// Contexts button, which shows and collapses the side pane and is bound to C, the title, and the
+// Contexts button, which shows and collapses the side pane and is bound to T, the title, and the
 // Notices, Help, and Settings buttons, Notices bound to N and opening the notices popover, its
 // count over the glyph hidden until the entry binds the page's notices (notices.ts); the side pane,
-// web-components' sl-drawer labelled Contexts, its head a row of the selected context's path of
-// names, an sl-context-path the entry fills, beside the actions on the selected context, glyph
-// buttons named New context, Rename, Move, and Delete, each with its hint, opening its dialog by
-// the show-modal command, disabled until the entry enables them, and under it the context tree, an
-// sl-context-tree the entry defines and fills; <main>, the main pane, where the router mounts each
+// web-components' sl-drawer labelled Contexts and frameless, so docked it draws no frame and its
+// heading names it unseen, its head a row of the selected context's path of names, an
+// sl-context-path the entry fills, beside the actions on the selected context, glyph buttons named
+// New context, Rename, Move, and Delete, each with its hint, opening its dialog by the show-modal
+// command, disabled until the entry enables them, and under it the context tree, an sl-context-tree
+// the entry defines and fills; <main>, the main pane, where the router mounts each
 // view; the Help and Settings dialogs; and the dialog of each action, a form the entry answers; the
 // notices popover, its heading, its list of notices, and what it says while there are none; and the
 // page's one polite live region, which says each new notice. Each dialog opens with focus on its
@@ -46,11 +47,11 @@ document.body.innerHTML = `
       aria-description=""
       aria-controls="contexts"
       aria-expanded="${expanded}"
-      data-keys="c"
+      data-keys="t"
       interestfor="contexts-hint"
     >
       ${sidebar}
-      <span aria-hidden="true"><kbd>C</kbd></span>
+      <span aria-hidden="true"><kbd>T</kbd></span>
     </button>
     <div id="contexts-hint" class="glyph-hint" popover="hint" aria-hidden="true">Contexts</div>
     <h1>${title}</h1>
@@ -105,7 +106,7 @@ document.body.innerHTML = `
     <p class="notices-empty">No notices.</p>
   </div>
   <p class="notices-live visually-hidden" role="status"></p>
-  <sl-drawer id="contexts" label="Contexts">
+  <sl-drawer id="contexts" label="Contexts" frameless>
     <div class="side-pane">
       <div class="side-head">
         <p class="context-selected"><span class="visually-hidden">Selected: </span><sl-context-path></sl-context-path></p>

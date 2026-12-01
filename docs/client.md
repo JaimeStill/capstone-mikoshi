@@ -11,7 +11,7 @@ it, and each client task keeps the [table of views](#the-views) current. The cli
 
 The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 
-- **The header** holds the Contexts (C) button, the title, and the Notices (N), Help (?), and
+- **The header** holds the Contexts (T) button, the title, and the Notices (N), Help (?), and
   Settings (S) buttons. Help and Settings open their dialogs, and Help lists the four keys.
 - **The Notices button**, a bell glyph button, or N, opens the notices popover, under the button
   at its end. The popover lists the page's notices, each a link, and says "No notices." while there
@@ -23,13 +23,15 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
   is said once in the page's one polite live region (`role="status"`); a notice set again under its
   key replaces it unannounced. The chat views set one notice per session while a decision waits
   ([A session's view](#a-sessions-view)).
-- **The side pane** is web-components' `sl-drawer`, labelled Contexts. Its head is one row: the
+- **The side pane** is web-components' `sl-drawer`, labelled Contexts and `frameless`: docked, it
+  draws no frame and no visible heading, the heading still naming it for assistive technology,
+  while the modal drawer keeps both. Its head is one row: the
   selected context's path, then the actions on that context, glyph buttons named New context,
   Rename, Move, and Delete, each with a hint ([The context actions](#the-context-actions)). Under
   the head is the context tree ([The context tree](#the-context-tree)), whose root row selects the
   root context. At 48rem and wider the side pane is docked beside the main pane. Below 48rem it is
   a modal drawer, which Escape closes.
-- **The Contexts button**, or C, sends the invoker command `--toggle`, which
+- **The Contexts button**, or T (for tree), sends the invoker command `--toggle`, which
   [`web/src/side-pane.ts`](../web/src/side-pane.ts) answers. When the side pane is docked, the
   command collapses it, and the main pane takes its width, or shows it again; below 48rem, the
   command opens the drawer. The collapsed state persists per browser in `localStorage` through a
@@ -38,13 +40,19 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
   module applies the stored state before first paint. The button's `aria-expanded` says whether
   the side pane shows, docked or as the open drawer. Only below 48rem does the button carry
   `aria-haspopup="dialog"`.
-- **The main pane** is `<main>`, the router's outlet. It spans the full width between the
-  gutters, not the 80ch reading column, so a tree, a thread, or a timeline has the room.
+- **The main pane** is `<main>`, the router's outlet. It spans the full width inside its own
+  padding, not the 80ch reading column, so a tree, a thread, or a timeline has the room.
 
 The app fills the viewport, and the page itself never scrolls: the side pane's tree and the main
-pane each scroll on their own, and the header and a view's tab row stay in place. The gutters are
-small, `--space-xs` below 48rem and `--space-s` at 48rem and wider, and the header and the side
-pane's head are as tight, so the panes take the room. Each dialog opens with focus on its first
+pane each scroll on their own, and the header and a view's tab row stay in place. The page has no
+gutter of its own: the header and the panes meet the viewport's edges, and the docked side pane
+meets the header and the main pane with no gap, a hairline in the border color under the header and
+between the panes. The gutter, `--page-gutter`, `--space-xs` below 48rem and `--space-s` at 48rem
+and wider, is the header's inline padding and the main pane's padding, so a view's content never
+touches the pane's edge; a view's tab row takes the padding above it as its own, so it sticks at
+the main pane's top. The header is tight, its padding and the space between its items small, and
+the side pane's head and the tree's rows inset their text a little from the pane's edge, so the
+panes take the room. Each dialog opens with focus on its first
 field, or on its heading when it has none, never on its Close button, whose hint would then show.
 
 A context's views open with the context's path, then a tab row linking its three views: context,

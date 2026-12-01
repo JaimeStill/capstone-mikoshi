@@ -1,6 +1,6 @@
 // The header's Help and Settings: ? and S, bound through the foundation's keys.js by each glyph
 // button's data-keys, open the Help and Settings dialogs as modals, focus on each one's heading,
-// not its Close; Help, fit to its content, lists their keys, the Contexts button's C, and the
+// not its Close; Help, fit to its content, lists their keys, the Contexts button's T, and the
 // Notices button's N in its sl-shortcuts, and Settings, wide, lists every built-in profile in its
 // sl-settings. Escape, and each dialog's Close, close it with no script of the app's, and focus
 // returns to the button that opened it, whether focused before its key or clicked. N opens the
@@ -131,7 +131,7 @@ test("each opener clicked opens its dialog, whose Close shows Esc, closes it, an
   }
 });
 
-test("Help lists C, N, ?, and S, each with its button's name", async (t) => {
+test("Help lists T, N, ?, and S, each with its button's name", async (t) => {
   const page = await open(t);
   await press(page, "?");
   await until(page, `document.querySelector("#help").open`);
@@ -140,7 +140,7 @@ test("Help lists C, N, ?, and S, each with its button's name", async (t) => {
     .querySelectorAll("tbody tr")].map((row) => [...row.cells].map((cell) =>
       cell.textContent.replace(/\\s+/g, " ").trim()))`);
   assert.deepEqual(rows, [
-    ["C", "Contexts"],
+    ["T", "Contexts"],
     ["N", "Notices"],
     ["?", "Help"],
     ["S", "Settings"],

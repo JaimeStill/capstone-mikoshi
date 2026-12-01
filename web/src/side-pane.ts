@@ -1,6 +1,6 @@
 // The side pane's two states and the header's Contexts button, which the page module (page.ts)
 // draws and the entry (main.ts) answers. At the drawer's dock, 48rem, and wider, the docked side
-// pane is shown or collapsed: the button, or its key, C, collapses it, the main pane taking its
+// pane is shown or collapsed: the button, or its key, T, collapses it, the main pane taking its
 // width, and shows it again. The choice is a stored flag (sdk/stored-flag.ts) over localStorage, so
 // it holds per browser across reloads, and it is the class side-collapsed on the body, which
 // app.css lays out and the page module sets before first paint. Below the dock the same button

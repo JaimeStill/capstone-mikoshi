@@ -690,6 +690,8 @@ const layout = (page: Page): Promise<Layout> =>
     const work = ${WORK};
     const box = (element) => element.getBoundingClientRect();
     const frame = work.querySelector(".session-scroll");
+    const style = getComputedStyle(main);
+    const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     return {
       parts: [...work.children].filter((part) => !part.hidden).map((part) =>
         part.classList[0] ?? part.localName),
@@ -697,8 +699,9 @@ const layout = (page: Page): Promise<Layout> =>
         heading.checkVisibility()).length,
       mainScrolls: main.scrollHeight > main.clientHeight,
       mainScrollTop: main.scrollTop,
-      workFills: Math.abs(box(work).height - main.clientHeight) <= 1,
-      composerAtFoot: Math.abs(box(${composer(SESSION_VIEW)}).bottom - box(main).bottom) <= 1,
+      workFills: Math.abs(box(work).height - (main.clientHeight - padding)) <= 1,
+      composerAtFoot:
+        Math.abs(box(${composer(SESSION_VIEW)}).bottom - (box(main).bottom - parseFloat(style.paddingBottom))) <= 1,
       toolbarAboveThread:
         box(work.querySelector(".session-toolbar")).bottom <= box(frame).top,
       threadScrolls: frame.scrollHeight > frame.clientHeight,
@@ -732,21 +735,40 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
     false,
   );
   assert.equal(quiet.mainScrolls, false, "the main pane holds the view without scrolling");
-  assert.equal(quiet.workFills, true, "the work column is the main pane's height");
-  assert.equal(quiet.composerAtFoot, true, "the composer sits at the pane's foot");
+  assert.equal(
+    quiet.workFills,
+    true,
+    "the work column is the main pane's height inside its padding",
+  );
+  assert.equal(
+    quiet.composerAtFoot,
+    true,
+    "the composer sits at the pane's foot, inside its padding",
+  );
   assert.equal(quiet.toolbarAboveThread, true);
 
   await go(page, app, `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`, "app-session");
   await threadShows(page, "items.length === 7");
   const stored = await layout(page);
-  assert.equal(stored.workFills, true, "the work column is the main pane's height");
-  assert.equal(stored.composerAtFoot, true, "the composer sits at the pane's foot");
+  assert.equal(
+    stored.workFills,
+    true,
+    "the work column is the main pane's height inside its padding",
+  );
+  assert.equal(
+    stored.composerAtFoot,
+    true,
+    "the composer sits at the pane's foot, inside its padding",
+  );
   assert.equal(stored.threadScrolls, true, "the thread scrolls on its own");
   const frame = `${WORK}.querySelector(".session-scroll")`;
   const end: number = await page.evaluate(`${frame}.scrollTop`);
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
-    const box = ${THREAD}.getBoundingClientRect();
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const thread = ${THREAD}.getBoundingClientRect();
+    const shown = ${frame}.getBoundingClientRect();
+    const top = Math.max(thread.top, shown.top);
+    const bottom = Math.min(thread.bottom, shown.bottom);
+    return { x: thread.x + thread.width / 2, y: (top + bottom) / 2 };
   })()`);
   await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: -200 });
   await until(page, `${frame}.scrollTop < ${end}`);
@@ -775,8 +797,16 @@ test("a session with citations and answers to save fits the main pane at 1280×7
     "the work column, then the two dialogs, closed",
   );
   assert.equal(psyops.mainScrolls, false, "the main pane doesn't scroll");
-  assert.equal(psyops.workFills, true, "the work column is the main pane's height");
-  assert.equal(psyops.composerAtFoot, true, "the composer sits at the pane's foot");
+  assert.equal(
+    psyops.workFills,
+    true,
+    "the work column is the main pane's height inside its padding",
+  );
+  assert.equal(
+    psyops.composerAtFoot,
+    true,
+    "the composer sits at the pane's foot, inside its padding",
+  );
   assert.deepEqual(
     await page.evaluate(`[...${SESSION_VIEW}.querySelectorAll(".session-toolbar-actions > button")]
       .filter((button) => !button.hidden)

@@ -228,7 +228,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
   first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
   Help and Settings open their dialogs, and Contexts shows and hides the side pane. Notices opens
-  the notices popover by `popovertarget`. Their `data-keys` bind C, N, ?, and S through the
+  the notices popover by `popovertarget`. Their `data-keys` bind T, N, ?, and S through the
   foundation's `keys.js`, and Help's `sl-shortcuts` lists the keys.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
@@ -237,12 +237,14 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   the service renders.
 - The page is two panes under the header, held to the viewport
   ([Client](../docs/client.md#the-layout) says how they scroll and collapse). The side pane is
-  web-components' `sl-drawer`, labelled Contexts, docked at 48rem and wider and a modal drawer
-  below. `src/side-pane.ts` answers the Contexts button's custom invoker command `--toggle`. The
+  web-components' `sl-drawer`, labelled Contexts and `frameless`, docked at 48rem and wider and a
+  modal drawer below; docked, it meets the viewport's edge, the header, and the main pane with no
+  gap, and `frameless` takes its frame and visible heading away from web-components v0.3.0 on
+  (v0.2.0 ignores it). `src/side-pane.ts` answers the Contexts button's custom invoker command `--toggle`. The
   collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`), which the page
   module applies before first paint. The drawer's module loads with the entry, so `src/app.css`
   hides the drawer until it is defined. The main pane is `<main>`, where the router mounts each view. It spans the whole width
-  between the gutters, not the 80ch reading column.
+  inside its own padding, the page's gutter, not the 80ch reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
   context, search, and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
   context's path too. The tab row and the side pane each read `GET /api/contexts/{id}/path`

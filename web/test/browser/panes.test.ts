@@ -1,11 +1,15 @@
 // The two panes under the header: at 1280px the side pane, the sl-drawer labelled Contexts, is
-// docked beside the main pane, a gutter between them; at 390px the drawer is a modal dialog the
-// header's Contexts button opens and Escape closes, focus back on the button, and the main pane
-// fills the row. At either width the main pane, the router's outlet, holds the view across its
-// whole width between the gutters, not the 80ch reading column, and Help and Settings still open on
-// ? and S. The app fills the viewport: the page itself never scrolls, the side pane's tree and the
-// main pane scroll on their own, and the header and the view's tab row stay in place. Docked, the
-// Contexts button and C collapse the side pane, the main pane taking its width, and show it again;
+// docked against the viewport's inline start, its block end, and the header's foot, and the main
+// pane meets it, no gap between them, the header and the main pane reaching the viewport's inline
+// end; once the drawer draws frameless, as web-components v0.3.0's does, the docked side pane shows
+// no frame and no heading, its heading still its name. At 390px the drawer is a modal dialog the
+// header's Contexts button opens and Escape closes, focus back on the button, its heading shown,
+// and the main pane fills the row; with text at 200% nothing reaches past the viewport. At either
+// width the main pane, the router's outlet, holds the view across its whole width inside its own
+// padding, not the 80ch reading column, and Help and Settings still open on ? and S. The app fills
+// the viewport: the page itself never scrolls, the side pane's tree and the main pane scroll on
+// their own, and the header and the view's tab row stay in place. Docked, the Contexts button and T
+// collapse the side pane, the main pane taking its width, and show it again, and C does nothing;
 // the choice holds across a reload, and with a storage that throws the button still works for the
 // page's life. The button's aria-expanded says whether the side pane shows. The side pane's head is
 // the selected context's path beside the actions, glyph buttons each named and hinted, over the
@@ -82,12 +86,20 @@ async function settled(page: Page): Promise<void> {
   await until(page, `${OPENER}?.hasAttribute("aria-keyshortcuts")`);
 }
 
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 interface Layout {
-  gutter: number;
   width: number;
+  height: number;
   mode: string;
-  drawer: { left: number; right: number; display: string };
-  main: { left: number; right: number };
+  header: Box;
+  drawer: Box & { display: string };
+  main: Box;
   inside: { left: number; right: number };
   view: { left: number; right: number };
   opener: string;
@@ -102,21 +114,25 @@ function near(actual: number, expected: number, message: string): void {
 const layout = (page: Page): Promise<Layout> =>
   page.evaluate(`(() => {
     const box = (element) => {
-      const { left, right } = element.getBoundingClientRect();
-      return { left, right };
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left, right, top, bottom };
     };
     const drawer = document.querySelector("sl-drawer");
+    const main = document.querySelector("main");
     const opener = ${OPENER};
+    const padding = getComputedStyle(main);
+    const start = main.getBoundingClientRect().left + main.clientLeft;
     return {
-      gutter: parseFloat(getComputedStyle(document.body).paddingInlineStart),
       width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight,
       mode: drawer.matches(":state(docked)") ? "docked" : drawer.matches(":state(drawer)") ? "drawer" : "none",
+      header: box(document.querySelector("body > header")),
       drawer: { ...box(drawer), display: getComputedStyle(drawer).display },
-      main: box(document.querySelector("main")),
-      inside: (({ left }, width) => ({ left, right: left + width }))(
-        document.querySelector("main").getBoundingClientRect(),
-        document.querySelector("main").clientWidth,
-      ),
+      main: box(main),
+      inside: {
+        left: start + parseFloat(padding.paddingLeft),
+        right: start + main.clientWidth - parseFloat(padding.paddingRight),
+      },
       view: box(document.querySelector("main > app-context")),
       opener: getComputedStyle(opener).display,
       expanded: opener.getAttribute("aria-expanded"),
@@ -132,33 +148,69 @@ async function docked(page: Page, shown: boolean): Promise<void> {
     page,
     `document.body.classList.contains("side-collapsed") === ${!shown} && ${OPENER}.getAttribute("aria-expanded") === "${shown}"`,
   );
-  const { gutter, width, drawer, main } = await layout(page);
+  const { width, drawer, main } = await layout(page);
   if (shown) {
-    near(main.left, drawer.right + gutter, "a gutter between the panes");
+    near(main.left, drawer.right, "the main pane meets the side pane");
   } else {
     assert.equal(drawer.display, "none", "the collapsed side pane takes no room");
-    near(main.left, gutter, "the main pane starts at the gutter");
+    near(main.left, 0, "the main pane starts at the viewport's edge");
   }
-  near(main.right, width - gutter, "the main pane ends at the gutter");
+  near(main.right, width, "the main pane ends at the viewport's edge");
 }
 
+async function inset(page: Page): Promise<void> {
+  const { inside, main, view } = await layout(page);
+  assert.ok(inside.left > main.left, "the main pane pads its content off its start");
+  near(view.left, inside.left, "the view starts inside the main pane's padding");
+  assert.ok(
+    Math.abs(view.right - inside.right) < 1,
+    "the view spans the main pane inside its padding and scrollbar",
+  );
+}
+
+const FRAME = `(() => {
+  const drawer = document.querySelector("sl-drawer");
+  const aside = drawer.shadowRoot.querySelector("aside");
+  const style = getComputedStyle(aside);
+  const heading = aside.querySelector("header").getBoundingClientRect();
+  const pane = document.querySelector("sl-drawer .side-pane").getBoundingClientRect();
+  const host = drawer.getBoundingClientRect();
+  const end = parseFloat(getComputedStyle(drawer).borderInlineEndWidth);
+  return {
+    frameless: "frameless" in drawer,
+    border: ["Top", "Right", "Bottom", "Left"].map((side) => parseFloat(style["border" + side + "Width"])),
+    radius: parseFloat(style.borderTopLeftRadius) + parseFloat(style.borderTopRightRadius),
+    heading: { width: heading.width, height: heading.height },
+    name: aside.getAttribute("aria-labelledby") === "title" ? aside.querySelector("#title").textContent : null,
+    pane: {
+      left: pane.left - host.left,
+      right: host.right - end - pane.right,
+      top: pane.top - host.top,
+      bottom: host.bottom - pane.bottom,
+    },
+  };
+})()`;
+
 describe("at 1280px", () => {
-  test("the side pane is docked beside the main pane, which spans the rest between the gutters", async (t) => {
+  test("the side pane is docked against the viewport's edge and the header, the main pane meeting it", async (t) => {
     const page = await open(1280, t);
-    const { gutter, width, mode, drawer, main, inside, view, opener, expanded, popup } =
+    const { width, height, mode, header, drawer, main, opener, expanded, popup } =
       await layout(page);
     assert.equal(mode, "docked");
     assert.notEqual(opener, "none", "the Contexts button shows");
     assert.equal(expanded, "true", "the Contexts button says the side pane shows");
     assert.equal(popup, null, "the docked side pane is no popup");
-    near(drawer.left, gutter, "the side pane starts at the gutter");
-    near(main.left, drawer.right + gutter, "a gutter between the panes");
-    near(main.right, width - gutter, "the main pane ends at the gutter");
-    near(view.left, inside.left, "the view starts at the main pane's start");
-    assert.ok(
-      Math.abs(view.right - inside.right) < 1,
-      "the view spans the main pane inside its scrollbar",
-    );
+    near(header.left, 0, "the header starts at the viewport's edge");
+    near(header.right, width, "the header ends at the viewport's edge");
+    near(header.top, 0, "the header starts at the viewport's top");
+    near(drawer.left, 0, "the side pane starts at the viewport's edge");
+    near(drawer.top, header.bottom, "the side pane meets the header");
+    near(drawer.bottom, height, "the side pane reaches the viewport's foot");
+    near(main.left, drawer.right, "the main pane meets the side pane");
+    near(main.top, header.bottom, "the main pane meets the header");
+    near(main.right, width, "the main pane ends at the viewport's edge");
+    near(main.bottom, height, "the main pane reaches the viewport's foot");
+    await inset(page);
     assert.equal(
       await page.evaluate(
         `document.querySelector("sl-drawer").shadowRoot.querySelector("aside h2").textContent`,
@@ -209,6 +261,37 @@ describe("at 1280px", () => {
     );
   });
 
+  test("frameless, the docked side pane draws no frame and no heading, the heading its name", async (t) => {
+    const page = await open(1280, t);
+    const frame: {
+      frameless: boolean;
+      border: number[];
+      radius: number;
+      heading: { width: number; height: number };
+      name: string | null;
+      pane: { left: number; right: number; top: number; bottom: number };
+    } = await page.evaluate(FRAME);
+    if (!frame.frameless) {
+      t.skip("web-components v0.2.0's sl-drawer has no frameless; v0.3.0's draws it");
+      return;
+    }
+    assert.equal(
+      await page.evaluate(`document.querySelector("sl-drawer").frameless`),
+      true,
+      "the side pane is frameless",
+    );
+    assert.deepEqual(frame.border, [0, 0, 0, 0], "the aside has no border");
+    assert.equal(frame.radius, 0, "the aside has no radius");
+    assert.ok(
+      frame.heading.width <= 1 && frame.heading.height <= 1,
+      "the heading is visually hidden",
+    );
+    assert.equal(frame.name, "Contexts", "the heading still names the aside");
+    for (const [side, gap] of Object.entries(frame.pane)) {
+      near(gap, 0, `the side pane's content meets the drawer's ${side} edge`);
+    }
+  });
+
   test("each action is a glyph button whose hint shows its name", async (t) => {
     const page = await open(1280, t, { path: `contexts/${CONTEXTS.psyops.id}` });
     const actions: { name: string; hint: string; popover: string | null; text: string }[] =
@@ -232,7 +315,7 @@ describe("at 1280px", () => {
     );
   });
 
-  test("the Contexts button and C collapse the side pane and show it again, the choice kept across a reload", async (t) => {
+  test("the Contexts button and T collapse the side pane and show it again, the choice kept across a reload", async (t) => {
     const page = await open(1280, t);
     await page.evaluate(`localStorage.removeItem(${JSON.stringify(COLLAPSED_KEY)})`);
     await click(page, `body > header [commandfor="contexts"]`);
@@ -241,10 +324,10 @@ describe("at 1280px", () => {
     await reload(page);
     await settled(page);
     await docked(page, false);
-    await press(page, "c");
+    await press(page, "t");
     await docked(page, true);
     assert.equal(await stored(page), null);
-    await press(page, "c");
+    await press(page, "t");
     await docked(page, false);
     await click(page, `body > header [commandfor="contexts"]`);
     await docked(page, true);
@@ -260,45 +343,58 @@ describe("at 1280px", () => {
       `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[role="treeitem"]')`,
     );
     await page.evaluate(`document.querySelector("sl-drawer .side-tree").focus()`);
-    await press(page, "c");
+    await press(page, "t");
     await docked(page, false);
     assert.equal(await page.evaluate(`document.activeElement === ${OPENER}`), true);
-    await press(page, "c");
+    await press(page, "t");
     await docked(page, true);
   });
 
   test("with a storage that throws, the Contexts button collapses the side pane for the page's life", async (t) => {
     const page = await open(1280, t, { script: NO_STORAGE });
     await docked(page, true);
-    await press(page, "c");
+    await press(page, "t");
     await docked(page, false);
     await click(page, `body > header [commandfor="contexts"]`);
     await docked(page, true);
-    await press(page, "c");
+    await press(page, "t");
     await docked(page, false);
     await reload(page);
     await settled(page);
     await docked(page, true);
+  });
+
+  test("C no longer collapses the side pane", async (t) => {
+    const page = await open(1280, t);
+    await page.evaluate(`localStorage.removeItem(${JSON.stringify(COLLAPSED_KEY)})`);
+    await docked(page, true);
+    assert.equal(await page.evaluate(`${OPENER}.getAttribute("aria-keyshortcuts")`), "T");
+    await press(page, "c");
+    await press(page, "t");
+    await docked(page, false);
+    await press(page, "c");
+    await docked(page, false);
+    assert.equal(await stored(page), "true");
   });
 });
 
 describe("at 390px", () => {
   test("the drawer is modal, the main pane fills the row, and the header's button shows", async (t) => {
     const page = await open(390, t);
-    const { gutter, width, mode, drawer, main, inside, view, opener, expanded, popup } =
+    const { width, height, mode, header, drawer, main, opener, expanded, popup } =
       await layout(page);
     assert.equal(mode, "drawer");
     assert.equal(drawer.display, "contents", "the closed drawer takes no room");
     assert.notEqual(opener, "none", "the side pane's button shows");
     assert.equal(expanded, "false", "the Contexts button says the drawer is closed");
     assert.equal(popup, "dialog");
-    near(main.left, gutter, "the main pane starts at the gutter");
-    near(main.right, width - gutter, "the main pane ends at the gutter");
-    near(view.left, inside.left, "the view starts at the main pane's start");
-    assert.ok(
-      Math.abs(view.right - inside.right) < 1,
-      "the view spans the main pane inside its scrollbar",
-    );
+    near(header.left, 0, "the header starts at the viewport's edge");
+    near(header.right, width, "the header ends at the viewport's edge");
+    near(main.left, 0, "the main pane starts at the viewport's edge");
+    near(main.right, width, "the main pane ends at the viewport's edge");
+    near(main.top, header.bottom, "the main pane meets the header");
+    near(main.bottom, height, "the main pane reaches the viewport's foot");
+    await inset(page);
     assert.equal(await page.evaluate(`document.querySelector("sl-drawer").open`), false);
   });
 
@@ -309,15 +405,24 @@ describe("at 390px", () => {
       page,
       `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,
     );
-    const shown: { open: boolean; heading: string; tree: number; expanded: string } =
-      await page.evaluate(`({
+    const shown: {
+      open: boolean;
+      heading: string;
+      visible: boolean;
+      tree: number;
+      expanded: string;
+    } = await page.evaluate(`({
       open: document.querySelector("sl-drawer").open,
       heading: document.querySelector("sl-drawer").shadowRoot.querySelector("dialog h2").textContent,
+      visible: (({ width, height }) => width > 1 && height > 1)(
+        document.querySelector("sl-drawer").shadowRoot.querySelector("dialog h2").getBoundingClientRect(),
+      ),
       tree: document.querySelector("sl-drawer .side-tree").getBoundingClientRect().width,
       expanded: ${OPENER}.getAttribute("aria-expanded"),
     })`);
     assert.equal(shown.open, true);
     assert.equal(shown.heading, "Contexts");
+    assert.ok(shown.visible, "the modal drawer's heading shows");
     assert.ok(shown.tree > 0, "the context tree shows in the drawer");
     assert.equal(shown.expanded, "true");
     await press(page, "Escape");
@@ -326,11 +431,11 @@ describe("at 390px", () => {
     assert.equal(await page.evaluate(`${OPENER}.getAttribute("aria-expanded")`), "false");
   });
 
-  test("C opens the drawer, and a collapse stored at a wide viewport leaves it working", async (t) => {
+  test("T opens the drawer, and a collapse stored at a wide viewport leaves it working", async (t) => {
     const page = await open(390, t, {
       script: `try { localStorage.setItem(${JSON.stringify(COLLAPSED_KEY)}, "true"); } catch {}`,
     });
-    await press(page, "c");
+    await press(page, "t");
     await until(
       page,
       `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,
@@ -344,6 +449,29 @@ describe("at 390px", () => {
     await press(page, "Escape");
     await until(page, `!document.querySelector("sl-drawer").open`);
     await page.evaluate(`localStorage.removeItem(${JSON.stringify(COLLAPSED_KEY)})`);
+  });
+
+  test("with text at 200%, the header and the panes reach past no edge of the viewport", async (t) => {
+    const page = await open(390, t);
+    await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    await until(
+      page,
+      `document.querySelector("main sl-document-list")?.getAttribute("state") === "ready"`,
+    );
+    const { width, header, main } = await layout(page);
+    const fits: { page: boolean; header: boolean; main: boolean } = await page.evaluate(`({
+      page: document.documentElement.scrollWidth <= innerWidth,
+      header: [...document.querySelectorAll("body > header *")]
+        .filter((part) => part.checkVisibility())
+        .every((part) => {
+          const { left, right } = part.getBoundingClientRect();
+          return left >= -0.5 && right <= innerWidth + 0.5;
+        }),
+      main: document.querySelector("main").scrollWidth <= document.querySelector("main").clientWidth,
+    })`);
+    assert.deepEqual(fits, { page: true, header: true, main: true });
+    near(header.right, width, "the header ends at the viewport's edge");
+    near(main.right, width, "the main pane ends at the viewport's edge");
   });
 
   test("? and S still open Help and Settings", async (t) => {
@@ -397,7 +525,7 @@ const SCROLL = `(() => {
 
 describe("the app fills the viewport", () => {
   test("docked, at a short viewport, the page never scrolls; the tree and the main pane scroll on their own, the header and tab row in place", async (t) => {
-    const page = await open(800, t, { height: 360, path: `contexts/${CONTEXTS.psyops.id}` });
+    const page = await open(800, t, { height: 300, path: `contexts/${CONTEXTS.psyops.id}` });
     await until(
       page,
       `document.querySelector("main sl-document-list")?.getAttribute("state") === "ready"`,

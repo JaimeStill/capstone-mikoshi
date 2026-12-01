@@ -1,7 +1,7 @@
 // The app's entry, the module the page loads after the render-blocking theme module (theme.ts): the
 // foundation's full page stylesheet, page-full.css, whose profiles theme.ts registers, then its
 // glyph-button, dialog, and layout sheets, and the app's own, app.css, which Vite bundles as CSS;
-// the foundation's keys.js, which binds the header's Contexts, Help, and Settings buttons to C, ?,
+// the foundation's keys.js, which binds the header's Contexts, Help, and Settings buttons to T, ?,
 // and S, and the Notices button to N, by their data-keys; the page's notices (notices.ts), bound to
 // the header's Notices button, its popover, and the page's live region; the components' sl-settings
 // and sl-shortcuts, which the page's dialogs hold, and sl-drawer, the side pane, whose Contexts
