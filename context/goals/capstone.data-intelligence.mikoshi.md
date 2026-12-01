@@ -58,6 +58,10 @@ them to choose or edit something. The context view keeps an upload section that 
 dialog. The tests still use 200% text. No layout test covers each view, and no test checks focus
 across every dialog. Nothing checks comment width, and the dev loop runs two watchers.
 
+The redirect at BRIEF found that a hidden element inside a scroll region is placed against the
+page, and a region's scroll chains to the page: web-foundation's `.scroll-frame` is no
+positioning reference and contains no scroll, and a `page-app` root can scroll.
+
 **Behaviors**
 
 1. The page never scrolls, in any view, at 1280px or at 390px with text at 100%. Nothing
@@ -111,11 +115,22 @@ across every dialog. Nothing checks comment width, and the dev loop runs two wat
 12. STANDARDS.md gains a Design section that points to web-elemental's `stable-layout`,
     `app-keys`, `dialog-focus`, `scroll-regions`, and `focused-workspaces` pages. docs/client.md's
     focus rule reads "first editing or choosing control, else heading".
+13. In web-foundation v0.5.1, `.scroll-frame` and a `page-app` page's `main` are positioned, so
+    an absolutely positioned descendant, such as a `.visually-hidden` heading, is placed and
+    clipped inside the region, and the document stays the viewport's height.
+14. Each of those regions sets `overscroll-behavior: contain`: scrolling past a region's end
+    leaves its outer region and the page where they were.
+15. A `page-app` page's root hides its overflow, so the window can't be scrolled.
+16. Mikoshi pins web-foundation v0.5.1, and the session view's decisions section is labelled by
+    its visually hidden "Decisions" heading again; the layout case at 390px, 1280px, and
+    1700×1390 still passes.
 
 **Test seams**
 
 - The web client's browser tier (web/test/browser) against its fixture API, at 390px and 1280px.
 - The root `mise run check`, including the new comments step.
+- web-foundation's browser tier on `dist/`, a case per behavior 13–15, each failing without its
+  rule.
 
 **Slices**
 
@@ -135,6 +150,11 @@ across every dialog. Nothing checks comment width, and the dev loop runs two wat
 5. **The comment-width step** (behavior 10).
 6. **The dev loop** (behavior 11).
 7. **Design standards** (behavior 12).
+8. **web-foundation current:** marathon 0.26.0, chrome-headless-shell 158.0.8127.91, and
+   mise-action v5.5.0.
+9. **The regions fix** (behaviors 13–15), with its CHANGELOG entry under 0.5.1, Fixed.
+10. **Checkpoint after SHIP tags web-foundation v0.5.1**, on `scroll-regions`: Mikoshi's pin
+    moves and the heading returns (behavior 16).
 
 **Out of scope**
 
@@ -143,14 +163,22 @@ across every dialog. Nothing checks comment width, and the dev loop runs two wat
 - Re-keying fnox's age recipients to post-quantum keys.
 - Graduating `sl-answer-saves`' focus on open, and correcting the `dialog-focus` page's citation.
   Both go to the goal record's pending edits.
+- web-components' and webappgen's pins, which move by their own currency.
 
 **Door**
 
-Two-way. No release, and the changes stay inside capstone-mikoshi.
+One-way for the web-foundation `v0.5.1` tag, which consumers outside these repositories install.
+Everything else is two-way.
+
+**Release**
+
+- web-foundation `v0.5.1`
 
 ## Progress
 
-slices 0/7 committed · standards — · spec — · editor —
+slices 7/10 committed (+ redirect fix 38cfe0f) · standards — · spec — · editor —
+- redirect, brief: in the running client a session view with a long thread and pending decisions scrolls the page past the panes (screenshot at ~1700px); fix and test it: fixed (38cfe0f), a hidden heading inside the thread's frame
+- redirect, brief: fix web-foundation's regions in a v0.5.1 patch; PLAN rounds 3–4 added slices 8–10
 
 ## Decisions
 
@@ -257,8 +285,6 @@ slices 0/7 committed · standards — · spec — · editor —
   `signal-flow`'s).
 - chat-client: rejected resuming an ended sub-agent from a person's message; only the main
   agent's `relay_to_subagent` resumes one.
-- chat-client: rejected a session view of sections in one scrolling column; its other tools open
-  on demand.
 - chat-client: rejected `save_analysis` alone (the Answers dialog stays), saving the latest
   answer by reference, and ask by default.
 - chat-client: rejected a send-mode toggle, and the composer's keys in web-components.
@@ -288,11 +314,8 @@ slices 0/7 committed · standards — · spec — · editor —
 - scroll-regions: the context view's only region is the items list; the global Upload dialog
   moved here from search-client, which keeps only search. Rejected: the upload section as fixed
   rows under the list until search-client.
-- scroll-regions: the session's queued strip is a fixed row capped at a quarter of the view,
-  scrolling on its own, an exception to scroll-regions' equal share. Rejected: an equal frame.
-- scroll-regions: a dialog opens on its first editing or choosing control (a tree's current row
-  for Move and Upload; the first unsaved name for Answers), else its heading; the modal Contexts
-  drawer opens on the side tree's current row through `initial-focus`.
+- scroll-regions: web-foundation's scroll regions are positioned and contain their scroll, and a
+  `page-app` root hides its overflow (v0.5.1). Rejected: the positioning fix alone.
 
 ## Pending edits
 
