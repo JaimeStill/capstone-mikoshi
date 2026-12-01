@@ -1,6 +1,7 @@
 // The signal-flow view, which spans every context, so it has no context's path or tab row: its
-// heading, then the placeholder for what signal-flow builds there over event-relay's stream. It
-// renders into light DOM, as the context view does. Loaded on its first visit.
+// heading, its fixed row, then, in its one region, the placeholder for what signal-flow builds
+// there over event-relay's stream. It renders into light DOM, as the context view does. Loaded on
+// its first visit.
 
 import { placeholder } from "../placeholder.ts";
 
@@ -11,8 +12,9 @@ class AppSignals extends HTMLElement {
   connectedCallback() {
     const heading = document.createElement("h2");
     heading.textContent = "Signals";
-    this.replaceChildren(
-      heading,
+    const region = document.createElement("div");
+    region.className = "view-region scroll-frame";
+    region.append(
       placeholder({
         view: "the signal-flow view, over event-relay's stream",
         fills: [
@@ -27,6 +29,8 @@ class AppSignals extends HTMLElement {
         ],
       }),
     );
+    this.classList.add("fixed-rows");
+    this.replaceChildren(heading, region);
   }
 }
 

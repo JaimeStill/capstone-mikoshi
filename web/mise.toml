@@ -34,7 +34,7 @@ run = "scripts/currency.sh"
 quiet = true
 
 [tasks.screenshots]
-description = "Capture each route's page at 390px with 200% text and at 1280px, light and dark, at the six profiles --all lists, into screenshots/, served by the browser tier's shell server; --palette/--space/--type <name> narrow it to one profile, --scheme light|dark to one scheme, --page <name> (repeatable) to the pages named; --output and --dir replace the output; -- --help lists the pages and facets"
+description = "Capture each route's page at 390px and at 1280px, text at 100%, light and dark, at the six profiles --all lists, into screenshots/, served by the browser tier's shell server; --palette/--space/--type <name> narrow it to one profile, --scheme light|dark to one scheme, --page <name> (repeatable) to the pages named; --output and --dir replace the output; -- --help lists the pages and facets"
 depends = ["build"]
 raw = true
 run = "scripts/screenshots.sh"

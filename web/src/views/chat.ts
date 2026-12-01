@@ -1,13 +1,14 @@
 // The chat views, each a context's path and tab row, the chat link current. The chat sessions view
 // holds a composer that starts a session, then the context's sessions, newest first, a page at a
 // time, read through the chat service (domains/chat.ts), each linking to its session's view and a
-// saved one marked; More reads the next page from the last page's cursor. The first message sent
-// creates a session, sends the message through the page's answers (answers.ts), and opens the
-// session's view, where its answer streams; a refused create shows its problem and gives the text
-// back to the composer. A session's view fills the main pane with its work column, .session-work:
-// the path and tab row, then a toolbar, the agent select at its start and its actions at its end,
-// then the session's turns in sl-chat-thread, verbose, so each tool call and its output shows,
-// taking the rest of the pane's height, its frame the view's only scroll, which the thread follows
+// saved one marked, in the view's one region, under its fixed rows; More, at the list's end, reads
+// the next page from the last page's cursor. The first message sent creates a session, sends the
+// message through the page's answers (answers.ts), and opens the session's view, where its answer
+// streams; a refused create shows its problem and gives the text back to the composer. A session's
+// view is a column of fixed rows filling the main pane, .session-work: the path and tab row, then
+// a toolbar, the agent select at its start and its actions at its end, then the session's turns in
+// sl-chat-thread, verbose, so each tool call and its output shows, taking the rest of the pane's
+// height, its frame the view's one region, which the thread follows
 // while the reader is at its end and brings there for a message sent, the agent's calls waiting on
 // decisions slotted after its items, and each sub-agent's result its line, its analysis linked
 // under its target by the analysis's name once read, and its content or error as the session's read
@@ -373,16 +374,11 @@ class AppChat extends HTMLElement {
     more.className = "sessions-more";
     more.textContent = "More sessions";
     more.hidden = true;
-    this.replaceChildren(
-      contextTabs(id, "chat"),
-      heading,
-      composer,
-      alert,
-      listed,
-      status,
-      list,
-      more,
-    );
+    const region = document.createElement("div");
+    region.className = "view-region scroll-frame";
+    region.append(list, more);
+    this.classList.add("fixed-rows");
+    this.replaceChildren(contextTabs(id, "chat"), heading, composer, alert, listed, status, region);
     const page = async (cursor?: string) => {
       this.#read?.abort();
       const read = new AbortController();
@@ -584,9 +580,8 @@ class AppSession extends HTMLElement {
     composer.label = "Message";
     composer.placeholder = FOLLOW_UP;
     composer.disabled = true;
-    const work = document.createElement("div");
-    work.className = "session-work";
-    work.append(
+    this.classList.add("fixed-rows", "session-work");
+    this.replaceChildren(
       contextTabs(context, "chat"),
       toolbar,
       thread,
@@ -595,8 +590,9 @@ class AppSession extends HTMLElement {
       ended,
       waiting,
       composer,
+      cited,
+      answered,
     );
-    this.replaceChildren(work, cited, answered);
     const listening = new AbortController();
     this.#listening = listening;
     this.#thread = EMPTY;

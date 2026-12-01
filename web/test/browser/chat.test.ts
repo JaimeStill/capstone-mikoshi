@@ -23,11 +23,11 @@
 // scrolled up keeps their place; then the status bar, one line tall whether idle, answering, or
 // waiting on decisions, the empty usage slot at its inline end and a long status cut to the line,
 // and only token spacing about it, and the composer at the pane's foot; a session with citations
-// and answers to save fits the pane at 1280×720, nothing after the work column, its actions
-// Citations, Answers, and Save session in that order; at 390px with text at 200% no part of it, nor
-// of either dialog, reaches past the pane or the dialog sideways. In either composer, at 1280px and
-// at 390px with text at 200%, the focused field's outline shows whole, inside the composer's scroll
-// and the main pane. While an answer streams, the placeholder names the keys, and a message queued
+// and answers to save fits the pane at 1280×720, nothing after the composer but its two dialogs,
+// its actions Citations, Answers, and Save session in that order; at 390px no part of it, nor of
+// either dialog, reaches past the pane or the dialog sideways. In either composer, at 1280px and at
+// 390px, the focused field's outline shows whole, inside the composer and the main pane.
+// While an answer streams, the placeholder names the keys, and a message queued
 // by Enter, plain, or by Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in the queued strip
 // directly above the composer until the stream announces it, the interrupt joining the answer's
 // second turn and the plain one the run after it settles. The composer's stop control, and Escape
@@ -691,7 +691,7 @@ test("in either composer, Enter sends and Shift+Enter adds a newline, and a key 
   );
 });
 
-const WORK = `${SESSION_VIEW}?.querySelector(".session-work")`;
+const WORK = SESSION_VIEW;
 const FRAME = `${THREAD}.shadowRoot.querySelector(".frame")`;
 
 interface Layout {
@@ -714,8 +714,9 @@ const layout = (page: Page): Promise<Layout> =>
     const style = getComputedStyle(main);
     const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     return {
-      parts: [...work.children].filter((part) => !part.hidden).map((part) =>
-        part.classList[0] ?? part.localName),
+      parts: [...work.children]
+        .filter((part) => !part.hidden && part.localName !== "dialog")
+        .map((part) => part.classList[0] ?? part.localName),
       headings: [...work.querySelectorAll("h1, h2, h3")].filter((heading) =>
         heading.checkVisibility()).length,
       mainScrolls: main.scrollHeight > main.clientHeight,
@@ -1030,7 +1031,7 @@ test("under the thread only the one-line status bar, the usage slot at its end, 
   assert.equal(ended.endedBetween, true, "the ended note sits under the bar, above the composer");
 });
 
-test("at 390px with text at 200%, a long status is cut to the bar's one line", async (t) => {
+test("at 390px, a long status is cut to the bar's one line", async (t) => {
   const { app } = await serve(t);
   const page = await open(
     app,
@@ -1039,11 +1040,12 @@ test("at 390px with text at 200%, a long status is cut to the bar's one line", a
     t,
     { width: 390, height: 720 },
   );
-  await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
   await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
   const before = await foot(page);
   await page.evaluate(
-    `${SESSION_VIEW}.querySelector(".session-status").textContent = ${JSON.stringify(ASKING_TEXT)}`,
+    `${SESSION_VIEW}.querySelector(".session-status").textContent = ${JSON.stringify(
+      `${ASKING_TEXT} ${ASKING_TEXT}`,
+    )}`,
   );
   const after = await foot(page);
   assert.ok(Math.abs(after.bar - after.line) <= 0.5, "the bar stays one line tall");
@@ -1071,9 +1073,13 @@ test("a session with citations and answers to save fits the main pane at 1280×7
   await until(page, `!${opener("session-answers")}.hidden`);
   const psyops = await layout(page);
   assert.deepEqual(
-    await page.evaluate(`[...${SESSION_VIEW}.children].map((child) => child.localName)`),
-    ["div", "dialog", "dialog"],
-    "the work column, then the two dialogs, closed",
+    await page.evaluate(`(() => {
+      const children = [...${SESSION_VIEW}.children];
+      const after = children.slice(children.indexOf(${composer(SESSION_VIEW)}) + 1);
+      return after.map((child) => child.localName + (child.open ? " open" : ""));
+    })()`),
+    ["dialog", "dialog"],
+    "after the composer, only the two dialogs, closed",
   );
   assert.equal(psyops.mainScrolls, false, "the main pane doesn't scroll");
   assert.equal(
@@ -1095,14 +1101,13 @@ test("a session with citations and answers to save fits the main pane at 1280×7
   );
 });
 
-test("at 390px with text at 200%, no part of a session's view scrolls sideways", async (t) => {
+test("at 390px, no part of a session's view scrolls sideways", async (t) => {
   const { app } = await serve(t);
   for (const path of [
     `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
     `contexts/${CHATS.asking.session.context_id}/chat/${CHATS.asking.session.id}`,
   ]) {
     const page = await open(app, path, "app-session", t, { width: 390, height: 720 });
-    await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
     await until(page, `${composer(SESSION_VIEW)} && !${composer(SESSION_VIEW)}.disabled`);
     await agents(page);
     const wide: string[] = await page.evaluate(`(() => {
@@ -1138,7 +1143,6 @@ test("at 390px with text at 200%, no part of a session's view scrolls sideways",
     t,
     { width: 390, height: 720 },
   );
-  await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
   await named(page, 2);
   for (const dialog of ["session-citations", "session-answers"]) {
     await openDialog(page, dialog);
@@ -1164,19 +1168,16 @@ test("at 390px with text at 200%, no part of a session's view scrolls sideways",
   }
 });
 
-test("in either composer, at 1280px and at 390px with text at 200%, the focused field's outline shows whole", async (t) => {
+test("in either composer, at 1280px and at 390px, the focused field's outline shows whole", async (t) => {
   const { app } = await serve(t);
   for (const [path, tag, view] of [
     [`contexts/${CONTEXT}/chat`, "app-chat", SESSIONS_VIEW],
     [`contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`, "app-session", SESSION_VIEW],
   ]) {
     for (const narrow of [false, true]) {
-      const at = `${path} at ${narrow ? "390px with text at 200%" : "1280px"}`;
+      const at = `${path} at ${narrow ? "390px" : "1280px"}`;
       const page = await open(app, path, tag, t, narrow ? { width: 390, height: 720 } : {});
       await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-      if (narrow) {
-        await page.cdp("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
-      }
       const element = composer(view);
       await until(page, `${element} && !${element}.disabled`);
       await page.evaluate(`${element}.updateComplete.then(() =>

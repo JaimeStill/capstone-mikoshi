@@ -3,22 +3,23 @@
  * the layer orders after every foundation layer and a rule here wins at any specificity. It reads
  * the foundation's tokens alone, so every profile and scheme draws it.
  *
- * The page is the foundation's application page, its header over two panes, held to the viewport:
- * the page itself never scrolls; the side pane's tree and the main pane each scroll on their own,
- * and the header and a view's tab row stay in place. The body has no gutter: the header and the
- * panes meet the viewport's edges, the header over a hairline of the border color, and the gutter,
- * --page-gutter, --space-xs below 48rem and --space-s at 48rem and wider, is the header's inline
- * padding and the main pane's padding inside its edges. The header's padding, the space between its
- * items, and its title are small, so the panes take the room. At 48rem and wider, where sl-drawer
- * docks, the side pane, the drawer docked and frameless, sits against the viewport's inline start,
- * under the header, and beside the main pane, no gap between them, a hairline of the border color
- * at its inline end, unless the body has the class side-collapsed, when the side pane takes no room
- * and the main pane fills the row; below 48rem the drawer is a modal dialog, the side pane takes no
- * room, and the main pane fills the row. The drawer is drawn by the page module, before its own
- * module loads with the entry, and is kept out of sight until it is defined: its track held wide,
- * its children hidden narrow. The main pane, the router's outlet, places every view on the
- * layout's full line, the whole width inside its padding, not the 80ch reading column, its
- * sections' headings --space-m apart.
+ * The page is the foundation's application page, its header over two panes, the viewport's height:
+ * the page itself never scrolls. Each view, and the side pane, is a .fixed-rows column held to its
+ * pane's height, its fixed rows around one region that scrolls inside. The body has no gutter: the
+ * header and the panes meet the viewport's edges, the header over a hairline of the border color,
+ * and the gutter, --page-gutter, --space-xs below 48rem and --space-s at 48rem and wider, is the
+ * header's inline padding and the main pane's padding inside its edges. The header's padding, the
+ * space between its items, and its title are small, so the panes take the room. At 48rem and wider,
+ * where sl-drawer docks, the side pane, the drawer docked and frameless, sits against the
+ * viewport's inline start, under the header, and beside the main pane, no gap between them, a
+ * hairline of the border color at its inline end, unless the body has the class side-collapsed,
+ * when the side pane takes no room and the main pane fills the row; below 48rem the drawer is a
+ * modal dialog, the side pane takes no room, and the main pane fills the row. The drawer is drawn
+ * by the page module, before its own module loads with the entry, and is kept out of sight until it
+ * is defined: its track held wide, its children hidden narrow. The main pane, the router's outlet,
+ * places every view on the layout's full line, the whole width inside its padding, not the 80ch
+ * reading column, its sections' headings --space-m apart, but a heading after the tab row or first
+ * in a region.
  *
  * Custom properties:
  *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
@@ -34,8 +35,8 @@
  *                   where the viewport's foot would cut it, framed on the page's background: its
  *                   small heading over its list of links, or what it says while there are none.
  *   .side-collapsed the body's class while the docked side pane is collapsed (side-pane.ts).
- *   .side-pane      the side pane's content, a column as tall as the drawer's body: its head over
- *                   the context tree.
+ *   .side-pane      the side pane's content, a .fixed-rows column as tall as the drawer's body:
+ *                   its head over the context tree.
  *   .side-head      the side pane's head, a wrapping row, inset as the tree's rows inset their
  *                   names: the selected context's path of names, .context-selected, an
  *                   sl-context-path the entry fills, kept out of sight, its room held, until it
@@ -45,32 +46,32 @@
  *                   head's inline end.
  *   .context-actions-note
  *                   why New context is unavailable, under the head, inset as the head is.
- *   .side-tree      the side pane's sl-context-tree, taking the rest of the column and scrolling
- *                   on its own.
+ *   .side-tree      the side pane's sl-context-tree, a .scroll-frame, the column's one region.
  *   .context-tabs   a context view's head: its path, .context-path, over the tab row, a nav of
  *                   links, the current one, aria-current="page", underlined in the accent hook,
- *                   var(--color-accent); it takes the main pane's padding above it as its own
- *                   and sticks to the main pane's top as the view scrolls, on the page's
- *                   background.
- *   .context-items  a context view's sl-document-list of the items it covers, a space below it.
+ *                   var(--color-accent), a space below it; a fixed row of its view.
+ *   .view-region    a view's .scroll-frame region, padded by --focus-reach, so the frame never
+ *                   clips a focused control's outline.
+ *   .context-items  a context view's sl-document-list of the items it covers, the view's region:
+ *                   it takes the height the fixed rows leave it, its entries scrolling inside, a
+ *                   space below it.
  *   .upload-status  a context view's status line under its dropzone, of what its uploads note.
  *   .upload-note    why a context view's dropzone takes no files, in the muted text color.
  *   .item-name      an item view's heading, its name, which wraps anywhere.
  *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
  *                   muted text color over its value.
- *   .item-content   an item view's sl-artifact-viewer, at most 70% of the viewport tall, and that
- *                   tall for a PDF, data-view="pdf", whose frame takes the height it is given.
+ *   .item-content   an item view's sl-artifact-viewer, a space below it.
  *   .item-origin    an item view's section of an analysis's origin, a space above it.
  *   .session-list   a chat sessions view's list of sessions, unmarked, each entry a wrapping row:
  *                   its link, then when it was last active, .session-active, in the muted text
  *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
- *   .session-work   a session view's work column, filling the main pane, whose rows are the
- *                   container's: the path and tab row, the toolbar, the thread, .session-thread,
- *                   taking the rest of the height, then the status bar, the alert, the ended
- *                   agent's note, the queued strip, and the composer at the foot, --space-2xs
- *                   apart, the status bar --space-3xs from its neighbours; a note or alert with
+ *   .session-work   a session view, a .fixed-rows column filling the main pane: the path and tab
+ *                   row, the toolbar, the thread, .session-thread, taking the rest of the height,
+ *                   then the status bar, the alert, the ended agent's note, the queued strip, and
+ *                   the composer at the foot, --space-2xs apart, the status bar --space-3xs from
+ *                   its neighbours, and its dialogs, out of the column; a note or alert with
  *                   nothing to say takes no room; where those leave the thread less than four lines
- *                   the column grows past the pane, and the pane scrolls.
+ *                   the column overflows the pane, and the pane scrolls.
  *   .session-bar    a session view's status bar, one line of the small type tall whatever it holds:
  *                   the status line, .session-status, at its inline start, its text kept to the
  *                   line and cut with an ellipsis, and the slot for the context's usage,
@@ -83,28 +84,24 @@
  *                   row must be, at its inline start, and .session-toolbar-actions, the saved
  *                   analysis's link and the glyph buttons, Citations, Answers, and the save toggle,
  *                   .session-keep, at its inline end, a wrapping row aligned on their centres.
- *   .session-thread a session view's sl-chat-thread, held to the height the work column leaves it,
- *                   so its frame is the view's only scroll; slotted after its items, inside the
+ *   .session-thread a session view's sl-chat-thread, held to the height the fixed rows leave it,
+ *                   so its frame is the view's one region; slotted after its items, inside the
  *                   frame, .session-decisions, the agent's calls waiting on decisions.
  *   .session-queued a session view's strip of queued messages, directly above the composer, small
- *                   and framed, at most a quarter of the pane tall, scrolling on its own; each a
+ *                   and framed, at most a quarter of the view tall, scrolling on its own; each a
  *                   wrapping row: its text, then, for one sent to a sub-agent, .queued-to, in the
  *                   muted text color, and, for an interrupting one, .queued-interrupt, in the
  *                   accent hook.
  *   .session-dialog a session view's dialog, its citations or its answers to save: its header's
- *                   heading with none of the main pane's heading space, Close wrapping under it,
- *                   at the inline end, where the row can't hold both, as at 390px with 200% text,
- *                   and the heading wrapping anywhere past that, and its content stacked --space-s
- *                   apart, the refusal it shows, .session-dialog-problem, in the danger hook,
- *                   var(--color-danger, var(--red)), taking no room while it is empty.
+ *                   heading with none of the main pane's heading space, and its content stacked
+ *                   --space-s apart, the refusal it shows, .session-dialog-problem, in the danger
+ *                   hook, var(--color-danger, var(--red)), taking no room while it is empty.
  *   .chat-problem, .session-problem
  *                   a chat view's alert, in the danger hook, var(--color-danger, var(--red)),
  *                   taking no room while it is empty.
  *   .chat-composer, .session-composer
- *                   a chat view's sl-composer, scrolling sideways on its own where its field's
- *                   least width and its control don't fit, as at 390px with 200% text, so the main
- *                   pane never does, and padded by --focus-reach on every side, so the scroll
- *                   never clips its focused field's outline.
+ *                   a chat view's sl-composer, padded by --focus-reach on every side, so its
+ *                   focused field's outline lies inside its box.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
  *                   wrapping anywhere.
  *   .context-dialog an action's dialog: its form's fields stacked, the refusal it shows,
@@ -119,7 +116,6 @@
 
   body.page-app {
     --page-gutter: var(--space-xs);
-    block-size: 100dvh;
     padding: 0;
     grid-template:
       "header" auto
@@ -192,8 +188,6 @@
   body.page-app > main {
     grid-area: main;
     padding: var(--page-gutter);
-    overflow: auto;
-    overscroll-behavior: contain;
   }
 
   body.page-app > main > * {
@@ -204,8 +198,12 @@
     margin-block-start: var(--space-m);
   }
 
-  body.page-app > main :where(.context-tabs + h2) {
+  body.page-app > main :where(.context-tabs + h2, .view-region > h2:first-child) {
     margin-block-start: 0;
+  }
+
+  .view-region {
+    padding: var(--focus-reach);
   }
 
   body.page-app > sl-drawer {
@@ -249,8 +247,6 @@
   }
 
   .side-pane {
-    display: flex;
-    flex-direction: column;
     gap: var(--space-2xs);
     block-size: 100%;
 
@@ -285,20 +281,8 @@
     margin-inline-start: auto;
   }
 
-  .side-tree {
-    flex: 1 1 auto;
-    min-block-size: 0;
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-
   .context-tabs {
-    position: sticky;
-    inset-block-start: calc(-1 * var(--page-gutter));
-    z-index: 1;
-    margin-block: calc(-1 * var(--page-gutter)) var(--space-s);
-    padding-block-start: var(--page-gutter);
-    background-color: var(--bg);
+    margin-block: 0 var(--space-s);
 
     & .context-path {
       margin-block: 0 var(--space-2xs);
@@ -335,6 +319,8 @@
   }
 
   .context-items {
+    flex: 1 1 0;
+    min-block-size: 0;
     margin-block-end: var(--space-s);
   }
 
@@ -364,12 +350,7 @@
   }
 
   .item-content {
-    max-block-size: 70vh;
     margin-block-end: var(--space-s);
-  }
-
-  .item-content[data-view="pdf"] {
-    block-size: 70vh;
   }
 
   .item-origin {
@@ -404,23 +385,16 @@
     font-size: var(--text-s);
   }
 
-  body.page-app > main:has(> app-session) {
-    container-type: size;
-  }
-
   .session-work {
-    display: flex;
-    flex-direction: column;
     gap: var(--space-2xs);
-    min-block-size: 100cqb;
 
-    & > * {
+    & > :not(dialog) {
       flex: none;
       margin-block: 0;
     }
 
     & > .context-tabs {
-      margin-block: calc(-1 * var(--page-gutter)) var(--space-3xs);
+      margin-block: 0 var(--space-3xs);
     }
 
     & > .session-thread {
@@ -498,18 +472,8 @@
   }
 
   .session-dialog {
-    & > .dialog-header {
-      flex-wrap: wrap;
-    }
-
     & > .dialog-header > h2 {
-      min-inline-size: 0;
       margin-block: 0;
-      overflow-wrap: anywhere;
-    }
-
-    & > .dialog-header > .glyph-button {
-      margin-inline-start: auto;
     }
 
     & > :not(.dialog-header) {
@@ -531,7 +495,7 @@
   }
 
   .session-queued {
-    max-block-size: 25cqb;
+    max-block-size: 25%;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: var(--space-3xs) var(--space-2xs);
@@ -581,7 +545,6 @@
 
   :is(.chat-composer, .session-composer) {
     padding: var(--focus-reach);
-    overflow-x: auto;
   }
 
   .context-actions-note {

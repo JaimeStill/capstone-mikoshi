@@ -1,0 +1,323 @@
+// Each view's layout at 390px and at 1280px, 720px tall, text at 100%: the page is the viewport,
+// so neither the document nor the main pane scrolls, and nothing in the view is wider than its box
+// or reaches past the main pane's sides. The view's fixed rows lie inside the main pane, and its
+// one region, a frame that scrolls inside, takes the height they leave it. The root context's list
+// at a page size of 100 holds more items than its region shows: they scroll inside the region,
+// while its summary and page controls stay in view, in place. A session's queued strip, given more
+// messages than it holds, stays at most a quarter of the view tall and scrolls on its own.
+
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+
+import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
+
+import { CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
+import { mounted, openWith } from "./support/app.ts";
+import { serveBuild } from "./support/build.ts";
+import type { Served } from "./support/build.ts";
+
+let browser: Browser;
+let app: Served;
+
+before(async () => {
+  browser = await launch();
+  app = await serveBuild();
+});
+after(async () => {
+  await browser?.close();
+  await app?.stop();
+});
+
+const CONTEXT = CONTEXTS.psyops.id;
+
+const LIST = `document.querySelector("main > app-context sl-document-list")`;
+const PAGINATION = `${LIST}.shadowRoot.querySelector("sl-pagination").shadowRoot`;
+const THREAD_FRAME = `document.querySelector("main sl-chat-thread").shadowRoot.querySelector(".frame")`;
+const REGION = `document.querySelector("main .view-region")`;
+
+interface View {
+  name: string;
+  path: string;
+  tag: string;
+  ready: string;
+  fixed: string[];
+  region: string;
+}
+
+const VIEWS: View[] = [
+  {
+    name: "a context's view",
+    path: `contexts/${CONTEXT}`,
+    tag: "app-context",
+    ready: `${LIST}?.getAttribute("state") === "ready"`,
+    fixed: [".context-tabs", "app-context > h2"],
+    region: `${PAGINATION}.querySelector(".page")`,
+  },
+  {
+    name: "a context's search",
+    path: `contexts/${CONTEXT}/search`,
+    tag: "app-search",
+    ready: "true",
+    fixed: [".context-tabs", "app-search > h2"],
+    region: REGION,
+  },
+  {
+    name: "a context's chat sessions",
+    path: `contexts/${CONTEXT}/chat`,
+    tag: "app-chat",
+    ready: `document.querySelector("main .session-list li") !== null && !document.querySelector("main .session-list[aria-busy]")`,
+    fixed: [".context-tabs", "app-chat > sl-composer"],
+    region: REGION,
+  },
+  {
+    name: "a chat session",
+    path: `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+    tag: "app-session",
+    ready: `document.querySelector("main sl-composer")?.disabled === false`,
+    fixed: [".context-tabs", ".session-toolbar", ".session-bar", "app-session > sl-composer"],
+    region: THREAD_FRAME,
+  },
+  {
+    name: "an analysis seen from a context",
+    path: `contexts/${CONTEXT}/items/${ITEMS.brief.item.id}`,
+    tag: "app-item",
+    ready: `document.querySelector("main sl-artifact-viewer")?.getAttribute("state") === "ready"`,
+    fixed: [".context-tabs"],
+    region: REGION,
+  },
+  {
+    name: "the signal-flow view",
+    path: "signals",
+    tag: "app-signals",
+    ready: "true",
+    fixed: ["app-signals > h2"],
+    region: REGION,
+  },
+  {
+    name: "the not-found view",
+    path: "nowhere/at/all",
+    tag: "app-not-found",
+    ready: "true",
+    fixed: ["app-not-found > h2"],
+    region: REGION,
+  },
+];
+
+async function open(
+  width: number,
+  path: string,
+  tag: string,
+  t: { after(fn: () => Promise<void>): void },
+): Promise<Page> {
+  const page = await openWith(browser, "about:blank", async (page) => {
+    await page.cdp("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  });
+  t.after(() => page.close());
+  await page.goto(`${app.origin}${app.base}${path}`);
+  await mounted(page, tag);
+  return page;
+}
+
+type Edges = [number, number, number, number];
+
+interface Measured {
+  document: { scrollHeight: number; height: number; scrollWidth: number; width: number };
+  main: { scrolls: boolean; wide: boolean; box: Edges };
+  view: Edges;
+  region: Edges;
+  fixed: [string, Edges][];
+  wide: string[];
+}
+
+const measure = (page: Page, fixed: string[], region: string): Promise<Measured> =>
+  page.evaluate(`(() => {
+    const edges = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [rect.top, rect.bottom, rect.left, rect.right];
+    };
+    const main = document.querySelector("main");
+    const inner = edges(main);
+    const left = inner[2] + main.clientLeft;
+    const top = inner[0] + main.clientTop;
+    const view = main.firstElementChild;
+    return {
+      document: {
+        scrollHeight: document.documentElement.scrollHeight,
+        height: innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        width: innerWidth,
+      },
+      main: {
+        scrolls: main.scrollHeight > main.clientHeight,
+        wide: main.scrollWidth > main.clientWidth,
+        box: [top, top + main.clientHeight, left, left + main.clientWidth],
+      },
+      view: edges(view),
+      region: edges(${region}),
+      fixed: ${JSON.stringify(fixed)}.map((selector) => [
+        selector,
+        edges(main.querySelector(selector)),
+      ]),
+      wide: [view, ...view.querySelectorAll("*")]
+        .filter((part) => {
+          if (!part.checkVisibility() || part.closest("svg, dialog")) return false;
+          const box = part.getBoundingClientRect();
+          return box.left < left - 0.5 || box.right > left + main.clientWidth + 0.5 ||
+            part.scrollWidth > part.clientWidth + 1;
+        })
+        .map((part) => part.localName + (part.className ? "." + part.className : "")),
+    };
+  })()`);
+
+function inside(inner: Edges, outer: Edges): boolean {
+  return (
+    inner[0] >= outer[0] - 0.5 &&
+    inner[1] <= outer[1] + 0.5 &&
+    inner[2] >= outer[2] - 0.5 &&
+    inner[3] <= outer[3] + 0.5
+  );
+}
+
+for (const width of [390, 1280]) {
+  describe(`at ${width}px`, () => {
+    for (const { name, path, tag, ready, fixed, region } of VIEWS) {
+      test(`${name}: the page doesn't scroll, its fixed rows in the main pane, its one region between them`, async (t) => {
+        const page = await open(width, path, tag, t);
+        await until(page, ready);
+        const shown = await measure(page, fixed, region);
+        assert.equal(
+          shown.document.scrollHeight,
+          shown.document.height,
+          "the page is the viewport tall",
+        );
+        assert.ok(
+          shown.document.scrollWidth <= shown.document.width,
+          "the page is no wider than the viewport",
+        );
+        assert.equal(shown.main.scrolls, false, "the main pane doesn't scroll");
+        assert.equal(shown.main.wide, false, "the main pane doesn't scroll sideways");
+        assert.deepEqual(
+          shown.wide,
+          [],
+          "nothing in the view is wider than its box or the main pane",
+        );
+        assert.ok(
+          inside(shown.view, shown.main.box),
+          `the view ${shown.view} in ${shown.main.box}`,
+        );
+        assert.ok(shown.region[1] > shown.region[0], "the region has height");
+        assert.ok(inside(shown.region, shown.main.box), "the region lies inside the main pane");
+        for (const [part, box] of shown.fixed) {
+          assert.ok(inside(box, shown.main.box), `${part} ${box} in ${shown.main.box}`);
+        }
+        await page.evaluate(`(() => {
+          window.scrollTo(0, 10000);
+          document.querySelector("main").scrollTop = 10000;
+        })()`);
+        assert.deepEqual(
+          await page.evaluate(`[scrollY, document.querySelector("main").scrollTop]`),
+          [0, 0],
+          "neither the window nor the main pane scrolls",
+        );
+      });
+    }
+
+    test("a long list scrolls inside its region, its summary and page controls in view and in place", async (t) => {
+      const page = await open(width, "", "app-context", t);
+      await until(page, `${LIST}?.getAttribute("state") === "ready"`);
+      await page.evaluate(`(() => {
+        const select = ${PAGINATION}.querySelector("select");
+        select.value = "100";
+        select.dispatchEvent(new Event("change"));
+      })()`);
+      await until(
+        page,
+        `${LIST}.getAttribute("state") === "ready" && ${LIST}.size === 100 &&
+          ${LIST}.shadowRoot.querySelectorAll("sl-entry").length > 3`,
+      );
+      const parts = [".summary", ".pagination"];
+      const place = `(() => {
+        const main = document.querySelector("main").getBoundingClientRect();
+        const page = ${PAGINATION}.querySelector(".page");
+        const edges = (element) => {
+          const rect = element.getBoundingClientRect();
+          return [rect.top, rect.bottom, rect.left, rect.right];
+        };
+        return {
+          main: [main.top, main.bottom, main.left, main.right],
+          overflows: page.scrollHeight > page.clientHeight,
+          scrolled: page.scrollTop,
+          parts: ${JSON.stringify(parts)}.map((part) => edges(${PAGINATION}.querySelector(part))),
+          document: document.documentElement.scrollHeight - innerHeight,
+          mainScrolls: document.querySelector("main").scrollHeight > document.querySelector("main").clientHeight,
+        };
+      })()`;
+      interface Placed {
+        main: Edges;
+        overflows: boolean;
+        scrolled: number;
+        parts: Edges[];
+        document: number;
+        mainScrolls: boolean;
+      }
+      const before: Placed = await page.evaluate(place);
+      assert.equal(before.overflows, true, "the list holds more than its region shows");
+      assert.equal(before.document, 0, "the page doesn't scroll");
+      assert.equal(before.mainScrolls, false, "the main pane doesn't scroll");
+      before.parts.forEach((box, index) => {
+        assert.ok(inside(box, before.main), `${parts[index]} ${box} in view`);
+      });
+      await page.evaluate(`${PAGINATION}.querySelector(".page").scrollTop = 100000`);
+      const after: Placed = await page.evaluate(place);
+      assert.ok(after.scrolled > 0, "the entries scroll inside the region");
+      assert.deepEqual(
+        after.parts,
+        before.parts,
+        "the summary and the page controls stay in place",
+      );
+    });
+  });
+}
+
+test("a session's queued strip stays at most a quarter of the view tall and scrolls on its own", async (t) => {
+  const page = await open(
+    1280,
+    `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+    "app-session",
+    t,
+  );
+  await until(page, `document.querySelector("main sl-composer")?.disabled === false`);
+  const shown: { strip: number; view: number; scrolls: boolean; document: number; main: boolean } =
+    await page.evaluate(`(() => {
+      const view = document.querySelector("main > app-session");
+      const strip = view.querySelector(".session-queued");
+      const list = strip.querySelector("ol");
+      for (let index = 0; index < 40; index += 1) {
+        const entry = document.createElement("li");
+        entry.textContent = "A queued message " + index;
+        list.append(entry);
+      }
+      strip.hidden = false;
+      const main = document.querySelector("main");
+      return {
+        strip: strip.getBoundingClientRect().height,
+        view: view.getBoundingClientRect().height,
+        scrolls: strip.scrollHeight > strip.clientHeight,
+        document: document.documentElement.scrollHeight - innerHeight,
+        main: main.scrollHeight > main.clientHeight,
+      };
+    })()`);
+  assert.ok(
+    shown.strip <= shown.view / 4 + 0.5,
+    `the strip ${shown.strip}px, the view ${shown.view}px`,
+  );
+  assert.equal(shown.scrolls, true, "the strip scrolls on its own");
+  assert.equal(shown.document, 0, "the page doesn't scroll");
+  assert.equal(shown.main, false, "the main pane doesn't scroll");
+});

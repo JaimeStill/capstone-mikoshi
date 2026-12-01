@@ -107,7 +107,7 @@ document.body.innerHTML = `
   </div>
   <p class="notices-live visually-hidden" role="status"></p>
   <sl-drawer id="contexts" label="Contexts" frameless>
-    <div class="side-pane">
+    <div class="side-pane fixed-rows">
       <div class="side-head">
         <p class="context-selected"><span class="visually-hidden">Selected: </span><sl-context-path></sl-context-path></p>
         <div class="context-actions" role="group" aria-label="Context actions">
@@ -118,7 +118,7 @@ document.body.innerHTML = `
         </div>
       </div>
       <p id="context-create-note" class="context-actions-note text-quiet-s" hidden>A query context is a leaf: no context is created under it.</p>
-      <sl-context-tree class="side-tree" label="Context tree"></sl-context-tree>
+      <sl-context-tree class="side-tree scroll-frame" label="Context tree"></sl-context-tree>
     </div>
   </sl-drawer>
   <main></main>

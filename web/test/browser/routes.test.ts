@@ -70,7 +70,11 @@ const shown = (page: Page): Promise<Shown> =>
   page.evaluate(`(() => {
     const view = document.querySelector("main").firstElementChild;
     return {
-      attributes: Object.fromEntries([...view.attributes].map(({ name, value }) => [name, value])),
+      attributes: Object.fromEntries(
+        [...view.attributes]
+          .filter(({ name }) => name !== "class")
+          .map(({ name, value }) => [name, value]),
+      ),
       tabs: view.querySelector(".context-tabs") !== null,
       links: [...view.querySelectorAll(".context-tabs nav a")].map((link) => ({
         text: link.textContent,
@@ -122,7 +126,7 @@ const routes: {
     tag: "app-context",
     attributes: { context: ROOT },
     current: "context",
-    says: ["the context view's activity, a placeholder"],
+    says: [],
   },
   {
     name: "a context's view",
@@ -130,11 +134,7 @@ const routes: {
     tag: "app-context",
     attributes: { context: CONTEXT },
     current: "context",
-    says: [
-      "the context view's activity, a placeholder",
-      "signal-flow task fills it",
-      "sl-event-log",
-    ],
+    says: [],
   },
   {
     name: "the root context by its id",
@@ -142,7 +142,7 @@ const routes: {
     tag: "app-context",
     attributes: { context: ROOT },
     current: "context",
-    says: ["the context view's activity, a placeholder"],
+    says: [],
   },
   {
     name: "a context's search",

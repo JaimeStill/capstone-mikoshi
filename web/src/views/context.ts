@@ -2,16 +2,17 @@
 // sl-document-list, a page at a time, each mapped from the API's item (domains/items.ts), an item
 // covered from below marked with its placement's path, each placement's path read once a view; then
 // the upload, sl-upload-dropzone over the page's uploads (uploads.ts), with a status line under it
-// of what the uploads note, as a file already in the context; and the placeholder for the activity
-// signal-flow adds. The first page is read at the service's default size; a page or page size the
-// list asks for is read in its place, abandoning a read still running, and opening an item
-// navigates to its item view under the context. The dropzone is disabled until the context's path
-// is read; an explicit context's then takes files, each uploaded into the context, and lists the
-// context's uploads, and a query context's stays disabled and says why, as does one whose path
-// can't be read. On mounting, the view attaches the context's stored uploads, and each item placed
-// in the context reads the list's page again. The root context's view is at the base, which sets
-// the root's id as the `context` attribute; a route that names a context sets its id. It renders
-// into light DOM, so the page's sheets style it. Loaded on its first visit.
+// of what the uploads note, as a file already in the context. The view is a column of fixed rows
+// around one region, the list, which takes the height the rows leave it and scrolls inside, its
+// summary, status line, and page controls in view. The first page is read at the service's default
+// size; a page or page size the list asks for is read in its place, abandoning a read still
+// running, and opening an item navigates to its item view under the context. The dropzone is
+// disabled until the context's path is read; an explicit context's then takes files, each uploaded
+// into the context, and lists the context's uploads, and a query context's stays disabled and says
+// why, as does one whose path can't be read. On mounting, the view attaches the context's stored
+// uploads, and each item placed in the context reads the list's page again. The root context's view
+// is at the base, which sets the root's id as the `context` attribute; a route that names a context
+// sets its id. It renders into light DOM, so the page's sheets style it. Loaded on its first visit.
 
 import "@standards-lab/web-components/document-list.js";
 import "@standards-lab/web-components/upload-dropzone.js";
@@ -31,7 +32,6 @@ import { contexts } from "../domains/contexts.ts";
 import type { Context } from "../domains/contexts.ts";
 import { coveredMark, documentItem, items } from "../domains/items.ts";
 import type { PageQuery } from "../domains/items.ts";
-import { placeholder } from "../placeholder.ts";
 import { ROOT } from "../selection.ts";
 import { uploads } from "../uploads.ts";
 import type { PlacedDetail } from "../uploads.ts";
@@ -59,6 +59,7 @@ class AppContext extends HTMLElement {
 
   connectedCallback() {
     const id = this.getAttribute("context") ?? ROOT;
+    this.classList.add("fixed-rows");
     const heading = document.createElement("h2");
     heading.textContent = "Items";
     const list = this.#list;
@@ -132,10 +133,6 @@ class AppContext extends HTMLElement {
       dropzone,
       status,
       note,
-      placeholder({
-        view: "the context view's activity",
-        fills: [{ task: "signal-flow", uses: ["sl-event-log"] }],
-      }),
     );
     rows();
     void this.#show(id, {});
