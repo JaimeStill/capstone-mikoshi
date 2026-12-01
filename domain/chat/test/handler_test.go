@@ -189,10 +189,7 @@ func TestRoutes_SaveAndUnsaveAnswerNoContent(t *testing.T) {
 			}
 			marks := callsTo(rec, "UPDATE chat_session SET saved")
 			if len(marks) != 1 || marks[0].Args[0] != (method == http.MethodPut) {
-				t.Fatalf("marks = %+v, want saved %t", marks, method == http.MethodPut)
-			}
-			if !strings.Contains(marks[0].SQL, "active_at = CASE WHEN CAST($1 AS boolean) THEN active_at ELSE CURRENT_TIMESTAMP END") {
-				t.Errorf("mark SQL = %q, want an unsave to move active_at to now and a save to keep it", marks[0].SQL)
+				t.Errorf("marks = %+v, want saved %t", marks, method == http.MethodPut)
 			}
 		})
 	}

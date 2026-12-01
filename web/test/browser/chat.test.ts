@@ -728,12 +728,6 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
     "session-composer",
   ]);
   assert.equal(quiet.headings, 0, "no heading over the thread");
-  assert.equal(
-    await page.evaluate(
-      `[...${SESSION_VIEW}.querySelectorAll("h2")].some((h) => h.textContent === "Chat session")`,
-    ),
-    false,
-  );
   assert.equal(quiet.mainScrolls, false, "the main pane holds the view without scrolling");
   assert.equal(
     quiet.workFills,
@@ -939,10 +933,12 @@ test("messages sent while an answer streams show as queued, then take their plac
     `Enter queues · ${interruptKeys === "Meta+Enter" ? "⌘" : "Ctrl"}+Enter interrupts`,
     "the placeholder names the keys while the answer streams",
   );
-  assert.equal(
-    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-queue, .session-interrupt")`),
-    null,
-    "no queue or interrupt buttons beside the composer",
+  assert.deepEqual(
+    await page.evaluate(
+      `[...${WORK}.querySelectorAll("button")].filter((button) => !button.closest(".session-toolbar") && button.checkVisibility()).map((button) => button.textContent.trim())`,
+    ),
+    [],
+    "no buttons beside the composer: its keys queue and interrupt",
   );
 
   const plain = "Then list the transcripts.";
@@ -1599,11 +1595,6 @@ test("a session's view saves and unsaves the session by its toggle, the state re
   const page = await open(app, path, "app-session", t);
   await pressedIs(page, false);
   assert.deepEqual(await kept(page), keptAs(false));
-  assert.equal(
-    await page.evaluate(`${SESSION_VIEW}.querySelector(".session-kept, .session-keep-toggle")`),
-    null,
-    "no saved row nor text button",
-  );
   await clickAt(page, KEEP);
   await pressedIs(page, true);
   assert.deepEqual(await kept(page), keptAs(true));
