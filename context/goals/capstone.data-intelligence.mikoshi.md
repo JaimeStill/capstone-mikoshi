@@ -157,6 +157,10 @@ and the client ships embedded in the service.
 
 slices 19/20 committed (20 is the post-tag checkpoint; 10–11 in web-components) · standards done
   (0eac0d4; 9deaf40, 87b2932, 2d0350f) · spec: one gap (visible Decisions heading), closed · editor done
+- brief 2 shown, not yet accepted: the architect reviews the live app first. Notes so far: a
+  narrow-layout strategy (one workspace, tools in one consolidated place, mobile-app feel); and
+  capture this session's emerging standard (a workspace focuses one interactive feature, its tools
+  on demand) — a retro or STANDARDS.md/architecture page.
 - slice 20 also deletes panes.test.ts's `"frameless" in drawer` skip guard and the "v0.2.0 ignores
   it" wording in the test header and web/README.md.
 - redirect, brief: the chat view is only the chat — [agent select] … [actions] / thread sized to
