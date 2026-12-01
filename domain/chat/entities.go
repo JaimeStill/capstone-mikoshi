@@ -225,8 +225,37 @@ type Usage struct {
 // content part an object whose type member names it, input_text,
 // input_image, go-ai:input_audio, output_text, refusal, or
 // reasoning_text. It is how a turn's items are stored and how the read
-// presents them. Its zero value, nil, encodes as an empty array.
+// presents them. The session read alone adds two: a [SubagentResult], an
+// object whose type member is subagent_result, and a [RedirectedMessage],
+// a message with a to member. Its zero value, nil, encodes as an empty
+// array.
 type Items []protocol.Item
+
+// SubagentResult is a sub-agent's result the service delivered to the main
+// agent, as the session read presents it: Item, the stored item it was
+// delivered in, a user message holding the result's JSON as the main agent
+// received it; the sub-agent's id; its target context; the name of its
+// analysis; its status; and, for a finished sub-agent, the analysis item it
+// saved and its content, or, for one that stopped or failed, its error.
+type SubagentResult struct {
+	protocol.Item
+	SubagentID string
+	Target     string
+	Name       string
+	Status     ChildStatus
+	ItemID     string
+	Content    string
+	Error      string
+}
+
+// RedirectedMessage is a person's message sent to a sub-agent that had
+// ended, which the main agent took in its place, as the session read
+// presents it: the person's message, its text without the service's note,
+// and To, the id of the sub-agent it was sent to.
+type RedirectedMessage struct {
+	protocol.Message
+	To string
+}
 
 type wireItem struct {
 	Type             string          `json:"type"`
@@ -240,6 +269,12 @@ type wireItem struct {
 	Output           json.RawMessage `json:"output,omitempty"`
 	Summary          []wirePart      `json:"summary,omitempty"`
 	EncryptedContent string          `json:"encrypted_content,omitempty"`
+	To               string          `json:"to,omitempty"`
+}
+
+type wireResult struct {
+	Type string `json:"type"`
+	subagentResult
 }
 
 type wirePart struct {
@@ -257,6 +292,7 @@ const (
 	typeFunctionCall       = "function_call"
 	typeFunctionCallOutput = "function_call_output"
 	typeReasoning          = "reasoning"
+	typeSubagentResult     = "subagent_result"
 	partInputText          = "input_text"
 	partInputImage         = "input_image"
 	partInputAudio         = "go-ai:input_audio"
@@ -269,7 +305,7 @@ const (
 // MarshalJSON encodes the items as a JSON array, an item of a type outside
 // go-ai's closed set an error.
 func (it Items) MarshalJSON() ([]byte, error) {
-	out := make([]wireItem, len(it))
+	out := make([]any, len(it))
 	for i, item := range it {
 		w, err := encodeItem(item)
 		if err != nil {
@@ -283,13 +319,13 @@ func (it Items) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON decodes a JSON array of items, an unknown item or part
 // type an error.
 func (it *Items) UnmarshalJSON(data []byte) error {
-	var in []wireItem
+	var in []json.RawMessage
 	if err := json.Unmarshal(data, &in); err != nil {
 		return err
 	}
 	out := make(Items, len(in))
-	for i, w := range in {
-		item, err := decodeItem(w)
+	for i, raw := range in {
+		item, err := decodeRaw(raw)
 		if err != nil {
 			return fmt.Errorf("chat: item %d: %w", i, err)
 		}
@@ -310,8 +346,19 @@ func (it *Items) Scan(src any) error {
 	return fmt.Errorf("chat: cannot scan %T into items", src)
 }
 
-func encodeItem(item protocol.Item) (wireItem, error) {
+func encodeItem(item protocol.Item) (any, error) {
 	switch v := item.(type) {
+	case SubagentResult:
+		return wireResult{
+			Type: typeSubagentResult, SubagentID: v.SubagentID, Target: v.Target, Name: v.Name,
+			Status: v.Status, ItemID: v.ItemID, Content: v.Content, Error: v.Error,
+		}, nil
+	case RedirectedMessage:
+		content, err := encodeParts(v.Content)
+		if err != nil {
+			return wireItem{}, err
+		}
+		return wireItem{Type: typeMessage, ID: v.ID, Status: v.Status, Role: v.Role, Content: content, To: v.To}, nil
 	case protocol.Message:
 		content, err := encodeParts(v.Content)
 		if err != nil {
@@ -373,6 +420,27 @@ func encodeParts(parts []protocol.ContentPart) ([]wirePart, error) {
 	return out, nil
 }
 
+func decodeRaw(raw json.RawMessage) (protocol.Item, error) {
+	var kind struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &kind); err != nil {
+		return nil, err
+	}
+	if kind.Type == typeSubagentResult {
+		var r wireResult
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return nil, err
+		}
+		return r.presented(), nil
+	}
+	var w wireItem
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return nil, err
+	}
+	return decodeItem(w)
+}
+
 func decodeItem(w wireItem) (protocol.Item, error) {
 	switch w.Type {
 	case typeMessage:
@@ -380,7 +448,11 @@ func decodeItem(w wireItem) (protocol.Item, error) {
 		if err != nil {
 			return nil, err
 		}
-		return protocol.Message{ID: w.ID, Status: w.Status, Role: w.Role, Content: content}, nil
+		m := protocol.Message{ID: w.ID, Status: w.Status, Role: w.Role, Content: content}
+		if w.To != "" {
+			return RedirectedMessage{Message: m, To: w.To}, nil
+		}
+		return m, nil
 	case typeFunctionCall:
 		return protocol.FunctionCall{ID: w.ID, Status: w.Status, CallID: w.CallID, Name: w.Name, Arguments: w.Arguments}, nil
 	case typeFunctionCallOutput:

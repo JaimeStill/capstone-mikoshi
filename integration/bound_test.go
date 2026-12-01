@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"github.com/standards-lab/go-ai/aitest"
+	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-web-sdk"
@@ -1771,5 +1772,79 @@ func TestChat_DecisionsBeyondTheFreeSlotsLeaveASubAgentWaitingDecidedUntilTheNex
 	}
 	if child := sentRequests(t, endpoint, false); len(child) != 4 {
 		t.Errorf("sub-agents' model calls = %d, want each sub-agent's ask, then each resumed answer", len(child))
+	}
+}
+
+func TestChat_TheSessionReadGivesADeliveredResultAsASubAgentResultInTheTurnThatTookIt(t *testing.T) {
+	db := integration.Database(t)
+	gate := new(aitest.Gate)
+	start := toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor-files")})
+	waiting, answered, findings := textReply(t, "Waiting."), textReply(t, "It finished."), textReply(t, boundFindings)
+	endpoint := aitest.Serve(t, aitest.Routes{
+		ChatCompletions: func(ctx context.Context, req aitest.ChatRequest) aitest.Reply {
+			if !isMainRequest(req) {
+				_ = gate.Wait(ctx)
+				return findings
+			}
+			last := req.Messages[len(req.Messages)-1]
+			switch {
+			case strings.Contains(last.Text, "summarize the harbor files"):
+				return start
+			case last.Role == "user" && strings.Contains(last.Text, `"subagent_id"`):
+				return answered
+			}
+			return waiting
+		},
+	})
+	s := integration.Start(t, boundOptions(t, db, endpoint))
+	c := s.Client()
+	source := createContext(t, c, explicit(contexts.Root, "desk"))
+	target := createContext(t, c, explicit(contexts.Root, "harbor-files"))
+	addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+	session := createSession(t, c, source.ID)
+
+	st := openStream(t, t.Context(), s, messagesOf(source.ID, session.ID), "summarize the harbor files")
+	until(t, st, mainTurnCommitted(t, 2))
+	gate.Open()
+	events, err := st.rest()
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	if last := events[len(events)-1]; last.Type != chat.EventDone {
+		t.Fatalf("events = %v, want done", eventNames(events))
+	}
+
+	read := readSession(t, c, source.ID, session.ID)
+	if len(read.Children) != 1 || read.Children[0].ItemID == nil {
+		t.Fatalf("children = %+v, want the one finished sub-agent", read.Children)
+	}
+	child := read.Children[0]
+	if len(read.Turns) != 3 {
+		t.Fatalf("turns = %+v, want the start, the wait, and the turn that took the result", read.Turns)
+	}
+	for _, turn := range read.Turns[:2] {
+		for _, item := range turn.Items {
+			if _, ok := item.(chat.SubagentResult); ok {
+				t.Errorf("turn %d holds a result, want it only in the turn that took it", turn.Seq)
+			}
+		}
+	}
+	took := read.Turns[2].Items
+	r, ok := took[0].(chat.SubagentResult)
+	if !ok || r.SubagentID != child.ID || r.Target != target.ID || r.Name != "harbor.md" || r.Status != chat.ChildFinished ||
+		r.ItemID != *child.ItemID || r.Content != boundFindings || r.Error != "" {
+		t.Errorf("the third turn's first item = %#v, want the harbor's finished result", took[0])
+	}
+	answer, ok := took[len(took)-1].(protocol.Message)
+	if len(took) != 2 || !ok || answer.Role != protocol.RoleAssistant || !reflect.DeepEqual(answer.Content, []protocol.ContentPart{protocol.OutputText{Text: "It finished."}}) {
+		t.Errorf("the third turn = %#v, want the result, then the answer", took)
+	}
+
+	var stored string
+	if err := db.Pool.QueryRowContext(t.Context(), `SELECT items->0->'content'->0->>'text' FROM chat_turn WHERE session_id = $1 AND seq = 3`, session.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if got := deliveredResults(t, endpoint); len(got) != 1 || !strings.Contains(stored, `"subagent_id":"`+child.ID+`"`) {
+		t.Errorf("stored = %q, delivered %+v, want the stored turn to keep the user message the model received", stored, got)
 	}
 }

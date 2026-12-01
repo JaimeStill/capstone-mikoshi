@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate/sqltest"
 
@@ -135,6 +136,103 @@ func TestRoutes_FindResolvesEachTurnsCitationsAsTurnCommittedDoes(t *testing.T) 
 		if string(got.Turns[i]["citations"]) != w {
 			t.Errorf("turn %d citations = %s, want %s", i+1, got.Turns[i]["citations"], w)
 		}
+	}
+}
+
+func userMessage(t *testing.T, text string) string {
+	t.Helper()
+	quoted, err := json.Marshal(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `{"type":"message","role":"user","content":[{"type":"input_text","text":` + string(quoted) + `}]}`
+}
+
+func TestRoutes_FindReadsADeliveredResultAsASubAgentResultAndARedirectedMessageAsThePersons(t *testing.T) {
+	const otherID = "0190a5d1-7a2b-7c3d-8e4f-0000000000f9"
+	finished := `{"subagent_id":"` + childID + `","target":"` + targetID + `","name":"harbor.md","status":"finished","item_id":"` + itemID + `","content":"North."}`
+	stopped := `{"subagent_id":"` + childB + `","target":"` + targetID + `","name":"meadow.md","status":"stopped","error":"the sub-agent was stopped"}`
+	redirect := "(service) This message was sent to sub-agent " + childID + ", which is finished:\n\nand the meadow?"
+	cases := []struct {
+		name, stored, want string
+	}{
+		{
+			"a finished child's result",
+			userMessage(t, finished),
+			`{"type":"subagent_result","subagent_id":"` + childID + `","target":"` + targetID + `","name":"harbor.md","status":"finished","item_id":"` + itemID + `","content":"North."}`,
+		},
+		{
+			"a stopped child's result",
+			userMessage(t, stopped),
+			`{"type":"subagent_result","subagent_id":"` + childB + `","target":"` + targetID + `","name":"meadow.md","status":"stopped","error":"the sub-agent was stopped"}`,
+		},
+		{
+			"a result naming no child of the session",
+			userMessage(t, strings.Replace(finished, childID, otherID, 1)),
+			userMessage(t, strings.Replace(finished, childID, otherID, 1)),
+		},
+		{
+			"malformed JSON naming a child",
+			userMessage(t, finished[:len(finished)-1]),
+			userMessage(t, finished[:len(finished)-1]),
+		},
+		{
+			"JSON naming a child with a member a result does not have",
+			userMessage(t, strings.Replace(finished, `"content"`, `"note":"x","content"`, 1)),
+			userMessage(t, strings.Replace(finished, `"content"`, `"note":"x","content"`, 1)),
+		},
+		{
+			"a message redirected from a child",
+			userMessage(t, redirect),
+			`{"type":"message","role":"user","content":[{"type":"input_text","text":"and the meadow?"}],"to":"` + childID + `"}`,
+		},
+		{
+			"a redirect note naming no child of the session",
+			userMessage(t, strings.Replace(redirect, childID, otherID, 1)),
+			userMessage(t, strings.Replace(redirect, childID, otherID, 1)),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := routes(t, sessionRows(sessionID), turnRows("["+tc.stored+"]"), queuedRows(), pendingRows(), childList(finishedChild, runningChild))
+			res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID)
+			if res.Code != http.StatusOK {
+				t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
+			}
+			var got struct {
+				Turns []struct {
+					Items json.RawMessage `json:"items"`
+				} `json:"turns"`
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Turns) != 1 || string(got.Turns[0].Items) != "["+tc.want+"]" {
+				t.Errorf("turns = %s, want one turn holding %s", res.Body, tc.want)
+			}
+		})
+	}
+}
+
+func TestRoutes_TheReadsSubAgentResultAndRedirectedMessageDecodeAsTheirItems(t *testing.T) {
+	result := `{"subagent_id":"` + childID + `","target":"` + targetID + `","name":"harbor.md","status":"finished","item_id":"` + itemID + `","content":"North."}`
+	redirect := "(service) This message was sent to sub-agent " + childID + ", which is finished:\n\nand the meadow?"
+	h, _ := routes(t, sessionRows(sessionID), turnRows("["+userMessage(t, result)+","+userMessage(t, redirect)+"]"), queuedRows(), pendingRows(), childList(finishedChild))
+	res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID)
+	var got chat.Transcript
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode %s: %v", res.Body, err)
+	}
+	if len(got.Turns) != 1 || len(got.Turns[0].Items) != 2 {
+		t.Fatalf("turns = %+v, want one turn of two items", got.Turns)
+	}
+	r, ok := got.Turns[0].Items[0].(chat.SubagentResult)
+	if !ok || r.SubagentID != childID || r.Target != targetID || r.Name != "harbor.md" || r.Status != chat.ChildFinished || r.ItemID != itemID || r.Content != "North." || r.Error != "" {
+		t.Errorf("first item = %#v, want the harbor's result", got.Turns[0].Items[0])
+	}
+	m, ok := got.Turns[0].Items[1].(chat.RedirectedMessage)
+	if !ok || m.To != childID || len(m.Content) != 1 || !reflect.DeepEqual(m.Content[0], protocol.InputText{Text: "and the meadow?"}) {
+		t.Errorf("second item = %#v, want the person's text to the harbor's sub-agent", got.Turns[0].Items[1])
 	}
 }
 
