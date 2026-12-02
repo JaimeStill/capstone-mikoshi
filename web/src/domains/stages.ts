@@ -64,8 +64,7 @@ export function batchesText(n: number): string {
 }
 
 function jobIn(events: readonly Received[]): string | undefined {
-  const queued = events.filter(({ event }) => event.type === QUEUED);
-  const latest = queued.at(-1);
+  const latest = events.findLast(({ event }) => event.type === QUEUED);
   if (latest !== undefined) return jobOf(latest);
   for (const received of events) {
     const job = jobOf(received);

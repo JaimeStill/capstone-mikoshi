@@ -118,7 +118,9 @@ function byJob(events: readonly Received[]): Map<string, Received[]> {
   for (const received of events) {
     const job = jobOf(received);
     if (job === undefined) continue;
-    jobs.set(job, [...(jobs.get(job) ?? []), received]);
+    const own = jobs.get(job);
+    if (own) own.push(received);
+    else jobs.set(job, [received]);
   }
   return jobs;
 }
