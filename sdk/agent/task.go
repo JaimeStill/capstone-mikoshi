@@ -120,19 +120,25 @@ func (l Loop) wait(ctx context.Context, g *tasks, call int) (bool, error) {
 		l.OnWait(ctx, running)
 	}
 	for {
+		woke := false
 		select {
 		case <-g.signal:
-			running, ready := g.state()
-			if ready {
-				return true, nil
-			}
-			if running == 0 {
-				return false, nil
-			}
 		case <-l.Wake:
-			return true, nil
+			woke = true
 		case <-ctx.Done():
-			return false, fmt.Errorf("agent: waiting on tasks: %w", ctx.Err())
+		}
+		if err := ctx.Err(); err != nil {
+			return false, fmt.Errorf("agent: waiting on tasks: %w", err)
+		}
+		if woke {
+			return true, nil
+		}
+		running, ready := g.state()
+		if ready {
+			return true, nil
+		}
+		if running == 0 {
+			return false, nil
 		}
 	}
 }
