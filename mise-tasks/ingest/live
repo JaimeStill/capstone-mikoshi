@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+#MISE description="Prove ingest against the running development stack and a running mise run serve, starting neither: fail naming mise run stack:up unless Bunrei's /readyz at BUNREI_URL (http://127.0.0.1:8082 unless set) answers 200, and naming mise run serve unless Mikoshi's /readyz at MIKOSHI_URL (http://127.0.0.1:8080 unless set) answers; create a JSON record unique to the run, read it every INGEST_POLL seconds (5 unless set) for up to INGEST_TIMEOUT seconds (300 unless set) until its ingest leaves pending and running, printing each state change, pass only when it ends completed, and delete the record either way; mise run check never runs it"
+# ingest-live proves ingest through the running development stack: it checks that Bunrei's /readyz
+# answers 200 and that Mikoshi's /readyz answers, creates a JSON record through Mikoshi whose
+# content is unique to the run, so its ingest is always new, then reads the item until its ingest
+# leaves pending and running. It passes when the ingest ends completed, and fails naming any other
+# state it ends in, or the timeout when it ends in none in time. It deletes the item it created
+# either way. `mise run check` never runs it.
+#
+# Prerequisites, none of which it starts:
+# - the development stack with Bunrei, through `mise run stack:up`;
+# - Mikoshi running on the host against that stack with ingest on, through `mise run serve`;
+# - BUNREI_URL naming Bunrei, http://127.0.0.1:8082 unless set;
+# - MIKOSHI_URL naming Mikoshi, http://127.0.0.1:8080 unless set;
+# - curl and jq on PATH.
+#
+# INGEST_TIMEOUT sets the seconds it waits for the ingest to end, 300 unless set, and
+# INGEST_POLL the seconds between reads of the item, 5 unless set.
+# See docs/ingest.md
+set -euo pipefail
+
+bunrei=${BUNREI_URL:-http://127.0.0.1:8082}
+url=${MIKOSHI_URL:-http://127.0.0.1:8080}
+timeout=${INGEST_TIMEOUT:-300}
+poll=${INGEST_POLL:-5}
+item=''
+
+# Sends a request to Mikoshi: mikoshi_send <method> <path> [JSON body [header...]], the path under
+# MIKOSHI_URL. Prints the response's status on the first line and its body after it, whatever the
+# status; prints that Mikoshi is unreachable at MIKOSHI_URL and fails when no response comes.
+mikoshi_send() {
+  local method=$1 path=$2 response header
+  local -a args=(-s -X "$method" -w '\n%{http_code}')
+  if (($# > 2)); then
+    args+=(-H 'Content-Type: application/json' --data-raw "$3")
+    for header in "${@:4}"; do
+      args+=(-H "$header")
+    done
+  fi
+  if ! response=$(curl "${args[@]}" "$url$path"); then
+    echo "cannot reach Mikoshi at $url"
+    return 1
+  fi
+  printf '%s\n%s\n' "${response##*$'\n'}" "${response%$'\n'*}"
+}
+
+# Reads a response as mikoshi_send prints it: mikoshi_answer <method> <path> <response>. Prints
+# the body and succeeds on a 2xx status; otherwise prints the status with the problem's detail
+# and fails.
+mikoshi_answer() {
+  local code=${3%%$'\n'*} body='' detail
+  [[ $3 == *$'\n'* ]] && body=${3#*$'\n'}
+  if [[ $code == 2?? ]]; then
+    printf '%s\n' "$body"
+    return 0
+  fi
+  detail=$(jq -r '.detail // .title // empty' 2>/dev/null <<<"$body")
+  echo "$1 $2 answered $code${detail:+: $detail}"
+  return 1
+}
+
+# Calls Mikoshi: mikoshi_call <method> <path> [JSON body [header...]], the path under
+# MIKOSHI_URL. Prints the response body and succeeds on a 2xx status; otherwise prints the reason,
+# the status with the problem's detail, or that Mikoshi is unreachable at MIKOSHI_URL, and fails.
+mikoshi_call() {
+  local response
+  if ! response=$(mikoshi_send "$@"); then
+    echo "$response"
+    return 1
+  fi
+  mikoshi_answer "$1" "$2" "$response"
+}
+
+# Creates a record item: mikoshi_record <name> <JSON content>, named by its Content-Disposition.
+# Prints the item as created, or mikoshi_call's reason and fails.
+mikoshi_record() {
+  mikoshi_call POST /api/items "$2" "Content-Disposition: attachment; filename=\"$1\""
+}
+
+fail() {
+  echo "ingest-live: $1" >&2
+  exit 1
+}
+
+remove() {
+  local reason
+  [[ -n $item ]] || return 0
+  if reason=$(mikoshi_call DELETE "/api/items/$item"); then
+    echo "item $item: deleted"
+  else
+    echo "ingest-live: item $item not deleted: $reason" >&2
+  fi
+}
+
+if ! response=$(curl -s -w '\n%{http_code}' "$bunrei/readyz"); then
+  fail "Bunrei does not answer at $bunrei; start it with mise run stack:up, or set BUNREI_URL"
+fi
+[[ ${response##*$'\n'} == 200 ]] ||
+  fail "Bunrei is not ready at $bunrei: /readyz answered ${response##*$'\n'}; see mise run stack:up"
+if ! reason=$(mikoshi_call GET /readyz); then
+  fail "$reason; start Mikoshi with mise run serve, or set MIKOSHI_URL"
+fi
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+nonce=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+name=ingest-live-$stamp-$nonce.json
+content=$(jq -nc --arg run "$stamp" --arg nonce "$nonce" \
+  '{source: "ingest-live", run: $run, nonce: $nonce}')
+
+trap remove EXIT
+created=$(mikoshi_record "$name" "$content") || fail "the record was not created: $created"
+item=$(jq -r .id <<<"$created")
+state=$(jq -r .ingest <<<"$created")
+echo "item $item: $name created, ingest $state"
+
+deadline=$((SECONDS + timeout))
+while [[ $state == pending || $state == running ]]; do
+  ((SECONDS < deadline)) || fail "item $item: ingest still $state after ${timeout}s"
+  sleep "$poll"
+  answer=$(mikoshi_call GET "/api/items/$item") || fail "item $item: $answer"
+  next=$(jq -r .ingest <<<"$answer")
+  [[ $next == "$state" ]] || echo "item $item: ingest $next"
+  state=$next
+done
+
+[[ $state == completed ]] || fail "item $item: ingest ended $state"
+echo "ingest-live: passed, item $item ingested through $bunrei"

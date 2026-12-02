@@ -191,3 +191,13 @@ ingest to complete, and expects every chunk text embedded in space 1 and a seman
 on it. When `MIKOSHI_INTEGRATION_LOAD` names a directory, it also loads each file there as an
 item and waits for every ingest to end. It logs space 1's row count, the nearest-neighbour plan
 at search's default depth, and one history call's scan length and time.
+
+`mise run ingest:live` proves ingest end to end against the running development stack and a
+running `mise run serve`, starting neither, and `mise run check` never runs it. It fails naming
+`mise run stack:up` unless Bunrei's `/readyz` at `BUNREI_URL` (`http://127.0.0.1:8082` unless set)
+answers 200, and naming `mise run serve` unless Mikoshi's `/readyz` at `MIKOSHI_URL`
+(`http://127.0.0.1:8080` unless set) answers. It then creates a JSON record unique to the run and
+reads the item every `INGEST_POLL` seconds (5 unless set) until its ingest leaves `pending` and
+`running`, for at most `INGEST_TIMEOUT` seconds (300 unless set), printing each state change. It
+passes only when the ingest ends `completed`, fails naming the state it ended in or the timeout
+otherwise, and deletes the item it created either way.
