@@ -86,8 +86,11 @@
 // semantic status says the ranking ran, or that it didn't, for the context's lexicalIn reason or
 // else the routes' lexicalOnly reason. It refuses with the search's 400 a blank or repeated `q`, a
 // page, cursor, or sort, a size out of range, a filter with no operator, one naming a field the
-// search doesn't take, an operator it doesn't know, or a value its field doesn't read. Each later
-// client task adds the routes and fixtures its views read.
+// search doesn't take, an operator it doesn't know, or a value its field doesn't read. The events
+// read is the event relay's (relay.ts), refusing with the relay's 400 a `start` other than `end`,
+// an `item` that isn't one UUID, and a Last-Event-ID the log never gave out, as an unknown cursor,
+// and with 404 an item no route holds; each file item an upload creates is announced on it. Each
+// later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -98,6 +101,7 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { Citation, Origin } from "../../../src/components/origin-fields.ts";
+import { Relay } from "./relay.ts";
 
 /** The base the fixture API answers under unless a case names its own: the config's apiBase. */
 export const API = "/api/";
@@ -1218,9 +1222,11 @@ export function selects(filter: NonNullable<Context["filter"]>, item: Item): boo
   });
 }
 
-/** One event of a text/event-stream answer: its type, and its data, sent as JSON. */
+/** One event of a text/event-stream answer: its id and its type, each sent when given, and its
+ * data, sent as JSON. */
 export interface Streamed {
-  event: string;
+  id?: string;
+  event?: string;
   data: unknown;
 }
 
@@ -1591,6 +1597,8 @@ function searchFilterError({ field, op, values }: SearchFilter, index: number): 
 const SEARCH_DEFAULT_SIZE = 20;
 const SEARCH_MAX_SIZE = 100;
 
+const UNKNOWN_CURSOR = "urn:standards-lab:problem:unknown-cursor";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function readJSON(request: IncomingMessage): Promise<Record<string, unknown> | undefined> {
@@ -1661,7 +1669,9 @@ interface Upload {
  * the reason every search answers that its semantic ranking didn't run, none by default, when
  * each search's semantic ranking ran; and `lexicalIn`, by context id, the reason a search of that
  * context answers in place of `lexicalOnly`'s; `contexts`, contexts added to the tree, none by
- * default; and `rules`, by context id, the rules each context starts with, none by default. */
+ * default; `rules`, by context id, the rules each context starts with, none by default; and
+ * `busyRelay`, whether the event relay's scripted run goes on with BUSY's jobs (relay.ts), false by
+ * default. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
@@ -1670,6 +1680,7 @@ export interface FixtureOptions {
   lexicalIn?: Readonly<Record<string, SemanticReason>>;
   contexts?: readonly Context[];
   rules?: Readonly<Record<string, readonly Rule[]>>;
+  busyRelay?: boolean;
 }
 
 /** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
@@ -1682,6 +1693,7 @@ export function fixtureRoutes({
   lexicalIn = {},
   contexts = [],
   rules: seeded = {},
+  busyRelay = false,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -1706,6 +1718,11 @@ export function fixtureRoutes({
   const placed: Placed[] = Object.values(ITEMS).map((entry) => structuredClone(entry));
 
   const uploads = new Map<string, Upload>();
+
+  const relay = new Relay(
+    (id) => placed.find(({ item }) => item.id === id)?.item.sha256,
+    busyRelay,
+  );
 
   const chats: Chat[] = Object.values(CHATS).map((chat) => structuredClone(chat));
 
@@ -2253,6 +2270,37 @@ export function fixtureRoutes({
   };
 
   return [
+    {
+      method: "GET",
+      path: "events",
+      answer: (_params, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const starts = query.getAll("start");
+        const items = query.getAll("item");
+        if (starts.length > 1 || (starts.length === 1 && starts[0] !== "end")) {
+          return problem(400, `start: must be "end", not ${JSON.stringify(starts)}`);
+        }
+        if (items.length > 1 || (items.length === 1 && !UUID.test(items[0]))) {
+          return problem(400, `item: must be one UUID, not ${JSON.stringify(items)}`);
+        }
+        const [item] = items;
+        if (item !== undefined && relay.contentOf(item) === undefined) return problem(404);
+        const cursor = request.headers["last-event-id"];
+        let from = 0;
+        if (typeof cursor === "string" && cursor !== "") {
+          if (!/^\d+$/.test(cursor) || Number(cursor) > relay.size) {
+            return problem(400, `cursor ${JSON.stringify(cursor)}: unknown`, {
+              type: UNKNOWN_CURSOR,
+            });
+          }
+          from = Number(cursor);
+        } else if (starts[0] === "end") {
+          from = relay.size;
+          relay.run();
+        }
+        return { status: 200, events: relay.read(from, request, item, query.getAll("type")) };
+      },
+    },
     {
       method: "GET",
       path: "contexts/:id/path",
@@ -2916,6 +2964,17 @@ export function fixtureRoutes({
         };
         const entry: Placed = { item: created, contexts: [], content: whole };
         placed.push(entry);
+        relay.uploaded({
+          id: created.id,
+          type: created.type,
+          name: created.name,
+          media_type: created.media_type,
+          sha256: created.sha256,
+          size: created.size,
+          route: created.route,
+          kind: created.kind,
+          duration: created.duration,
+        });
         return {
           status: 201,
           body: read(entry),
@@ -3072,9 +3131,14 @@ export function answerAPI(
         ...headers,
       });
       response.flushHeaders();
-      for await (const { event, data } of events) {
+      for await (const { id, event, data } of events) {
         if (response.destroyed) break;
-        response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        const fields = [
+          ...(id === undefined ? [] : [`id: ${id}`]),
+          ...(event === undefined ? [] : [`event: ${event}`]),
+          `data: ${JSON.stringify(data)}`,
+        ];
+        response.write(`${fields.join("\n")}\n\n`);
       }
       response.end();
       return;

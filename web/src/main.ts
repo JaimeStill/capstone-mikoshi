@@ -2,32 +2,33 @@
 // foundation's full page stylesheet, page-full.css, whose profiles theme.ts registers, then its
 // glyph-button, dialog, and layout sheets, and the app's own, app.css, which Vite bundles as CSS;
 // the foundation's keys.js, which binds the header's Contexts, Upload, Help, and Settings buttons
-// to T, U, ?, and S, the Notices button to N, and the search field to /, by their data-keys; the
-// page's notices (notices.ts), bound to the header's Notices button, its popover, and the page's
-// live region; the components' sl-settings and sl-shortcuts, which the page's dialogs hold, and
-// sl-drawer, the side pane, whose Contexts button's --toggle command collapses it when docked and
-// opens it below its dock (side-pane.ts); then the config, read once; then the router, over the
-// page's <main>, the main pane. The router mounts the root context's view at the base and, under
-// contexts/{context}, a context's view, its search, its chat sessions at chat, one session at
-// chat/{session}, and an item seen from it at items/{item}; the signal-flow view at signals; and
-// the not-found view at any other path. Each path param is the view's attribute of the same name,
-// and the root context's view at the base takes the root's id as its `context` attribute; a view
-// changes the query in place through the router (route-query.ts). The router's base is the
-// document's <base href>; links are relative to it. Each view loads on its first visit. After each
-// mount, the selected context (selection.ts) takes the view's context, the root at the base, and
-// keeps the last one at a view with none; the side pane shows its path of names, read through the
-// API, the client made over the config's apiBase (api.ts); and an open modal drawer closes, so
-// following a link in it closes it. The side pane's context tree, the tree browser sl-context-tree
-// over the app's ContextTreeModel (context-tree.ts), starts with the root context expanded, reads a
-// context's children a page at a time as it is expanded or asked for more, and marks the selected
-// context, expanding down to it along the path the side pane read; selecting a context in it
-// navigates to that context's view, so the URL stays the one source of the selection, and a docked
-// tree that held the focus keeps it. The side pane's actions (context-actions.ts) act on the
-// selected context once its path is read: a context created takes its place in the tree and its
-// view opens; one renamed or moved takes its new place, and the side pane's and the view's paths
-// are read again; and once one is deleted, its subtree leaves the tree and its parent's view opens.
+// to T, U, ?, and S, the Notices button to N, the Signals button to F, and the search field to /,
+// by their data-keys; the page's notices (notices.ts), bound to the header's Notices button, its
+// popover, and the page's live region; the components' sl-settings and sl-shortcuts, which the
+// page's dialogs hold, and sl-drawer, the side pane, whose Contexts button's --toggle command
+// collapses it when docked and opens it below its dock (side-pane.ts); then the config, read once;
+// then the router, over the page's <main>, the main pane. The router mounts the root context's view
+// at the base and, under contexts/{context}, a context's view, its search, its chat sessions at
+// chat, one session at chat/{session}, and an item seen from it at items/{item}; the signal-flow
+// view at signals; and the not-found view at any other path. Each path param is the view's
+// attribute of the same name, and the root context's view at the base takes the root's id as its
+// `context` attribute; a view changes the query in place through the router (route-query.ts). The
+// router's base is the document's <base href>; links are relative to it. Each view loads on its
+// first visit. After each mount, the selected context (selection.ts) takes the view's context, the
+// root at the base, and keeps the last one at a view with none; the side pane shows its path of
+// names, read through the API, the client made over the config's apiBase (api.ts); and an open
+// modal drawer closes, so following a link in it closes it. The side pane's context tree, the tree
+// browser sl-context-tree over the app's ContextTreeModel (context-tree.ts), starts with the root
+// context expanded, reads a context's children a page at a time as it is expanded or asked for
+// more, and marks the selected context, expanding down to it along the path the side pane read;
+// selecting a context in it navigates to that context's view, so the URL stays the one source of
+// the selection, and a docked tree that held the focus keeps it. The side pane's actions
+// (context-actions.ts) act on the selected context once its path is read: a context created takes
+// its place in the tree and its view opens; one renamed or moved takes its new place, and the side
+// pane's and the view's paths are read again; and once one is deleted, its subtree leaves the tree
+// and its parent's view opens.
 // The side pane's Tool rules dialog (rules-dialog.ts) opens on the selected context once its path
-// is read.
+// is read. The header's Signals button navigates to the signal-flow view.
 // The header's Upload dialog (upload-dialog.ts) opens on the selected context once its path is read
 // and it is explicit, else on the root. The header's search (header-search.ts) names the selected
 // context once its path is read, and Enter in it searches the selected context: on the search view
@@ -115,6 +116,9 @@ const actions = new ContextActions(side, service, {
     void router.navigate(contextHref(context.parent_id ?? ROOT, "context"));
   },
 });
+const signals = document.querySelector<HTMLButtonElement>("body > header .signals-button");
+if (!signals) throw new Error("the page has no Signals button for the signal-flow view");
+signals.addEventListener("click", () => void router.navigate("signals"));
 const toolRules = new RulesDialog(side, service, rules(api()));
 const upload = new UploadDialog(service);
 const SEARCH = "/contexts/:context/search";

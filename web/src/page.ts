@@ -3,9 +3,10 @@
 // writes the foundation's application page into the shell's empty <body>, its header with the
 // Contexts button, which shows and collapses the side pane and is bound to T, the title, the search
 // field, a form of role search, its field bound to / and showing the key inside its box, which the
-// entry answers (header-search.ts), and the Upload, Notices, Help, and Settings buttons, Upload
-// bound to U and opening the Upload dialog, Notices bound to N and opening the notices popover, its
-// count over the glyph hidden until the entry binds the page's notices (notices.ts); the side pane,
+// entry answers (header-search.ts), and the Upload, Notices, Signals, Help, and Settings buttons,
+// Upload bound to U and opening the Upload dialog, Notices bound to N and opening the notices
+// popover, its count over the glyph hidden until the entry binds the page's notices (notices.ts),
+// Signals bound to F and opening the signal-flow view, which the entry answers; the side pane,
 // web-components' sl-drawer labelled Contexts and frameless, so docked it draws no frame and its
 // heading names it unseen, its head a row of the selected context's path of names, an
 // sl-context-path the entry fills, beside the actions on the selected context, glyph buttons named
@@ -35,6 +36,7 @@ import bell from "@standards-lab/web-icons/octicon/bell-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
 import pencil from "@standards-lab/web-icons/octicon/pencil-16";
 import plus from "@standards-lab/web-icons/octicon/plus-16";
+import pulse from "@standards-lab/web-icons/octicon/pulse-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
 import shield from "@standards-lab/web-icons/octicon/shield-16";
 import sidebar from "@standards-lab/web-icons/octicon/sidebar-expand-16";
@@ -109,6 +111,18 @@ document.body.innerHTML = `
         <span aria-hidden="true"><kbd>N</kbd></span>
       </button>
       <div id="notices-hint" class="glyph-hint" popover="hint" aria-hidden="true">Notices</div>
+      <button
+        type="button"
+        class="glyph-button signals-button"
+        aria-label="Signals"
+        aria-description=""
+        data-keys="f"
+        interestfor="signals-hint"
+      >
+        ${pulse}
+        <span aria-hidden="true"><kbd>F</kbd></span>
+      </button>
+      <div id="signals-hint" class="glyph-hint" popover="hint" aria-hidden="true">Signals</div>
       <button
         type="button"
         class="glyph-button"

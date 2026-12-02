@@ -1,23 +1,25 @@
 // Each view's layout at 390px and at 1280px, 720px tall, text at 100%: the page is the viewport, so
-// neither the document nor the main pane scrolls, and nothing in the view is wider than its box or
-// reaches past the main pane's sides. The view fills the main pane, its fixed rows inside it, and
-// its one region, a frame that scrolls inside, takes the height they leave it. A region given more
-// than it shows scrolls inside, while the page and the main pane don't and the rows around it stay
-// in view, in place: the root context's list at a page size of 100, its summary and page controls
-// around it; a context's sessions list, with sessions created through the fixture API and every
-// page read, its path and tabs and its composer around it; and a session's thread, with messages
-// sent through the fixture API, its agent row, status line, and composer around it; and a
-// context's search, its answer and item reads replaced with many matches of long names and long
-// snippets under long filters, its path and tabs, toolbar, filters' summary, lexical-only row, and
-// the results' status line around it, nothing scrolling sideways. A long thread
-// that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport, leaves the
-// page the viewport, its header at the top and its panes at the foot, whether the thread follows to
-// its end or is scrolled back to its start. The header holds the search field, at 390px a row of
-// its own under the title and the buttons, the header's width, the first button starting where the
-// field starts, at 1280px between the title and the actions, taking the width they leave, the
-// actions ending at the header's end, its key hint inside its box; the page scrolls neither down
-// nor sideways, and a long placeholder moves nothing. A session's queued strip, given more messages
-// than it holds, stays at most a quarter of the view tall and scrolls on its own.
+// neither the document nor the main pane scrolls, and nothing in the view is wider than its box,
+// but a line cut with an ellipsis, or reaches past the main pane's sides. The view fills the main
+// pane, its fixed rows inside it, and its one region, a frame that scrolls inside, takes the height
+// they leave it. A region given more than it shows scrolls inside, while the page and the main pane
+// don't and the rows around it stay in view, in place: the root context's list at a page size of
+// 100, its summary and page controls around it; a context's sessions list, with sessions created
+// through the fixture API and every page read, its path and tabs and its composer around it; and a
+// session's thread, with messages sent through the fixture API, its agent row, status line, and
+// composer around it; and a context's search, its answer and item reads replaced with many matches
+// of long names and long snippets under long filters, its path and tabs, toolbar, filters' summary,
+// lexical-only row, and the results' status line around it, nothing scrolling sideways. A long
+// thread that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport,
+// leaves the page the viewport, its header at the top and its panes at the foot, whether the thread
+// follows to its end or is scrolled back to its start. The header holds the search field, at 390px
+// a row of its own under the title and the buttons, the header's width, the first button starting
+// where the field starts, at 1280px between the title and the actions, taking the width they leave,
+// the actions ending at the header's end, its key hint inside its box; the page scrolls neither
+// down nor sideways, and a long placeholder moves nothing. The signal-flow view over a busy relay,
+// forty jobs, one named past 120 characters and retried many times, moves none of its rows or its
+// region as the events arrive, and nothing in it scrolls sideways. A session's queued strip, given
+// more messages than it holds, stays at most a quarter of the view tall and scrolls on its own.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -29,6 +31,7 @@ import { API, ASKING_MESSAGE, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
 import { mounted, openWith } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "./support/relay.ts";
 
 let browser: Browser;
 let app: Served;
@@ -152,8 +155,8 @@ const VIEWS: View[] = [
     name: "the signal-flow view",
     path: "signals",
     tag: "app-signals",
-    ready: "true",
-    fixed: ["app-signals > h2"],
+    ready: `document.querySelector("main .signals-jobs")?.options.length >= 3`,
+    fixed: [".signals-head", ".signals-choice", ".signals-pressure"],
     region: REGION,
   },
   {
@@ -258,8 +261,9 @@ const measure = (page: Page, fixed: string[], region: string): Promise<Measured>
         .filter((part) => {
           if (!part.checkVisibility() || part.closest("svg, dialog")) return false;
           const box = part.getBoundingClientRect();
+          const cut = getComputedStyle(part).textOverflow === "ellipsis";
           return box.left < left - 0.5 || box.right > left + main.clientWidth + 0.5 ||
-            part.scrollWidth > part.clientWidth + 1;
+            (part.scrollWidth > part.clientWidth + 1 && !cut);
         })
         .map((part) => part.localName + (part.className ? "." + part.className : "")),
     };
@@ -446,6 +450,57 @@ for (const width of [390, 1280]) {
       );
       const long = await placed();
       assert.deepEqual(long, shown, "a long placeholder moves nothing");
+    });
+
+    test("the signal-flow view over a busy relay moves nothing as events arrive, nothing sideways", async (t) => {
+      const busy = await serveBuild({ fixture: { busyRelay: true } });
+      t.after(() => busy.stop());
+      const page = await openWith(browser, "about:blank", async (page) => {
+        await page.cdp("Emulation.setDeviceMetricsOverride", {
+          width,
+          height: 720,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+      });
+      t.after(() => page.close());
+      await page.goto(`${busy.origin}${busy.base}signals`);
+      await mounted(page, "app-signals");
+      const count = `parseInt(document.querySelector("main .signals-status").textContent, 10)`;
+      const place = `(() => {
+        const edges = (element) => {
+          const rect = element.getBoundingClientRect();
+          return [rect.top, rect.bottom, rect.left, rect.right];
+        };
+        const view = document.querySelector("main > app-signals");
+        return {
+          rows: [".signals-head", ".signals-choice", ".signals-jobs", ".signals-pressure",
+            ".view-region"].map((selector) => edges(view.querySelector(selector))),
+          sideways: [
+            document.documentElement.scrollWidth - innerWidth,
+            document.querySelector("main").scrollWidth - document.querySelector("main").clientWidth,
+            view.querySelector(".view-region").scrollWidth -
+              view.querySelector(".view-region").clientWidth,
+          ],
+        };
+      })()`;
+      await until(page, `${count} >= 1`);
+      const early = await page.evaluate(place);
+      await until(page, `${count} >= ${RUN_LENGTH + BUSY_LENGTH}`, 20000);
+      await until(
+        page,
+        `document.querySelector("main .signals-jobs").selectedOptions[0].text.startsWith(${JSON.stringify(BUSY.name)})`,
+      );
+      const late = await page.evaluate(place);
+      assert.deepEqual(late.rows, early.rows, "the rows and the region stay in place");
+      assert.ok(
+        late.sideways.every((by: number) => by <= 0),
+        `nothing scrolls sideways: ${late.sideways}`,
+      );
+      assert.ok(
+        (await page.evaluate(`document.querySelector("main .signals-jobs").options.length`)) >= 40,
+        "forty jobs in the select",
+      );
     });
 
     test("a long list scrolls inside its region, its summary and page controls in view and in place", async (t) => {

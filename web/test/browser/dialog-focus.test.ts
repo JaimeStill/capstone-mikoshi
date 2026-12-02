@@ -1,15 +1,18 @@
-// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the eleven
+// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the twelve
 // dialogs, opened as a person opens it, focuses its first control that edits or chooses, or else
 // its heading, held out of the Tab order, and never its Close: Help its heading, Settings
 // sl-settings' checked colour, Upload its target tree's current row, New context and Rename their
 // Name field, Move its tree's current row, Delete its heading, Tool rules its Tool select, a
-// session's Citations its heading, Answers its first unsaved answer's name field, and a search's
-// Filters its first condition's field select, or Add condition with no condition. Below 48rem the
-// modal Contexts drawer opens on the side tree's current row; docked, the drawer takes no focus.
-// At 390px and at 1280px, 720px tall, text at 100%, Move, its tree taller than the dialog holds,
-// scrolls the tree inside its body, and New context and Filters, their filters longer than the
-// dialog holds, scroll their bodies, each between its header and its actions row, which stay in
-// view, the dialog inside the viewport and nothing in it scrolling sideways.
+// session's Citations its heading, Answers its first unsaved answer's name field, a search's
+// Filters its first condition's field select, or Add condition with no condition, and the
+// signal-flow view's Events its heading. Below 48rem the modal Contexts drawer opens on the side
+// tree's current row; docked, the drawer takes no focus. At 390px and at 1280px, 720px tall, text
+// at 100%, Move, its tree taller than the dialog holds, scrolls the tree inside its body, and New
+// context and Filters, their filters longer than the dialog holds, scroll their bodies, each
+// between its header and its actions row, which stay in view, the dialog inside the viewport and
+// nothing in it scrolling sideways; and Events, over a busy relay's two hundred events and more,
+// holds its size as they arrive and scrolls them inside its body's frame, its header and actions in
+// place.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -18,8 +21,10 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { API, CHATS, CONTEXTS } from "./support/api.ts";
+import type { FixtureOptions } from "./support/api.ts";
 import { click, clickAt, mounted, openWith, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
+import { BUSY_LENGTH, RUN_LENGTH } from "./support/relay.ts";
 
 type Context = { after(fn: () => Promise<void>): void };
 
@@ -32,8 +37,14 @@ after(async () => {
   await browser?.close();
 });
 
-async function open(path: string, tag: string, t: Context, width = 1280): Promise<Page> {
-  const app = await serveBuild();
+async function open(
+  path: string,
+  tag: string,
+  t: Context,
+  width = 1280,
+  fixture: FixtureOptions = {},
+): Promise<Page> {
+  const app = await serveBuild({ fixture });
   t.after(() => app.stop());
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -154,6 +165,16 @@ describe("each dialog opens on its first control that edits or chooses, or else 
       const page = await open(path, "app-search", t);
       await lands(page, "search-filters", () => click(page, "main .search-filters"), focus);
     }
+  });
+
+  test("the signal-flow view's Events", async (t) => {
+    const page = await open("signals", "app-signals", t);
+    await lands(
+      page,
+      "signals-events",
+      () => click(page, "main .signals-open-events"),
+      "heading #signals-events-title, held",
+    );
   });
 
   test("below 48rem the modal Contexts drawer opens on the side tree's current row", async (t) => {
@@ -340,5 +361,29 @@ for (const width of [390, 1280]) {
     const after = await layout(page, "search-filters");
     assert.ok(after.body.scrolled > 0, "the body scrolls");
     inPlace(before, after, "Filters");
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px, Events' two hundred events scroll inside its body's frame, between its header and its actions, which stay as events arrive`, async (t) => {
+    const page = await open("signals", "app-signals", t, width, { busyRelay: true });
+    await click(page, "main .signals-open-events");
+    await until(page, `${DIALOG("signals-events")}?.matches(":modal")`);
+    const count = `${DIALOG("signals-events")}.querySelector("sl-event-log").events.length`;
+    await until(page, `${count} >= 20`);
+    const early = await layout(page, "signals-events");
+    await until(page, `${count} >= ${RUN_LENGTH + BUSY_LENGTH}`, 20000);
+    assert.ok(RUN_LENGTH + BUSY_LENGTH >= 200, "the relay holds two hundred events");
+    await page.evaluate(`${DIALOG("signals-events")}.querySelector("sl-event-log").updateComplete`);
+    const before = await layout(page, "signals-events");
+    assert.deepEqual(before.dialog, early.dialog, "the dialog holds its size as events arrive");
+    assert.equal(before.frame?.overflows, true, "the log holds more than its frame shows");
+    assert.equal(before.body.overflows, false, "the body holds the frame");
+    await page.evaluate(
+      `${DIALOG("signals-events")}.querySelector(".scroll-frame").scrollTop = 1e6`,
+    );
+    const after = await layout(page, "signals-events");
+    assert.ok((after.frame?.scrolled ?? 0) > 0, "the log scrolls inside its frame");
+    inPlace(before, after, "Events");
   });
 }

@@ -76,6 +76,21 @@
  *                   says, cut with an ellipsis.
  *   .search-results a search view's sl-search-results, the view's region: it takes the height the
  *                   fixed rows leave it, its matches scrolling inside, a space below it.
+ *   .signals-head   the signal-flow view's head, a wrapping row: its heading at its inline start
+ *                   and the Events button at its inline end.
+ *   .signals-choice the signal-flow view's job row, a wrapping row: the Job select's label, the
+ *                   select, .signals-jobs, 48ch wide whatever its options say, so they change
+ *                   without moving the row, and narrower where the row must be, then the read's
+ *                   status line, .signals-status, taking the width left, one line cut with an
+ *                   ellipsis.
+ *   .signals-pressure
+ *                   the signal-flow view's pressure row: the queue's line, .signals-queue, and the
+ *                   retries' line, .signals-retries, each one line of the small type cut with an
+ *                   ellipsis, so a line that grows moves nothing.
+ *   .signals-dialog the Events dialog: its header's heading with none of the main pane's heading
+ *                   space; its body's one frame, .signals-log, holding the event log, so the
+ *                   dialog holds its height as events arrive; and its actions row, the count read,
+ *                   .signals-events-count, in the muted text color, at the inline start.
  *   .item-name      an item view's heading, its name, which wraps anywhere.
  *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
  *                   muted text color over its value.
@@ -288,7 +303,12 @@
 
   body.page-app
     > main
-    :where(.context-tabs + h2, .view-region > h2:first-child, .search-toolbar > h2) {
+    :where(
+      .context-tabs + h2,
+      .view-region > h2:first-child,
+      .search-toolbar > h2,
+      .signals-head > h2
+    ) {
     margin-block-start: 0;
   }
 
@@ -421,6 +441,64 @@
 
   .search-filters {
     position: relative;
+  }
+
+  .signals-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2xs) var(--space-s);
+    margin-block-end: var(--space-2xs);
+
+    & > h2 {
+      margin-block-end: 0;
+    }
+  }
+
+  .signals-choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2xs) var(--space-s);
+    margin-block-end: var(--space-2xs);
+  }
+
+  .signals-jobs {
+    flex: 0 1 48ch;
+    min-inline-size: 0;
+    text-overflow: ellipsis;
+  }
+
+  .signals-status {
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .signals-pressure {
+    margin-block-end: var(--space-2xs);
+    font-size: var(--text-s);
+
+    & > p {
+      margin: 0;
+    }
+  }
+
+  .signals-dialog {
+    & > .dialog-header > h2 {
+      margin-block: 0;
+    }
+
+    & .signals-events-count {
+      margin: 0;
+      margin-inline-end: auto;
+      align-self: center;
+      color: var(--fg-2);
+    }
   }
 
   .search-summary {

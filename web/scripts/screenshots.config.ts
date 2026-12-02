@@ -18,15 +18,18 @@
 // `session` page adds viewport captures at each width of its Citations dialog open, its Answers
 // dialog open, and its toolbar with the save toggle's hint shown. The `rules` page is a deep
 // context's Tool rules dialog, its rules overflowing, and the same dialog adding a start_subagent
-// rule, its target's tree shown and a target picked, viewport captures at each width. Each capture
-// waits for every context path in the side pane and the main pane to show, for the side pane's
-// context tree to finish reading, expanded down to the selected context, for a context view's list
-// of items to finish reading its first page, for an item view's content to finish reading and its
-// origin's links to show their labels, for a search's matches to show, named, for a chat sessions
-// view's first page of sessions and a session view's turns to finish reading, its citations' links
-// to show their items' names, and its agent select to name each target. The facets are the
-// foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes the
-// four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
+// rule, its target's tree shown and a target picked, viewport captures at each width. The `signals`
+// page is the signal-flow view over the server's busy relay, viewport captures at each width once
+// its run is read: forty jobs in its select, the latest named past 120 characters and retried many
+// times, and the same view with its Events dialog open, holding over two hundred events. Each
+// capture waits for every context path in the side pane and the main pane to show, for the side
+// pane's context tree to finish reading, expanded down to the selected context, for a context
+// view's list of items to finish reading its first page, for an item view's content to finish
+// reading and its origin's links to show their labels, for a search's matches to show, named, for a
+// chat sessions view's first page of sessions and a session view's turns to finish reading, its
+// citations' links to show their items' names, and its agent select to name each target. The facets
+// are the foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes
+// the four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
 // schemes, and output.
 // See README.md
 
@@ -42,6 +45,7 @@ import {
   ITEMS,
 } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
+import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "../test/browser/support/relay.ts";
 
 const REGISTERED_PROFILES = `(() => {
   const store = globalThis[Symbol.for("web-foundation.registry")] ?? {};
@@ -132,6 +136,30 @@ const rulesOpen: Step = async (page) => {
   const rules = `document.querySelector("#context-rules sl-tool-rules")`;
   await until(page, `${rules}.rules !== undefined`);
   await page.evaluate(`${rules}.updateComplete`);
+  await page.evaluate(SETTLED);
+};
+
+const signalsShown: Step = async (page) => {
+  await shown(page);
+  const status = `document.querySelector("main .signals-status")`;
+  await until(
+    page,
+    `parseInt(${status}?.textContent ?? "", 10) >= ${RUN_LENGTH + BUSY_LENGTH}`,
+    30000,
+  );
+  await until(
+    page,
+    `document.querySelector("main .signals-jobs").selectedOptions[0].text.startsWith(${JSON.stringify(BUSY.name)})`,
+  );
+  await page.evaluate(`document.querySelector("main sl-waterfall").updateComplete`);
+  await page.evaluate(SETTLED);
+};
+
+const eventsOpen: Step = async (page) => {
+  await signalsShown(page);
+  await page.evaluate(`document.querySelector("main .signals-open-events").click()`);
+  await until(page, `document.getElementById("signals-events").open`);
+  await page.evaluate(`document.querySelector("#signals-events sl-event-log").updateComplete`);
   await page.evaluate(SETTLED);
 };
 
@@ -285,6 +313,30 @@ const rulesStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
+const signalsStates = (name: string, caption: string): DescribedState[] => [
+  ...(
+    [
+      ["390px", narrow, "390px"],
+      ["wide", wide, "1280px"],
+    ] as const
+  ).flatMap(([suffix, viewport, width]) => [
+    {
+      name: `${name}-${suffix}`,
+      caption: `${caption}, ${width}`,
+      viewport,
+      full: false,
+      open: signalsShown,
+    },
+    {
+      name: `${name}-events-${suffix}`,
+      caption: `${caption}, its Events dialog open, ${width}`,
+      viewport,
+      full: false,
+      open: eventsOpen,
+    },
+  ]),
+];
+
 const layoutStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
@@ -309,7 +361,7 @@ const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
-type Kind = "search" | "session" | "notices" | "rules";
+type Kind = "search" | "session" | "notices" | "rules" | "signals";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
@@ -345,7 +397,12 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ],
   ["item", "a file seen from a context", `contexts/${CONTEXT}/items/${ITEM}`],
   ["analysis", "an analysis seen from a context", `contexts/${CONTEXT}/items/${ANALYSIS}`],
-  ["signals", "the signal-flow view", "signals"],
+  [
+    "signals",
+    "the signal-flow view over a busy relay: forty jobs, the latest named past 120 characters and retried many times",
+    "signals",
+    "signals",
+  ],
   [
     "rules",
     "a deep context's Tool rules dialog, its rules overflowing",
@@ -364,11 +421,13 @@ const description: Description = {
         ? noticesStates(name, caption)
         : kind === "rules"
           ? rulesStates(name, caption)
-          : [
-              ...layoutStates(name, caption),
-              ...(kind === "session" ? sessionStates(name, caption) : []),
-              ...(kind === "search" ? searchStates(name, caption) : []),
-            ],
+          : kind === "signals"
+            ? signalsStates(name, caption)
+            : [
+                ...layoutStates(name, caption),
+                ...(kind === "session" ? sessionStates(name, caption) : []),
+                ...(kind === "search" ? searchStates(name, caption) : []),
+              ],
   })),
   facets: [
     { flag: "palette", attribute: "data-palette", default: "zen" },
@@ -383,7 +442,11 @@ const description: Description = {
   profiles: (page) => page.evaluate(REGISTERED_PROFILES),
   server: async () => {
     const served = await serveBuild({
-      fixture: { lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" }, ...DEEP_FIXTURE },
+      fixture: {
+        lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" },
+        ...DEEP_FIXTURE,
+        busyRelay: true,
+      },
     });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };
   },
