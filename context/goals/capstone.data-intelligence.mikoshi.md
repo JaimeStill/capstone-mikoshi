@@ -169,12 +169,15 @@ After `stack:reset`, three things go wrong:
 
 ## Progress
 
-slices 6/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (libs) · brief 1 accepted, released (1: go-core 81f3f18, go-messaging 0c36025; 2: go-core 0e02696; 3: go-messaging 6c0bbef; 4: go-messaging afb76d6; 5: 5282eae, 4e0b481; 6: eebcc17)
+slices 7/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (libs) · brief 1 accepted, released (1: go-core 81f3f18, go-messaging 0c36025; 2: go-core 0e02696; 3: go-messaging 6c0bbef; 4: go-messaging afb76d6; 5: 5282eae, 4e0b481; 6: eebcc17; 7: 7743660)
 - plan: rounds 1–3; round 3 folded the backlog notes in, and moved the JSON format to go-core.
 - brief 1 covers slices 1–4 (go-core, go-messaging); SHIP releases go-core v0.15.0, then
   go-messaging v0.10.0 and nats/v0.10.0 on `event-relay-infer`; slices 5–9 follow on Mikoshi.
 - brief 1 accepted. SHIP: go-core #47 merged, v0.15.0 released; go-messaging #35 merged, v0.10.0
   released; #36 (`event-relay-infer`) merged, nats/v0.10.0 released. Slice 5 next on Mikoshi.
+- slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
+  sha256; events owns its two statements; a read without Bunrei types never checks that half;
+  foreign events don't advance the Bunrei half; a match's database error ends the read.
 - slice 6 decided: `domain/events`; a malformed cursor is refused before `Info`; types outside
   `mikoshi.` drop from MIKOSHI's filter; a replaced stream ends the read unlogged.
 - slice 5 decided: root package `cursor` (`Position`, `Parse`) holds `<created ns>:<seq>`, shared
