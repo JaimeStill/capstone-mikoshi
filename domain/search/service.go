@@ -71,14 +71,14 @@ func (s *Service) Space(ctx context.Context) (Space, error) {
 	return s.store.space(ctx, s.store.db)
 }
 
-var itemFacets = []string{"type", "kind", "route", "duration", "created_at"}
+var itemFields = []string{"type", "kind", "route", "duration", "created_at"}
 
-const sourceFacet = "source"
+const sourceField = "source"
 
 // Search searches the chunks of the items the request's context covers,
 // the set the items service's covered read pages, narrowed by the item
-// facets, through those items' content's sources of the kinds the source
-// facet allows, and returns the request's size of hits, best first. The
+// filters, through those items' content's sources of the kinds the source
+// filter allows, and returns the request's size of hits, best first. The
 // scope is a set of content SHA-256s, so a chunk only an out-of-scope
 // item leads to is never read.
 //
@@ -101,7 +101,7 @@ const sourceFacet = "source"
 // and each hit carries its text and its in-scope occurrences.
 //
 // A malformed context id, an empty query, a size below 0 or above the
-// policy's maximum, and a facet the search does not take or a value its
+// policy's maximum, and a filter the search does not take or a value its
 // field does not read are ErrValidation. An unknown context is
 // ErrContextNotFound. A failure of the read-only transaction, its
 // opening, a ranking, or the read of the hits' occurrences, is
@@ -118,11 +118,11 @@ func (s *Service) Search(ctx context.Context, r Request) (Result, error) {
 	if strings.TrimSpace(r.Query) == "" {
 		return Result{}, fmt.Errorf("%w: query must not be empty", ErrValidation)
 	}
-	facets, kinds, err := split(r.Filters)
+	narrowing, kinds, err := split(r.Filters)
 	if err != nil {
 		return Result{}, err
 	}
-	covered, err := s.scope.Scope(ctx, r.Context, facets)
+	covered, err := s.scope.Scope(ctx, r.Context, narrowing)
 	switch {
 	case errors.Is(err, items.ErrContextNotFound):
 		return Result{}, fmt.Errorf("%w: %s", ErrContextNotFound, r.Context)
@@ -181,23 +181,23 @@ func (s *Service) size(n int) (int, error) {
 }
 
 func split(filters []query.Filter) ([]query.Filter, []string, error) {
-	var facets []query.Filter
+	var narrowing []query.Filter
 	kinds := SourceKinds()
 	for i, f := range filters {
 		switch {
-		case f.Field == sourceFacet:
+		case f.Field == sourceField:
 			allowed, err := sourceKinds(f)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%w: filter[%d]: %w", ErrValidation, i, err)
 			}
 			kinds = slices.DeleteFunc(kinds, func(k string) bool { return !slices.Contains(allowed, k) })
-		case slices.Contains(itemFacets, f.Field):
-			facets = append(facets, f)
+		case slices.Contains(itemFields, f.Field):
+			narrowing = append(narrowing, f)
 		default:
-			return nil, nil, fmt.Errorf("%w: filter[%d]: field %q is not one of %s, or %s", ErrValidation, i, f.Field, strings.Join(itemFacets, ", "), sourceFacet)
+			return nil, nil, fmt.Errorf("%w: filter[%d]: field %q is not one of %s, or %s", ErrValidation, i, f.Field, strings.Join(itemFields, ", "), sourceField)
 		}
 	}
-	return facets, kinds, nil
+	return narrowing, kinds, nil
 }
 
 func sourceKinds(f query.Filter) ([]string, error) {
@@ -212,7 +212,7 @@ func sourceKinds(f query.Filter) ([]string, error) {
 		}
 		values = list
 	default:
-		return nil, fmt.Errorf("the source facet takes eq, ne, or in, not %q", f.Op)
+		return nil, fmt.Errorf("the source filter takes eq, ne, or in, not %q", f.Op)
 	}
 	named := make([]string, 0, len(values))
 	for _, v := range values {

@@ -35,14 +35,14 @@ const (
 	handlePrefix = "h"
 )
 
-const searchDescription = `Search the text of the items in this chat's context, lexically and by meaning, and return the best matching passages, best first. Each hit carries a handle, such as h1, its text, and its occurrences: the item it occurs in, the kind of source its text comes from, the chunk's key, and its span. Cite a passage by its handle. Narrow the search with facets: a field of the item (type, kind, route, duration, or created_at) or source, the kind of source a passage comes from (output, metadata, vision, or transcript).`
+const searchDescription = `Search the text of the items in this chat's context, lexically and by meaning, and return the best matching passages, best first. Each hit carries a handle, such as h1, its text, and its occurrences: the item it occurs in, the kind of source its text comes from, the chunk's key, and its span. Cite a passage by its handle. Narrow the search with filters: a field of the item (type, kind, route, duration, or created_at) or source, the kind of source a passage comes from (output, metadata, vision, or transcript).`
 
 const searchParameters = `{
   "type": "object",
   "properties": {
     "query": {"type": "string", "description": "The text to search for."},
     "size": {"type": "integer", "minimum": 1, "description": "The number of hits to return; the search's default when absent."},
-    "facets": {
+    "filters": {
       "type": "array",
       "description": "Conditions every hit meets.",
       "items": {
@@ -270,12 +270,12 @@ func decodeArgs(tool string, args jsontext.Value, v any) error {
 }
 
 type searchArgs struct {
-	Query  string     `json:"query"`
-	Size   int        `json:"size"`
-	Facets []facetArg `json:"facets"`
+	Query   string      `json:"query"`
+	Size    int         `json:"size"`
+	Filters []filterArg `json:"filters"`
 }
 
-type facetArg struct {
+type filterArg struct {
 	Field string         `json:"field"`
 	Op    string         `json:"op"`
 	Value jsontext.Value `json:"value"`
@@ -303,10 +303,10 @@ func (b *binding) search(ctx context.Context, args jsontext.Value) (string, erro
 		return "", errors.New("search: size must be positive")
 	}
 	r := search.Request{Context: b.contextID, Query: a.Query, Size: a.Size}
-	for i, f := range a.Facets {
+	for i, f := range a.Filters {
 		filter, err := f.filter()
 		if err != nil {
-			return "", fmt.Errorf("search: facets[%d]: %w", i, err)
+			return "", fmt.Errorf("search: filters[%d]: %w", i, err)
 		}
 		r.Filters = append(r.Filters, filter)
 	}
@@ -321,7 +321,7 @@ func (b *binding) search(ctx context.Context, args jsontext.Value) (string, erro
 	return encode(out)
 }
 
-func (f facetArg) filter() (query.Filter, error) {
+func (f filterArg) filter() (query.Filter, error) {
 	if f.Field == "" {
 		return query.Filter{}, errors.New("field is required")
 	}

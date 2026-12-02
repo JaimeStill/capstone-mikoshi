@@ -6,11 +6,18 @@
 // in view, in place: the root context's list at a page size of 100, its summary and page controls
 // around it; a context's sessions list, with sessions created through the fixture API and every
 // page read, its path and tabs and its composer around it; and a session's thread, with messages
-// sent through the fixture API, its agent row, status line, and composer around it. A long thread
+// sent through the fixture API, its agent row, status line, and composer around it; and a
+// context's search, its answer and item reads replaced with many matches of long names and long
+// snippets under long filters, its path and tabs, toolbar, filters' summary, lexical-only row, and
+// the results' status line around it, nothing scrolling sideways. A long thread
 // that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport, leaves the
-// page the viewport, its header at the top and its panes at the foot, whether the thread follows
-// to its end or is scrolled back to its start. A session's queued strip, given more messages than
-// it holds, stays at most a quarter of the view tall and scrolls on its own.
+// page the viewport, its header at the top and its panes at the foot, whether the thread follows to
+// its end or is scrolled back to its start. The header holds the search field, at 390px a row of
+// its own under the title and the buttons, the header's width, the first button starting where the
+// field starts, at 1280px between the title and the actions, taking the width they leave, the
+// actions ending at the header's end, its key hint inside its box; the page scrolls neither down
+// nor sideways, and a long placeholder moves nothing. A session's queued strip, given more messages
+// than it holds, stays at most a quarter of the view tall and scrolls on its own.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -41,9 +48,55 @@ const LIST = `document.querySelector("main > app-context sl-document-list")`;
 const PAGINATION = `${LIST}.shadowRoot.querySelector("sl-pagination").shadowRoot`;
 const THREAD_FRAME = `document.querySelector("main sl-chat-thread").shadowRoot.querySelector(".frame")`;
 const REGION = `document.querySelector("main .view-region")`;
+const RESULTS = `document.querySelector("main > app-search sl-search-results")`;
+
+const SEARCH_FIELD = `document.querySelector('body > header form[role="search"] input')`;
+
+interface Header {
+  content: [number, number];
+  header: Edges;
+  wide: boolean;
+  toggle: Edges;
+  title: Edges;
+  actions: Edges;
+  first: Edges;
+  form: Edges;
+  field: Edges;
+  hint: Edges;
+  document: [number, number];
+}
 
 const LONG_LIST = 30;
 const LONG_THREAD = 8;
+
+const LONG_WORD = "ghost-tape-transcript-without-any-break-in-it-at-all-".repeat(4);
+
+const longName = (id: string): string => `${"an-item-with-a-very-long-name-".repeat(6)}${id}.ogg`;
+
+const LONG_HITS = {
+  hits: Array.from({ length: LONG_LIST }, (_, index) => ({
+    text_sha256: index.toString(16).padStart(64, "0"),
+    text: `${"A long passage of the ghost tape's transcript, ".repeat(8)}${LONG_WORD} ghost`,
+    score: 1 / (61 + index),
+    ranks: { lexical: index + 1, semantic: null },
+    occurrences: [
+      {
+        item_id: `long-item-${index}`,
+        source: "transcript",
+        chunk: { source_text_sha256: "0".repeat(64), chunker: 1, index },
+        span: { start: 0, end: 512 },
+      },
+    ],
+  })),
+  semantic: { ran: true },
+};
+
+const LONG_FILTERS = [
+  "route%5Bin%5D=audio,video,vision,vision-converted,document,office,archive",
+  "created_at%5Bge%5D=2026-01-01T00:00:00Z",
+  "created_at%5Ble%5D=2026-12-31T23:59:00Z",
+  "kind%5Bnotnull%5D=",
+].join("&");
 
 interface View {
   name: string;
@@ -65,11 +118,11 @@ const VIEWS: View[] = [
   },
   {
     name: "a context's search",
-    path: `contexts/${CONTEXT}/search`,
+    path: `contexts/${CONTEXT}/search?q=ghost`,
     tag: "app-search",
-    ready: "true",
-    fixed: [".context-tabs", "app-search > h2"],
-    region: REGION,
+    ready: `${RESULTS}?.getAttribute("state") === "ready" && ${RESULTS}.items.length > 0`,
+    fixed: [".context-tabs", ".search-toolbar", ".search-summary", ".search-lexical"],
+    region: RESULTS,
   },
   {
     name: "a context's chat sessions",
@@ -321,6 +374,80 @@ for (const width of [390, 1280]) {
       });
     }
 
+    test("the header holds the search field, its key hint inside its box, and a long placeholder moves nothing", async (t) => {
+      const page = await open(width, `contexts/${CONTEXT}`, "app-context", t);
+      await until(page, `${SEARCH_FIELD}.placeholder === "Search share/psyops"`);
+      const placed = (): Promise<Header> =>
+        page.evaluate(`(() => {
+          const edges = (element) => {
+            const rect = element.getBoundingClientRect();
+            return [rect.top, rect.bottom, rect.left, rect.right];
+          };
+          const header = document.querySelector("body > header");
+          const style = getComputedStyle(header);
+          const box = edges(header);
+          const form = header.querySelector('form[role="search"]');
+          return {
+            content: [
+              box[2] + parseFloat(style.paddingLeft),
+              box[3] - parseFloat(style.paddingRight),
+            ],
+            header: box,
+            wide: header.scrollWidth > header.clientWidth,
+            toggle: edges(header.querySelector('[commandfor="contexts"]')),
+            title: edges(header.querySelector("h1")),
+            actions: edges(header.querySelector(".header-actions")),
+            first: edges(header.querySelector(".header-actions > button")),
+            form: edges(form),
+            field: edges(form.querySelector("input")),
+            hint: edges(form.querySelector("kbd")),
+            document: [
+              document.documentElement.scrollHeight - innerHeight,
+              document.documentElement.scrollWidth - innerWidth,
+            ],
+          };
+        })()`);
+      const shown = await placed();
+      assert.deepEqual(shown.document, [0, 0], "the page scrolls neither down nor sideways");
+      assert.equal(shown.wide, false, "the header doesn't scroll sideways");
+      assert.ok(inside(shown.hint, shown.field), `the key hint ${shown.hint} in ${shown.field}`);
+      if (width < 768) {
+        const above = Math.max(shown.toggle[1], shown.title[1], shown.actions[1]);
+        assert.ok(shown.form[0] >= above - 0.5, `the field ${shown.form} below the rest`);
+        assert.ok(
+          Math.abs(shown.form[2] - shown.content[0]) <= 0.5 &&
+            Math.abs(shown.form[3] - shown.content[1]) <= 0.5,
+          `the field ${shown.form} the header's width ${shown.content}`,
+        );
+        assert.ok(
+          Math.abs(shown.first[2] - shown.field[2]) <= 0.5,
+          `the first action ${shown.first} starts where the field ${shown.field} starts`,
+        );
+      } else {
+        assert.ok(
+          shown.form[0] < shown.title[1] && shown.form[1] > shown.title[0],
+          `the field ${shown.form} on the title's row ${shown.title}`,
+        );
+        assert.ok(
+          shown.form[2] >= shown.title[3] && shown.form[2] - shown.title[3] <= 32,
+          `the field ${shown.form} just after the title ${shown.title}`,
+        );
+        assert.ok(
+          shown.form[3] <= shown.actions[2] && shown.actions[2] - shown.form[3] <= 32,
+          `the field ${shown.form} just before the actions ${shown.actions}`,
+        );
+        assert.ok(
+          Math.abs(shown.actions[3] - shown.content[1]) <= 0.5,
+          `the actions ${shown.actions} end at the header's end ${shown.content}`,
+        );
+      }
+      await page.evaluate(
+        `${SEARCH_FIELD}.placeholder = "Search " + "a-long-context-name/".repeat(20)`,
+      );
+      const long = await placed();
+      assert.deepEqual(long, shown, "a long placeholder moves nothing");
+    });
+
     test("a long list scrolls inside its region, its summary and page controls in view and in place", async (t) => {
       const page = await open(width, "", "app-context", t);
       await until(page, `${LIST}?.getAttribute("state") === "ready"`);
@@ -338,6 +465,73 @@ for (const width of [390, 1280]) {
         "the summary": `${PAGINATION}.querySelector(".summary")`,
         "the page controls": `${PAGINATION}.querySelector(".pagination")`,
       });
+    });
+
+    test("many long search matches scroll inside the results, the toolbar and rows in view and in place, nothing sideways", async (t) => {
+      const page = await openWith(browser, "about:blank", async (page) => {
+        await page.cdp("Emulation.setDeviceMetricsOverride", {
+          width,
+          height: 720,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+        page.on(
+          "Fetch.requestPaused",
+          ({ requestId, request }: { requestId: string; request: { url: string } }) => {
+            const path = new URL(request.url).pathname;
+            const item = /\/api\/items\/([^/]+)$/.exec(path)?.[1];
+            const body = item ? { ...ITEMS.tape1.item, id: item, name: longName(item) } : LONG_HITS;
+            void page
+              .cdp("Fetch.fulfillRequest", {
+                requestId,
+                responseCode: 200,
+                responseHeaders: [{ name: "content-type", value: "application/json" }],
+                body: Buffer.from(JSON.stringify(body)).toString("base64"),
+              })
+              .catch(() => {});
+          },
+        );
+        await page.cdp("Fetch.enable", {
+          patterns: [{ urlPattern: "*/api/contexts/*/search?*" }, { urlPattern: "*/api/items/*" }],
+        });
+      });
+      t.after(() => page.close());
+      await page.goto(`${app.origin}${app.base}contexts/${CONTEXT}/search?q=ghost&${LONG_FILTERS}`);
+      await mounted(page, "app-search");
+      await until(
+        page,
+        `${RESULTS}?.getAttribute("state") === "ready" && ${RESULTS}.items.length === ${LONG_LIST}`,
+      );
+      await page.evaluate(`${RESULTS}.updateComplete`);
+      const matches = `${RESULTS}.shadowRoot.querySelector(".matches")`;
+      await scrollsInside(page, matches, {
+        "the path and tabs": `document.querySelector("main .context-tabs")`,
+        "the toolbar": `document.querySelector("main .search-toolbar")`,
+        "the filters' summary": `document.querySelector("main .search-summary")`,
+        "the lexical-only row": `document.querySelector("main .search-lexical")`,
+        "the status line": `${RESULTS}.shadowRoot.querySelector(".status")`,
+      });
+      const sideways: Record<string, number> = await page.evaluate(`(() => {
+        const main = document.querySelector("main");
+        const matches = ${matches};
+        const summary = document.querySelector("main .search-summary");
+        return {
+          document: document.documentElement.scrollWidth - innerWidth,
+          main: main.scrollWidth - main.clientWidth,
+          matches: matches.scrollWidth - matches.clientWidth,
+          summary: summary.getBoundingClientRect().right - main.getBoundingClientRect().right,
+        };
+      })()`);
+      assert.ok(sideways.document <= 0, `the page doesn't scroll sideways: ${sideways.document}`);
+      assert.ok(sideways.main <= 0, `the main pane doesn't scroll sideways: ${sideways.main}`);
+      assert.ok(sideways.matches <= 0, `the matches don't scroll sideways: ${sideways.matches}`);
+      assert.ok(sideways.summary <= 0, `the summary stays in the pane: ${sideways.summary}`);
+      assert.equal(
+        await page.evaluate(
+          `getComputedStyle(document.querySelector("main .search-summary")).textOverflow`,
+        ),
+        "ellipsis",
+      );
     });
 
     test("a long sessions list scrolls inside its region, the composer in view and in place", async (t) => {

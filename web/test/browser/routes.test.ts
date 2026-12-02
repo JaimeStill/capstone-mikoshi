@@ -1,15 +1,15 @@
 // The routes: each mounts its view with its path params as attributes, `context` on every
 // context-scoped view, `session` on a session's, and `item` on an item's, by a deep link and again
 // after a reload; a path no route matches shows the not-found view. Each context-scoped view opens
-// with the context's path of names, read from the fixture API, and its tab row, the current view's
-// link aria-current="page": context on a context's view, search on its search, chat on its sessions
-// and on one session, and none on an item's; the signal-flow view has no tab row. Each view's
-// placeholder, where it has one, names its view, its tasks, and their elements. The side pane shows
-// the selected context's path of names: "root" at the base and when the first view has no context,
-// the route's context's at a context-scoped view, and the last one's at the signal-flow view. A
-// nested explicit context and a query context show their paths of names, and a context the API
-// doesn't know shows its id, in the tab row and the side pane. In the modal drawer, at 390px,
-// selecting the tree's root row opens the root context's view and closes the drawer.
+// with the context's path of names, read from the fixture API, and its tab row of two, Context and
+// Chat, the current view's link aria-current="page": context on a context's view, chat on its
+// sessions and on one session, and none on its search or an item's; the signal-flow view has no tab
+// row. Each view's placeholder, where it has one, names its view, its tasks, and their elements.
+// The side pane shows the selected context's path of names: "root" at the base and when the first
+// view has no context, the route's context's at a context-scoped view, and the last one's at the
+// signal-flow view. A nested explicit context and a query context show their paths of names, and a
+// context the API doesn't know shows its id, in the tab row and the side pane. In the modal drawer,
+// at 390px, selecting the tree's root row opens the root context's view and closes the drawer.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -100,7 +100,6 @@ const tabs = (context: string, current: string | null) => {
   const base = `${app.origin}${app.base}`;
   const views = [
     ["Context", context === ROOT ? base : `${base}contexts/${context}`, "context"],
-    ["Search", `${base}contexts/${context}/search`, "search"],
     ["Chat", `${base}contexts/${context}/chat`, "chat"],
   ];
   return views.map(([text, href, view]) => ({
@@ -149,15 +148,8 @@ const routes: {
     path: `contexts/${CONTEXT}/search`,
     tag: "app-search",
     attributes: { context: CONTEXT },
-    current: "search",
-    says: [
-      "the search view, a placeholder",
-      "chat-client task fills it",
-      "sl-search-results",
-      `the facet filters, ${NEW}`,
-      "lineage task adds to it",
-      `the lineage walk, ${NEW}`,
-    ],
+    current: null,
+    says: [],
   },
   {
     name: "a context's chat sessions",
@@ -292,10 +284,10 @@ describe("the side pane's selection", () => {
     await page.evaluate(`customElements.whenDefined("sl-drawer")`);
     assert.equal(await selected(page), "share/psyops");
     await click(page, `body > header [commandfor="contexts"]`);
-    await until(
-      page,
-      `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,
-    );
+    const dialog = `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")`;
+    await until(page, `${dialog}?.matches(":modal")`);
+    await page.evaluate(`Promise.all(${dialog}.getAnimations({ subtree: true })
+      .map((animation) => animation.finished))`);
     const rootRow = `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[role="treeitem"] > .row .name')`;
     await until(page, `${rootRow}?.textContent === "root"`);
     await until(

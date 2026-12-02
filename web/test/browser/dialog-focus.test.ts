@@ -1,14 +1,15 @@
-// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the nine dialogs,
+// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the ten dialogs,
 // opened as a person opens it, focuses its first control that edits or chooses, or else its
 // heading, held out of the Tab order, and never its Close: Help its heading, Settings sl-settings'
 // checked colour, Upload its target tree's current row, New context and Rename their Name field,
-// Move its tree's current row, Delete its heading, a session's Citations its heading, and Answers
-// its first unsaved answer's name field. Below 48rem the modal Contexts drawer opens on the side
-// tree's current row; docked, the drawer takes no focus. At 390px and at 1280px, 720px tall, text
-// at 100%, Move, its tree taller than the dialog holds, scrolls the tree inside its body, and New
-// context, its filter longer than the dialog holds, scrolls its body, each between its header and
-// its actions row, which stay in view, the dialog inside the viewport and nothing in it scrolling
-// sideways.
+// Move its tree's current row, Delete its heading, a session's Citations its heading, Answers its
+// first unsaved answer's name field, and a search's Filters its first condition's field select, or
+// Add condition with no condition. Below 48rem the modal Contexts drawer opens on the side tree's
+// current row; docked, the drawer takes no focus. At 390px and at 1280px, 720px tall, text at
+// 100%, Move, its tree taller than the dialog holds, scrolls the tree inside its body, and New
+// context and Filters, their filters longer than the dialog holds, scroll their bodies, each
+// between its header and its actions row, which stay in view, the dialog inside the viewport and
+// nothing in it scrolling sideways.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -69,6 +70,10 @@ const ACTIVE = `(() => {
       (active.checked ? ", checked" : ", unchecked");
   }
   if (active.matches("input.name")) return "name " + active.closest("li").dataset.seq;
+  if (active.matches("select.field")) {
+    return "field select of condition " + active.closest("li").dataset.index;
+  }
+  if (active.matches("button.add")) return "Add condition";
   if (active.matches("h1, h2, h3, h4, h5, h6")) {
     return "heading #" + active.id + (active.getAttribute("tabindex") === "-1" ? ", held" : "");
   }
@@ -136,6 +141,17 @@ describe("each dialog opens on its first control that edits or chooses, or else 
       const button = `main [commandfor="${id}"][command="show-modal"]`;
       await until(page, `document.querySelector('${button}')?.hidden === false`);
       await lands(page, id, () => click(page, button), focus);
+    }
+  });
+
+  test("a search's Filters", async (t) => {
+    const search = `contexts/${CONTEXTS.psyops.id}/search?q=ghost`;
+    for (const [path, focus] of [
+      [`${search}&route%5Beq%5D=audio&type%5Beq%5D=file`, "field select of condition 0"],
+      [search, "Add condition"],
+    ]) {
+      const page = await open(path, "app-search", t);
+      await lands(page, "search-filters", () => click(page, "main .search-filters"), focus);
     }
   });
 
@@ -284,5 +300,44 @@ for (const width of [390, 1280]) {
     const after = await layout(page, "context-create");
     assert.ok(after.body.scrolled > 0, "the body scrolls");
     inPlace(before, after, "New context");
+  });
+}
+
+const FILTERS_EDITOR = `document.querySelector("#search-filters sl-filter-editor")`;
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px, Filters' long filter scrolls its body, between its header and its actions, which stay`, async (t) => {
+    const many = [
+      "type[eq]=file",
+      "type[ne]=record",
+      "source[eq]=output",
+      "source[ne]=vision",
+      "route[eq]=audio",
+      "route[ne]=video",
+      "route[like]=au%25",
+      "kind[eq]=tape",
+      "kind[notnull]=",
+      "duration[gt]=10",
+      "duration[le]=5000",
+      "created_at[ge]=2026-01-01T05:00:00Z",
+      "created_at[lt]=2026-12-01T05:00:00Z",
+    ].join("&");
+    const page = await open(
+      `contexts/${CONTEXTS.psyops.id}/search?${many}`,
+      "app-search",
+      t,
+      width,
+    );
+    await click(page, "main .search-filters");
+    await until(page, `${DIALOG("search-filters")}?.matches(":modal")`);
+    await page.evaluate(`${FILTERS_EDITOR}.updateComplete`);
+    const before = await layout(page, "search-filters");
+    assert.equal(before.body.overflows, true, "the filter overflows the body");
+    await page.evaluate(
+      `${DIALOG("search-filters")}.querySelector(".dialog-body").scrollTop = 1e6`,
+    );
+    const after = await layout(page, "search-filters");
+    assert.ok(after.body.scrolled > 0, "the body scrolls");
+    inPlace(before, after, "Filters");
   });
 }

@@ -29,150 +29,136 @@
 21. [x] chat-client
 22. [x] web-regions
 23. [x] scroll-regions
-24. [ ] search-client
-25. [ ] rules-client
-26. [ ] relay-race
-27. [ ] event-relay
-28. [ ] signal-flow
-29. [ ] chat-usage
-30. [ ] narrow-layout
-31. [ ] agent-prompt
-32. [ ] pgvector-types
-33. [ ] space-switch
-34. [ ] standing-analyses
-35. [ ] lineage
-36. [ ] admin-overlay
-37. [ ] image
-38. [ ] foundation-notes
+24. [x] search-client
+25. [ ] bunrei-dev
+26. [ ] rules-client
+27. [ ] relay-race
+28. [ ] event-relay
+29. [ ] signal-flow
+30. [ ] chat-usage
+31. [ ] narrow-layout
+32. [ ] agent-prompt
+33. [ ] pgvector-types
+34. [ ] space-switch
+35. [ ] standing-analyses
+36. [ ] lineage
+37. [ ] admin-overlay
+38. [ ] image
+39. [ ] foundation-notes
 
-## Task brief · capstone.data-intelligence.mikoshi · scroll-regions
+## Task brief · capstone.data-intelligence.mikoshi · search-client
 
 **Problem**
 
-web-foundation v0.5.0 and web-components v0.4.0 now provide scroll regions, the dialog column,
-and `sl-drawer`'s `initial-focus`. Mikoshi still pins v0.4.0 and v0.3.0 and holds its page to the
-viewport with its own rules: a 100dvh body, a scrolling `main`, sticky tabs with negative
-margins, container-query heights in the session view, and fixed vh boxes. Its dialogs scroll with
-their headers and actions inside them. Two of them open on a heading even though the person opens
-them to choose or edit something. The context view keeps an upload section that is to become a
-dialog. The tests still use 200% text. No layout test covers each view, and no test checks focus
-across every dialog. Nothing checks comment width, and the dev loop runs two watchers.
-
-The redirect at BRIEF found that a hidden element inside a scroll region is placed against the
-page, and a region's scroll chains to the page: web-foundation's `.scroll-frame` is no
-positioning reference and contains no scroll, and a `page-app` root can scroll.
+Mikoshi's search API ranks a context's chunks and narrows them by filters, but the client has no
+search, only a placeholder behind a Search tab. Nothing in the header starts a search, `/` is
+unbound, and `sl-filter-editor` knows only text and number fields, offering every operator to
+each one. The search API's docs and code, the chat's `search` tool, and its tests call the
+narrowing conditions "facets". People call them filters, which is the word the client will use.
 
 **Behaviors**
 
-1. The page never scrolls, in any view, at 1280px or at 390px with text at 100%. Nothing
-   overflows its container at 390px. Mikoshi's own viewport and scroll rules are gone in favor of
-   web-foundation v0.5.0's `page-app`, and each view's fixed rows sit in `.fixed-rows` around its
-   `.scroll-frame` regions.
-2. The Contexts side pane's tree scrolls in its own region, and the path and actions above it stay
-   in view.
-3. The context view's path, tabs, and heading stay fixed, and `sl-document-list` is its only
-   region. A long list scrolls inside that region, and its summary, status line, and page controls
-   stay in view. The view has no upload section and no activity placeholder.
-4. The session view's agent row, status line, alert, and composer stay fixed, and
-   `sl-chat-thread` is the region. The queued-message strip is a fixed row capped at a quarter of
-   the view, and it scrolls on its own. docs/client.md names this as the exception to equal
-   shares.
-5. The chat sessions view keeps its composer fixed, and the sessions list is its region. The item
-   view keeps its tabs fixed, and one region holds the item's name, metadata, viewer, and origin.
-   The search, signals, and not-found views each have one region.
-6. Each of the nine dialogs has a fixed header, a scrolling `.dialog-body`, and a fixed
-   `.dialog-actions` row where it has actions. The nine are Help, Settings, New context, Rename,
-   Move, Delete, Citations, Answers, and Upload. Move's and Upload's trees each scroll as a frame
-   inside the body.
-7. Each dialog opens on its first control that edits or chooses, through `autofocus` or the
-   element's own focus on open, or else on its heading. Focus never opens on Close.
-   - Help: the heading
-   - Settings: the checked radio
-   - New context and Rename: the Name field
-   - Move: the tree's current row
-   - Delete: the heading
-   - Citations: the heading
-   - Answers: the first unsaved answer's name field, or the heading when every answer is saved
-   - Upload: the target tree's current row
-
-   Below 48rem, the modal Contexts drawer opens on the side tree's current row through
-   `initial-focus`.
-8. An Upload button in the header opens the Upload dialog. Its target is the selected context,
-   or the root when the selected context is a query context or couldn't be read. The person can
-   change the target in the dialog. The dialog holds `sl-upload-dropzone` with the target's
-   uploads and their status line. A query-context target is refused with today's reason. Uploads
-   keep running after the dialog closes and resume as they do today. Each placed item appears in
-   the target's list.
-9. The browser tier has a layout test for each view at 390px and 1280px: the page doesn't scroll,
-   and a long list scrolls inside its region with its toolbar in view. It also has a focus test
-   over all nine dialogs and the modal drawer. No case or screenshot uses 200% text. Screenshots
-   are taken at 390px and 1280px.
-10. The root check runs `scripts/check/comments.sh`, copied unchanged from web-components. It
-    fails on any comment line over 100 columns in tracked TS, JS, CSS, shell, or TOML files, and
-    names the file and line. Existing long lines are rewrapped.
-11. The dev loop no longer runs `vite build --watch`. Air builds the client before each `go build`
-    and watches the client's sources. README.md and web/README.md describe this loop.
-12. STANDARDS.md gains a Design section that points to web-elemental's `stable-layout`,
-    `app-keys`, `dialog-focus`, `scroll-regions`, and `focused-workspaces` pages. docs/client.md's
-    focus rule reads "first editing or choosing control, else heading".
-13. In web-foundation v0.5.1, `.scroll-frame` and a `page-app` page's `main` are positioned, so
-    an absolutely positioned descendant, such as a `.visually-hidden` heading, is placed and
-    clipped inside the region, and the document stays the viewport's height.
-14. Each of those regions sets `overscroll-behavior: contain`: scrolling past a region's end
-    leaves its outer region and the page where they were.
-15. A `page-app` page's root hides its overflow, so the window can't be scrolled.
-16. Mikoshi pins web-foundation v0.5.1, and the session view's decisions section is labelled by
-    its visually hidden "Decisions" heading again; the layout case at 390px, 1280px, and
-    1700×1390 still passes.
+1. Everything that narrows a search is called a filter: the chat's `search` tool argument
+   (`filters`, which replaces `facets`), its description and its error text (`filters[<i>]`), the
+   search domain's comments and names, and the search, chat, and client docs. The HTTP API's
+   `field[op]=value` parameters are unchanged.
+2. A search call stored with `facets` is replayed to the model as history only and is never
+   decoded again. A call that was waiting on a decision when the rename shipped, and is approved
+   later, is refused by the tool as an unknown argument. The model sees the refusal and can search
+   again with `filters`.
+3. The header holds a `role="search"` field between the title and the actions. Its placeholder
+   names the selected context's path, and it shows a `/` key hint. Below 48rem it takes a
+   full-width row of its own. Nothing scrolls sideways at 390px or 1280px.
+4. `/` focuses the field, unless focus is already in a text field, where `/` is text. Escape
+   leaves the field. Help lists `/` with the other keys.
+5. Enter in the field searches the selected context. On the search view, a new query keeps the
+   applied filters. From any other view, it opens `/contexts/{context}/search?q=…` with no
+   filters. Each submitted query and each Apply adds a history entry, so Back returns to the
+   previous search.
+6. A context's tab row is Context and Chat. The search view marks neither tab.
+7. The search view's fixed rows are the path, the tabs, a toolbar with the heading and a Filters
+   button that counts the applied filters, a one-line summary of the applied filters, and a
+   reserved one-line lexical-only row. Its one region is `sl-search-results`.
+8. With no `q`, the view sends no request and `sl-search-results` shows its prompt. The Filters
+   button stays enabled.
+9. A search sends `q` and the URL's filters, as `field[op]=value`, to the context's search at the
+   service's default size. Results are scoped to the context's subtree.
+10. Each hit gives one match per distinct item it occurs in. The match's id is
+    `<text_sha256>/<item_id>`, and its field is content.
+    - Its name is the item's name. The view reads each distinct item once and shows the id when
+      that read fails. It shows the matches once the names are read.
+    - Its snippet is a window of about 200 characters around the query's first occurrence in the
+      hit's text, or from the text's start when the query doesn't occur. Each cut end has an
+      ellipsis.
+    - Opening a match opens its item's view under the context.
+11. When the semantic ranking didn't run, the lexical-only row names why, in one plain phrase per
+    reason code. Otherwise the row is empty and keeps its height.
+12. A refused search shows its problem in `sl-search-results`' error state. In the Filters dialog,
+    each condition the problem names is marked refused, whether the problem names it as
+    `field[op]` or as `filter[<i>]`.
+13. The Filters dialog is the foundation's dialog column. It opens on the first condition's field
+    select and applies with Apply in its fixed action row. Closing without Apply changes nothing.
+14. `sl-filter-editor` offers only the operators that can narrow each field:
+    - `type`: eq, ne, in
+    - `source`: eq, ne, in
+    - `route`: eq, ne, like, in
+    - `kind`: eq, ne, like, in, null, notnull
+    - `duration`: eq, ne, gt, ge, lt, le, in, null, notnull
+    - `created_at`: gt, ge, lt, le
+15. `type` and `source` take their values from a select, and their `in` lists from checkboxes.
+    `route` is free text that suggests docproc's eleven routes.
+16. A time field takes a date and time in the browser's zone, sends it as UTC RFC 3339, and shows
+    it back in local time.
+17. A second condition on the same field and operator, other than `in`, is marked refused before
+    any search, with its reason.
+18. The New context dialog's query-context filter keeps its fields and operators.
 
 **Test seams**
 
-- The web client's browser tier (web/test/browser) against its fixture API, at 390px and 1280px.
-- The root `mise run check`, including the new comments step.
-- web-foundation's browser tier on `dist/`, a case per behavior 13–15, each failing without its
-  rule.
+- The Go unit and integration tiers, for the rename in the search domain and the chat tool.
+- The web unit tier, for the editor's conditions, the time conversion, the snippet window, and
+  the hit-to-match mapping.
+- The web browser tier against its fixture API, which gains a search route that honors scope and
+  filters, at 390px and 1280px.
+- The root `mise run check`.
 
 **Slices**
 
-1. **capstone-mikoshi current:**
-   - Go and tools: age 1.4.0, marathon 0.26.0, aws-sdk-go-v2 v1.49.0 with its credentials and s3
-     modules, and mise-action v5.5.0
-   - Web: node 26.14.0, pnpm 12.25.1, globals 17.15.0, web-foundation v0.5.0, and web-components
-     v0.4.0
-
-   Done when both currency commands exit 0 and the check passes.
-2. **Regions** (behaviors 1–5 and 9's layout half): remove Mikoshi's own viewport rules, add the
-   layout test per view, and move the narrow case to 390px at text 100%.
-3. **The Upload dialog** (behavior 8): the header button and the dialog. The context view keeps
-   only its list.
-4. **The dialog column and focus** (behaviors 6, 7, and 9's focus half), including the drawer's
-   `initial-focus`.
-5. **The comment-width step** (behavior 10).
-6. **The dev loop** (behavior 11).
-7. **Design standards** (behavior 12).
-8. **web-foundation current:** marathon 0.26.0, chrome-headless-shell 158.0.8127.91, and
-   mise-action v5.5.0.
-9. **The regions fix** (behaviors 13–15), with its CHANGELOG entry under 0.5.1, Fixed.
-10. **Checkpoint after SHIP tags web-foundation v0.5.1**, on `scroll-regions`: Mikoshi's pin
-    moves and the heading returns (behavior 16).
+1. **The term "filter"** (behaviors 1 and 2): the chat tool's argument, schema, description, and
+   errors; the search domain's comments and names; the docs; and the Go tests' names and cases,
+   including a stored `facets` call that is replayed and an approved one that is refused.
+2. **The filter editor** (behaviors 14–18): per-field operators, per-field values, and the time
+   type, with unit tests. The New context dialog is unchanged.
+3. **The header search** (behaviors 3–6): the field, `/`, Help, navigation from other views, and
+   the two-tab row. The layout and focus tests gain the header at both widths.
+4. **The results** (behaviors 7–11): the search request, the matches, the names, the snippet, the
+   lexical-only row, the empty-query prompt, and history. Done when captures with overflowing
+   fixtures, a long list of matches, long item names, and a long snippet, show the page never
+   scrolling, the results scrolling inside their region, and nothing scrolling sideways at 390px
+   and 1280px.
+5. **The Filters dialog** (behaviors 5, 12, and 13): the dialog, the button's count, the summary
+   row, and the refusal marks. The dialog-focus test covers ten dialogs. The browser case proves
+   the task: a search shows only the selected context's matches under a filter. Done when
+   captures with a long filter summary and more conditions than the dialog's body holds show the
+   summary on one line and the body scrolling with Apply in view, at both widths.
+6. **Docs and review:** the client page's layout, keys, tabs, views table, and gaps (the default
+   size with no paging; `SearchMatch` has no source kind or score; `sl-search-results` marks the
+   whole query as one phrase), and the capability map. The screenshot review's search page shows
+   results, the dialog open, and the lexical-only row.
 
 **Out of scope**
 
-- Search itself (search-client), and where the activity log goes (signal-flow).
-- The narrow layout's one-view-at-a-time workspace (narrow-layout).
-- Re-keying fnox's age recipients to post-quantum keys.
-- Graduating `sl-answer-saves`' focus on open, and correcting the `dialog-focus` page's citation.
-  Both go to the goal record's pending edits.
-- web-components' and webappgen's pins, which move by their own currency.
+- The Upload dialog, which scroll-regions shipped, and whose upload half of the proof its upload
+  tests already prove.
+- Paging, or a More control.
+- The live tier's search step.
+- Graduating `sl-filter-editor` or `sl-search-results`' gaps (`mikoshi-web-graduation`).
+- Any change to the HTTP API's parameters or hits.
 
 **Door**
 
-One-way for the web-foundation `v0.5.1` tag, which consumers outside these repositories install.
-Everything else is two-way.
-
-**Release**
-
-- web-foundation `v0.5.1`
+Two-way. Nothing is released. The tool argument's rename changes no stored data, and a refused
+stale call recovers in the conversation.
 
 ## Decisions
 
@@ -293,23 +279,10 @@ Everything else is two-way.
 - chat-client: rejected `--purple`, `--orange`, and web-foundation's default as the accent for
   now, and an edge bar on the tree's selected row.
 - chat-client: rejected plain text for a person's messages, and collapsing the status line.
-- search-client: search is a `role="search"` field in the header between the title and the
-  actions, bound to `/`; the tab row is Context and Chat. Rejected: a Search tab.
-- search-client: results stay at `/contexts/{context}/search`, `q` and the facets in the URL
-  query, scoped to that context's subtree. Rejected: a flat `/search?context=` route.
-- search-client: hits show in `sl-search-results`, one match per hit and item, id
-  `<text_sha256>/<item_id>`; facets are written in `sl-filter-editor`, extended with a time type
-  and per-field operators and values. Rejected: a local hits element, a new facet element.
 - signal-flow settles the activity log's design.
 
 - web-regions: the narrow width is 390px at text 100% across the stack, Mikoshi included; the wide
   width stays 1280px. Rejected: 320px (at 100% or 200%), and any 200% text case.
-
-- scroll-regions: the context view's only region is the items list; the global Upload dialog
-  moved here from search-client, which keeps only search. Rejected: the upload section as fixed
-  rows under the list until search-client.
-- scroll-regions: web-foundation v0.5.1's regions are positioned and contain their scroll, and a
-  `page-app` root hides its overflow. Rejected: the positioning fix alone.
 
 ## Pending edits
 
@@ -344,9 +317,14 @@ Everything else is two-way.
   `sl-upload-dropzone` lacks a waiting state and a non-failed message; `DocumentItem` lacks a note
   (placement rides `content_type`); web-app-sdk's upload `Result` hides the completion status;
   `sl-chat-thread` lacks an agent field, citations, and per-item actions; `sl-composer` binds no key and lacks `to`. `sl-answer-saves` focuses its first unsaved name
-  field on open.
+  field on open. `sl-filter-editor` graduates with search-client's `optional`, `unique`, time
+  type (with `local-time.ts`), per-field operators, and value lists. `SearchMatch` lacks a source
+  kind and a score; `sl-search-results` marks the whole query as one phrase, not each word.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: scroll-regions' summary gains
-  the global Upload dialog; search-client's loses it.
+  the global Upload dialog; search-client's loses it, says "filters" for "facets", and its proof
+  drops the upload half, which scroll-regions' upload tests prove. narrow-layout's summary gains
+  a risk: a context path that wraps at 390px still shifts the rows under it once it arrives, as
+  its line holds only one line's height while it is read.
 - architecture · standards/web-elemental/principles/dialog-focus.md: re-cite Mikoshi at
   scroll-regions' merge (Move and Answers opened on headings at `47edd2f`).
 - coordinator · docs/data-intelligence.md, "The presentation": `.showcase` `acceptance` owns the

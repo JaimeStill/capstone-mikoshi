@@ -12,11 +12,11 @@ resolves the context's covered items ([Items](items.md#reads-references-and-cove
 A search covers exactly what the context covers: the items the covered-items read pages, those
 referenced in every explicit context of the context's subtree and those each query context of
 the subtree selects. A search of the root therefore covers only the items referenced somewhere
-in the tree or selected by one of its query contexts, never every item. The item facets narrow
-that set ([Facets](#facets)).
+in the tree or selected by one of its query contexts, never every item. The item filters narrow
+that set ([Filters](#filters)).
 
 The covered items name their content by SHA-256. A chunk is in scope when a source of one of
-those contents, of a kind the source facet allows, has the chunk's source text, so a chunk only
+those contents, of a kind the source filter allows, has the chunk's source text, so a chunk only
 out-of-scope items lead to is never read, even when its text also occurs in scope.
 
 ## The rankings and fusion
@@ -51,15 +51,15 @@ A hit reads as:
   `end`, byte offsets into the source text). An item whose content holds the text through two
   sources or two chunks occurs once for each.
 
-## Facets
+## Filters
 
-A facet narrows the search. The item facets name a field of the covered items: `type`, `kind`,
+A filter narrows the search. The item filters name a field of the covered items: `type`, `kind`,
 `route`, `duration` (a number), and `created_at` (a time), under sqlate's filter operators, `eq`,
 `ne`, `gt`, `ge`, `lt`, `le`, `like`, `in`, `null`, and `notnull`, each value cast to the field's
-type. The source facet, `source`, names the kind of the source a chunk's text comes from,
-`output`, `metadata`, `vision`, or `transcript`, under `eq`, `ne`, or `in`; with no source facet,
-every kind is in scope. Every facet applies: a hit occurs in an item every item facet selects,
-through a source every source facet allows.
+type. The source filter, `source`, names the kind of the source a chunk's text comes from,
+`output`, `metadata`, `vision`, or `transcript`, under `eq`, `ne`, or `in`; with no source filter,
+every kind is in scope. Every filter applies: a hit occurs in an item every item filter selects,
+through a source every source filter allows.
 
 ## The HTTP read
 
@@ -69,7 +69,7 @@ through a source every source facet allows.
 |-----------|---------|
 | `q` | The query, required and not blank; one value, with no operator. |
 | `size` | The number of hits, `default_size` when absent, at most `max_size` ([Configuration](#configuration)). |
-| `field[op]=value` | A facet, such as `route[eq]=vision` or `created_at[ge]=2026-01-01T00:00:00Z`. `in` takes a comma-separated list, and repeating its parameter adds to the list; `null` and `notnull` ignore the value; every other operator takes one value. |
+| `field[op]=value` | A filter, such as `route[eq]=vision` or `created_at[ge]=2026-01-01T00:00:00Z`. `in` takes a comma-separated list, and repeating its parameter adds to the list; `null` and `notnull` ignore the value; every other operator takes one value. |
 
 It answers 200 with the hits, best first, and the semantic ranking's status:
 
@@ -100,8 +100,8 @@ service always embeds the query itself, so a caller passes no vector; a `page`, 
 `sort` parameter is refused. Every refusal is a problem response:
 
 - 400: a malformed id; a missing or blank `q`, or a `q` with an operator or two values; a `page`,
-  `cursor`, or `sort`; a facet the search does not take, a facet with no operator, an operator
-  its facet does not take, or a value its field does not read; a `size` that is not a number,
+  `cursor`, or `sort`; a filter the search does not take, a filter with no operator, an operator
+  its filter does not take, or a value its field does not read; a `size` that is not a number,
   below 1, or above `max_size`.
 - 404: an unknown context.
 - 503: the database is unreachable, or the search's ranking failed.

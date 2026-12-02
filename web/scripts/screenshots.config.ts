@@ -3,25 +3,28 @@
 // context's view, its search, its chat sessions, a file's item view, and an analysis's, then two
 // session views and the signal-flow view, each at 390px and at 1280px, text at 100%, served by the
 // browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/ from
-// fixtures, with no service. The `session` page is share/psyops's saved session: its turns with
-// their tool calls, the answer's citations, and its answer to save. The `session-agents` page is
-// share/intelligence's session that waits on decisions: the agent select naming its paused
-// sub-agents and its main agent's call to decide at the end of the main thread; the
-// `session-subagent-decisions` page is the same session showing its held sub-agent's thread, that
-// sub-agent's call to decide at its end; and the `notices` page is the same session with the
-// header's notices popover open, listing the decision waiting. The `session-results` page is
-// share/intelligence's reported session: its main thread's result lines, a finished sub-agent's and
-// a failed one's, and a message redirected from the ended one. The `session` page adds viewport
-// captures at each width of its Citations dialog open, its Answers dialog open, and its toolbar
-// with the save toggle's hint shown. Each capture waits for every context path in the side pane and
-// the main pane to show, for the side pane's context tree to finish reading, expanded down to the
-// selected context, for a context view's list of items to finish reading its first page, for an
-// item view's content to finish reading and its origin's links to show their labels, for a chat
-// sessions view's first page of sessions and a session view's turns to finish reading, its
-// citations' links to show their items' names, and its agent select to name each target. The facets
-// are the foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes
-// the four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
-// schemes, and output.
+// fixtures, with no service. The `search` page searches share/psyops for "ghost" under a filter on
+// the items' creation, its matches named and its filter summed up, and adds viewport captures at
+// each width of its Filters dialog open on that filter and whole-page captures at each width of
+// share's search for ghost, which the server's fixture answers lexical-only. The `session` page is
+// share/psyops's saved session: its turns with their tool calls, the answer's citations, and its
+// answer to save. The `session-agents` page is share/intelligence's session that waits on
+// decisions: the agent select naming its paused sub-agents and its main agent's call to decide at
+// the end of the main thread; the `session-subagent-decisions` page is the same session showing its
+// held sub-agent's thread, that sub-agent's call to decide at its end; and the `notices` page is
+// the same session with the header's notices popover open, listing the decision waiting. The
+// `session-results` page is share/intelligence's reported session: its main thread's result lines,
+// a finished sub-agent's and a failed one's, and a message redirected from the ended one. The
+// `session` page adds viewport captures at each width of its Citations dialog open, its Answers
+// dialog open, and its toolbar with the save toggle's hint shown. Each capture waits for every
+// context path in the side pane and the main pane to show, for the side pane's context tree to
+// finish reading, expanded down to the selected context, for a context view's list of items to
+// finish reading its first page, for an item view's content to finish reading and its origin's
+// links to show their labels, for a search's matches to show, named, for a chat sessions view's
+// first page of sessions and a session view's turns to finish reading, its citations' links to show
+// their items' names, and its agent select to name each target. The facets are the foundation's,
+// palette, space, and type, at zen, regular, and mono by default; --all takes the four palettes,
+// compact space, and sans type. The bin's flags choose the profiles, pages, schemes, and output.
 // See README.md
 
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
@@ -41,6 +44,8 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
   tree.shadowRoot?.querySelector('[aria-selected="true"]') && !tree.matches(":state(loading)"),
 ) && [...document.querySelectorAll("main sl-document-list")].every((list) =>
   list.getAttribute("state") === "ready",
+) && [...document.querySelectorAll("main sl-search-results")].every((results) =>
+  results.getAttribute("state") === "ready" && results.items.length > 0,
 ) && [...document.querySelectorAll("main sl-artifact-viewer")].every((viewer) =>
   viewer.getAttribute("state") === "ready",
 ) && !document.querySelector("main :is(.session-list, sl-chat-thread)[aria-busy]",
@@ -71,6 +76,24 @@ const dialogOpen =
     await until(page, `document.getElementById(${JSON.stringify(dialog)}).open`);
     await page.evaluate(SETTLED);
   };
+
+const filtersOpen: Step = async (page) => {
+  await shown(page);
+  await page.evaluate(`document.querySelector("main .search-filters").click()`);
+  await until(page, `document.getElementById("search-filters").open`);
+  await page.evaluate(`document.querySelector("#search-filters sl-filter-editor").updateComplete`);
+  await page.evaluate(SETTLED);
+};
+
+const lexicalShown: Step = async (page) => {
+  await shown(page);
+  const search = `contexts/${CONTEXTS.share.id}/search?q=ghost`;
+  await page.evaluate(
+    `void navigation.navigate(new URL(${JSON.stringify(search)}, document.baseURI))`,
+  );
+  await until(page, `(document.querySelector("main .search-lexical")?.textContent ?? "") !== ""`);
+  await shown(page);
+};
 
 const toolbarHint: Step = async (page) => {
   await shown(page);
@@ -131,6 +154,37 @@ const sessionStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
+const searchStates = (name: string, caption: string): DescribedState[] => [
+  {
+    name: `${name}-filters-390px`,
+    caption: `${caption}, its Filters dialog open, 390px`,
+    viewport: narrow,
+    full: false,
+    open: filtersOpen,
+  },
+  {
+    name: `${name}-filters-wide`,
+    caption: `${caption}, its Filters dialog open, 1280px`,
+    viewport: wide,
+    full: false,
+    open: filtersOpen,
+  },
+  {
+    name: `${name}-lexical-390px`,
+    caption: "share's search for ghost, answered lexical-only, 390px",
+    viewport: narrow,
+    full: true,
+    open: lexicalShown,
+  },
+  {
+    name: `${name}-lexical-wide`,
+    caption: "share's search for ghost, answered lexical-only, 1280px",
+    viewport: wide,
+    full: true,
+    open: lexicalShown,
+  },
+];
+
 const noticesStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
@@ -172,12 +226,17 @@ const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
-type Kind = "session" | "notices";
+type Kind = "search" | "session" | "notices";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
   ["context", "a context's view", `contexts/${CONTEXT}`],
-  ["search", "a context's search", `contexts/${CONTEXT}/search`],
+  [
+    "search",
+    "a context's search for ghost, narrowed to the items created since November",
+    `contexts/${CONTEXT}/search?q=ghost&created_at%5Bge%5D=2026-11-01T00:00:00Z`,
+    "search",
+  ],
   ["chat", "a context's chat sessions", `contexts/${CONTEXT}/chat`],
   ["session", "a chat session", `contexts/${CONTEXT}/chat/${SESSION}`, "session"],
   [
@@ -217,6 +276,7 @@ const description: Description = {
         : [
             ...layoutStates(name, caption),
             ...(kind === "session" ? sessionStates(name, caption) : []),
+            ...(kind === "search" ? searchStates(name, caption) : []),
           ],
   })),
   facets: [
@@ -231,7 +291,9 @@ const description: Description = {
   ],
   profiles: (page) => page.evaluate(REGISTERED_PROFILES),
   server: async () => {
-    const served = await serveBuild();
+    const served = await serveBuild({
+      fixture: { lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" } },
+    });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };
   },
 };

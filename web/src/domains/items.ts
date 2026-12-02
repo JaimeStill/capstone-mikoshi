@@ -4,7 +4,8 @@
 // the component its own, renaming nothing in the API. An item covered from below the context a list
 // shows is marked with its placement's path, which the list's item carries after its content type,
 // on the entry's quiet meta line. An analysis's origin is in the shape the analysis origin element
-// takes, which is the API's.
+// takes, which is the API's. A set of items' names is read each once, an id naming an item whose
+// read fails.
 // See ../../../docs/items.md
 
 import type { Client, Page, Result } from "@standards-lab/web-app-sdk/api.js";
@@ -142,4 +143,21 @@ export async function coveredMark(
   const paths = await Promise.all(item.contexts.map(pathOf));
   const below = paths.find((path) => path?.some(({ id }) => id === context));
   return below && `in ${pathNames(below).join("/")}`;
+}
+
+/** The names of the items `ids`, by id, each distinct id read once through `service`'s `find`, the
+ * reads together; an item whose read fails is named by its id. */
+export async function itemNames(
+  service: Pick<ReturnType<typeof items>, "find">,
+  ids: Iterable<string>,
+  signal?: AbortSignal,
+): Promise<Map<string, string>> {
+  const distinct = [...new Set(ids)];
+  const read = await Promise.all(distinct.map((id) => service.find(id, signal)));
+  return new Map(
+    distinct.map((id, index) => {
+      const result = read[index];
+      return [id, result.ok ? result.data.name : id];
+    }),
+  );
 }

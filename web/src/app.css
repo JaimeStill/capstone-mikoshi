@@ -18,8 +18,8 @@
  * by the page module, before its own module loads with the entry, and is kept out of sight until it
  * is defined: its track held wide, its children hidden narrow. The main pane, the router's outlet,
  * places every view on the layout's full line, the whole width inside its padding, not the 80ch
- * reading column, its sections' headings --space-m apart, but a heading after the tab row or first
- * in a region.
+ * reading column, its sections' headings --space-m apart, but a heading after the tab row, first
+ * in a region, or in a search view's toolbar.
  *
  * Custom properties:
  *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
@@ -28,6 +28,15 @@
  *                   their accent in it too.
  *
  * Classes:
+ *   .header-search  the header's search, a form of role search between the title and the actions,
+ *                   taking the width they leave it, and below 48rem a row of its own after them,
+ *                   the header's whole width; its field fills it, its placeholder cut with an
+ *                   ellipsis, room held at its inline end for its key hint, a kbd laid over the
+ *                   field's box, taking no room, hidden while the field is focused or holds text.
+ *                   Below 48rem the title takes the room its row leaves, so the header's actions,
+ *                   .header-actions, keep the inline end beside it, and on a line of their own
+ *                   over the search start at the inline start, where the field starts, and wrap
+ *                   from it.
  *   .notices-button the header's Notices button, its count, .notices-count, a small pill in the
  *                   accent hook over the glyph's corner, taking no room, so it shows and hides
  *                   moving nothing.
@@ -47,14 +56,25 @@
  *   .context-actions-note
  *                   why New context is unavailable, under the head, inset as the head is.
  *   .side-tree      the side pane's sl-context-tree, a .scroll-frame, the column's one region.
- *   .context-tabs   a context view's head: its path, .context-path, over the tab row, a nav of
- *                   links, the current one, aria-current="page", underlined in the accent hook,
- *                   var(--color-accent), a space below it; a fixed row of its view.
+ *   .context-tabs   a context view's head: its path, .context-path, its line held while the path
+ *                   is read, over the tab row, a nav of links, the current one,
+ *                   aria-current="page", underlined in the accent hook, var(--color-accent), a
+ *                   space below it; a fixed row of its view.
  *   .view-region    a view's .scroll-frame region, padded by --focus-reach, so the frame never
  *                   clips a focused control's outline.
  *   .context-items  a context view's sl-document-list of the items it covers, the view's region:
  *                   it takes the height the fixed rows leave it, its entries scrolling inside, a
  *                   space below it.
+ *   .search-toolbar a search view's toolbar, a wrapping row: its heading at its inline start and
+ *                   the Filters button, .search-filters, at its inline end, the count of the
+ *                   applied filters, .search-filters-count, drawn as the Notices button's count is,
+ *                   over the button's corner, taking no room.
+ *   .search-summary a search view's one-line summary of its applied filters, in the muted small
+ *                   type, a line tall while empty, cut with an ellipsis.
+ *   .search-lexical a search view's lexical-only row, a status line one line tall whatever it
+ *                   says, cut with an ellipsis.
+ *   .search-results a search view's sl-search-results, the view's region: it takes the height the
+ *                   fixed rows leave it, its matches scrolling inside, a space below it.
  *   .item-name      an item view's heading, its name, which wraps anywhere.
  *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
  *                   muted text color over its value.
@@ -137,15 +157,62 @@
   }
 
   body.page-app > header h1 {
+    flex-grow: 1;
     margin: 0;
     font-size: var(--text-xl);
+  }
+
+  body.page-app > header > .header-actions {
+    justify-content: start;
+    margin-inline-start: 0;
+  }
+
+  .header-search {
+    position: relative;
+    order: 1;
+    flex: 1 1 100%;
+    min-inline-size: 0;
+
+    & > input {
+      inline-size: 100%;
+      padding-inline-end: calc(var(--space-2xs) * 2 + 2ch);
+      text-overflow: ellipsis;
+    }
+
+    & > kbd {
+      position: absolute;
+      inset-block-start: 50%;
+      inset-inline-end: var(--space-2xs);
+      translate: 0 -50%;
+      pointer-events: none;
+    }
+
+    &:has(> input:is(:focus, :not(:placeholder-shown))) > kbd {
+      visibility: hidden;
+    }
+  }
+
+  @media (width >= 48rem) {
+    body.page-app > header h1 {
+      flex-grow: 0;
+    }
+
+    body.page-app > header > .header-actions {
+      justify-content: end;
+      margin-inline-start: auto;
+    }
+
+    .header-search {
+      order: 0;
+      flex: 1 1 12rem;
+    }
   }
 
   .notices-button {
     position: relative;
   }
 
-  .notices-count {
+  :is(.notices-count, .search-filters-count) {
     position: absolute;
     inset-block-start: 0;
     inset-inline-end: 0;
@@ -204,7 +271,9 @@
     margin-block-start: var(--space-m);
   }
 
-  body.page-app > main :where(.context-tabs + h2, .view-region > h2:first-child) {
+  body.page-app
+    > main
+    :where(.context-tabs + h2, .view-region > h2:first-child, .search-toolbar > h2) {
     margin-block-start: 0;
   }
 
@@ -291,6 +360,7 @@
     margin-block: 0 var(--space-s);
 
     & .context-path {
+      min-block-size: 1lh;
       margin-block: 0 var(--space-2xs);
       color: var(--fg-2);
       overflow-wrap: anywhere;
@@ -322,6 +392,36 @@
       color: var(--fg);
       border-block-end-color: var(--color-accent);
     }
+  }
+
+  .search-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2xs) var(--space-s);
+    margin-block-end: var(--space-2xs);
+  }
+
+  .search-filters {
+    position: relative;
+  }
+
+  .search-summary {
+    min-block-size: 1lh;
+    margin: 0;
+    color: var(--fg-2);
+    font-size: var(--text-s);
+  }
+
+  .search-lexical {
+    margin: 0;
+  }
+
+  .search-results {
+    flex: 1 1 0;
+    min-block-size: 0;
+    margin-block: var(--space-2xs) var(--space-s);
   }
 
   .context-items {

@@ -16,8 +16,6 @@ the capstone's domain, not theirs.
 
 ## Capability map
 
-- **Scroll regions** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
-- **Search in the client** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Context usage** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Narrow layout** (planned): the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Agent prompt** (planned): `agent-prompt` adds the stored system prompt override; the `capstone.data-intelligence.mikoshi` goal, `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
@@ -28,6 +26,7 @@ the capstone's domain, not theirs.
 - **The client's design** (built): the client's two viewport-filling panes, the side pane collapsing on `t`, its route table, the selected context every view reads from the URL, a placeholder per unfilled view, and the screenshot review ([Client](../docs/client.md)).
 - **The context workspace** (built): the client's side pane browses the context tree and creates, renames, moves, and deletes contexts from its head's toolbar; a context's view lists its covered items; the header's Upload dialog uploads files, resumable after a reload; an item's view shows its content and an analysis's origin ([Client](../docs/client.md#the-context-tree)).
 - **The chat client** (built): a context's chat views list and start sessions, stream answers with linked citations, take decisions, switch agents, save sessions and answers, and show the answer's state ([Client](../docs/client.md#the-chat-views)).
+- **Search in the client** (built): the header's search field searches the selected context under filters ([Client](../docs/client.md#the-search-view)).
 - **The client's live tier** (built): `mise -C web run live` walks the demo through the client against a running Mikoshi ([README](../web/README.md#the-live-tier)).
 - **Database** (built): PostgreSQL 19 with pgvector, which the composition root opens and migrates at startup and checks every registered statement against (`internal/app/infrastructure.go`, `internal/app/admin.go`); the migrations in [`data/migrations`](../data/migrations) create its schema ([Stack](../docs/stack.md)).
 - **Context tree** (built): the `domain/contexts` package serves explicit and query contexts under `/api/contexts`, resolves a context to its subtree and a path of names to its context, and reads its ancestors at `/api/contexts/{id}/path` ([Contexts](../docs/contexts.md)).

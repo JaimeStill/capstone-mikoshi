@@ -5,10 +5,10 @@
 // fusion and the hit types import no other Mikoshi domain.
 //
 // A search's scope is the set of items the context covers, the set the
-// items service's covered read pages, narrowed by the item facets, type,
+// items service's covered read pages, narrowed by the item filters, type,
 // kind, route, duration, and created_at. Their content's SHA-256s feed
 // every chunk statement as an array: a chunk is in scope when a source of
-// one of those contents, of a kind the source facet allows, has its
+// one of those contents, of a kind the source filter allows, has its
 // source text, so a chunk only out-of-scope items lead to is never read.
 //
 // Both rankings run in one read-only transaction. The lexical ranking
@@ -44,7 +44,7 @@
 //     [Response] with its [Semantic] status.
 //   - [Space]: the active space a query is embedded in.
 //   - [Fuse]: the reciprocal rank fusion of the two rankings.
-//   - [SourceKinds]: the values the source facet takes.
+//   - [SourceKinds]: the values the source filter takes.
 //   - [ErrValidation]: a refused search; [ErrContextNotFound]: a search
 //     of an unknown context; [ErrNoActiveSpace]: no space is active;
 //     [ErrRankingFailed]: the search's transaction failed.

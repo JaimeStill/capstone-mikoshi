@@ -104,6 +104,13 @@ adds the routes and fixtures its views read.
     the session's explicit context, with a saved answer's origin like the stored saved answer's.
     The route refuses a `seq` below 1 or a turn with no answer text with 400, and an unknown
     context, session, or turn with 404.
+- **Search.** A context's search answers a handful of texts holding "ghost" across share's
+  branches, each a hit when it holds every word of `q`, its occurrences only in the items the
+  context covers that the filters select (`eq`, `ne`, `in`, `like`, the comparisons, `null`, and
+  `notnull` over `type`, `kind`, `route`, `duration`, and `created_at`, and `source`). A server
+  may answer every search lexical-only with a reason (`lexicalOnly`), or the searches of the
+  contexts it names (`lexicalIn`, a reason by context id). A blank `q` and an unknown field are
+  refused with the search's 400.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text
@@ -124,10 +131,12 @@ catppuccin, everforest, compact, and sans. The browser tier's shell server,
 `test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
 service, or stack. Each capture waits until the page's context paths show, the side pane's context
 tree has finished reading and expanded down to the selected context, a context view's list has read
-its first page, an item view has read its content and labelled its origin's links, and a chat view
-has read its sessions or its session, its citations naming their items and its agent select its
-targets. The `item` page is the item view of an audio file in `share/psyops`, and the `analysis`
-page the item view of a bound analysis there. The `chat` page is `share/psyops`'s chat sessions
+its first page, an item view has read its content and labelled its origin's links, a search view
+shows its matches, named, and a chat view has read its sessions or its session, its citations
+naming their items and its agent select its targets. The `search` page is `share/psyops`'s search
+for "ghost" under a filter on the items' creation, its matches named and its filter summed up. The
+`item` page is the item view of an audio file in `share/psyops`, and the `analysis` page the item
+view of a bound analysis there. The `chat` page is `share/psyops`'s chat sessions
 view, its first page and More. The `session` page is its saved session: its turns, their tool
 calls, the answer's citations, and the answer to save. The `session-agents` page is
 `share/intelligence`'s session waiting on decisions, its agent select naming the paused sub-agents,
@@ -140,7 +149,11 @@ with its analysis, a failed one's with its error, and a message redirected from 
 `session` page adds viewport captures at each width of its dialogs open and its toolbar:
 `-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px` and
 `-answers-wide`, the Answers dialog; and `-toolbar-390px` and `-toolbar-wide`, the save
-toggle's hint shown. The captures go to `screenshots/`, which git ignores. The check never runs the screenshots.
+toggle's hint shown. The `search` page adds `-filters-390px` and `-filters-wide`, viewport
+captures of the Filters dialog open on its filter, and `-lexical-390px` and `-lexical-wide`,
+full-page captures of `share`'s search for "ghost", which the screenshot server's fixture answers
+lexical-only through `lexicalIn`. The captures go to `screenshots/`, which git ignores. The check
+never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -238,10 +251,10 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
   first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
   Upload, Help, and Settings open their dialogs, and Contexts shows and hides the side pane.
-  Notices opens the notices popover by `popovertarget`. Their `data-keys` bind T, U, N, ?, and S
-  through the
-  foundation's `keys.js`, and Help's `sl-shortcuts` lists the keys. Each glyph is the markup of
-  web-icons' module for its icon, as no build fills a page the service renders.
+  Notices opens the notices popover by `popovertarget`. Their `data-keys`, and the search
+  field's, bind T, U, N, ?, S, and / through the foundation's `keys.js`, and Help's
+  `sl-shortcuts` lists the keys. Each glyph is the markup of web-icons' module for its icon, as no
+  build fills a page the service renders.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
   `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,
@@ -258,7 +271,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   mounts each view. It spans the whole width inside its own padding, the page's gutter, not the
   80ch reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
-  context, search, and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
+  context and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
   context's path too. The tab row and the side pane each read `GET /api/contexts/{id}/path`
   through the contexts service, `src/domains/contexts.ts`, over web-app-sdk's client, which
   `src/api.ts` makes from the config's `apiBase`. The path shows in `sl-context-path`, a lit
@@ -279,9 +292,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/context-actions.ts`, are glyph buttons in the side pane's head. They act on the selected
   context through the contexts service's create, rename, move, and delete, each in a native dialog
   that `src/page.ts` draws. New context writes a query context's filter in `sl-filter-editor`
-  (`src/components/filter-editor.ts`), whose fields and each field type's operators are pure logic
-  in `src/components/filter-conditions.ts`. Move picks the new parent in a second `sl-context-tree`
-  over a `ContextTreeModel` of its own.
+  (`src/components/filter-editor.ts`), whose fields, each field's operators and values, and the
+  conditions it refuses before sending are pure logic in `src/components/filter-conditions.ts`.
+  Move picks the new parent in a second `sl-context-tree` over a `ContextTreeModel` of its own.
 - A context's view ([Client](../docs/client.md#the-context-view)) reads its items through the
   items service, `src/domains/items.ts`. The service's `documentItem`, a pure function the unit
   tier tests, maps each item to `sl-document-list`'s `DocumentItem`.
@@ -293,6 +306,14 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   no waiting state, so an upload waiting for its file shows in the dropzone's failed state with a
   message. A file whose item is already placed in the target shows as done, and the dialog's
   status line says so.
+- The header's search field (`src/header-search.ts`) hands each query to the entry, which
+  searches the selected context in the search view
+  ([Client](../docs/client.md#the-search-view)), `src/views/search.ts`. The view reads the
+  context's search through the search service, `src/domains/search.ts`, whose matches,
+  snippets, filter summary, and refused filters are pure logic the unit tier tests, and shows the
+  matches in web-components' `sl-search-results`. Its Filters dialog edits the filters in
+  `sl-filter-editor`, whose time fields convert between local time and UTC in
+  `src/components/local-time.ts`, which the unit tier tests.
 - An item's view ([Client](../docs/client.md#the-item-view)), `src/views/item.ts`, reads the item
   through the items service's `find` and its content through the service's `content`, and shows
   them in web-components' `sl-artifact-viewer`. An analysis's view also shows its origin in

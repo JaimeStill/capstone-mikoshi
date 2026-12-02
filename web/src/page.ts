@@ -1,10 +1,12 @@
 // The page module, which the shell loads with blocking="render" after the theme module (theme.ts)
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
-// Contexts button, which shows and collapses the side pane and is bound to T, the title, and the
-// Upload, Notices, Help, and Settings buttons, Upload bound to U and opening the Upload dialog,
-// Notices bound to N and opening the notices popover, its count over the glyph hidden until the
-// entry binds the page's notices (notices.ts); the side pane, web-components' sl-drawer labelled
+// Contexts button, which shows and collapses the side pane and is bound to T, the title, the search
+// field, a form of role search, its field bound to / and showing the key inside its box, which
+// the entry answers (header-search.ts), and the Upload, Notices, Help, and Settings buttons,
+// Upload bound to U and opening the Upload dialog, Notices bound to N and opening the notices
+// popover, its count over the glyph hidden until the entry binds the page's notices
+// (notices.ts); the side pane, web-components' sl-drawer labelled
 // Contexts and frameless, so docked it draws no frame and its heading names it unseen, its head a
 // row of the selected context's path of names, an sl-context-path the entry fills, beside the
 // actions on the selected context, glyph buttons named New context, Rename, Move, and Delete, each
@@ -61,6 +63,18 @@ document.body.innerHTML = `
     </button>
     <div id="contexts-hint" class="glyph-hint" popover="hint" aria-hidden="true">Contexts</div>
     <h1>${title}</h1>
+    <form class="header-search" role="search">
+      <input
+        type="search"
+        name="q"
+        aria-label="Search"
+        placeholder="Search"
+        autocomplete="off"
+        enterkeyhint="search"
+        data-keys="/"
+      />
+      <kbd aria-hidden="true">/</kbd>
+    </form>
     <div class="header-actions">
       <button
         type="button"

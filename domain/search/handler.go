@@ -26,12 +26,12 @@ type handler struct {
 // root mounts beside the contexts layer's group of the same prefix: the
 // search of a context, a GET of /{id}/search. Its query string carries q,
 // the query; size, the number of hits, the service's default when absent
-// and at most its maximum; and the facets, each a field[op]=value
+// and at most its maximum; and the filters, each a field[op]=value
 // parameter under the operators of sqlate's query.Filter, in taking a
 // comma-separated list and repeating the parameter adding to it. It
 // answers 200 with a [Response]. logger records the cause of every 5xx the
 // group's error writer sends. Every refusal is a problem response: a
-// malformed id, an empty q, a page, cursor, or sort parameter, a facet the
+// malformed id, an empty q, a page, cursor, or sort parameter, a filter the
 // search does not take, an operator it does not know, a value its field
 // does not read, or a size out of range a 400, an unknown context a 404,
 // and an unreachable database or a failed ranking a 503.
@@ -66,11 +66,11 @@ func (h *handler) search(w http.ResponseWriter, r *http.Request) error {
 			}
 			continue
 		}
-		facet, err := facetOf(f)
+		filter, err := filterOf(f)
 		if err != nil {
 			return err
 		}
-		req.Filters = append(req.Filters, facet)
+		req.Filters = append(req.Filters, filter)
 	}
 	if strings.TrimSpace(req.Query) == "" {
 		return &web.QueryError{Param: queryParam, Value: req.Query, Reason: "a search requires a non-empty query"}
@@ -89,13 +89,13 @@ func queryText(f web.Filter) (string, error) {
 	return f.Values[0], nil
 }
 
-func facetOf(f web.Filter) (query.Filter, error) {
+func filterOf(f web.Filter) (query.Filter, error) {
 	param := f.Field + "[" + f.Op + "]"
 	value := strings.Join(f.Values, ",")
 	op := query.Op(f.Op)
 	switch op {
 	case "":
-		return query.Filter{}, &web.QueryError{Param: f.Field, Value: value, Reason: "a facet names its operator, as field[op]=value"}
+		return query.Filter{}, &web.QueryError{Param: f.Field, Value: value, Reason: "a filter names its operator, as field[op]=value"}
 	case query.OpIsNull, query.OpIsNotNull:
 		return query.Filter{Field: f.Field, Op: op}, nil
 	case query.OpIn:

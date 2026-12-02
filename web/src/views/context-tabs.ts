@@ -1,8 +1,8 @@
-// The heading every context view opens with: the context's path of names, read through the
-// contexts service's path route, then a tab row linking its views, context, search, and chat, the
-// current view's link marked aria-current="page", and none marked on a view that isn't one of the
-// three, as an item's. A path that can't be read shows the context's id. Each link is relative to
-// the document's base, which the router takes.
+// The heading every context view opens with: the context's path of names, read through the contexts
+// service's path route, then a tab row linking its views, context and chat, the current view's link
+// marked aria-current="page", and none marked on a view that isn't one of the two, as an item's or
+// its search. A path that can't be read shows the context's id. Each link is relative to the
+// document's base, which the router takes.
 
 import "../components/context-path.ts";
 import type { ContextPath } from "../components/context-path.ts";
@@ -12,18 +12,27 @@ import type { Context } from "../domains/contexts.ts";
 import { ROOT } from "../selection.ts";
 
 /** A context's views, in the tab row's order. */
-export const CONTEXT_VIEWS = ["context", "search", "chat"] as const;
+export const CONTEXT_VIEWS = ["context", "chat"] as const;
 
 /** One of a context's views. */
 export type ContextView = (typeof CONTEXT_VIEWS)[number];
 
-const LABELS: Record<ContextView, string> = { context: "Context", search: "Search", chat: "Chat" };
+const LABELS: Record<ContextView, string> = { context: "Context", chat: "Chat" };
 
 /** The href of context `id`'s `view`, relative to the base: the base itself for the root's
- * context view, `contexts/{id}` for any other's, and `contexts/{id}/{view}` for search and chat. */
+ * context view, `contexts/{id}` for any other's, and `contexts/{id}/chat` for its chat. */
 export function contextHref(id: string, view: ContextView): string {
   if (view !== "context") return `contexts/${id}/${view}`;
   return id === ROOT ? "." : `contexts/${id}`;
+}
+
+/** The search view's query parameter, which holds the query it searches for. */
+export const QUERY_PARAM = "q";
+
+/** The href of a search of context `id` for `query`, relative to the base, with no filters:
+ * `contexts/{id}/search?q={query}`. */
+export function searchHref(id: string, query: string): string {
+  return `contexts/${id}/search?${new URLSearchParams({ [QUERY_PARAM]: query }).toString()}`;
 }
 
 /** The href of item `item`'s view under context `context`, relative to the base:
@@ -63,7 +72,7 @@ export function showContextPath(element: ContextPath, id: string): Promise<Conte
 }
 
 /** The `.context-tabs` block for context `id` with `current` the view shown, if it is one of the
- * three: the path, then a navigation landmark of the views' links. */
+ * two: the path, then a navigation landmark of the views' links. */
 export function contextTabs(id: string, current?: ContextView): HTMLElement {
   const block = document.createElement("div");
   block.className = "context-tabs";
