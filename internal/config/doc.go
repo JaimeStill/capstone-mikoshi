@@ -2,10 +2,10 @@
 //
 //   - [Config] is the root: the library capability blocks (log, server,
 //     database, storage, messaging, nats), the service-owned read, upload,
-//     sweep, and search policies, the embedding endpoint, the agent, and
-//     the shutdown timeout. The database block's password, the storage
-//     block's key, and the embedding and agent blocks' tokens come from
-//     the secrets file (secrets.json, gitignored, shaped as
+//     sweep, search, and event relay policies, the embedding endpoint, the
+//     agent, and the shutdown timeout. The database block's password, the
+//     storage block's key, and the embedding and agent blocks' tokens come
+//     from the secrets file (secrets.json, gitignored, shaped as
 //     secrets.example.json) or MIKOSHI_DATABASE_PASSWORD,
 //     MIKOSHI_STORAGE_KEY, MIKOSHI_EMBEDDING_TOKEN, and
 //     MIKOSHI_AGENT_TOKEN, never from a committed configuration file.
@@ -42,6 +42,10 @@
 //     candidates per ranking, pgvector's ef_search and iterative scan, and
 //     the default and largest number of hits. [SearchEnv] records the
 //     environment-variable names its Finalize read.
+//   - [EventsConfig] is the service-owned event relay policy, with its own
+//     Merge and Finalize: the most reads of GET /api/events one replica
+//     serves at once. [EventsEnv] records the environment-variable name
+//     its Finalize read.
 //   - [EmbeddingConfig] is the embedding endpoint a query is embedded
 //     through, with its own Merge and Finalize: the base URL, empty for
 //     none, the model, the token, and the request timeout.

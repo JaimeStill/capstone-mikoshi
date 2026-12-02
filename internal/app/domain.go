@@ -11,6 +11,7 @@ import (
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/events"
 	"github.com/JaimeStill/capstone-mikoshi/domain/ingest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
@@ -31,6 +32,7 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Search = g.Define("search", n.newSearch)
 	n.Chat = g.Define("chat", n.newChat)
 	n.Ingest = g.Define("ingest", n.newIngest)
+	n.Events = g.Define("events", n.newEvents)
 }
 
 func (n *Nodes) newContexts(s *graph.Scope) (*contexts.Service, error) {
@@ -98,6 +100,11 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 	}), nil
 }
 
+func (n *Nodes) newEvents(s *graph.Scope) (*events.Service, error) {
+	cfg := s.Use(n.Config)
+	return events.New(s.Use(n.Broker), events.Options{Prefix: cfg.NATS.Prefix, MaxReads: *cfg.Events.MaxReads}), nil
+}
+
 type queryEmbedder struct {
 	client *ai.Client
 	model  string
@@ -133,6 +140,7 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	api.Mount(search.Routes(s.Use(n.Search), logger))
 	api.Mount(chat.Routes(s.Use(n.Chat), reads, cfg.Server.EventStream(web.EventStreamOptions{}), itemsPath, logger))
 	api.Mount(chat.ToolRoutes(s.Use(n.Chat), logger))
+	api.Mount(events.Routes(s.Use(n.Events), cfg.Server.EventStream(web.EventStreamOptions{}), logger))
 	api.Mount(upload.Handler{
 		Store:    s.Use(n.Uploads),
 		Transfer: transfer,

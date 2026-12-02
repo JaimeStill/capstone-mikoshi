@@ -169,7 +169,11 @@
 // agent block's model, system prompt, most model calls, lease, and read and
 // event text caps; and ingest, the submission of each new content to Bunrei
 // and the ingest records, built over the sql node, the items node, the
-// bunrei node, and the ingest block's profile, nil when the bunrei node is.
+// bunrei node, and the ingest block's profile, nil when the bunrei node is;
+// and events, the relay of the MIKOSHI stream to its readers, built over
+// the broker node as the stream's History, the nats block's prefix, and
+// the events block's max_reads, and mounted at /api/events, its read's
+// event stream built by the server block's EventStream.
 // The items node is built with that profile while ingest is on, and with
 // none while it is off, so every item reads pending. The embedder node is
 // search's Embedder over the embedding node and the embedding block's

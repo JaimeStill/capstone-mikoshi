@@ -82,6 +82,9 @@
     "default_size": 20,
     "max_size": 100
   },
+  "events": {
+    "max_reads": 64
+  },
   "embedding": {
     "base_url": "",
     "model": "intfloat/multilingual-e5-large",
