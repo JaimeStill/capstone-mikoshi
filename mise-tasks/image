@@ -8,7 +8,7 @@ cleanup() {
   local rc=$?
   if [ $rc -ne 0 ]; then
     docker logs $name 2>&1 || true
-    docker compose logs
+    docker compose logs || true
   fi
   docker rm -f $name >/dev/null 2>&1 || true
   docker compose down

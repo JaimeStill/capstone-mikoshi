@@ -16,7 +16,6 @@ permissions:
 
 jobs:
   image:
-    if: startsWith(github.ref_name, 'image/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
