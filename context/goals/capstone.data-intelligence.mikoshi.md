@@ -169,7 +169,7 @@ After `stack:reset`, three things go wrong:
 
 ## Progress
 
-slices 0/10 committed · standards — · spec — · editor —
+slices 1/10 committed (1: go-core 81f3f18, go-messaging 0c36025) · standards — · spec — · editor —
 - plan: rounds 1–3; round 3 folded the backlog notes in, and moved the JSON format to go-core.
 - brief 1 covers slices 1–4 (go-core, go-messaging); SHIP releases go-core v0.15.0, then
   go-messaging v0.10.0 and nats/v0.10.0 on `event-relay-infer`; slices 5–9 follow on Mikoshi.
