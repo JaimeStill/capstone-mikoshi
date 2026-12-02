@@ -134,7 +134,7 @@ Two-way: an additive read-only route and client code, with no release and no sch
 
 ## Progress
 
-slices 0/4 committed · standards — · spec — · editor —
+slices 1/4 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -274,16 +274,11 @@ slices 0/4 committed · standards — · spec — · editor —
 - bunrei-dev: Mikoshi's `dataset` and `dataset:live` run the root checkout's tasks with
   `MIKOSHI_URL` defaulting to `serve`; items wait for `.showcase` `demo-load`. Rejected: copying
   the root's tooling, a doc-only recipe, and dropping `ingest:live`.
-- rules-client: the client learns the agent's tools from `GET /api/tools` (`name`, `default`,
-  `key`), served from the chat service's own tool list. Rejected: a client-side table of the tools.
-- rules-client: the dialog keys a rule only on a tool's permission key (today `start_subagent`'s
-  `target`), one target per rule; other declared arguments stay API-only. Rejected: every declared
-  parameter as free-text values (an array or object argument matches only its exact JSON), and
-  several targets per rule.
-- rules-client: the Tool rules dialog opens from the side pane's head with no key. Rejected: a
-  header button with its own key.
-- rules-client: rejected a confirm step for removing a rule, and a live-tier rules step
-  (`TestChat_PolicyComposesTheStoredRulesOnThePath` proves the policy).
+- rules-client: the client reads the tools from `GET /api/tools`. Rejected: a client-side table.
+- rules-client: a dialog rule keys only on a tool's permission key, one target per rule. Rejected:
+  free-text values for other arguments, and several targets per rule.
+- rules-client: rejected a key for the Tool rules dialog, a confirm on Remove, and a live-tier
+  rules step.
 
 ## Pending edits
 
