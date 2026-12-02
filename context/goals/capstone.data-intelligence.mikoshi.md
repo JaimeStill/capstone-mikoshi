@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** event-relay
+- **Branch:** event-relay
 
 ## Tasks
 
@@ -45,72 +45,134 @@
 37. [ ] admin-overlay
 38. [ ] foundation-notes
 
-## Task brief · capstone.data-intelligence.mikoshi · relay-race
+## Task brief · capstone.data-intelligence.mikoshi · event-relay
 
 **Problem**
 
-Two races make the check flaky. A sub-agent takes the messages queued to it at launch, and its
-first model call reuses that take instead of reading the queue, so a message sent after launch but
-before call 1 reads its input skips call 1, against the documented "its first included"; the relay
-integration test sends right after `subagent_started` and fails by timing. And when an answer's
-context ends while the loop waits on background tasks, a cancelled task's end signal can win the
-select, so `Run` returns nil instead of the context's error, as main's CI saw at `7655a71`.
+The live views need one stream of Mikoshi's events and of Bunrei's stages for the jobs Mikoshi
+submitted, and the browser reaches only Mikoshi. The relay is stateless per replica, so any
+replica resumes any read from its cursor. Today Mikoshi reads no `Last-Event-ID`, go-core can't
+write an event as a CloudEvents JSON document, and go-messaging can't tell which stream it reads:
+both of its follows retry forever on a deleted stream.
+
+After `stack:reset`, three things go wrong:
+- a stored cursor resumes partway into unrelated events;
+- the chat's history cursors fail the same way;
+- an ingest in flight never ends.
 
 **Behaviors**
 
-1. A sub-agent's first model call takes every message queued to it at the moment that call reads
-   its input; they follow its instruction, each announced by a `message_started` carrying the
-   sub-agent's id. A message queued before that moment joins call 1.
-2. A message queued to a running sub-agent after one of its calls has read its input is taken by
-   its next model call, never later, and never by the main agent.
-3. A taken message is dequeued in the transaction that commits that call's turn, as now; a call
-   that doesn't commit leaves it queued.
-4. A sub-agent resumed by `relay_to_subagent` or by decisions follows the same rule on each of its
-   calls.
-5. A store error on a sub-agent's take fails that sub-agent; the main agent learns of it through
-   the sub-agent's failed result.
-6. When the context of `Run`, `Resume`, or `Await` ends while the loop waits on background tasks,
-   the answer ends with that context's error, wrapped (`errors.Is(err, context.Canceled)`), even
-   when a task's end signal, its items, or a wake arrive at the same moment; neither `Before` nor
-   the model is called after the context ends.
-7. Those methods still return only once every task has ended, and a wait that ends without
-   cancellation behaves as now.
+1. go-core's `event` package encodes a valid event as a CloudEvents 1.0 JSON-format document
+   and decodes one back, carrying every attribute and extension the binary codec carries.
+2. go-messaging's `History.Info` returns the stream's `StreamInfo{Created, LastSequence}` from
+   the memory and nats brokers.
+3. `FollowStream` and `Journal.Follow` take a `Created` option. When either one finds its stream
+   deleted, or with another creation time, it yields an error wrapping
+   `messaging.ErrStreamReplaced`, marked `event.Permanent`, and ends. A zero `Created` means the
+   stream as found at start.
+4. `GET /api/events` serves web-app-sdk's SSE wire contract:
+   - each event's `id:` is its cursor;
+   - its `data:` is behavior 1's JSON document;
+   - each `type` query parameter limits the read, on both streams.
+5. A read merges `MIKOSHI` with the events of Mikoshi's jobs from `BUNREI_JOBS`.
+   - Without a cursor, it starts at each stream's oldest event.
+   - With `Last-Event-ID`, it resumes after each stream's sequence, with no gap or duplicate.
+   - Each stream keeps its order. When both have an event ready, the earlier `time` goes first,
+     `MIKOSHI` on a tie.
+6. The cursor is `<MIKOSHI created ns>:<seq>:<BUNREI_JOBS created ns>:<seq>`. It is refused
+   whole, at 400 with problem type `urn:standards-lab:problem:unknown-cursor`, when it is
+   malformed, when either creation time differs from its stream's, or when either sequence is
+   past its stream's `LastSequence`.
+7. A Bunrei job's events are sent only when its id is an `ingest.job_id`, or when its `queued`
+   names the `sha256` of content Mikoshi holds under the configured profile. The read
+   remembers the jobs it has matched.
+8. When a stream under a live read is recreated or deleted, the read ends without writing
+   more. The client's reconnect gets the 400, or a 503 while the broker isn't ready.
+9. With ingest off, a read serves `MIKOSHI` alone, and the Bunrei half of its cursor is `0:0`.
+   With ingest on, a `0:0` half reads from Bunrei's oldest event.
+10. Past `events.max_reads` concurrent reads on a replica (default 64), a new read gets 503.
+    The docs record the default as provisional, for `signal-flow` to tune from its latency
+    measure.
+11. A read returns once its request or the run context ends, so a drain exits 0.
+12. The chat `history` tool's cursor is `<MIKOSHI created ns>:<seq>`. One with another
+    creation time, or a bare sequence, fails the tool call with an error telling the model to
+    read without a cursor.
+13. Ingest stores the creation time of `BUNREI_JOBS` beside `follow_cursor`. A follow that
+    yields `ErrStreamReplaced` ends its ingest failed, through the existing dead-letter path,
+    with an error naming the recreated stream.
 
 **Test seams**
 
-- `sdk/agent`'s `Loop` (`Run`, `Await`) with go-ai's aitest endpoint: a regression test forces the
-  cancellation and the task-end signals to be ready together, failing on main's code; a second
-  case covers a wake and ready items arriving with the cancellation.
-- `domain/chat`'s `Service` answer with scripted SQL: the first call's take scripted on the
-  sub-agent's first call; a message queued before call 1 reads its input joins call 1; one queued
-  after reaches call 2; a failed take fails the sub-agent.
-- The integration suite through HTTP and the SSE stream: the relay test and the relay-resume test
-  wait for the sub-agent's first request to be parked at the aitest gate before queuing, so the
-  relay deterministically reaches call 2.
-- Proof: the relay integration test and `TestCancellingTheRunCancelsEveryTask` each pass 20
-  consecutive runs, the integration run against the dev stack's Postgres.
+- go-core `event`'s unit tests round-trip events through the JSON format and check it against
+  the CloudEvents spec's examples.
+- go-messaging's `messagingtest.RunHistory` and the journal conformance cases cover `Info` and
+  each follow's `ErrStreamReplaced`, on a stream recreated mid-follow and on a mismatched
+  `Created` at start. The memory broker runs them through a recreate hook.
+- Mikoshi's integration suite reads over HTTP with go-core's `sse` decoder. Its harness can
+  recreate either stream, and its fake Bunrei appends one job that Mikoshi didn't submit. The
+  suite proves behaviors 4 through 11 and 13.
+- `domain/chat`'s history tool, with scripted SQL and the memory broker.
+- Proof: in the integration tier, one read shows a created context and its item's Bunrei
+  stages in order and resumes from its last cursor with no gap or duplicate. A cursor taken
+  before its stream was recreated is refused as unknown.
 
 **Slices**
 
-1. **The loop ends with its context's error.** The wait checks the context after any select case
-   fires; `Run`, `Resume`, and `Await` inherit it; the forced-interleaving regression test and the
-   wake/items case. Proves 6–7.
-2. **A sub-agent's first call takes its queue when it reads its input.** The launch take dropped;
-   the domain scripts moved; queuing tests gated on the parked first request; the new domain cases.
-   Proves 1–5.
-3. **Prose.** `Run`'s and `Await`'s doc comments and the chat docs' sub-agent message sections say
-   the context's end wins over a task's end and the first call takes the queue when it reads its
-   input.
+1. **Upgrades.** go-core and go-messaging each take claude-plugins 0.26.0 and mise-action
+   v5.5.0. Done when currency exits 0 and the check passes, in each repository.
+2. **The JSON format** in go-core `event`, proving behavior 1. **Checkpoint:** SHIP tags
+   go-core `v0.15.0`.
+3. **Stream identity**: `StreamInfo` and `History.Info` in the base module, memory, and nats.
+   The changelog marks it Breaking for implementers. Proves behavior 2.
+4. **Follows that know their stream**: the `Created` options, `ErrStreamReplaced`, the memory
+   recreate hook, the nats checks, the conformance cases, and the docs. Proves behavior 3.
+   **Checkpoint:** SHIP tags `v0.10.0`, then `nats` requires it on `event-relay-infer` and is
+   tagged `nats/v0.10.0`.
+5. **Mikoshi on the new tags**, with no replace directive, and the history cursor. Proves
+   behavior 12.
+6. **The relay over `MIKOSHI`**: the route, the cursor and its refusals, the type filters,
+   the live close, the 503s, the read cap, the drain, and ingest off. Proves behaviors 4, 8
+   through 11, and 6 for `MIKOSHI`.
+7. **Mikoshi's Bunrei jobs**: the `ingest.job_id` index, job matching, the merge by `time`,
+   and the Bunrei half of the cursor. Proves behaviors 5 through 8.
+8. **Ingest on a recreated stream**: the migration that stores the stream's creation time,
+   and the follow's end through the dead-letter path. Proves behavior 13.
+9. **Prose**: Mikoshi's docs on the relay, stack, chat, ingest, and config; the capability
+   map; and the README.
+10. **The events note, at SHIP**: capstone-data-intelligence `context/events.md`, "The
+    browser's transport", gains that the relay serves Mikoshi's Bunrei job subjects at
+    `/api/events`, and that its cursor carries each stream's creation time and is refused once
+    a stream is recreated. It lands on an `event-relay` branch there if the repository is free
+    and no session holds it; otherwise it is handed to the session that holds it; otherwise it
+    is left for sync.
 
 **Out of scope**
 
-When `subagent_started` is emitted or how `message_started` is shaped; queuing rules for paused,
-finished, stopped, or failed sub-agents; the rules browser test's CI flake (a backlog note); other
-timing-dependent tests.
+- Scope parameters on `/api/events`, which belong to `signal-flow`.
+- Client views, and the browser and live test tiers.
+- web-app-sdk.
+- `Scan` on a recreated stream.
+- The postgres module.
 
 **Door**
 
-Two-way: internal ordering, tests, and prose; no release, migration, or wire-format change.
+- One-way: the tags go-core `v0.15.0`, go-messaging `v0.10.0`, and `nats/v0.10.0`, including
+  the break `History.Info` makes for implementers.
+- Two-way: the route, the cursor format, and the read cap, until `signal-flow` reads them; and
+  the migrations.
+
+**Release**
+
+- go-core `v0.15.0`
+- go-messaging `v0.10.0`
+- go-messaging `nats/v0.10.0`
+
+## Progress
+
+slices 0/10 committed · standards — · spec — · editor —
+- plan: rounds 1–3; round 3 folded the backlog notes in, and moved the JSON format to go-core.
+- brief 1 covers slices 1–4 (go-core, go-messaging); SHIP releases go-core v0.15.0, then
+  go-messaging v0.10.0 and nats/v0.10.0 on `event-relay-infer`; slices 5–9 follow on Mikoshi.
 
 ## Decisions
 
@@ -139,7 +201,7 @@ Two-way: internal ordering, tests, and prose; no release, migration, or wire-for
 - event-extensions: go-core's envelope stays standard-library-only. Rejected: CloudEvents sdk-go v2.16.2 (no correlation helper; would replace the envelope every consumer reads).
 - context-events: `standing-analyses` resolves a deleted item's contexts itself, since `mikoshi.item.deleted` carries only `{"id"}` and the references it withdraws emit none.
 - sse-writer: a handler on `EventStream.Serve` must return once its context ends, or the drain outlasts `ShutdownTimeout` and `Service.Run` exits 1. Rejected: a run context the caller passes to `Serve`.
-- sse-writer: `Last-Event-ID` is left for the handler to read. `event-relay` and `sse-event-sequence` settle how the relay's cursor travels.
+- sse-writer: `Last-Event-ID` is left for the handler to read.
 - sse-writer: `middleware/rate-limit`'s go-core `v0.14.0` and go-web-sdk `v0.19.0` bumps stay Unreleased, and no rate-limit tag ships with `v0.20.0`.
 - go-ai-sse: a sub-module that must require its base's new tag moves at a checkpoint in the same
   session, after SHIP tags the base, on `<slug>-infer`. Rejected: a separate task.
@@ -191,8 +253,7 @@ Two-way: internal ordering, tests, and prose; no release, migration, or wire-for
 - subagent-orchestration: a `to` message to a sub-agent cut off but not yet swept answers 202 and waits for the session's next answer.
 - context-history: Mikoshi reads its events through go-messaging's `History`. Rejected: methods
   on `Journal` (they break its implementers), the outbox table, and a Mikoshi events table.
-- context-history: a follow across types is `event-relay`'s, in a later go-messaging minor.
-  `History` has no start-time option; a reader filters on each event's `time`.
+- context-history: `History` has no start-time option; a reader filters on each event's `time`.
 - context-history: the scope is the subtree and the covered items as they stand at the call;
   `interaction.decided` resolves through `chat_session`. A deletion is in scope when an in-order
   replay of the created, moved, added, removed, and deleted events after the latest reset shows
@@ -252,6 +313,10 @@ Two-way: internal ordering, tests, and prose; no release, migration, or wire-for
   free-text values for other arguments, and several targets per rule.
 - rules-client: rejected a key for the Tool rules dialog, a confirm on Remove, and a live-tier
   rules step.
+- event-relay: `/api/events` merges `MIKOSHI` with Mikoshi's Bunrei jobs under one cursor
+  carrying each stream's creation time, filtered by `type` only; signal-flow adds scope
+  parameters and tunes `events.max_reads` (64, provisional). Rejected: one endpoint per stream.
+- event-relay: go-core's `event` owns the CloudEvents JSON format. Rejected: Mikoshi-local, sdk-go.
 
 ## Pending edits
 
@@ -316,8 +381,10 @@ Two-way: internal ordering, tests, and prose; no release, migration, or wire-for
   implementers import go-web-sdk).
 - architecture · principles/rolling-currency.md: cover a specification revision a library
   implements (pinned in its source, read from its registry such as datatracker), naming go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
-- capstone-data-intelligence · context/events.md, on `event-relay`'s branch: "The browser's
-  transport" says the relay also serves Bunrei's job subjects for Mikoshi's jobs.
+- capstone-data-intelligence · context/events.md (at SHIP, else sync): the relay serves
+  Mikoshi's Bunrei jobs at `/api/events`, refusing a recreated stream's cursor.
+- coordinator · roadmap: event-relay's `repos` and proof; signal-flow adds
+  `/api/events` scopes, tunes `events.max_reads`.
 - capstone-data-intelligence · dataset/dataset.json: OPORD v2's (`opord-26-03-v2.docx`)
   `contexts` names `share/operations-planning/exercise-quiet-harbor`, which `.showcase`
   `demo-load` can't resolve once the live move relocates it under `share`; name the moved path,
@@ -336,8 +403,8 @@ Two-way: internal ordering, tests, and prose; no release, migration, or wire-for
 - sqlate · next-minor list: `sqltest.Recorder` gains a way to wait for its pending responses,
   which Mikoshi's chat domain tests poll.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: bunrei-dev's summary names
-  consumer `mikoshi-bunrei`, secret `BUNREI_GATEWAY_TOKEN`, `stack:reset`; proof "After
-  `stack:up`, …".
+  consumer `mikoshi-bunrei`, secret `BUNREI_GATEWAY_TOKEN`, `stack:reset`, `ingest:live`,
+  `dataset`, and `dataset:live`; proof "After `stack:up`, …".
 - architecture · standards/go-elemental/principles/release-and-ci.md: `stack:up/down/reset` as the
   group for a stack of several services, beside the `db:` example.
 - coordinator · context/agent-layout.md, Defects: the go-storage/go-messaging line contrasts with
@@ -351,5 +418,3 @@ Two-way: internal ordering, tests, and prose; no release, migration, or wire-for
 - capstone-data-intelligence · showcase goal record: `demo-load`'s item load and reset stay
   driven by `MIKOSHI_URL` and tied to no stack port, since Mikoshi's dev stack runs them against
   `serve`.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: bunrei-dev's summary also names
-  `ingest:live`, `dataset`, and `dataset:live`.
