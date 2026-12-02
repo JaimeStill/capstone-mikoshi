@@ -180,6 +180,9 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
 - spec gaps closed 68cbf30. Escalation: an idle nats follow misses a recreated stream; fix as
   nats/v0.10.1? yes. Mikoshi exits 1 when MIKOSHI is recreated (ingest reactor's durable
   consumer deleted): fix in this task (architect: yes, not backlog).
+- go-messaging `event-relay-fix`: db090d7, cce66c6 (Release nats/v0.10.1), 18d1906 standards;
+  spec ✓. Escalation: a consumer deleted with its stream unchanged rebinds? no — rebind only on
+  a recreated stream (architect).
 - slice 8 decided: `ingest.follow_created` is stored to the microsecond and compared so (NATS
   reports ns); the first follow records it under the record's lock.
 - slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
