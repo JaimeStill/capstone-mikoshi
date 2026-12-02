@@ -1,7 +1,9 @@
 // The signal-flow view, which spans every context, so it has no context's path or tab row: its
 // heading, its fixed row, then, in its one region, the placeholder for what signal-flow builds
 // there over event-relay's stream. It renders into light DOM, as the context view does. Loaded on
-// its first visit.
+// its first visit, with the latency waterfall, sl-waterfall, its chunk defines.
+
+import "../components/waterfall.ts";
 
 import { placeholder } from "../placeholder.ts";
 
