@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+#MISE description="Run a dataset command of capstone-data-intelligence in its checkout, CAPSTONE_ROOT or the one beside this repository, under that checkout's tools, against the Mikoshi at MIKOSHI_URL (http://127.0.0.1:8080 unless set): mise run dataset -- <group> <verb> [args...], relative paths resolving against the checkout; with no arguments, list the commands"
+exec scripts/capstone-run.sh dataset "$@"

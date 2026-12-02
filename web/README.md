@@ -220,12 +220,15 @@ names what is already there. To run it:
 ```sh
 mise run stack:up                    # in the service's root: PostgreSQL, SeaweedFS, NATS, and Bunrei
 mise run serve                       # in the service's root, with AI_GATEWAY_TOKEN from fnox
-mise run dataset -- tree load        # in capstone-data-intelligence, MIKOSHI_URL as below
+mise run dataset -- tree load        # in the service's root, through capstone-data-intelligence
 MIKOSHI_URL=http://localhost:8080 mise -C web run live
 ```
 
-Before a second run, `mise run dataset -- tree reset`, then `tree load`, in
-capstone-data-intelligence. The uploaded items and the saved analysis stay in the service, so a
+`mise run dataset` runs capstone-data-intelligence's dataset command in its checkout beside this
+repository, against the Mikoshi `mise run serve` starts
+([Staging the demo dataset](../docs/stack.md#staging-the-demo-dataset)); `mise run dataset --
+source fetch` fills the cache the live files come from. Before a second run,
+`mise run dataset -- tree reset`, then `tree load`. The uploaded items and the saved analysis stay in the service, so a
 second run's uploads resolve to the items the first created and place them in the reloaded tree.
 
 ## Config

@@ -64,6 +64,37 @@ A development stack whose PostgreSQL volume predates Bunrei has no `bunrei` role
 since the init script runs only on an empty volume. Run `mise run stack:reset` once, then
 `mise run stack:up`; the reset drops the stack's data.
 
+## Staging the demo dataset
+
+The demo dataset is capstone-data-intelligence's, and its tooling stages it.
+`mise run dataset -- <group> <verb> [args...]` runs that repository's dataset command of the
+same name in its checkout, under the checkout's own tools; with no arguments it lists the
+commands. The checkout is `../capstone-data-intelligence`, beside this repository, unless
+`CAPSTONE_ROOT` names another; with none there, the task fails naming the path it looked for.
+The command runs in the checkout, so a relative path among its arguments resolves against the
+checkout, not against this repository.
+
+Each command talks to the Mikoshi at `MIKOSHI_URL`, `http://127.0.0.1:8080` unless set, the
+address `mise run serve` listens on, whatever the checkout's own default is. Against
+`mise run stack:up` and `mise run serve`:
+
+- `mise run dataset -- source fetch` fills the checkout's file cache, `dataset/.cache/`, which the
+  web client's live tier reads ([`web/README.md`](../web/README.md#the-live-tier)).
+- `mise run dataset -- tree load` creates the definition's contexts that Mikoshi lacks, and a
+  second load creates none.
+- `mise run dataset -- tree reset` deletes the definition's three top-level contexts, `tour`,
+  `share`, and `views`, with their subtrees.
+
+`mise run dataset:live` runs the checkout's `dataset:live` against the same Mikoshi, with the same
+`CAPSTONE_ROOT` and `MIKOSHI_URL`: a tree load, a second load that creates nothing, a reset, and a
+last load, asserting each step's counts, which leaves the tree loaded. Its reset deletes whatever
+sits under `tour`, `share`, and `views`: every context there, and every item's placement in them,
+though not the items ([Contexts](contexts.md)). `mise run check` never runs it.
+
+The checkout's tooling builds only the context tree. The items arrive with `.showcase`'s
+`demo-load`, which is planned to load the files, the authored records, and their references into
+that tree.
+
 ## The `sdk/` boundary
 
 `sdk/` holds code shaped to graduate into a library. Its one package,

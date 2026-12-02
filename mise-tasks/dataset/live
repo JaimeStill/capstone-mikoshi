@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+#MISE description="Run capstone-data-intelligence's dataset:live in its checkout, CAPSTONE_ROOT or the one beside this repository, against the Mikoshi at MIKOSHI_URL (http://127.0.0.1:8080 unless set): tree load, a second tree load, tree reset, and tree load, asserting each step's counts and leaving the tree loaded; needs mise run stack:up and mise run serve, and mise run check never runs it"
+exec scripts/capstone-run.sh dataset:live "$@"
