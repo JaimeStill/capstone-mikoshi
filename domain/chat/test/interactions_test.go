@@ -242,14 +242,14 @@ func TestAnswer_AFreshServiceResumesAnApprovalFromTheStoredRowsAndAlwaysAllowsTh
 		opened(pending),
 		read(turn),
 		[]sqltest.Response{contextOf(contexts.Root, "", "root", "explicit"), target(), pathRows()},
-		childStarted(childID),
+		childStarted(childID), waiting(),
 		[]sqltest.Response{affected(1), ruleRows(ruleC, "start_subagent", "target", `["`+targetID+`"]`, agent.Allow), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		claimed(), committed(),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
 		claimed(), delivering(), released(),
 	)...)
 	a := resumeAnswer(t, s, chat.Decision{CallID: "c1", Decision: chat.DecisionApprove, Always: true})
-	events, err := answerWith(web.WithRequestID(t.Context(), requestID), a, g.openAfter(map[int]string{1: harborTask}))
+	events, err := answerWith(web.WithRequestID(t.Context(), requestID), a, every(g.started(map[string]string{"c1": harborTask}), g.openAfter(map[int]string{1: harborTask})))
 	if err != nil {
 		t.Fatal(err)
 	}

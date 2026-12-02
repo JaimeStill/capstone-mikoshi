@@ -371,36 +371,28 @@ type runOf struct {
 	approval    *items.Approval
 	continues   string
 	decisions   []agent.Decision
-	queued      []queuedRow
 }
 
 func (a *Answer) launch(ctx context.Context, tool string, c *child, r runOf) (string, error) {
-	s := a.service
 	a.children.add(c)
 	callID := c.callID
 	if callID == "" {
 		callID = c.startCall
 	}
 	a.emit(Event{Name: EventSubagentStarted, Data: SubagentStarted{Agent: c.id, CallID: callID, Target: c.target, Name: c.name}})
-	var err error
-	if r.decisions == nil {
-		r.queued, err = s.store.take(ctx, a.session, a.holder, s.policy.Lease, func(m queuedRow) bool { return m.to(c.id) })
-	}
-	if err == nil {
-		err = agent.Start(ctx, func(ctx context.Context) []protocol.Item {
-			running, cancel := context.WithCancel(ctx)
-			unhook := context.AfterFunc(c.halt, cancel)
-			item, text, err := a.run(running, c, r)
-			unhook()
-			cancel()
-			if p, ok := errors.AsType[pausedError](err); ok {
-				if err = a.pause(ctx, c, p.asks); err == nil {
-					return nil
-				}
+	err := agent.Start(ctx, func(ctx context.Context) []protocol.Item {
+		running, cancel := context.WithCancel(ctx)
+		unhook := context.AfterFunc(c.halt, cancel)
+		item, text, err := a.run(running, c, r)
+		unhook()
+		cancel()
+		if p, ok := errors.AsType[pausedError](err); ok {
+			if err = a.pause(ctx, c, p.asks); err == nil {
+				return nil
 			}
-			return a.finish(ctx, c, item, text, err, true)
-		})
-	}
+		}
+		return a.finish(ctx, c, item, text, err, true)
+	})
 	if err != nil {
 		ended := a.finish(ctx, c, "", "", err, c.callID == "")
 		if c.callID == "" {
@@ -540,16 +532,14 @@ func (a *Answer) run(ctx context.Context, c *child, r runOf) (string, string, er
 		Policy:       s.Policy(c.target),
 		MaxCalls:     s.policy.MaxCalls,
 		Before: func(ctx context.Context, call int) ([]protocol.Item, error) {
+			queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease, func(m queuedRow) bool { return m.to(c.id) })
+			if err != nil {
+				return nil, err
+			}
+			taken = queued
 			var items []protocol.Item
 			if call == 1 && r.decisions == nil {
 				items = append(items, userText(r.instruction))
-				taken = r.queued
-			} else {
-				queued, err := s.store.take(ctx, a.session, a.holder, s.policy.Lease, func(m queuedRow) bool { return m.to(c.id) })
-				if err != nil {
-					return nil, err
-				}
-				taken = queued
 			}
 			for _, m := range taken {
 				a.emit(Event{Name: EventMessageStarted, Data: MessageStarted{ID: m.ID, Text: m.Text, Agent: c.id}})

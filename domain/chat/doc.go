@@ -83,18 +83,18 @@
 // A message's body may name a sub-agent of the session, {"text": "...",
 // "to": "..."}, by its child session's id; one that names no child of the
 // session is a 404. The message queues on the session, under its one
-// lease, naming the child. While the sub-agent runs, the route answers
-// 202 without taking the lease, and the sub-agent takes the message at
-// its next model call, announced by a message_started that carries its
-// id. While it is paused, the message is held for it: a plain one answers
-// 202, and an interrupting one denies every pending call as an
-// interrupting message to the main agent does, while the message stays
-// held. Once the sub-agent has finished, stopped, or failed, the message
-// is the main agent's, queued and taken as any other, and the model reads
-// it after a note from the service, "(service) This message was sent to
-// sub-agent <id>, which is <status>:", the stream sending
-// message_redirected before its message_started. While the main agent
-// waits only on its sub-agents, it takes plain messages as well as
+// lease, naming the child. While the sub-agent runs, the route answers 202
+// without taking the lease, and the sub-agent takes the message when its
+// next model call reads its input, its first included, announced by a
+// message_started that carries its id. While it is paused, the message is
+// held for it: a plain one answers 202, and an interrupting one denies
+// every pending call as an interrupting message to the main agent does,
+// while the message stays held. Once the sub-agent has finished, stopped,
+// or failed, the message is the main agent's, queued and taken as any
+// other, and the model reads it after a note from the service, "(service)
+// This message was sent to sub-agent <id>, which is <status>:", the stream
+// sending message_redirected before its message_started. While the main
+// agent waits only on its sub-agents, it takes plain messages as well as
 // interrupting ones at once: a message queued on the replica that runs the
 // answer wakes it, and the answer reads the queue every second while it
 // waits, for a message another replica queued.

@@ -328,6 +328,77 @@ func TestCancellingTheRunCancelsEveryTask(t *testing.T) {
 	}
 }
 
+func TestCancellingTheRunCancelsEveryTaskThatEndsAsItCancels(t *testing.T) {
+	for range 64 {
+		client, reqs := serve(t,
+			toolReply(t, call{"call-1", "spawn", `{}`}, call{"call-2", "spawn", `{}`}),
+			textReply(t, "Started both."),
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancelled := make(chan string, 2)
+		ended := make(chan string, 2)
+		_, err := agent.Loop{
+			Client:   client,
+			Model:    "agent",
+			Tools:    []agent.Tool{spawn(gates("call-1", "call-2"), cancelled)},
+			MaxCalls: 4,
+			OnWait: func(context.Context, int) {
+				cancel()
+				<-ended
+				<-ended
+			},
+			OnTaskEnd: func(callID string, _ []protocol.Item) { ended <- callID },
+		}.Run(ctx, []protocol.Item{user("hi")})
+		cancel()
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v, want context.Canceled though both tasks ended as the run cancelled", err)
+		}
+		if len(cancelled) != 2 || len(reqs()) != 2 {
+			t.Fatalf("cancelled tasks %d, model calls %d, want both tasks and 2 calls", len(cancelled), len(reqs()))
+		}
+	}
+}
+
+func TestCancellingTheAwaitOutrunsAWakeAndReadyItems(t *testing.T) {
+	for range 64 {
+		client, reqs := serve(t, textReply(t, "never"))
+		ctx, cancel := context.WithCancel(t.Context())
+		release := make(chan struct{})
+		ended := make(chan struct{}, 1)
+		wake := make(chan struct{}, 1)
+		befores := 0
+		_, err := agent.Loop{
+			Client:   client,
+			Model:    "agent",
+			MaxCalls: 2,
+			Wake:     wake,
+			Before: func(context.Context, int) ([]protocol.Item, error) {
+				befores++
+				return nil, nil
+			},
+			OnWait: func(context.Context, int) {
+				close(release)
+				<-ended
+				wake <- struct{}{}
+				cancel()
+			},
+			OnTaskEnd: func(string, []protocol.Item) { ended <- struct{}{} },
+		}.Await(ctx, []protocol.Item{user("hi")}, func(ctx context.Context) error {
+			return agent.Start(ctx, func(context.Context) []protocol.Item {
+				<-release
+				return []protocol.Item{user("result")}
+			})
+		})
+		cancel()
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v, want context.Canceled though a wake and the task's items were ready", err)
+		}
+		if befores != 0 || len(reqs()) != 0 {
+			t.Fatalf("Before calls %d, model calls %d, want neither after the cancel", befores, len(reqs()))
+		}
+	}
+}
+
 func TestWakeUpsCountTowardMaxCalls(t *testing.T) {
 	client, reqs := serve(t,
 		toolReply(t, call{"call-1", "spawn", `{}`}),
