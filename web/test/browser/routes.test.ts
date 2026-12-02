@@ -284,10 +284,10 @@ describe("the side pane's selection", () => {
     await page.evaluate(`customElements.whenDefined("sl-drawer")`);
     assert.equal(await selected(page), "share/psyops");
     await click(page, `body > header [commandfor="contexts"]`);
-    await until(
-      page,
-      `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,
-    );
+    const dialog = `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")`;
+    await until(page, `${dialog}?.matches(":modal")`);
+    await page.evaluate(`Promise.all(${dialog}.getAnimations({ subtree: true })
+      .map((animation) => animation.finished))`);
     const rootRow = `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[role="treeitem"] > .row .name')`;
     await until(page, `${rootRow}?.textContent === "root"`);
     await until(
