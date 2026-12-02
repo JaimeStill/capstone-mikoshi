@@ -169,13 +169,16 @@ After `stack:reset`, three things go wrong:
 
 ## Progress
 
-slices 3/10 committed (1: go-core 81f3f18, go-messaging 0c36025; 2: go-core 0e02696; 3: go-messaging 6c0bbef) · standards — · spec — · editor —
+slices 4/10 committed (1: go-core 81f3f18, go-messaging 0c36025; 2: go-core 0e02696; 3: go-messaging 6c0bbef; 4: go-messaging afb76d6) · standards — · spec — · editor —
 - plan: rounds 1–3; round 3 folded the backlog notes in, and moved the JSON format to go-core.
 - brief 1 covers slices 1–4 (go-core, go-messaging); SHIP releases go-core v0.15.0, then
   go-messaging v0.10.0 and nats/v0.10.0 on `event-relay-infer`; slices 5–9 follow on Mikoshi.
 - slice 2 decided: JSON data not byte-exact under `data` goes to `data_base64`; null is absent;
   non-JSON data in `data` kept as text; bool and int extensions decode as text.
 - slice 3 decided: nats `Info` on a deleted stream wraps `jetstream.ErrStreamNotFound`, no new sentinel.
+- slice 4 decided: nats follows run their own pull consumer (the ordered consumer silently
+  rebinds to a recreated stream); `RunHistory` requires `Recreate()` (breaking for conformance
+  tests); memory has no delete state; its consumers restart at the recreated log's start.
 
 ## Decisions
 
