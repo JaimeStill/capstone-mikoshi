@@ -184,7 +184,8 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
   spec ✓. Escalation: a consumer deleted with its stream unchanged rebinds? no — rebind only on
   a recreated stream (architect).
 - rebind narrowed aa95d91. Brief 2 accepted: go-messaging #37 merged, nats/v0.10.1 released.
-  Next: Mikoshi on nats/v0.10.1 with a recreated-MIKOSHI test, editor, brief 3.
+  Mikoshi on nats/v0.10.1 ff09b38 (survives MIKOSHI recreated; idle read ends across a
+  reconnect: the v0.10.0 hang needed a live event and a reconnect, not stored-only).
 - slice 8 decided: `ingest.follow_created` is stored to the microsecond and compared so (NATS
   reports ns); the first follow records it under the record's lock.
 - slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
