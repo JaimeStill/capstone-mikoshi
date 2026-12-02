@@ -410,6 +410,10 @@ func (f failing) Get(context.Context, uint64) (messaging.Entry, error) {
 	return messaging.Entry{}, f.err
 }
 
+func (f failing) Info(context.Context) (messaging.StreamInfo, error) {
+	return messaging.StreamInfo{}, f.err
+}
+
 func TestHistory_ABrokerFailureIsItsError(t *testing.T) {
 	down := errors.New("stream unavailable")
 	_, err := historyTool(t, failing{down}, inScope()...).Run(t.Context(), []byte(`{}`))
