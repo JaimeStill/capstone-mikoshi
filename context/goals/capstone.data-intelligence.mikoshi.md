@@ -50,148 +50,153 @@
 
 **Problem**
 
-The client shows no event: `/signals` and an item's stages are placeholders, and no header action
-leads to `/signals`. With no cursor, `/api/events` starts at each stream's oldest event, so a live
-view would replay up to 30 days of Bunrei's jobs. It also can't narrow a read to one item. Neither
-the relay's latency (evidence 15) nor `events.max_reads` (64, provisional) has been measured.
-`sl-stage-timeline` has no start, duration, or attempt, and `sl-event-log` drops extensions such
-as `layer`.
+The client showed no event: `/signals` and an item's stages were placeholders, a live read replayed
+30 days, no read narrowed to one item, and the relay's latency was unmeasured. Redirect 2 adds
+three gaps:
+- A follow gives up on a long job, since each Mikoshi restart spends one of its `max_deliver`
+  deliveries. ar-25-50.pdf ended failed one second before Bunrei completed it.
+- A failed ingest can't be retried.
+- The client can't delete an item.
 
 **Behaviors**
 
-web-components:
+Built (behaviors 1–10):
 
-1. A timeline stage takes these optional fields:
-   - `startedAt`. A complete or failed stage shows its duration, and an active one shows the
-     time elapsed, ticking each second. Durations use web-foundation's `formatDuration` in
-     `digital` style, in a slot as wide as the widest it holds. The element runs one timer, only
-     while an active stage has a start, and stops it on disconnect. A start that doesn't parse
-     shows no duration.
-   - `attempt`, a positive integer, shown as "Attempt n" in the detail line when above 1.
-   - `note`, free text on its own row under the detail line. It wraps to the timeline's width
-     and never widens it, and a failed stage shows both its note and its reason.
+1. web-components: `sl-stage-timeline` stages take `startedAt` (a duration or a ticking elapsed
+   time, one timer, nothing moving), `attempt`, and `note`.
+2. web-components: `LogEvent` takes `extensions`, each shown as a labelled line and cut with an
+   ellipsis.
+3. web-components' CHANGELOG and `package.json` give 0.5.0.
+4. `GET /api/events` takes `item=<id>`: the item's events, its content's events, and its jobs'
+   Bunrei events. A bad id is refused before the stream opens.
+5. `GET /api/events` takes `start=end`, which a `Last-Event-ID` overrides.
+6. A gated measurement records the relay's p50, p95, and p99 at 1–128 reads, and sets
+   `events.max_reads`.
+7. The header gains Signals, bound to `f`. Help lists seven keys.
+8. `/signals` shows one job's seven-lane latency waterfall, a pressure row, and an Events dialog:
+   - jobs are named by their file through `GET /api/items?sha256=`;
+   - the Events log scrolls, lists oldest first, and leads each subject with its file;
+   - the relay lane's p50 and p95 cover only the chosen job.
+9. An item view's Stages disclosure shows Uploaded, Queued, Processing (attempt and replica),
+   Batches committed, and Ingested or Failed.
+10. The live tier kills Bunrei mid-job and sees attempt 2 in Stages and `/signals`.
 
-   Nothing moves or resizes as a stage ticks or advances. The timeline still sends no event,
-   holds nothing focusable, and binds no key.
-2. `LogEvent` takes `extensions`, a map of names to strings. Each extension shows as a labelled
-   line under source, subject, and id, and a long value is cut with an ellipsis.
-3. The CHANGELOG's 0.5.0 section lists both additions and the upgrade, and `package.json` gives
-   version 0.5.0.
+New:
 
-Mikoshi:
+11. **Follow handoff.**
+    - A follow job carries `from`, the cursor it started at.
+    - A follow dead-lettered with no handler error, whose record's cursor moved past `from`, is
+      enqueued again as `<job>@<cursor>` and resumes from the cursor.
+    - Any other dead letter ends the ingest `failed`, as today.
+12. **Retry route.** `POST /api/items/{id}/ingest/retry` accepts an ingest that is `failed`,
+    `cancelled`, or `incomplete`. In one transaction it:
+    - holds the blob;
+    - resets the record to `pending`;
+    - increments its `retries`;
+    - emits `mikoshi.content.ingest.retried` (subject the SHA-256, data
+      `{"sha256", "profile", "state", "retries"}`).
 
-4. `GET /api/events` takes `item=<id>`. Its read carries the item's own events, its content's
-   events, and the Bunrei events of Mikoshi's jobs for that content, still narrowed by `type`.
-   An unknown or malformed id is refused before the stream opens.
-5. `GET /api/events` takes `start=end`, which starts the read after each stream's last event
-   when the read opens. A `Last-Event-ID` overrides it, so a reconnect resumes from its cursor.
-6. An integration measurement, gated on an environment variable, reads `/api/events` with 1, 16,
-   64, and 128 reads at once. It logs p50, p95, and p99 from publish to receipt. The relay's
-   docs record the result (evidence 15), and `events.max_reads` is set from it.
-7. The header gains Signals, bound to `f`, which opens `/signals`. Help lists seven keys.
-8. `/signals` reads from the stream's end. Its one region is the latency waterfall of one job,
-   by default the latest, chosen from a job select. Seven lanes:
-   - upload, from this browser's upload start to `mikoshi.item.created`, shown only for uploads
-     made in this browser;
-   - queue, from `queued` to `started`;
-   - docproc, the span of its events;
-   - docinfer, the span of its events;
-   - model calls (go-ai to Torii), from each inference's `took_ms`;
-   - batch commit (pgvector), from Bunrei's `batch` to `mikoshi.content.batch.committed`;
-   - relay to browser, from event time to receipt, as p50 and p95.
-
-   A fixed row shows pressure from job events alone: the jobs queued but not yet started, with
-   the oldest one's wait; and each `started` with an attempt above 1, and each `attempt.failed`,
-   with its replica. An Events dialog lists every event read in `sl-event-log`, with its
-   extensions.
-9. An item view's details are followed by a Stages disclosure, open while the ingest runs, which
-   holds `sl-stage-timeline` over the item scope:
-   - Uploaded, at `mikoshi.item.created`;
-   - Queued, at `bunrei.job.queued`;
-   - Processing, from `started` to `completed`, with its attempt and its replica as the note,
-     which a new attempt re-enters with its own start;
-   - Batches committed, its note counting the batches so far;
-   - Ingested, or Failed with the reason that `mikoshi.content.ingest.ended` carries.
-
-   The placeholder keeps `standing-analyses` and `lineage`.
-10. The live tier uploads a file and watches its stages advance in the item view. It kills the
-    dev stack's Bunrei mid-job and starts it again, then expects Processing at attempt 2 and
-    `/signals` to show the retry and a bar in each lane it timed. The step is skipped when ingest
-    is off.
+    It answers 202, 409 for any other state, 404 for an unknown item, and 400 for a malformed id.
+13. **Retry submission.** The ingest consumer takes `retried` as well as `item.created`.
+    - When Bunrei's job is queued, running, or completed on an unchanged stream, it follows the job
+      again from the cursor.
+    - Otherwise it resubmits under `mikoshi/<profile>/<sha256>/<n>`, or as a new upload for large
+      content, resetting the cursor and the stream.
+    - Committed rows stay.
+14. **Retry in the item view.**
+    - The Ingest field follows the event read.
+    - An ended ingest other than `completed` shows Retry in the Ingest row, with no confirm and no
+      key.
+    - A refusal shows its problem.
+    - Stages restart at the latest `retried`, and Batches committed counts from it.
+15. **Delete in the item view.**
+    - A trash glyph ends the heading row and opens `item-delete`, which opens on its heading.
+    - The dialog asks "Delete <name>?", names the count of contexts that lose the item, and offers
+      a red Delete.
+    - Delete navigates to the context view; a refusal shows in the dialog.
+    - No key. An ingest in flight runs on.
 
 **Test seams**
 
-- web-components' browser tier:
-  - the timeline: ticking without moving, the timer stopping, attempt, note, a start that
-    doesn't parse;
-  - the log: extensions, and a long value cut.
-- Mikoshi's integration tier: the `item` and `start` reads and their refusals, and the gated
-  measurement.
-- Mikoshi's browser tier, over a fixture SSE route that streams a scripted run, a killed
-  replica's attempt 2 included: the key, the waterfall, pressure, the Events dialog, and Stages.
-  Unit tests cover the waterfall element.
-- Proof: the live tier step (behavior 10) against the dev stack.
+- web-components' browser tier: the timeline and the log.
+- Mikoshi's integration tier:
+  - the `item` and `start` reads, and the gated measurement;
+  - handoff with and without progress;
+  - the retry route's states;
+  - following a completed job again, and resubmitting a failed one under `/1`, over the fake
+    Bunrei.
+- Mikoshi's browser tier over the fixture SSE route: the key, the waterfall, pressure, Events,
+  Stages, Retry, and Delete. Unit tests cover the waterfall and the stages' restart.
+- Proof: the live tier against the dev stack.
 
 **Slices**
 
-1. **web-components upgrade:** claude-plugins 0.26.0, chrome-headless-shell 158.0.8127.91,
-   web-foundation dev pin v0.5.1 (the peer stays `^0.5.0`), and jdx/mise-action v5.5.0. Done
-   when its currency exits 0 and its check passes.
-2. **`sl-stage-timeline`'s start, duration, attempt, and note.** Proves behavior 1. Its
-   specimen's overflowing captures: a long note and a reason on one failed stage, and an attempt
-   with a running clock, at 390px and 1280px.
-3. **`sl-event-log`'s extensions,** with the CHANGELOG and version. Proves behaviors 2 and 3.
-   The overflowing capture: an event with many long extensions at 390px.
+Slices 1–11 are committed:
+1. web-components upgrade.
+2. The timeline.
+3. The log, released as v0.5.0.
+4. Mikoshi's pin.
+5. The relay's `item` and `start`.
+6. The measurement and `max_reads`.
+7. The waterfall element.
+8. The signal-flow view.
+9. Stages.
+10. The live tier.
+11. Docs.
 
-   **Checkpoint:** SHIP merges web-components. Once CI is green on the merge commit, it creates
-   the tag `v0.5.0`, annotated "web-components v0.5.0", on a pack commit: the tree of
-   `pnpm pack`'s package, whose one parent is the merge commit. It pushes that tag alone,
-   dispatches the release workflow with the tag, and confirms the run succeeds.
-4. **Mikoshi's pin:** web-components `#v0.5.0`, web-foundation unchanged at `#v0.5.1`. Done
-   when the root's currency exits 0 and the check passes.
-5. **The relay's `item` and `start` parameters,** with their docs. Proves behaviors 4 and 5.
-6. **The relay measurement and `max_reads`,** with the docs' result. Proves behavior 6.
-7. **The waterfall element,** shaped to graduate, with its unit tests.
-8. **The signal-flow view:** the fixture SSE route, the header's `f`, the waterfall, pressure,
-   and the Events dialog. Proves behaviors 7 and 8. Overflowing captures at 390px and 1280px:
-   forty jobs in the select, a file name past 120 characters, many retries, and the Events
-   dialog holding two hundred events.
-9. **The item view's Stages.** Proves behavior 9. Overflowing captures at both widths: a long
-   failure reason, a long note, and an attempt 3.
-10. **The live tier's proof step.** Proves behavior 10.
-11. **Docs:** the client's views table, keys, and screenshot pages, the web README's fixtures and
-    live tier, and the capability map.
+New:
 
-Slices 2, 3, 8, and 9 change a screen. Validate runs their overflowing captures and lists them in
-Verify.
+12. **Follow handoff:** `from` and the handoff in the exhausted worker. Proves behavior 11.
+13. **The retry route and event:** the `retries` migration and the route. Proves behavior 12.
+14. **The retry submission:** following again or resubmitting, and the ID counter. Proves
+    behavior 13.
+15. **Retry in the item view.** Proves behavior 14. Overflowing captures at 390px and 1280px: a long
+    name with Retry, and a retried ingest at attempt 3 with a long reason.
+16. **Delete in the item view.** Proves behavior 15. Overflowing captures at both widths: a name
+    past 120 characters in the heading and the dialog, and an item in many contexts.
+17. **Live tier and docs:**
+    - live steps that delete an item and retry an ingest;
+    - the ingest and items docs: handoff, retry, IDs, and the event;
+    - the client's views and screenshots;
+    - the capability map.
+
+Slices 2, 3, 8, 9, 15, and 16 change a screen. Validate runs their overflowing captures and lists
+them in Verify.
 
 **Out of scope**
 
 - The context activity log and the `context` scope, which go to `context-activity`.
-- Torii's own time, which waits for `cross-service-tracing`.
-- The depth and redeliveries of either work queue.
-- A second Bunrei replica in Mikoshi's dev stack.
-- The waterfall in web-components.
-- A web-foundation release.
+- Torii's own time.
+- Queue depths.
+- A second Bunrei replica.
+- The waterfall in web-components, and a web-foundation release.
+- Delete in the context's item list, which needs row actions in web-components.
+- go-messaging changes.
+- Cancelling a job when its content's last item is deleted.
 - Edits to the root's notes, which go to Pending edits.
 
 **Door**
 
-- One-way: web-components' `v0.5.0` tag.
-- Two-way: the relay's parameters, `max_reads`, and the client's views.
+- One-way:
+  - web-components' `v0.5.0` tag, released;
+  - the `retries` migration, a schema change other migrations follow;
+  - the `retried` event type, public API;
+  - the retry ID scheme, which Bunrei keeps for 30 days.
+- Two-way: the relay's parameters, `max_reads`, the handoff, and the client's views.
 
 **Release**
 
-- web-components `v0.5.0`
+- web-components `v0.5.0` (released)
 
 ## Progress
 
-slices 11/11 committed · standards ✓ · spec ✓ · editor ✓
+slices 11/17 committed · standards ✓ · spec ✓ · editor ✓
 - redirect, brief 1: `/signals` is hard to tie to a file (ids tell nothing), as is the Events
   log, and the Events log can't scroll; Stages solid. Treated as gaps in behavior 8.
   Closed in c971b4a, 46e1b2e: jobs named by file via `GET /api/items?sha256=`; the log scrolls.
 - redirect, brief 2: add to this task the ingest follow's fix (ar-25-50 failed by the follow 1 s
-  before Bunrei completed), an ingest retry, and deleting items in the client. Back to PLAN.
+  before Bunrei completed), an ingest retry, and deleting items in the client. Round 3 settled
+  (1–16 ok); behaviors 11–15, slices 12–17.
 - checkpoint: web-components #13 merged (92d7656); v0.5.0 released on pack commit 7e62659.
 - web-components standards review: e26bbd0 (consistency); a7a27d2 (components doc).
 - Mikoshi standards review: 2e05225 (test races), d2e31e4, 0f90a03; spec gaps closed in b94fa9b.
@@ -332,6 +337,15 @@ slices 11/11 committed · standards ✓ · spec ✓ · editor ✓
 - signal-flow: rejected Observable Plot, Chart.js, and ECharts for the waterfall; percentiles
   per layer; a queue-depth route; replaying from the oldest event; three regions on `/signals`;
   a timeline step per attempt; a structured batch count on the timeline.
+- signal-flow: a follow dead-lettered with no handler error after its cursor moved is handed off
+  as `<job>@<cursor>`. Rejected: go-messaging not counting a draining worker's delivery (needs an
+  attempt header and a release); raising `max_deliver` (refuses startup; leaves the cause).
+- signal-flow: retry is `POST /api/items/{id}/ingest/retry`; its consumer follows Bunrei's queued,
+  running, or completed job again before resubmitting under `mikoshi/<profile>/<sha256>/<n>` and
+  keeps committed batches. Rejected: a content-addressed route; always resubmitting (two jobs);
+  a random ID (a rolled-back submission queues a second job); deleting batches first.
+- signal-flow: rejected a Retry confirm, keys for Retry and item Delete, delete in the item list
+  (no row actions in `sl-document-list`), and cancelling a job when its last item is deleted.
 
 ## Pending edits
 
@@ -367,16 +381,14 @@ slices 11/11 committed · standards ✓ · spec ✓ · editor ✓
     - An `OnReset` step clearing the bucket objects a Mikoshi reset leaves without blob rows,
       which the orphan reclaimer misses.
     - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
-    - An ingest retry route (fresh idempotency ID).
     - Tool rules: a repeated "always allow" of one call adds a duplicate, and a `start_subagent`
       rule keeps a deleted target's id, which the dialog shows bare.
     - The flake `web/test/browser/rules.test.ts:927` ("the body holds both frames"), failed on
       rules-client's PR CI (run 46809393260).
     - capstone-bunrei's next image takes go-messaging/nats v0.10.1: on v0.10.0 its durables end
       on a recreated stream, and idle follows lag ~30s.
-    - Mikoshi: an item view's Stages show no message when the events read fails, and its
-      Ingest field doesn't change as the stages advance; `/signals`' Job select hides a job's
-      start time behind a long file name.
+    - Mikoshi: an item view's Stages show no message when the events read fails; `/signals`'
+      Job select hides a job's start time behind a long file name.
   - roadmap/mikoshi-web-graduation.toml:
     - Into web-components: `sl-waterfall` (with `waterfall-axis.ts`), `sl-context-path` (a line
       breaks it only after a `/`, a hyphen and its next letter sharing a `nowrap` span),
