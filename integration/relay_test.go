@@ -25,6 +25,7 @@ import (
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/events"
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
 )
 
@@ -279,14 +280,22 @@ func unknownCursor(t *testing.T, svc *integration.Service, what, last string, ty
 func TestRelay_MergesMikoshisJobsResumesAndEndsOnARecreatedJobStream(t *testing.T) {
 	f := startIngesting(t, integration.Options{})
 	created := contexts.ContextCreated.Type()
-	types := []string{created, client.TypeQueued, client.TypeStarted, client.TypeWarning}
+	added := items.ContextItemAdded.Type()
+	types := []string{created, added, client.TypeQueued, client.TypeStarted, client.TypeWarning}
 	published := integration.Subscribe(t, created)
 
 	read := openRelay(t, f.s, "", types...)
 	ctx := createContext(t, f.s.Client(), explicit(contexts.Root, "relayed with its jobs"))
 	first := read.until(t, about(ctx.ID))
-	atCtx := first[len(first)-1].id
 	item := f.postRecord(t, "relayed.json", `{"relayed":"`+t.Name()+`"}`)
+	f.s.Client().Put(t, referencePath(ctx.ID, item.ID), nil).Expect(t, http.StatusNoContent)
+	placed := read.until(t, func(e event.Event) bool { return e.Type == added && e.Subject == ctx.ID })
+	var ref items.ReferenceData
+	if err := json.Unmarshal(placed[len(placed)-1].e.Data, &ref); err != nil || ref.ItemID != item.ID || ref.ContextID != ctx.ID {
+		t.Errorf("the placing's data = %+v (%v), want item %s in context %s", ref, err, item.ID, ctx.ID)
+	}
+	first = append(first, placed...)
+	atPlaced := first[len(first)-1].id
 	f.handled(t, item)
 	job := f.submissions(t, 1)[0].Job
 
@@ -304,7 +313,7 @@ func TestRelay_MergesMikoshisJobsResumesAndEndsOnARecreatedJobStream(t *testing.
 			atQueued = r.id
 		}
 	}
-	if mikoshi := mikoshiHalf(atCtx); !strings.HasPrefix(atQueued, mikoshi+":") || strings.HasSuffix(atQueued, ":0:0") {
+	if mikoshi := mikoshiHalf(atPlaced); !strings.HasPrefix(atQueued, mikoshi+":") || strings.HasSuffix(atQueued, ":0:0") {
 		t.Errorf("queued's cursor = %q, want the MIKOSHI half %s and a BUNREI_JOBS position", atQueued, mikoshi)
 	}
 	atStarted := first[len(first)-1].id
@@ -333,6 +342,7 @@ func TestRelay_MergesMikoshisJobsResumesAndEndsOnARecreatedJobStream(t *testing.
 	}
 	want := []string{
 		step(created, ctx.ID),
+		step(added, ctx.ID),
 		step(client.TypeQueued, job),
 		step(client.TypeStarted, job),
 		step(created, ctx2.ID),
@@ -345,6 +355,60 @@ func TestRelay_MergesMikoshisJobsResumesAndEndsOnARecreatedJobStream(t *testing.
 	integration.RecreateJobStream(t)
 	resumed.ends(t)
 	unknownCursor(t, f.s, "reconnect after the recreate", atWarning, types...)
+}
+
+func queuedOn(profile, name, digest string) client.Queued {
+	return client.Queued{Profile: profile, Name: name, MediaType: "application/json", SHA256: digest}
+}
+
+func TestRelay_SendsAJobQueuedOnHeldContentUnderTheProfile(t *testing.T) {
+	f := startIngesting(t, integration.Options{})
+	item := f.postRecord(t, "held.json", `{"held":"`+t.Name()+`"}`)
+	unheld := hexDigest([]byte("content Mikoshi does not hold, " + t.Name()))
+	theirs, otherProfile, notHeld := uuid.NewV7().String(), uuid.NewV7().String(), uuid.NewV7().String()
+
+	read := openRelay(t, f.s, "", client.TypeQueued, client.TypeStarted, client.TypeWarning)
+	f.bunrei.Append(t, otherProfile, client.TypeQueued, queuedOn("other@v1", "held.json", item.SHA256), nil)
+	f.bunrei.Append(t, notHeld, client.TypeQueued, queuedOn(integration.BunreiProfile, "unheld.json", unheld), nil)
+	f.bunrei.Append(t, theirs, client.TypeQueued, queuedOn(integration.BunreiProfile, "held.json", item.SHA256), nil)
+	for _, job := range []string{otherProfile, notHeld, theirs} {
+		f.bunrei.Started(t, job, 1, integration.StandardProfile())
+	}
+	for _, job := range []string{otherProfile, notHeld, theirs} {
+		f.bunrei.Append(t, job, client.TypeWarning, nil, nil)
+	}
+
+	got := sequenceOf(read.until(t, jobEvent(theirs, client.TypeWarning)), theirs, otherProfile, notHeld)
+	want := []string{
+		step(client.TypeQueued, theirs),
+		step(client.TypeStarted, theirs),
+		step(client.TypeWarning, theirs),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the read sent %v, want %v: only the job queued on held content under %s", got, want, integration.BunreiProfile)
+	}
+}
+
+func TestRelay_ATypeFilterExcludesTheBunreiTypesItDoesNotName(t *testing.T) {
+	f := startIngesting(t, integration.Options{})
+	item := f.postRecord(t, "filtered.json", `{"filtered":"`+t.Name()+`"}`)
+	f.handled(t, item)
+	mine := f.submissions(t, 1)[0].Job
+	theirs := uuid.NewV7().String()
+
+	read := openRelay(t, f.s, "", client.TypeCompleted)
+	for _, job := range []string{mine, theirs} {
+		f.bunrei.Append(t, job, client.TypeQueued, queuedOn(integration.BunreiProfile, "filtered.json", item.SHA256), nil)
+		f.bunrei.Started(t, job, 1, integration.StandardProfile())
+	}
+	f.bunrei.Completed(t, mine, integration.ManifestOf(t))
+	f.bunrei.Completed(t, theirs, integration.ManifestOf(t))
+
+	got := sequenceOf(read.until(t, jobEvent(theirs, client.TypeCompleted)), mine, theirs)
+	want := []string{step(client.TypeCompleted, mine), step(client.TypeCompleted, theirs)}
+	if !slices.Equal(got, want) {
+		t.Errorf("a read of %s sent %v, want %v", client.TypeCompleted, got, want)
+	}
 }
 
 func TestRelay_OrdersBothStreamsByTimeMikoshiFirstOnATie(t *testing.T) {
