@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
+- **State:** brief ready
 - **Task:** event-relay
 - **Branch:** event-relay
 
@@ -188,6 +188,7 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
   reconnect: the v0.10.0 hang needed a live event and a reconnect, not stored-only).
 - standards 1967ca1. spec round 2: round-1 gaps closed; 2 seam gaps (content match and a
   Bunrei type filter only in unit tests; proof's item not in its context) → implementer.
+- seam gaps closed 1179f2f, spec ✓; editor 2c12321; check ✓, integration ✓. Brief 3 ready.
 - slice 8 decided: `ingest.follow_created` is stored to the microsecond and compared so (NATS
   reports ns); the first follow records it under the record's lock.
 - slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
