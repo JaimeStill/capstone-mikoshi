@@ -1,0 +1,26 @@
+# The image's build context: the server's module, the web client's sources, and the base
+# configuration.
+# See architecture/standards/go-elemental/principles/release-and-ci.md
+*
+!go.mod
+!go.sum
+!config.json
+!admin
+!cmd
+!correlation
+!data
+!domain
+!internal
+!sdk
+!web/client.go
+!web/package.json
+!web/pnpm-lock.yaml
+!web/pnpm-workspace.yaml
+!web/vite.config.ts
+!web/scripts/preflight.sh
+!web/src
+**/*_test.go
+**/test
+**/node_modules
+**/dist
+**/secrets*.json

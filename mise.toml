@@ -27,16 +27,20 @@ MIKOSHI_INTEGRATION_NATS = "nats://127.0.0.1:{{ get_env(name='NATS_PORT', defaul
 [secrets.fnox]
 
 [tasks.currency]
-description = "Report every mise tool, Go version, requirement, action pin, image tag, and Dockerfile source ARG behind its latest, a held one with its reason, running the script through bash since gonew drops its executable bit; writes nothing"
+description = "Report every mise tool, Go version, requirement, action pin, image tag, Dockerfile FROM and COPY --from tag, and Dockerfile source ARG behind its latest, and the root Dockerfile's pnpm pin behind web/mise.toml's, a held one with its reason, running the script through bash since gonew drops its executable bit; writes nothing"
 run = "bash scripts/currency.sh report"
 
 [tasks.upgrade]
-description = "Bump the mise tools, then each module's go directive (to the current Go minor, with no toolchain line) and direct requirements, with a tidy, then the action pins, image tags, Dockerfile FROM tags, and Dockerfile source ARGs, to their latest, but a held one; rewrites mise.toml, go.mod, go.sum, the workflows, and the compose files"
+description = "Bump the mise tools, then each module's go directive (to the current Go minor, with no toolchain line) and direct requirements, with a tidy, then the action pins, image tags, Dockerfile FROM and COPY --from tags, and Dockerfile source ARGs, to their latest, and copy web/mise.toml's pnpm pin into the root Dockerfile, but a held one; rewrites mise.toml, go.mod, go.sum, the workflows, the compose files, and the Dockerfiles"
 run = "bash scripts/currency.sh upgrade"
 
 [tasks.build]
 description = "Build the module's commands into the git-ignored bin/"
 run = "go build -o bin/ ./..."
+
+[tasks."image:build"]
+description = "Build Mikoshi's service image, the web client built and embedded inside it, for this host's platform as capstone-mikoshi:local"
+run = "docker buildx build --load -t capstone-mikoshi:local ."
 
 [tasks.fmt]
 description = "Format all Go source"
