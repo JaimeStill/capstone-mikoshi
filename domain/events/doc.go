@@ -8,27 +8,27 @@
 // own statements, and imports no other Mikoshi domain.
 //
 // The relay cursor is <MIKOSHI created>:<sequence>:<BUNREI_JOBS
-// created>:<sequence>, each half a position the root cursor package
-// writes and reads: the stream's creation time in Unix nanoseconds, as
+// created>:<sequence>, each half a position the root cursor package writes
+// and reads: the stream's creation time in Unix nanoseconds, as
 // History.Info reports it, and a stream sequence. A read without a cursor
 // starts at each stream's oldest event, or, from the end, after each
 // stream's last event as the read opens, and one with a cursor after each
-// half's sequence, from the end or not, with no gap and no duplicate; a BUNREI_JOBS half of 0:0
-// starts at that stream's oldest event. Each stream keeps its order, and
-// when both have an event ready the earlier time goes first, MIKOSHI's on
-// a tie. Each event's cursor carries both halves as they stand after it.
-// A cursor is refused when it is malformed, or when either half names
-// another creation time than its stream's, so the stream was recreated
-// since, or a sequence past the stream's last; with ingest off, only the
-// MIKOSHI half is checked. Each read follows each stream as History.Info
-// found it when the read opened, so a stream deleted or recreated under a
-// live read ends it, with nothing more written, and the reader's reconnect
-// is refused for its cursor. With ingest on, a read whose types name none
-// of Bunrei's checks the BUNREI_JOBS half all the same and carries it
-// through, a 0:0 half as the stream's creation time and sequence 0. With
-// ingest off, a read writes the BUNREI_JOBS half as 0:0, whatever half its
-// cursor carried, so a later read with ingest on starts at that stream's
-// oldest event.
+// half's sequence, from the end or not, with no gap and no duplicate; a
+// BUNREI_JOBS half of 0:0 starts at that stream's oldest event. Each
+// stream keeps its order, and when both have an event ready the earlier
+// time goes first, MIKOSHI's on a tie. Each event's cursor carries both
+// halves as they stand after it. A cursor is refused when it is malformed,
+// or when either half names another creation time than its stream's, so
+// the stream was recreated since, or a sequence past the stream's last;
+// with ingest off, only the MIKOSHI half is checked. Each read follows
+// each stream as History.Info found it when the read opened, so a stream
+// deleted or recreated under a live read ends it, with nothing more
+// written, and the reader's reconnect is refused for its cursor. With
+// ingest on, a read whose types name none of Bunrei's checks the
+// BUNREI_JOBS half all the same and carries it through, a 0:0 half as the
+// stream's creation time and sequence 0. With ingest off, a read writes
+// the BUNREI_JOBS half as 0:0, whatever half its cursor carried, so a
+// later read with ingest on starts at that stream's oldest event.
 //
 // A Bunrei job's events are relayed only when the job is Mikoshi's: an
 // ingest record names it, or its bunrei.job.queued names the SHA-256 of

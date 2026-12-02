@@ -25,10 +25,10 @@ type handler struct {
 	logger  *slog.Logger
 }
 
-// Routes builds the layer's route group, /events: the read of the
-// MIKOSHI stream merged with Mikoshi's jobs in BUNREI_JOBS, a GET of the
-// group's root, which serves web-app-sdk's event wire contract through
-// stream. Each event's id is its relay cursor, <MIKOSHI
+// Routes builds the layer's route group, /events: the read of the MIKOSHI
+// stream merged with Mikoshi's jobs in BUNREI_JOBS, a GET of the group's
+// root, which serves web-app-sdk's event wire contract through stream.
+// Each event's id is its relay cursor, <MIKOSHI
 // created>:<sequence>:<BUNREI_JOBS created>:<sequence>, and its data the
 // event's CloudEvents 1.0 JSON-format document; each type query parameter
 // limits the read to that type, and an item query parameter to the events
@@ -36,16 +36,16 @@ type handler struct {
 // request without Last-Event-ID reads from each stream's oldest event, or
 // after each stream's last event as the read opens under start=end, and
 // one with it after the cursor it carries, whatever its start. The read
-// answers 200 and lasts until its request or the run
-// context ends, or a stream it follows is deleted or recreated under it,
-// when it ends with nothing more written. logger records the cause of
-// every 5xx the group's error writer sends, and of a read that ends with
-// an error. Every refusal is a problem response: a type
-// go-messaging cannot filter on, an item that is not a UUID, a start other
-// than end, or an item or start given more than once or empty a 400, an
-// item that does not exist a 404, a cursor the relay does not know a 400
-// of type [ProblemUnknownCursor], and a read past the service's most
-// reads or of a stream that cannot be described a 503.
+// answers 200 and lasts until its request or the run context ends, or a
+// stream it follows is deleted or recreated under it, when it ends with
+// nothing more written. logger records the cause of every 5xx the group's
+// error writer sends, and of a read that ends with an error. Every refusal
+// is a problem response: a type go-messaging cannot filter on, an item
+// that is not a UUID, a start other than end, or an item or start given
+// more than once or empty a 400, an item that does not exist a 404, a
+// cursor the relay does not know a 400 of type [ProblemUnknownCursor], and
+// a read past the service's most reads or of a stream that cannot be
+// described a 503.
 func Routes(service *Service, stream web.EventStream, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, stream: stream, logger: logger}
 	g := web.NewGroup("/events")
