@@ -123,7 +123,8 @@ Only these packages import a provider or use pgvector:
   endpoint, nil when no `base_url` is set, and `domain.go`'s `embedder` node adapts it to the
   search domain's `Embedder`; its `agent` node is go-ai's client of the `agent` block's endpoint,
   nil the same way, which `domain.go` hands the chat domain. Its `bunrei jobs` node is
-  go-messaging's `nats` broker bound to Bunrei's job stream, its `ingest queue` node the `nats`
+  go-messaging's `nats` broker bound to Bunrei's job stream, a `JobStream` that is both the
+  `Journal` ingest follows and the `History` the events relay reads, its `ingest queue` node the `nats`
   work queue of ingest's follows, each nil when ingest is off, and its `inbox` node go-messaging's
   inbox over the `postgres` engine's statements. `admin.go` declares pgvector to the
   migrator by name, from sqlate's `postgres/pgvector`, and declares go-messaging's `postgres`
@@ -205,7 +206,8 @@ Ingest uses two more streams ([Ingest](ingest.md#following-a-job)). Mikoshi owns
 the follow queue, a go-messaging work queue whose subjects, `mikoshi-work.ingest` for follows and
 `mikoshi-work.dead` for dead letters, lie outside the `mikoshi.>` that `MIKOSHI` captures. It reads
 Bunrei's `BUNREI_JOBS` as a consumer, never its owner, each job on its subject
-`bunrei.job.<job>`. Each follow claims the job events it handles in the inbox under the consumer
+`bunrei.job.<job>`, and the event relay reads the whole stream through the same broker
+([Events](events.md#mikoshis-jobs)). Each follow claims the job events it handles in the inbox under the consumer
 `ingest-follow`. The follows run on a second runtime that holds no quiesce gate, since a follow
 lasts as long as its job; each job event's transaction holds the gate shared instead. The
 integration harness owns a `BUNREI_JOBS` stream of its own, which its fake Bunrei appends to.

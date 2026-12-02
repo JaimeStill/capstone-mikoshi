@@ -40,6 +40,14 @@ type App struct {
 	ran   bool
 }
 
+// JobStream is Bunrei's job stream as the bunrei jobs node binds it: the
+// Journal ingest follows each job's subject on, and the History the events
+// relay reads the whole stream through, one NATS broker for both.
+type JobStream interface {
+	messaging.Journal
+	messaging.History
+}
+
 // Nodes is the App's graph, one handle per node: the single description of
 // what the service is composed of. Each layer file's define function fills
 // its own part of one Nodes value, and its constructors read the lower
@@ -66,7 +74,8 @@ type Nodes struct {
 	// through, nil when the bunrei block names no base URL, which turns
 	// ingest off; the bunrei jobs node is go-messaging's NATS broker bound
 	// to Bunrei's job stream as a consumer, never its owner, the journal
-	// ingest follows each job's subject on, and the ingest queue is
+	// ingest follows each job's subject on and the history the events
+	// relay reads the stream through, and the ingest queue is
 	// go-messaging's NATS work queue of the follows, on a stream Mikoshi
 	// owns, each nil when ingest is off; the inbox is go-messaging's inbox
 	// over its Postgres statements, which the follows claim Bunrei's job
@@ -80,7 +89,7 @@ type Nodes struct {
 	Embedding       *graph.Node[*ai.Client]
 	Agent           *graph.Node[*ai.Client]
 	Bunrei          *graph.Node[*client.Client]
-	BunreiJobs      *graph.Node[messaging.Journal]
+	BunreiJobs      *graph.Node[JobStream]
 	IngestQueue     *graph.Node[messaging.Queue]
 	Inbox           *graph.Node[*inbox.Inbox]
 
@@ -103,7 +112,8 @@ type Nodes struct {
 	// person's messages through the agent client; the ingest service, the
 	// submission of each new content to Bunrei and the ingest records, nil
 	// when ingest is off; and the events service, the relay of the broker's
-	// stream to its readers.
+	// stream, merged with the events of Mikoshi's jobs in Bunrei's job
+	// stream while ingest is on, to its readers.
 	Contexts *graph.Node[*contexts.Service]
 	Uploads  *graph.Node[*uploads.Service]
 	Items    *graph.Node[*items.Service]

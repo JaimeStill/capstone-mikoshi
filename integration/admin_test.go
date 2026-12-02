@@ -129,7 +129,7 @@ func TestAdmin_StatementsListEveryRegisteredDomain(t *testing.T) {
 	for _, d := range inv.Domains {
 		got[d.Name] = len(d.Statements)
 	}
-	if got["chat"] == 0 || got["contexts"] == 0 || got["data"] == 0 || got["items"] == 0 || got["search"] == 0 || got["uploads"] == 0 || len(got) != 6 {
-		t.Errorf("statements by domain = %v, want chat's, contexts', data's, items', search's, and uploads' inventories", got)
+	if got["chat"] == 0 || got["contexts"] == 0 || got["data"] == 0 || got["events"] == 0 || got["items"] == 0 || got["search"] == 0 || got["uploads"] == 0 || len(got) != 7 {
+		t.Errorf("statements by domain = %v, want chat's, contexts', data's, events', items', search's, and uploads' inventories", got)
 	}
 }

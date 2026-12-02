@@ -19,7 +19,11 @@ import (
 	"github.com/standards-lab/go-messaging"
 	"github.com/standards-lab/go-messaging/memory"
 	"github.com/standards-lab/go-web-sdk"
+	"github.com/standards-lab/sqlate"
+	"github.com/standards-lab/sqlate/query"
+	"github.com/standards-lab/sqlate/sqltest"
 
+	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/events"
 )
 
@@ -29,18 +33,31 @@ const (
 	itemType   = "mikoshi.item.created"
 	ctxType    = "mikoshi.context.created"
 	bunreiHalf = "1700000000000000000:7"
+	profile    = "standard@v1"
 )
 
 func routes(t *testing.T, h messaging.History, maxReads int) http.Handler {
+	t.Helper()
+	handler, _ := relay(t, h, nil, maxReads)
+	return handler
+}
+
+func relay(t *testing.T, h messaging.History, jobs messaging.History, maxReads int, responses ...sqltest.Response) (http.Handler, *sqltest.Recorder) {
 	t.Helper()
 	var cfg web.Config
 	if err := cfg.Finalize(""); err != nil {
 		t.Fatal(err)
 	}
+	pool, rec := sqltest.Open(t, responses...)
+	db := data.New(sqlate.Wrap(pool, sqltest.Dialect{}), query.MustCatalog(query.Patterns()))
+	opts := events.Options{Prefix: "mikoshi", MaxReads: maxReads}
+	if jobs != nil {
+		opts.Jobs = &events.Jobs{Stream: jobs, Prefix: "bunrei.job", Profile: profile}
+	}
 	r := web.NewRouter()
-	svc := events.New(h, events.Options{Prefix: "mikoshi", MaxReads: maxReads})
+	svc := events.New(db, h, opts)
 	r.Mount(web.NewModule(events.Routes(svc, cfg.EventStream(web.EventStreamOptions{}), slog.New(slog.DiscardHandler))))
-	return r
+	return r, rec
 }
 
 type stream struct {

@@ -12,16 +12,17 @@ var (
 	ErrValidation = errors.New("invalid event read")
 
 	// ErrUnknownCursor classifies a read whose cursor the relay does not
-	// know: one that is not a relay cursor, one taken in a MIKOSHI stream
-	// since recreated, or one past the stream's last sequence.
+	// know: one that is not a relay cursor, or one whose half of a stream
+	// the read follows was taken in a stream since recreated or is past
+	// the stream's last sequence.
 	ErrUnknownCursor = errors.New("the relay does not know the cursor")
 
 	// ErrBusy reports a read refused because the replica already serves
 	// its most reads at once.
 	ErrBusy = errors.New("the relay serves its most reads at once")
 
-	// ErrNotReady reports a read refused because the MIKOSHI stream cannot
-	// be described: the broker is not connected, or its stream is missing.
-	// It wraps the cause.
+	// ErrNotReady reports a read refused because a stream it follows
+	// cannot be described: the stream's broker is not connected, or the
+	// stream is missing. It wraps the cause.
 	ErrNotReady = errors.New("the event stream is not ready")
 )

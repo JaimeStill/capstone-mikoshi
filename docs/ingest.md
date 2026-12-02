@@ -15,7 +15,9 @@ ingested, in flight, or failed submits nothing.
 Each content has one ingest record per profile, a row of `ingest`
 ([`0031_ingest`](../data/migrations/0031_ingest.up.sql), widened by
 [`0032_ingest_follow`](../data/migrations/0032_ingest_follow.up.sql) and
-[`0034_ingest_duration`](../data/migrations/0034_ingest_duration.up.sql)). It holds the state, the
+[`0034_ingest_duration`](../data/migrations/0034_ingest_duration.up.sql), its jobs indexed by
+[`0037_ingest_job`](../data/migrations/0037_ingest_job.up.sql) for the event relay's match,
+[Events](events.md#mikoshis-jobs)). It holds the state, the
 Bunrei job, the refusal or the reason the ingest ended, the follow's cursor, the embedding space
 and chunker the job's latest attempt resolved to, and the content's duration. Beside it,
 `ingest_batch` ([`0033_ingest_batch`](../data/migrations/0033_ingest_batch.up.sql)) keeps one

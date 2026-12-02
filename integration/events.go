@@ -221,6 +221,21 @@ func republish(t testing.TB, subject string, e event.Event) uint64 {
 // server [NATSEnv] names for the one reset; the stream must exist.
 func RecreateEventStream(t testing.TB) {
 	t.Helper()
+	recreate(t, EventStream)
+}
+
+// RecreateJobStream deletes [JobStream] and creates it again under the
+// configuration it had, as an operator's reset of Bunrei's job stream
+// would, so it keeps no event and reports a new creation time. It
+// connects to the server [NATSEnv] names for the one reset; the stream
+// must exist, as a [FakeBunrei] creates it.
+func RecreateJobStream(t testing.TB) {
+	t.Helper()
+	recreate(t, JobStream)
+}
+
+func recreate(t testing.TB, stream string) {
+	t.Helper()
 	nc, err := natsgo.Connect(natsURL(t), natsgo.Name("integration-harness"))
 	if err != nil {
 		t.Fatalf("connect to %s: %v", natsURL(t), err)
@@ -232,18 +247,18 @@ func RecreateEventStream(t testing.TB) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), processtest.Failsafe)
 	defer cancel()
-	s, err := js.Stream(ctx, EventStream)
+	s, err := js.Stream(ctx, stream)
 	if err != nil {
-		t.Fatalf("find %s: %v", EventStream, err)
+		t.Fatalf("find %s: %v", stream, err)
 	}
 	info, err := s.Info(ctx)
 	if err != nil {
-		t.Fatalf("describe %s: %v", EventStream, err)
+		t.Fatalf("describe %s: %v", stream, err)
 	}
-	if err := js.DeleteStream(ctx, EventStream); err != nil {
-		t.Fatalf("delete %s: %v", EventStream, err)
+	if err := js.DeleteStream(ctx, stream); err != nil {
+		t.Fatalf("delete %s: %v", stream, err)
 	}
 	if _, err := js.CreateStream(ctx, info.Config); err != nil {
-		t.Fatalf("create %s again: %v", EventStream, err)
+		t.Fatalf("create %s again: %v", stream, err)
 	}
 }

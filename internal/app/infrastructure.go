@@ -91,7 +91,7 @@ func (n *Nodes) newBunrei(s *graph.Scope) (*client.Client, error) {
 	return client.New(cfg.BaseURL, &http.Client{})
 }
 
-func (n *Nodes) newBunreiJobs(s *graph.Scope) (messaging.Journal, error) {
+func (n *Nodes) newBunreiJobs(s *graph.Scope) (JobStream, error) {
 	if s.Use(n.Bunrei) == nil {
 		return nil, nil
 	}

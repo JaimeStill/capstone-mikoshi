@@ -9,8 +9,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"uuid"
+
+	"github.com/JaimeStill/capstone-bunrei/client"
 
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/process/processtest"
@@ -147,5 +151,74 @@ func TestRelay_ADrainEndsALiveRead(t *testing.T) {
 	}
 	if read.ctx.Err() != nil {
 		t.Fatal("the read ended by its failsafe, not by the drain")
+	}
+}
+
+func (r *relayRead) awaitJob(t *testing.T, job, typ string, foreign ...string) string {
+	t.Helper()
+	for {
+		id, e := r.next(t)
+		if slices.Contains(foreign, e.Extensions[client.ExtCorrelation]) {
+			t.Fatalf("the relay sent %s of the foreign job %s", e.Type, e.Extensions[client.ExtCorrelation])
+		}
+		if e.Extensions[client.ExtCorrelation] == job {
+			if e.Type != typ {
+				t.Fatalf("job %s's next event is %s, want %s", job, e.Type, typ)
+			}
+			return id
+		}
+	}
+}
+
+func TestRelay_MergesMikoshisJobsResumesAndEndsOnARecreatedJobStream(t *testing.T) {
+	f := startIngesting(t, integration.Options{})
+	created := contexts.ContextCreated.Type()
+	types := []string{created, client.TypeQueued, client.TypeStarted, client.TypeWarning}
+
+	read := openRelay(t, f.s, "", types...)
+	ctx := createContext(t, f.s.Client(), explicit(contexts.Root, "relayed with its jobs"))
+	atCtx := read.await(t, ctx.ID)
+	item := f.postRecord(t, "relayed.json", `{"relayed":"`+t.Name()+`"}`)
+	f.handled(t, item)
+	job := f.submissions(t, 1)[0].Job
+
+	foreign := uuid.NewV7().String()
+	f.bunrei.Append(t, foreign, client.TypeQueued, client.Queued{Profile: integration.BunreiProfile, Name: "other.json", SHA256: hexDigest([]byte("not Mikoshi's"))}, nil)
+	f.bunrei.Append(t, foreign, client.TypeStarted, client.Started{Attempt: 1}, nil)
+	f.bunrei.Append(t, job, client.TypeQueued, client.Queued{Profile: integration.BunreiProfile, Name: "relayed.json", MediaType: "application/json", Size: item.Size, SHA256: item.SHA256}, nil)
+	f.bunrei.Append(t, foreign, client.TypeWarning, nil, nil)
+	f.bunrei.Started(t, job, 1, integration.StandardProfile())
+
+	atQueued := read.awaitJob(t, job, client.TypeQueued, foreign)
+	atStarted := read.awaitJob(t, job, client.TypeStarted, foreign)
+	if mikoshi := atCtx[:strings.LastIndex(atCtx[:strings.LastIndex(atCtx, ":")], ":")]; !strings.HasPrefix(atQueued, mikoshi+":") || strings.HasSuffix(atQueued, ":0:0") {
+		t.Errorf("queued's cursor = %q, want the MIKOSHI half %s and a BUNREI_JOBS position", atQueued, mikoshi)
+	}
+	read.close()
+
+	resumed := openRelay(t, f.s, atQueued, types...)
+	if id := resumed.awaitJob(t, job, client.TypeStarted, foreign); id != atStarted {
+		t.Errorf("resumed after %s: started at %s, want %s", atQueued, id, atStarted)
+	}
+	f.bunrei.Append(t, foreign, client.TypeWarning, nil, nil)
+	f.bunrei.Append(t, job, client.TypeWarning, nil, nil)
+	atWarning := resumed.awaitJob(t, job, client.TypeWarning, foreign)
+
+	integration.RecreateJobStream(t)
+	if got, err := resumed.dec.Next(); !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("after the recreate: %+v, %v, want the stream ended", got, err)
+	}
+	if resumed.ctx.Err() != nil {
+		t.Fatal("the read ended by its failsafe, not by the recreate")
+	}
+
+	res, _, cancel := relayRequest(t, f.s, atWarning, types...)
+	defer cancel()
+	defer func() { _ = res.Body.Close() }()
+	var p struct {
+		Type string `json:"type"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&p); err != nil || res.StatusCode != http.StatusBadRequest || p.Type != events.ProblemUnknownCursor {
+		t.Errorf("reconnect after the recreate = %d, type %q (%v), want 400 %s", res.StatusCode, p.Type, err, events.ProblemUnknownCursor)
 	}
 }

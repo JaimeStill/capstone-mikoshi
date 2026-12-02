@@ -1,41 +1,77 @@
 # Events
 
-The `domain/events` package relays the `MIKOSHI` stream to a browser: `GET /api/events` serves
+The `domain/events` package relays the `MIKOSHI` stream, merged with the events of Mikoshi's jobs
+in Bunrei's `BUNREI_JOBS` stream while ingest is on, to a browser: `GET /api/events` serves
 web-app-sdk's event wire contract (`web-app-sdk/docs/events.md`, "Wire contract") over
-server-sent events, through go-web-sdk's `EventStream`. A read follows the stream through
-go-messaging's `History`: first the events the stream holds, then each one as it is stored.
+server-sent events, through go-web-sdk's `EventStream`. A read follows each stream through
+go-messaging's `History`: first the events the stream held when the read opened, then each one as
+it is stored.
 
 ## The read
 
 | Request | What it carries |
 |---------|-----------------|
 | `type` query parameter | One per event type the read is limited to, such as `type=mikoshi.context.created`; none reads every type |
-| `Last-Event-ID` header | The cursor the read resumes after; none reads from the stream's oldest event |
+| `Last-Event-ID` header | The cursor the read resumes after; none reads from each stream's oldest event |
 
 The read answers 200 with `text/event-stream`. Each event's `id:` is its cursor
 ([The cursor](#the-cursor)) and its `data:` the event's CloudEvents 1.0 JSON-format document
 (go-core's `event.EncodeJSON`): the context attributes and the extensions as top-level members,
 and the payload as `data`, or `data_base64` when it isn't JSON. The relay writes no `event:`
-field. Each `type` becomes a subject filter on the stream's consumer, since the stream's
-subjects are the event types. A type outside the stream's `mikoshi` prefix names no `MIKOSHI`
-event, so a read of such types alone yields nothing.
+field. A type in `MIKOSHI`'s `mikoshi` prefix becomes a subject filter on that stream's consumer,
+since its subjects are the event types. A type in the `bunrei` block's `nats.prefix`,
+`bunrei.job`, such as `bunrei.job.queued`, is checked against each `BUNREI_JOBS` event's type in
+the relay, since that stream's subjects are its jobs. A type in neither names no event, so a read
+of such types alone yields nothing. A read whose types name no `MIKOSHI` event doesn't follow
+`MIKOSHI`, and one whose types name none of Bunrei's doesn't follow `BUNREI_JOBS`.
 
-A read lasts until its request ends, the service drains, or the stream is deleted or recreated
-under it. In each case the relay ends the response with nothing more written: no closing or
+## The merge
+
+Each stream keeps its order. When both streams have an event ready, the one whose CloudEvents
+`time` is earlier goes first, and `MIKOSHI`'s on a tie. The events each stream held when the read
+opened are all ready, so a read of stored events interleaves them by time throughout; once a
+stream is past them, an event goes as soon as it is stored, unless the other stream has an
+earlier one ready.
+
+## Mikoshi's jobs
+
+A `BUNREI_JOBS` event belongs to the job its `correlationid` names. The relay sends a job's
+events only when the job is Mikoshi's:
+
+- an ingest record names it as its `job_id`, which
+  [`0037_ingest_job`](../data/migrations/0037_ingest_job.up.sql) indexes; or
+- its `bunrei.job.queued` data names the `sha256` of content an item holds and Mikoshi's
+  profile, the `ingest` block's `profile`. Bunrei appends `queued` before the transaction that
+  records the job commits, so this is how a read finds a job that new.
+
+A read remembers each job it matched, so the job's later events pass without a query, and each job
+whose `queued` it found foreign, whose later events it drops without one. A job whose `queued` the
+read didn't see, such as one that began before the read's cursor, is looked up by its ingest record
+at each event until it matches. The relay finds both in the database through its own statements,
+[`find_job.sql`](../domain/events/statements/find_job.sql) and
+[`find_content.sql`](../domain/events/statements/find_content.sql). It reads a `queued` for the
+match even when the read's types leave `queued` out. A foreign job's events are never sent.
+
+A read lasts until its request ends, the service drains, or a stream it follows is deleted or
+recreated under it. In each case the relay ends the response with nothing more written: no closing or
 `error` event. A read returns as soon as the drain begins, so a drain with live reads exits 0.
 
 ## The cursor
 
 A cursor is `<MIKOSHI created>:<sequence>:<BUNREI_JOBS created>:<sequence>`. Each half is a
 position the root `cursor` package writes and reads: the stream's creation time in Unix
-nanoseconds, as `History.Info` reports it, and a stream sequence, each in decimal. The relay
-writes the `BUNREI_JOBS` half as `0:0`. A cursor a reader resumes from may carry `0:0` or a
-well-formed position there; the relay carries it through unchanged into every cursor the read
-writes.
+nanoseconds, as `History.Info` reports it, and a stream sequence, each in decimal. Each event's
+cursor carries both halves as they stand after it: the sequence of the last event the read sent
+from each stream.
 
-A read with a cursor starts after the cursor's `MIKOSHI` sequence, so a reconnect sees no gap
-and no duplicate. The creation time is what tells a reconnect that the stream was recreated
-and its sequences started again.
+A read with a cursor starts after each half's sequence, so a reconnect sees no gap and no
+duplicate on either stream. A `BUNREI_JOBS` half of `0:0` reads that stream from its oldest event,
+and the read's cursors then carry the stream's creation time. The creation time is what tells a
+reconnect that a stream was recreated and its sequences started again.
+
+A read that doesn't follow `BUNREI_JOBS`, because ingest is off or its types name none of Bunrei's,
+carries the cursor's `BUNREI_JOBS` half through unchanged, `0:0` without a cursor, and doesn't
+check it.
 
 ## Refusals
 
@@ -43,18 +79,19 @@ Every refusal is a problem response, sent before the stream opens.
 
 | Status | Problem type | When |
 |--------|--------------|------|
-| 400 | `urn:standards-lab:problem:unknown-cursor` | The cursor is malformed, its `MIKOSHI` creation time isn't the stream's, or its sequence is past the stream's last |
+| 400 | `urn:standards-lab:problem:unknown-cursor` | The cursor is malformed, or a half of a stream the read follows names a creation time that isn't the stream's or a sequence past the stream's last |
 | 400 | `about:blank` | A `type` isn't an event type go-messaging can filter on (`CheckType`) |
-| 503 | `about:blank` | The replica already serves `max_reads` reads, or `History.Info` fails because the broker isn't ready |
+| 503 | `about:blank` | The replica already serves `max_reads` reads, or `History.Info` fails for a stream the read follows because its broker isn't ready |
 
-A stream recreated under a live read ends the read, and the reader's reconnect gets the
-unknown-cursor 400; web-app-sdk's adapter then starts over without a cursor. A reconnect while
-the broker isn't ready gets the 503 and retries.
+A stream, `MIKOSHI` or `BUNREI_JOBS`, recreated or deleted under a live read ends the read with
+nothing more written, and the reader's reconnect gets the unknown-cursor 400; web-app-sdk's adapter
+then starts over without a cursor. A reconnect while a broker isn't ready gets the 503 and
+retries.
 
 ## Ingest off
 
-The relay serves `MIKOSHI` alone, and writes the `BUNREI_JOBS` half as `0:0`, whether or not
-ingest is on.
+With no `bunrei` base URL there is no `bunrei jobs` node, and the relay serves `MIKOSHI` alone,
+carrying the `BUNREI_JOBS` half through as `0:0`, or as a cursor gave it.
 
 ## Configuration
 

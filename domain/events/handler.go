@@ -22,15 +22,16 @@ type handler struct {
 }
 
 // Routes builds the layer's route group, /events: the read of the
-// MIKOSHI stream, a GET of the group's root, which serves web-app-sdk's
-// event wire contract through stream. Each event's id is its relay
-// cursor, <MIKOSHI created>:<sequence>:<BUNREI_JOBS created>:<sequence>,
-// and its data the event's CloudEvents 1.0 JSON-format document; each
-// type query parameter limits the read to that type. A request without
-// Last-Event-ID reads from the stream's oldest event, and one with it
-// after the cursor it carries. The read answers 200 and lasts until its
-// request or the run context ends, or the stream is deleted or recreated
-// under it, when it ends with nothing more written. logger records the
+// MIKOSHI stream merged with Mikoshi's jobs in BUNREI_JOBS, a GET of the
+// group's root, which serves web-app-sdk's event wire contract through
+// stream. Each event's id is its relay cursor, <MIKOSHI
+// created>:<sequence>:<BUNREI_JOBS created>:<sequence>, and its data the
+// event's CloudEvents 1.0 JSON-format document; each type query parameter
+// limits the read to that type. A request without Last-Event-ID reads
+// from each stream's oldest event, and one with it after the cursor it
+// carries. The read answers 200 and lasts until its request or the run
+// context ends, or a stream it follows is deleted or recreated under it,
+// when it ends with nothing more written. logger records the
 // cause of every 5xx the group's error writer sends, and of a read that
 // ends with an error. Every refusal is a problem response: a type
 // go-messaging cannot filter on a 400, a cursor the relay does not know a

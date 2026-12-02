@@ -102,7 +102,11 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 
 func (n *Nodes) newEvents(s *graph.Scope) (*events.Service, error) {
 	cfg := s.Use(n.Config)
-	return events.New(s.Use(n.Broker), events.Options{Prefix: cfg.NATS.Prefix, MaxReads: *cfg.Events.MaxReads}), nil
+	opts := events.Options{Prefix: cfg.NATS.Prefix, MaxReads: *cfg.Events.MaxReads}
+	if jobs := s.Use(n.BunreiJobs); jobs != nil {
+		opts.Jobs = &events.Jobs{Stream: jobs, Prefix: cfg.Bunrei.NATS.Prefix, Profile: cfg.Ingest.Profile}
+	}
+	return events.New(s.Use(n.SQL), s.Use(n.Broker), opts), nil
 }
 
 type queryEmbedder struct {
