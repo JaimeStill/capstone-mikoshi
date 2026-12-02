@@ -308,8 +308,10 @@ document.body.innerHTML = `
         </div>
         <sl-context-tree class="rules-tree scroll-frame" label="Target context" hidden></sl-context-tree>
         <p class="rules-target" hidden>Target: <strong><sl-context-path fallback="none chosen"></sl-context-path></strong></p>
-        <p class="rules-status status-line" role="status"></p>
-        <p class="rules-problem" role="alert"></p>
+        <div class="rules-notice alternatives">
+          <p class="rules-status status-line" role="status"></p>
+          <p class="rules-problem" role="alert"></p>
+        </div>
       </div>
       <footer class="dialog-actions">
         <button type="submit" class="button button-blue" disabled>Add rule</button>

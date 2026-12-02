@@ -590,6 +590,11 @@ test("a refused remove shows its problem in the dialog's alert, moving nothing, 
     "removed elsewhere",
   );
   const before = await boxes(page);
+  assert.deepEqual(
+    before[".rules-problem"],
+    before[".rules-status"],
+    "the status line and the alert share one row",
+  );
   await remove(page, own[2].id);
   const alert = `${DIALOG}.querySelector('.rules-problem[role="alert"]')`;
   await until(page, `${alert}.textContent !== ""`);

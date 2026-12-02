@@ -221,9 +221,9 @@ the form's Tool select.
 - **Remove.** Remove deletes its rule at once, with no confirm step, through
   `DELETE /api/contexts/{id}/rules/{rule}`, and the dialog reads the rules again. The list stays in
   place during the read, and every Remove is disabled until it is done. A refused remove shows its
-  problem in the dialog's alert, a line reserved under the status line so that its arrival moves
-  nothing, and the rule stays listed. When focus was on the removed rule's button, it moves to the
-  Tool select.
+  problem in the dialog's alert, which shares one reserved line with the status line, never shown
+  with it, so that its arrival moves nothing, and the rule stays listed. When focus was on the
+  removed rule's button, it moves to the Tool select.
 - **Adding a rule.** The form takes a tool from a select of the tools `GET /api/tools` serves,
   24ch wide whatever its options say. Beside the select, a line says what the tool does with a
   call no rule decides, such as "Asks when no rule decides". The Allow, Ask, and Deny radios take

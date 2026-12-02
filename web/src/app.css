@@ -143,10 +143,11 @@
  *                   and a line, while it is empty, and the Effect radios, .rules-effect, a row
  *                   after their legend, unframed; the target's tree, .rules-tree, framed as the
  *                   rules are, at least four lines tall and sharing the body's height with them,
- *                   taking no room while hidden; and the target's path, .rules-target; its status
- *                   line, .rules-status; and the refusal it shows, .rules-problem, in the danger
- *                   hook, var(--color-danger, var(--red)), a line tall while it is empty, so a
- *                   refusal of a line arriving moves nothing.
+ *                   taking no room while hidden; the target's path, .rules-target; and one row,
+ *                   .rules-notice, an .alternatives cell holding its status line, .rules-status,
+ *                   and the refusal it shows, .rules-problem, in the danger hook,
+ *                   var(--color-danger, var(--red)), never shown together, a line tall while both
+ *                   are empty, so a refusal of a line arriving moves nothing.
  */
 
 @layer app {
@@ -801,6 +802,10 @@
 
     & .rules-tree[hidden] {
       display: none;
+    }
+
+    & .rules-notice > * {
+      margin: 0;
     }
 
     & .rules-problem {
