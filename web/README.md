@@ -131,19 +131,19 @@ adds the routes and fixtures its views read.
   contexts it names (`lexicalIn`, a reason by context id). A blank `q` and an unknown field are
   refused with the search's 400.
 - **Events.** The events read, `GET /api/events`, is a fake of the event relay
-  (`test/browser/support/relay.ts`), streamed as server-sent events: Mikoshi's and Bunrei's job
-  events merged into one log, each event's cursor its place in the log. A read starts at the
-  oldest event, after the last with `start=end`, or after a `Last-Event-ID`; it refuses a `start`
-  other than `end`, an `item` that isn't one UUID, and a cursor the log never gave out with the
-  relay's 400, and an item no route holds with 404. With `item`, a read carries only that item's
-  events, its content's, and its jobs'. The log starts holding a job begun before any read. Each
+  (`test/browser/support/relay.ts`) that streams, as server-sent events, one log of Mikoshi's and
+  Bunrei's job events, each event's cursor its place in the log. A read starts at the oldest
+  event, after the last with `start=end`, or after a `Last-Event-ID`. It refuses with the relay's
+  400 a `start` other than `end`, an `item` that isn't one UUID, and a cursor the log never gave
+  out, and with 404 an item no route holds. With `item`, a read carries only that item's events,
+  its content's, and its jobs'. The log starts with a job begun before any read. Each
   read that opens at the end with no run going appends a scripted run, an event every 30ms: a job
   queued and never started, the earlier job ending, and an item's ingest whose first attempt is
-  cut short, as by a killed replica, and whose second, on another replica, completes. A file item
-  an upload creates is announced on the relay, then its job's run. The first read of an item
-  `INGESTING` names plays that item's ingesting run, the Word document's completing and the
-  Markdown notes' failing, and the item's reads then show its ingest's state as the run moves it.
-  A server's `busyRelay` option goes on after the scripted run with thirty-eight more jobs, the
+  cut short, as by a killed replica, and whose second, on another replica, completes. An upload
+  that creates a file item appends the item's creation to the log, then its job's run. The first
+  read of an item that `INGESTING` names plays its ingesting run: the Word document's completes
+  and the Markdown notes' fails. The item's reads then show its ingest's state as the run moves
+  it. A server's `busyRelay` option appends thirty-eight more jobs after the scripted run, the
   last named past 120 characters and retried six times, so the log holds over two hundred events;
   its `longIngest` option gives the ingesting runs replicas named past 80 characters, three
   attempts, and a failure's reason past 300 characters.
@@ -272,8 +272,8 @@ Over the tree `dataset tree load` leaves, it:
    view, open throughout, then lists `attempt 2 on <replica>` among the retries, and the job's
    waterfall has a bar in its upload, queue, batch commit, and relay to browser lanes, and in
    docproc or docinfer. The step needs docker on this host and the service's development stack,
-   `mise run stack:up`, its Bunrei running. It skips when the Mikoshi's `/readyz` lists no
-   `ingest submitter`, ingest being off, or when docker compose can't be reached or the stack's
+   `mise run stack:up`, its Bunrei running. It skips when Mikoshi's `/readyz` lists no
+   `ingest submitter` (ingest is off), when docker compose can't be reached, or when the stack's
    Bunrei isn't running.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
@@ -318,7 +318,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
   Upload, Help, and Settings open their dialogs, and Contexts shows and hides the side pane.
   Notices opens the notices popover by `popovertarget`, and the entry navigates to the
-  signal-flow view on Signals. Their `data-keys`, and the search field's, bind T, U, N, F, ?, S,
+  signal-flow view when Signals is pressed. Their `data-keys`, and the search field's, bind T, U, N, F, ?, S,
   and / through the foundation's `keys.js`, and Help's `sl-shortcuts` lists the seven keys. Each
   glyph is the markup of web-icons' module for its icon, as no build fills a page the service
   renders.

@@ -186,7 +186,7 @@ Verify.
 
 ## Progress
 
-slices 11/11 committed · standards ✓ · spec ✓ · editor —
+slices 11/11 committed · standards ✓ · spec ✓ · editor ✓
 - checkpoint: web-components #13 merged (92d7656); v0.5.0 released on pack commit 7e62659.
 - web-components standards review: e26bbd0 (consistency); a7a27d2 (components doc).
 - Mikoshi standards review: 2e05225 (test races), d2e31e4, 0f90a03; spec gaps closed in b94fa9b.
@@ -223,7 +223,6 @@ slices 11/11 committed · standards ✓ · spec ✓ · editor —
 - hybrid-search: RRF in Go over a lexical and a nearest-neighbour ranking, keyed by chunk text
   SHA-256, in one read-only transaction. Rejected: SQL-side fusion, ParadeDB `pg_search`,
   VectorChord-bm25 (each a new native-tier extension).
-- hybrid-search: the `search` block's tuning is startup configuration, never admin-edited.
 - hybrid-search: space-switch's activation command sets `embedding_space.active`. Rejected: the
   active space as configuration.
 - hybrid-search: the service always embeds the query, with the space row's `query_prefix` and
@@ -269,14 +268,7 @@ slices 11/11 committed · standards ✓ · spec ✓ · editor —
 - context-history: Mikoshi reads its events through go-messaging's `History`. Rejected: methods
   on `Journal` (they break its implementers), the outbox table, and a Mikoshi events table.
 - context-history: `History` has no start-time option; a reader filters on each event's `time`.
-- context-history: the scope is the subtree and the covered items as they stand at the call;
-  `interaction.decided` resolves through `chat_session`. A deletion is in scope when an in-order
-  replay of the created, moved, added, removed, and deleted events after the latest reset shows
-  its id entering. A context the retained stream never placed is out of scope (a miss), as is an
-  item only a query filter selected.
 
-- ingest: a failed or cancelled ingest stays so and is never resubmitted; a retry route is
-  backlog.
 - ingest: content events carry the SHA-256 as subject; the history scope and `standing-analyses`
   resolve it through covered items. Rejected: an event per item, the triggering item.
 - ingest: re-chunking and which chunker search reads are `space-switch`'s.
@@ -334,107 +326,116 @@ slices 11/11 committed · standards ✓ · spec ✓ · editor —
 
 - signal-flow: rejected Observable Plot, Chart.js, and ECharts for the waterfall; percentiles
   per layer; a queue-depth route; replaying from the oldest event; three regions on `/signals`;
-  a timeline step per attempt; a structured progress count.
-- context-activity: settles the activity log's design and the `context` scope.
+  a timeline step per attempt; a structured batch count on the timeline.
 
 ## Pending edits
 
-- coordinator · context/web-client.md (backlog summary at budget), web-shell's webappgen
-  findings: with base `/`, `mountClient` emits the not-found and `Mount` branches and a dead
-  `strings` import; `doc.go`'s layer list lacks `client.go`; the `# Written by webappgen` header
-  breaks comments.md; the browser tier's `ENTRY` and `RENDER_BLOCKING` aren't tied to Go's; the
-  client builds twice in the check, again in ci.yml. go-web-sdk-template and go-web-sdk ship older `scripts/currency.sh` (no
-  Dockerfile scans or HOLDS); sqlate's and go-database's are current. web-app-sdk is the first
-  JavaScript library to pin Go.
-- coordinator · retro topics:
-  - Settle cross-repository references: lint-references can't resolve
-    capstone-data-intelligence's `context/chunks.md`, so migration headers link it by GitHub URL.
-  - go-database's admin `Verify` checks statements only through a `Seeder`; Mikoshi's checks
-    none, so its verify route checks none (startup checks them, docs/admin.md).
-  - sqlate's postgres native forms don't flag full-text search (`@@`, `ts_rank_cd`, `*_tsquery`,
-    `to_tsvector`).
-  - sqlate doesn't classify PostgreSQL's shutdown errors (57P01, 57P03, EOF on connect) as
-    `ErrConnectionFailed`, so Mikoshi's reads answer 500, not 503, during shutdown.
-  - The chat's session create, save, unsave, and queue change state but emit no event, despite messaging.md's one-event rule.
-  - `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
-  - The scratch copy of the consumer's fnox.toml that stages a second variable's key belongs in
-    the repository's `.agent/state/`, not a purged session `/tmp` scratchpad, until ai-hosting's
-    `hosting key issue` names the variable it writes.
-- coordinator · backlog:
-  - A web-stack `currency.sh` upgrade mode.
-  - A Mikoshi reset leaves bucket objects without blob rows, beyond the orphan reclaimer; an
-    `OnReset` step could clear them.
-  - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
-  - An ingest retry route (fresh idempotency ID).
-  - Each repeated "always allow" of the same call adds a rule, so a context can hold duplicates;
-    nothing refuses or merges them.
-  - A `start_subagent` rule keeps a deleted target's id in its values (no foreign key), and the
-    Tool rules dialog shows the bare id; nothing removes it.
-  - The browser test `web/test/browser/rules.test.ts:927` ("the body holds both frames") failed
-    on rules-client's PR CI (run 46809393260); a flake to settle.
-  - capstone-bunrei moves to go-messaging/nats v0.10.1 in its next image (on v0.10.0, its durables end on a
-    recreated stream; idle follows lag ~30s on v0.10.0).
-- coordinator · roadmap/mikoshi-web-graduation.toml: graduate the latency waterfall, `sl-context-path` (a line breaks
-  it only after a `/`, a hyphen and its next letter sharing a `nowrap` span), `sl-tool-rules` (with
-  `rule-lists.ts`),
-  `sl-filter-editor`, `sl-analysis-origin` and `sl-citations` (with `origin-fields.ts`),
-  `sl-call-decisions` (with `pending-calls.ts`), `sl-answer-saves` (with `plain-text.ts`), and
-  the notices and session stream services, upload queue, and stored flag (web-app-sdk). Gaps:
-  `sl-upload-dropzone` lacks a waiting state and a non-failed message; `DocumentItem` lacks a note
-  (placement rides `content_type`); web-app-sdk's upload `Result` hides the completion status;
-  `sl-chat-thread` lacks an agent field, citations, and per-item actions; `sl-composer` binds no key and lacks `to`. `sl-answer-saves` focuses its first unsaved name
-  field on open. `sl-filter-editor` graduates with search-client's `optional`, `unique`, time
-  type (with `local-time.ts`), per-field operators, and value lists. `SearchMatch` lacks a source
-  kind and a score; `sl-search-results` marks the whole query as one phrase, not each word.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: scroll-regions' summary gains
-  the global Upload dialog; search-client's loses it, says "filters" for "facets", and its proof
-  drops the upload half, which scroll-regions' tests prove. narrow-layout's summary gains
-  a risk: a context path that wraps at 390px still shifts the rows under it on arrival, its line
-  holding one line's height while it is read.
-- architecture · standards/web-elemental/principles/dialog-focus.md: re-cite Mikoshi at
-  scroll-regions' merge (Move and Answers opened on headings at `47edd2f`).
-- coordinator · docs/data-intelligence.md, "The presentation": `.showcase` `acceptance` owns the
-  scripted recovery; `.mikoshi` `admin-overlay` covers Bunrei's pending prompt-tuning backlog
-  edit, which Bunrei's sync drops.
-- architecture · standards/go-elemental/principles/construction-and-execution.md: state the
-  exception for an interface that must stay standard-library-only (go-web-sdk's
-  `upload.Store.Create` takes six positional inputs after ctx: a struct would make
-  implementers import go-web-sdk).
-- architecture · principles/rolling-currency.md: cover a specification revision a library
-  implements (pinned in its source, read from its registry such as datatracker), naming go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
-- capstone-data-intelligence · dataset/dataset.json: OPORD v2's (`opord-26-03-v2.docx`)
-  `contexts` names `share/operations-planning/exercise-quiet-harbor`, which `.showcase`
-  `demo-load` can't resolve once the live move relocates it under `share`; name the moved path,
-  or settle placement first.
-- go-ai · next-minor list: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools`
-  and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item` (Mikoshi's
-  is in `domain/chat/entities.go`), and `protocol.Usage` has no JSON tags.
-- go-web-sdk · next-minor list: `EventSender` refuses sends once the stream's context ends, so
-  Mikoshi writes its shutdown `error` with go-core's `sse.Encoder` after `Serve` returns; a
-  final-event hook on `EventStream` would carry it.
-- go-messaging · next-minor list: go-core v0.15.0, and postgres on v0.10.0; a changed
-  `ack_wait` or `max_deliver` refuses startup; the outbox can't enqueue on a work queue.
-- web-app-sdk · next-minor list: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
-- sqlate · next-minor list: `sqltest.Recorder` gains a wait for its pending responses, which
-  `domain/chat`'s tests poll.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: bunrei-dev's summary names
-  consumer `mikoshi-bunrei`, secret `BUNREI_GATEWAY_TOKEN`, `stack:reset`, `ingest:live`,
-  `dataset`, and `dataset:live`; proof "After `stack:up`, …".
-- architecture · standards/go-elemental/principles/release-and-ci.md: `stack:up/down/reset` as the
-  group for a stack of several services, beside the `db:` example.
-- coordinator · context/agent-layout.md, Defects: the go-storage/go-messaging line contrasts with
-  the group names once release-and-ci.md changes.
-- capstone-data-intelligence · context/stack.md: the host-run Mikoshi recipe adds
-  `MIKOSHI_BUNREI_NATS_URL=nats://127.0.0.1:4226`; drop "the overlay already reads Bunrei's job
-  stream on 4226" and "when `MIKOSHI_BUNREI_BASE_URL` is unset, ingest is off".
-- capstone-data-intelligence · mise.toml: `ingest:live`'s description names
-  `MIKOSHI_BUNREI_NATS_URL` beside `MIKOSHI_BUNREI_BASE_URL`.
-- ai-hosting · next-minor list: `hosting key issue` takes the variable name it writes.
-- capstone-data-intelligence · showcase goal record: `demo-load`'s item load and reset stay
-  driven by `MIKOSHI_URL` and tied to no stack port, since Mikoshi's dev stack runs them against
-  `serve`.
-- capstone-data-intelligence · dataset loader: docproc v0.14.0.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: `context-activity` after
-  `agent-prompt`; signal-flow's `repos` and lanes; event-relay's `repos` and proof; upload-types'
-  `repos` gains docproc.
-- capstone-data-intelligence · context/events.md: evidence 15.
+- coordinator:
+  - context/web-client.md (backlog summary at budget), web-shell's webappgen findings: with base
+    `/`, `mountClient` emits the not-found and `Mount` branches and a dead `strings` import;
+    `doc.go`'s layer list lacks `client.go`; the `# Written by webappgen` header breaks
+    comments.md; the browser tier's `ENTRY` and `RENDER_BLOCKING` aren't tied to Go's; the client
+    builds twice in the check, again in ci.yml. go-web-sdk-template and go-web-sdk ship an older
+    `scripts/currency.sh` (no Dockerfile scans or HOLDS). web-app-sdk is the first JavaScript
+    library to pin Go.
+  - context/agent-layout.md, Defects: the go-storage/go-messaging line contrasts with the group
+    names once release-and-ci.md changes.
+  - docs/data-intelligence.md, "The presentation": `.showcase` `acceptance` owns the scripted
+    recovery; `.mikoshi` `admin-overlay` covers Bunrei's pending prompt-tuning backlog edit, which
+    Bunrei's sync drops.
+  - Retro topics:
+    - Cross-repository references: lint-references can't resolve capstone-data-intelligence's
+      `context/chunks.md`, so migration headers link it by GitHub URL.
+    - go-database's admin `Verify` checks statements only through a `Seeder`, so Mikoshi's verify
+      route checks none (startup does, docs/admin.md).
+    - sqlate's postgres native forms don't flag full-text search (`@@`, `ts_rank_cd`,
+      `*_tsquery`, `to_tsvector`).
+    - sqlate doesn't classify PostgreSQL's shutdown errors (57P01, 57P03, EOF on connect) as
+      `ErrConnectionFailed`, so Mikoshi's reads answer 500, not 503, during shutdown.
+    - The chat's session create, save, unsave, and queue emit no event, despite messaging.md's
+      one-event rule.
+    - `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
+    - The scratch fnox.toml that stages a second variable's key belongs in `.agent/state/`, not a
+      session scratchpad, until ai-hosting's `hosting key issue` names the variable it writes.
+  - Backlog:
+    - A web-stack `currency.sh` upgrade mode.
+    - An `OnReset` step clearing the bucket objects a Mikoshi reset leaves without blob rows,
+      which the orphan reclaimer misses.
+    - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
+    - An ingest retry route (fresh idempotency ID).
+    - Tool rules: a repeated "always allow" of one call adds a duplicate, and a `start_subagent`
+      rule keeps a deleted target's id, which the dialog shows bare.
+    - The flake `web/test/browser/rules.test.ts:927` ("the body holds both frames"), failed on
+      rules-client's PR CI (run 46809393260).
+    - capstone-bunrei's next image takes go-messaging/nats v0.10.1: on v0.10.0 its durables end
+      on a recreated stream, and idle follows lag ~30s.
+    - Mikoshi: an item view's Stages show no message when the events read fails, and its
+      Ingest field doesn't change as the stages advance; `/signals`' Job select hides a job's
+      start time behind a long file name.
+  - roadmap/mikoshi-web-graduation.toml:
+    - Into web-components: `sl-waterfall` (with `waterfall-axis.ts`), `sl-context-path` (a line
+      breaks it only after a `/`, a hyphen and its next letter sharing a `nowrap` span),
+      `sl-tool-rules` (with `rule-lists.ts`), `sl-filter-editor` (with search-client's
+      `optional`, `unique`, time type and `local-time.ts`, per-field operators, and value lists),
+      `sl-analysis-origin` and `sl-citations` (with `origin-fields.ts`), `sl-call-decisions`
+      (with `pending-calls.ts`), and `sl-answer-saves` (with `plain-text.ts`).
+    - Into web-app-sdk: `EventFeed`, the notices and session stream services, the upload queue,
+      and the stored flag.
+    - Gaps: `sl-upload-dropzone` lacks a waiting state and a non-failed message; `DocumentItem`
+      lacks a note (placement rides `content_type`); web-app-sdk's upload `Result` hides the
+      completion status; `sl-chat-thread` lacks an agent field, citations, and per-item actions;
+      `sl-composer` binds no key and lacks `to`; `sl-answer-saves` focuses its first unsaved name
+      on open; `SearchMatch` lacks a source kind and a score; `sl-search-results` marks the query
+      as one phrase, not each word; `waterfall-axis.ts` writes zero as "0s" ("p50 0s").
+  - roadmap/capstone.data-intelligence.mikoshi.toml:
+    - scroll-regions' summary gains the global Upload dialog; search-client's loses it, says
+      "filters" for "facets", and its proof drops the upload half.
+    - narrow-layout's summary gains a risk: a context path that wraps at 390px shifts the rows
+      under it on arrival, its line one line high while read.
+    - bunrei-dev's summary names consumer `mikoshi-bunrei`, secret `BUNREI_GATEWAY_TOKEN`,
+      `stack:reset`, `ingest:live`, `dataset`, and `dataset:live`; proof "After `stack:up`, …".
+    - `order` gains `context-activity` after `agent-prompt`, taking signal-flow's context
+      activity log, the log's design, and the relay's `context` scope.
+    - signal-flow: `repos = ["web-components", "capstone-mikoshi"]`; its summary names its seven
+      lanes (upload, queue, docproc, docinfer, model calls, batch commit, relay to browser).
+    - event-relay: `repos = ["go-core", "go-messaging", "capstone-mikoshi"]`; proof from its brief
+      (this record at `87dbaf8`).
+    - upload-types' `repos` gains docproc.
+- architecture:
+  - standards/web-elemental/principles/dialog-focus.md: re-cite Mikoshi at scroll-regions' merge
+    (Move and Answers opened on headings at `47edd2f`).
+  - standards/go-elemental/principles/construction-and-execution.md: the exception for an
+    interface that must stay standard-library-only (go-web-sdk's `upload.Store.Create` takes six
+    positional inputs after ctx, as a struct would make implementers import go-web-sdk).
+  - principles/rolling-currency.md: a specification revision a library implements (pinned in its
+    source, read from its registry such as datatracker), naming go-web-sdk's `DraftRevision` and
+    web-app-sdk's `DRAFT_REVISION`.
+  - standards/go-elemental/principles/release-and-ci.md: `stack:up/down/reset` as the group for a
+    stack of several services, beside the `db:` example.
+- capstone-data-intelligence:
+  - context/events.md, "The browser's transport": replace "`signal-flow` measures its extra hop"
+    with Mikoshi's docs/events.md, "The relay's latency": publish to receipt, p50/p95/p99
+    0.68/1.08/1.18 ms at 1 read and 1.84/2.78/3.79 ms at 128 reads, so `max_reads` is 128.
+  - context/stack.md: the host-run Mikoshi recipe adds
+    `MIKOSHI_BUNREI_NATS_URL=nats://127.0.0.1:4226`; drop "the overlay already reads Bunrei's job
+    stream on 4226" and "when `MIKOSHI_BUNREI_BASE_URL` is unset, ingest is off".
+  - mise.toml: `ingest:live`'s description names `MIKOSHI_BUNREI_NATS_URL` beside
+    `MIKOSHI_BUNREI_BASE_URL`.
+  - dataset/dataset.json: OPORD v2's `contexts` names
+    `share/operations-planning/exercise-quiet-harbor`, which `.showcase` `demo-load` can't resolve
+    once the live move relocates it under `share`; name the moved path, or settle placement first.
+  - dataset loader: docproc v0.14.0.
+  - showcase goal record: `demo-load`'s item load and reset stay on `MIKOSHI_URL`, tied to no
+    stack port, as Mikoshi's dev stack runs them against `serve`.
+- next-minor lists:
+  - go-ai: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools` and a tool
+    message's `tool_call_id`; a `protocol.Item` JSON codec (Mikoshi's: `domain/chat/entities.go`);
+    `protocol.Usage` JSON tags.
+  - go-web-sdk: a final-event hook on `EventStream`, since `EventSender` refuses sends once the
+    stream's context ends (Mikoshi writes its shutdown `error` with `sse.Encoder` after `Serve`).
+  - go-messaging: go-core v0.15.0, and postgres on v0.10.0; a changed `ack_wait` or
+    `max_deliver` refuses startup; the outbox can't enqueue on a work queue.
+  - web-app-sdk: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
+  - sqlate: `sqltest.Recorder` gains a wait for its pending responses, which `domain/chat`'s
+    tests poll.
+  - ai-hosting: `hosting key issue` takes the variable name it writes.

@@ -43,12 +43,12 @@ A read with `item` carries only the item's events: the `MIKOSHI` events whose su
 item's id, such as `mikoshi.item.created`, or its content's SHA-256, such as
 `mikoshi.content.ingested`, and the `BUNREI_JOBS` events of Mikoshi's jobs over that content
 ([Mikoshi's jobs](#mikoshis-jobs)): a job whose ingest record is of the content, or whose
-`bunrei.job.queued` names it. The relay keeps these subjects, and the job's content, in the read;
-`type` narrows them as it narrows any read, and such a read also remembers, as foreign, each job
+`bunrei.job.queued` names it. The read carries only those events, and `type` narrows them as it
+narrows any read. Such a read also remembers, as foreign, each job
 whose ingest record is of other content. The relay finds the item's content when the read opens,
-through the `Items` lookup the composition root wires to the `items` domain, and an event that
-names the item in its data alone, such as a `mikoshi.context.item.added` whose subject is the
-context, isn't the item's. The id is matched in its canonical form, so an uppercase id reads the
+through the `Items` lookup the composition root wires to the `items` domain. An event that names
+the item only in its data, such as a `mikoshi.context.item.added` whose subject is the context,
+isn't the item's. The id is matched in its canonical form, so an uppercase id reads the
 same events.
 
 ## Where a read starts
@@ -154,8 +154,8 @@ an event's publish onto `MIKOSHI` to its receipt by each open read. The integrat
 own service process, opens that many reads of `GET /api/events?type=mikoshi.relay.measured&start=end`,
 publishes 100 events of that type onto `MIKOSHI` through go-messaging's NATS broker, 20 ms apart,
 and logs the p50, p95, and p99 of every read's latency from just before each publish to the event's
-decoded receipt, with the reads refused. A service process takes `max_reads` from its environment,
-so the measurement runs with `MIKOSHI_EVENTS_MAX_READS` raised for 128 reads to open:
+decoded receipt, with the count of reads refused. A service process takes `max_reads` from its
+environment, so the measurement raises `MIKOSHI_EVENTS_MAX_READS` for all 128 reads to open:
 
 ```sh
 COMPOSE_PROJECT_NAME=mikoshi-integration COMPOSE_PROFILES=integration \
@@ -178,9 +178,9 @@ p99.
 | 64 | 1.27 ms | 1.95 ms | 3.14 ms |
 | 128 | 1.84 ms | 2.78 ms | 3.79 ms |
 
-A live view stays live while an event reaches it within about 250 ms, the delay past which a
-change on screen reads as lagging its cause. The p95 at 128 reads is about a hundredth of that,
-so `max_reads` is 128, the highest concurrency measured; at the former default of 64, the 128
-level opened 64 reads and refused 64. The latency grows by about 1 ms of p95 from 1 read to 128,
-so the limit isn't the relay's hop; it bounds the reads one replica holds open, and a higher one
-waits on a measurement past 128.
+`max_reads` is 128, the highest concurrency measured. A live view stays live while an event
+reaches it within about 250 ms, the delay past which a change on screen reads as lagging its
+cause, and the p95 at 128 reads is about a hundredth of that. With `max_reads` at 64, the 128
+level opens 64 reads and refuses 64. The p95 grows by about 1 ms from 1 read to 128, so the
+relay's hop doesn't set the limit: `max_reads` bounds the reads one replica holds open, and a
+higher one waits on a measurement past 128.

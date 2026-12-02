@@ -13,8 +13,8 @@ The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 
 - **The header** holds the Contexts (T) button, the title, the search field (/), and the Upload
   (U), Notices (N), Signals (F), Help (?), and Settings (S) buttons. Upload, Help, and Settings
-  open their dialogs, Signals, a pulse glyph button, opens the signal-flow view
-  ([The signal-flow view](#the-signal-flow-view)), and Help lists the seven keys.
+  open their dialogs; Signals, a pulse glyph button, opens the signal-flow view
+  ([The signal-flow view](#the-signal-flow-view)); and Help lists the seven keys.
 - **The search field** is a `role="search"` form between the title and the actions
   ([`web/src/header-search.ts`](../web/src/header-search.ts)). At 48rem and wider it takes the
   width the title and the actions leave; below 48rem it takes a full-width row of its own under
@@ -73,8 +73,8 @@ a body that scrolls, and, in a dialog with actions, a fixed row of them. Each op
 its first control that edits or chooses, such as a field, the checked radio, or a tree's current
 row, else on its heading, never on its Close button, whose hint would then show. The client has
 twelve dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a session's
-Citations and Answers, a search's Filters, which opens on its first condition's field select, or
-on Add condition when it holds none, and the signal-flow view's Events, which opens on its
+Citations and Answers, a search's Filters, and the signal-flow view's Events. Filters opens on its
+first condition's field select, or on Add condition when it holds none, and Events opens on its
 heading.
 
 The client's accent is each palette's cyan, not web-foundation's default magenta:
@@ -332,23 +332,25 @@ heading, then its type, media type, size, creation, and ingest state.
   downloads it.
 - **The states.** The viewer says so while the item and its content are read. A refused or failed
   read of either shows the viewer's error state with the problem.
-- **The Stages.** A file's view adds a Stages disclosure under its details, holding web-components'
-  `sl-stage-timeline` over the item's events, read from the stream's start through the relay's
-  item scope, `GET /api/events?item=<id>` ([Events](events.md#an-items-read)), and redrawn as they
-  arrive ([`web/src/domains/stages.ts`](../web/src/domains/stages.ts)). Its five stages are:
+- **The Stages.** A file's view adds a Stages disclosure under its details. It holds
+  web-components' `sl-stage-timeline` over the item's events, which it reads from the stream's
+  start through the relay's item scope, `GET /api/events?item=<id>`
+  ([Events](events.md#an-items-read)), and redraws as they arrive
+  ([`web/src/domains/stages.ts`](../web/src/domains/stages.ts)). Its five stages are:
   - Uploaded, at the item's `mikoshi.item.created`;
   - Queued, at its job's `bunrei.job.queued`;
-  - Processing, from the latest attempt's `started` to the job's end, the attempt shown above 1
-    and the replica that runs it as the note, "No replica yet" before one starts; a new attempt
-    re-enters it with its own start, and a failed or cancelled job fails it with Bunrei's error;
+  - Processing, from the latest attempt's `started` to the job's end, showing the attempt when
+    above 1 and, as its note, the replica that runs it, or "No replica yet" before one starts; a
+    new attempt re-enters it with its own start, and a failed or cancelled job fails it with
+    Bunrei's error;
   - Batches committed, active while the job runs, its note counting the batches committed so far;
   - Ingested, complete at `mikoshi.content.ingested`, or failed with the reason
     `mikoshi.content.ingest.ended` carries.
 
-  A stage that a later stage's event shows passed is complete, with no time when its own event
-  wasn't read. The disclosure is open when the item's read says its ingest is pending or running,
-  and closes once the events show the ingest ended, unless the person toggled it first; otherwise
-  it starts closed. A record or an analysis has no Stages.
+  A stage is complete once a later stage's event shows it passed, and shows no time when its own
+  event wasn't read. The disclosure starts open when the item's read says its ingest is pending or
+  running, and closed otherwise. An open disclosure closes once the events show the ingest ended,
+  unless the person toggled it first. A record or an analysis has no Stages.
 - **The origin.** An analysis's view adds its origin ([Items](items.md#analyses)) in
   `sl-analysis-origin` ([`web/src/components/analysis-origin.ts`](../web/src/components/analysis-origin.ts)),
   an element that fetches nothing. The origin's kind is a saved answer, an extraction, or a bound
@@ -666,21 +668,21 @@ crossed the architecture, timed layer by layer, as the relay's events arrive. Th
 button, or F, opens it. It spans every context, so it has no context's path or tab row, and it
 selects none ([The selection](#the-selection)). While it shows, it holds one read of the relay
 from the end, `GET /api/events?start=end` ([Events](events.md#where-a-read-starts)), which
-reconnects from the last event's cursor, and it ends the read when it goes. It shows only what it
-read: a job begun before the view opened shows from its first event read. Its fixed rows are:
+resumes from the last event's cursor when it reconnects, and leaving the view ends the read. It
+shows only what it read: a job begun before the view opened shows from its first event read. Its fixed rows are:
 
-- the head, the Signals heading and the Events button;
+- the head: the Signals heading and the Events button;
 - the job row: the Job select, 48ch wide whatever its options say, and the read's status line,
   which counts the events read, as "212 events read", or says the read failed with its problem;
 - the pressure row.
 
-Its one region is the chosen job's latency waterfall. Everything shown is redrawn once a frame as
-events arrive, in rows that keep their size. The view's reading of the events is pure logic in
-[`web/src/domains/signals.ts`](../web/src/domains/signals.ts).
+Its one region is the chosen job's latency waterfall. As events arrive, the view redraws what it
+shows once a frame, in rows that keep their size. It reads the jobs, lanes, and pressure from the
+events in pure logic in [`web/src/domains/signals.ts`](../web/src/domains/signals.ts).
 
 - **The jobs.** A job is Bunrei's: its events carry its id as their `correlationid`, and Mikoshi's
   content events name it as their data's `job`. The select lists each job the events hold, the
-  latest to start first, each option its file's name and its start time. The name is its
+  latest to start first, each option showing the job's file name and start time. The name is its
   `queued`'s file name, else the name of the item created over its content, else the name of this
   browser's upload of that content, else its content's SHA-256's first twelve digits, else its id's
   first eight. The select shows the latest job until a person chooses one, which it then keeps.
@@ -688,7 +690,7 @@ events arrive, in rows that keep their size. The view's reading of the events is
 - **The waterfall.** `sl-waterfall`
   ([`web/src/components/waterfall.ts`](../web/src/components/waterfall.ts)), an element that
   fetches nothing, draws the job's lanes on one time axis from the job's earliest time. Each lane
-  is a row of its label, its track of bars, and its summary; an open bar grows to now each second,
+  is a row of its label, its track of bars, and its summary; an open bar grows to the current time each second,
   and a lane with nothing to time shows its label over an empty track. Its seven lanes are:
   - **upload**, from the start of this browser's upload to the item's `mikoshi.item.created`,
     shown only for an upload this browser started;
@@ -698,27 +700,27 @@ events arrive, in rows that keep their size. The view's reading of the events is
   - **model calls**, go-ai's calls to Torii: each `bunrei.job.inference`'s `took_ms` as a bar
     ending at its event, summed up as the calls' count and total;
   - **batch commit**, the commit into pgvector: each Bunrei `bunrei.job.batch` to the
-    `mikoshi.content.batch.committed` of its sequence, a tick where the commit wasn't read, summed
+    `mikoshi.content.batch.committed` of its sequence, a tick when its commit wasn't read, summed
     up as the commits' average;
   - **relay to browser**, each of the job's events, and its item's creation, from its time to its
-    arrival in the browser, summed up as the p50 and p95 of those same events, none for a job
-    with none.
-- **What doesn't show.** Torii's own time doesn't show apart from go-ai's call, which the model
-  calls lane times whole. Neither work queue's depth shows, Bunrei's or Mikoshi's follow queue's,
-  nor the follow queue's redeliveries of Mikoshi's follows
-  ([Ingest](ingest.md#following-a-job)): the view reads the relay's events alone.
-- **The pressure.** The pressure row reads the job events alone, in two lines, each cut with an
-  ellipsis and whole in its `title`. The queue's line counts the jobs queued and neither started
+    arrival in the browser, summed up as their p50 and p95, or with no summary for a job with no
+    events.
+- **What doesn't show.** The view reads the relay's events alone, so three things don't show:
+  Torii's own time, which the model calls lane counts within go-ai's whole call; the depth of
+  either work queue, Bunrei's or Mikoshi's follow queue; and the follow queue's redeliveries of
+  Mikoshi's follows ([Ingest](ingest.md#following-a-job)).
+- **The pressure.** The pressure row shows two lines read from the job events alone, each cut with
+  an ellipsis and whole in its `title`. The queue's line counts the jobs queued and neither started
   nor ended, with the oldest one's name and its wait, ticking each second: "Queue: 2 jobs waiting,
-  oldest vlf-channel-notes.pdf for 12s", or "Queue: no job waiting". The retries' line counts each
-  `started` of an attempt above 1 and each `attempt.failed`, newest first, each with the replica
+  oldest vlf-channel-notes.pdf for 12s", or "Queue: no job waiting". The retries' line counts and lists,
+  newest first, each `started` of an attempt above 1 and each `attempt.failed`, each with the replica
   that ran the attempt when its `started` was read: "Retries: 1: attempt 2 on bunrei-7f9c4d-b2",
   or "Retries: none".
 - **The Events dialog.** The Events button opens the Events dialog, web-foundation's dialog
   column, with focus on its heading. Its body's one frame holds web-components' `sl-event-log` of
   every event the view read, newest first, each with its extensions, `layer` and `correlationid`
-  among them. Its actions row counts the events read beside its Close button. While it is open, it
-  takes the events as they arrive.
+  among them. Its actions row counts the events read beside its Close button. While open, the dialog
+  adds events as they arrive.
 
 ## The views
 
@@ -831,7 +833,7 @@ review.
 
 Each later client task adds its pages to the description. The signal-flow view's and the Stages'
 captures read fixtures too: for the review, the shell server runs the fixture API's busy relay and
-its long ingesting runs, which script the events those pages read
+long ingesting runs, which script the events those pages read
 ([README](../web/README.md#screenshots)).
 
 ## Rejected alternatives
