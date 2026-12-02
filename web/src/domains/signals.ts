@@ -272,14 +272,14 @@ function batchLane(own: readonly Received[]): WaterfallLane {
   };
 }
 
-function relayLane(own: readonly Received[], events: readonly Received[]): WaterfallLane {
+function relayLane(own: readonly Received[]): WaterfallLane {
   const spans: WaterfallSpan[] = [];
   for (const received of own) {
     const sent = timeIn(received);
     if (sent === null) continue;
     spans.push({ start: at(sent), end: at(Math.max(sent, received.received)) });
   }
-  const latencies = events.map(latency).filter((ms): ms is number => ms !== null);
+  const latencies = own.map(latency).filter((ms): ms is number => ms !== null);
   const p50 = percentile(latencies, 0.5);
   const p95 = percentile(latencies, 0.95);
   return {
@@ -301,9 +301,9 @@ function relayLane(own: readonly Received[], events: readonly Received[]): Water
  * events their `layer` names; model calls, each inference's `took_ms` as a span ending at its
  * event, summed up as its count and total; batch commit, each Bunrei `batch` to the
  * `mikoshi.content.batch.committed` of its `jobsequence`, a mark where none was read, summed up as
- * the commits' average; and relay to browser, each of the job's events from its time to its
- * receipt, summed up as the p50 and p95 of every event read. The origin is the earliest time a
- * lane holds. Undefined for a job the events don't hold.
+ * the commits' average; and relay to browser, each of the job's events and its item's creation
+ * from its time to its receipt, summed up as the p50 and p95 of those same events. The origin is
+ * the earliest time a lane holds. Undefined for a job the events don't hold.
  */
 export function jobWaterfall(
   job: string,
@@ -322,7 +322,7 @@ export function jobWaterfall(
     { key: LANES.docinfer, label: LANES.docinfer, spans: spanOf(layerTimes(own, "docinfer")) },
     modelLane(own),
     batchLane(own),
-    relayLane(item ? [item, ...own] : own, events),
+    relayLane(item ? [item, ...own] : own),
   ];
   const times = lanes.flatMap((lane) => [
     ...(lane.spans ?? []).map((span) => Date.parse(span.start)),

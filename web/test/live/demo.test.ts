@@ -25,8 +25,9 @@
 // started again, so Processing re-enters at attempt 2 once Bunrei redelivers the job and the ingest
 // ends Ingested. The signal-flow view, open through the run, shows that attempt 2 on its replica
 // among the retries, and the job's waterfall a bar in its upload, queue, batch commit, and relay
-// lanes, and in docproc or docinfer. The step skips when ingest is off or the stack's Bunrei can't
-// be reached.
+// lanes, in docproc or docinfer, and in each of docproc, docinfer, and model calls whose events,
+// an inference with `took_ms` for model calls, are among the job's in the Events dialog's list.
+// The step skips when ingest is off or the stack's Bunrei can't be reached.
 
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -47,7 +48,8 @@ import type { Item } from "./support/mikoshi.ts";
 import { bunreiUnready, ingestOff, killBunrei } from "./support/stack.ts";
 
 import { STAGES } from "../../src/domains/stages.ts";
-import { LANES } from "../../src/domains/signals.ts";
+import { LANES, jobOf } from "../../src/domains/signals.ts";
+import type { FeedEvent } from "../../src/sdk/event-feed.ts";
 
 const CHUNK = 1024 * 1024;
 
@@ -85,6 +87,8 @@ const SIGNALS_VIEW = `document.querySelector("main > app-signals")`;
 const JOBS = `${SIGNALS_VIEW}?.querySelector(".signals-jobs")`;
 const RETRIES = `${SIGNALS_VIEW}?.querySelector(".signals-retries")`;
 const WATERFALL = `${SIGNALS_VIEW}?.querySelector("sl-waterfall")`;
+const OPEN_EVENTS = `${SIGNALS_VIEW}?.querySelector(".signals-open-events")`;
+const EVENTS = `document.querySelector("dialog#signals-events")`;
 const PROCESSING = `document.querySelector("main > app-item .item-stages sl-stage-timeline")?.stages
   .find((stage) => stage.name === ${JSON.stringify(STAGES.processing)})`;
 const INGESTED = `document.querySelector("main > app-item .item-stages sl-stage-timeline")?.stages
@@ -96,6 +100,25 @@ const WORDS = (
   "harbor signal relay channel convoy beacon ledger survey station frequency transit outpost manifest " +
   "bearing cipher lantern meridian picket quarry runway sentry tideway vector watch yardarm zenith"
 ).split(" ");
+
+function timedLanes(job: string, read: readonly FeedEvent[]): string[] {
+  const own = read.filter((event) => event.time && jobOf({ event, received: 0 }) === job);
+  const layer = (name: string) => own.some((event) => event.extensions?.layer === name);
+  const model = own.some(
+    (event) =>
+      event.type === "bunrei.job.inference" &&
+      typeof (event.data as { took_ms?: unknown } | undefined)?.took_ms === "number",
+  );
+  return [
+    LANES.upload,
+    LANES.queue,
+    LANES.batch,
+    LANES.relay,
+    ...(layer("docproc") ? [LANES.docproc] : []),
+    ...(layer("docinfer") ? [LANES.docinfer] : []),
+    ...(model ? [LANES.model] : []),
+  ];
+}
 
 function retryFile(nonce: string): string {
   let seed = createHash("sha256").update(nonce).digest().readUInt32BE(0);
@@ -566,11 +589,19 @@ function walk(url: string): void {
         page,
         `${JOBS}.selectedOptions[0]?.text.startsWith(${JSON.stringify(`${name} · `)})`,
       );
+      const job: string = await page.evaluate(`${JOBS}.value`);
+      await clickAt(page, OPEN_EVENTS);
+      await until(page, `${EVENTS}?.matches(":modal")`);
+      const read: FeedEvent[] = await page.evaluate(
+        `${EVENTS}.querySelector("sl-event-log").events`,
+      );
+      await press(page, "Escape");
+      await until(page, `!${EVENTS}.open`);
       await page.evaluate(`${WATERFALL}.updateComplete`);
       const bars: Record<string, number> = await page.evaluate(
         `Object.fromEntries(${WATERFALL}.lanes.map((lane) => [lane.key, lane.spans?.length ?? 0]))`,
       );
-      for (const lane of [LANES.upload, LANES.queue, LANES.batch, LANES.relay]) {
+      for (const lane of timedLanes(job, read)) {
         assert.ok(bars[lane] > 0, `the ${lane} lane has a bar: ${JSON.stringify(bars)}`);
       }
       assert.ok(

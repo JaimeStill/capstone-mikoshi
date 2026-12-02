@@ -5,9 +5,10 @@
 // the item's creation; queue from `queued` to the first `started`, open while it waits; docproc and
 // docinfer the span of their layers' events; model calls each inference's `took_ms` ending at its
 // time, summed up; batch commit each batch to its commit by `jobsequence`, a mark for one not
-// committed, summed up as the average; and relay to browser each event's time to its receipt,
-// summed up as p50 and p95 over every event read. The pressure is the jobs queued and not started,
-// the oldest's wait, and the retries, newest first, each with its replica.
+// committed, summed up as the average; and relay to browser each of the job's events and its item's
+// creation from its time to its receipt, summed up as p50 and p95 over those. The pressure is the
+// jobs queued and not started, the oldest's wait, and the retries, newest first, each with its
+// replica.
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -202,15 +203,15 @@ describe("a job's waterfall", () => {
     assert.equal(jobWaterfall(OTHER, run()), undefined);
   });
 
-  test("the relay's p50 and p95 are over every event read", () => {
+  test("the relay's p50 and p95 are over the job's events and its item's, not every event read", () => {
     const events = [
-      ...run(),
+      ...run().map((received, index) => ({ ...received, received: received.received + index })),
       ...Array.from({ length: 20 }, (_, index) => bunrei(OTHER, "part", 2000 + index, {}, {})).map(
-        (received, index) => ({ ...received, received: received.received + index * 10 }),
+        (received, index) => ({ ...received, received: received.received + 1000 + index * 10 }),
       ),
     ];
     const relay = lane(jobWaterfall(JOB, events)?.lanes, "relay to browser");
-    assert.equal(relay?.summary, "p50 12ms, p95 182ms");
+    assert.equal(relay?.summary, "p50 9ms, p95 17ms");
   });
 
   test("the percentile is by nearest rank", () => {

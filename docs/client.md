@@ -701,7 +701,8 @@ events arrive, in rows that keep their size. The view's reading of the events is
     `mikoshi.content.batch.committed` of its sequence, a tick where the commit wasn't read, summed
     up as the commits' average;
   - **relay to browser**, each of the job's events, and its item's creation, from its time to its
-    arrival in the browser, summed up as the p50 and p95 of every event read.
+    arrival in the browser, summed up as the p50 and p95 of those same events, none for a job
+    with none.
 - **What doesn't show.** Torii's own time doesn't show apart from go-ai's call, which the model
   calls lane times whole. Neither work queue's depth shows, Bunrei's or Mikoshi's follow queue's,
   nor the follow queue's redeliveries of Mikoshi's follows
