@@ -41,8 +41,9 @@ type App struct {
 }
 
 // JobStream is Bunrei's job stream as the bunrei jobs node binds it: the
-// Journal ingest follows each job's subject on, and the History the events
-// relay reads the whole stream through, one NATS broker for both.
+// Journal ingest follows each job's subject on, and the History whose Info
+// ingest records the stream's creation time from and the events relay
+// reads the whole stream through, one NATS broker for both.
 type JobStream interface {
 	messaging.Journal
 	messaging.History

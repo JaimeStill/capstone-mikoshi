@@ -82,9 +82,9 @@
 // bunrei node, the client of Bunrei's API at the bunrei block's base URL,
 // nil when the block names none, which turns ingest off; and the bunrei
 // jobs node, go-messaging's NATS broker bound to Bunrei's job stream as a
-// consumer, never its owner, which ingest follows each job's subject on
-// and the events relay reads whole, its node's JobStream both a Journal
-// and a History;
+// consumer, never its owner, which ingest follows each job's subject on,
+// under the creation time its Info reports, and the events relay reads
+// whole, its node's JobStream both a Journal and a History;
 // and the ingest queue, go-messaging's NATS work queue of the follows, on
 // the stream the ingest block's nats_queue names, which Mikoshi owns, each
 // nil when ingest is off; and the inbox, go-messaging's inbox over its

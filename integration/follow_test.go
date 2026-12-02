@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
@@ -369,6 +370,32 @@ func TestFollow_AnUnregisteredSpaceFailsTheIngestAndCancelsTheJob(t *testing.T) 
 	}
 	if got := f.rows(t); got != (contentRows{}) {
 		t.Errorf("rows = %+v, want no batch written", got)
+	}
+	if got := f.read(t, f.item.ID); got.Ingest != "failed" {
+		t.Errorf("read ingest = %q, want failed", got.Ingest)
+	}
+}
+
+func TestFollow_AJobStreamRecreatedMidJobFailsTheIngestNamingTheStream(t *testing.T) {
+	f := startFollowing(t)
+	f.bunrei.Started(t, f.job, 1, integration.StandardProfile())
+	f.batch(t, chunkTexts(t, 0, 2)...)
+	f.events(t, ingest.BatchCommitted.Type(), 1)
+
+	integration.RecreateJobStream(t)
+
+	ended := f.events(t, ingest.IngestEnded.Type(), 1)[0]
+	var data ingest.IngestEndedData
+	if err := json.Unmarshal(ended.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	if data.Outcome != ingest.StateFailed || data.Job != f.job ||
+		!strings.Contains(data.Error, integration.JobStream) || !strings.Contains(data.Error, "deleted or recreated") {
+		t.Errorf("ingest.ended = %+v, want failed naming the recreated %s", data, integration.JobStream)
+	}
+	if n := countRows(t, f.db, "SELECT COUNT(*) FROM ingest WHERE sha256 = $1 AND state = 'failed' AND error = $2 AND follow_created IS NOT NULL",
+		f.item.SHA256, data.Error); n != 1 {
+		t.Errorf("failed records keeping the recreated stream's error = %d, want 1", n)
 	}
 	if got := f.read(t, f.item.ID); got.Ingest != "failed" {
 		t.Errorf("read ingest = %q, want failed", got.Ingest)

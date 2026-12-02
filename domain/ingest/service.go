@@ -51,7 +51,7 @@ type Dependencies struct {
 	Profile string
 	// Jobs is Bunrei's job stream, which a follow reads each job's events
 	// from on its subject, JobsPrefix followed by the job's ID.
-	Jobs       messaging.Journal
+	Jobs       JobStream
 	JobsPrefix string
 	// Queue is the follow queue each submitted job's follow is enqueued on,
 	// as an event of Source.
@@ -64,6 +64,14 @@ type Dependencies struct {
 	// Gate is the quiesce gate each job event's transaction holds shared;
 	// nil holds none.
 	Gate messaging.Gate
+}
+
+// JobStream is Bunrei's job stream as a follow reads it: the Journal it
+// follows each job's subject on, and the stream's Info, whose creation
+// time names the stream a follow's cursor belongs to.
+type JobStream interface {
+	messaging.Journal
+	Info(ctx context.Context) (messaging.StreamInfo, error)
 }
 
 // New constructs the service over the database the domains share and d.

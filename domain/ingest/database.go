@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/standards-lab/docinfer"
@@ -24,27 +25,28 @@ import (
 var files embed.FS
 
 type store struct {
-	db           *data.Database
-	stmts        *query.Statements
-	findRows     query.Rows[Record]
-	lockRows     query.Rows[Record]
-	spaceRows    query.Rows[spaceRow]
-	chunkerRows  query.Rows[int]
-	headerRows   query.Rows[headerRow]
-	uploadRows   query.Rows[string]
-	create       query.Statement
-	keepUpload   query.Statement
-	dropUpload   query.Statement
-	register     query.Statement
-	start        query.Statement
-	advance      query.Statement
-	end          query.Statement
-	occurrences  query.Statement
-	sources      query.Statement
-	chunks       query.Statement
-	embeddings   query.Statement
-	recordHeader query.Statement
-	measured     query.Statement
+	db            *data.Database
+	stmts         *query.Statements
+	findRows      query.Rows[Record]
+	lockRows      query.Rows[Record]
+	spaceRows     query.Rows[spaceRow]
+	chunkerRows   query.Rows[int]
+	headerRows    query.Rows[headerRow]
+	uploadRows    query.Rows[string]
+	create        query.Statement
+	keepUpload    query.Statement
+	dropUpload    query.Statement
+	register      query.Statement
+	start         query.Statement
+	advance       query.Statement
+	end           query.Statement
+	occurrences   query.Statement
+	sources       query.Statement
+	chunks        query.Statement
+	embeddings    query.Statement
+	recordHeader  query.Statement
+	measured      query.Statement
+	recordCreated query.Statement
 }
 
 type headerRow struct {
@@ -63,27 +65,28 @@ type spaceRow struct {
 func newStore(db *data.Database) *store {
 	stmts := db.Catalog.MustCompile(files, "statements", db.Dialect())
 	s := &store{
-		db:           db,
-		stmts:        stmts,
-		findRows:     stmts.Statement("find").Scan(query.Scanner[Record]()),
-		lockRows:     stmts.Statement("lock").Scan(query.Scanner[Record]()),
-		spaceRows:    stmts.Statement("spaces").Scan(query.Scanner[spaceRow]()),
-		chunkerRows:  stmts.Statement("find_chunker").Scan(query.Scalar[int]),
-		headerRows:   stmts.Statement("list_batches").Scan(query.Scanner[headerRow]()),
-		uploadRows:   stmts.Statement("find_upload").Scan(query.Scalar[string]),
-		create:       stmts.Statement("create"),
-		keepUpload:   stmts.Statement("keep_upload"),
-		dropUpload:   stmts.Statement("drop_upload"),
-		register:     stmts.Statement("register_chunker"),
-		start:        stmts.Statement("start"),
-		advance:      stmts.Statement("advance"),
-		end:          stmts.Statement("end"),
-		occurrences:  stmts.Statement("write_occurrences"),
-		sources:      stmts.Statement("write_sources"),
-		chunks:       stmts.Statement("write_chunks"),
-		embeddings:   stmts.Statement("write_embeddings"),
-		recordHeader: stmts.Statement("record_batch"),
-		measured:     stmts.Statement("measure"),
+		db:            db,
+		stmts:         stmts,
+		findRows:      stmts.Statement("find").Scan(query.Scanner[Record]()),
+		lockRows:      stmts.Statement("lock").Scan(query.Scanner[Record]()),
+		spaceRows:     stmts.Statement("spaces").Scan(query.Scanner[spaceRow]()),
+		chunkerRows:   stmts.Statement("find_chunker").Scan(query.Scalar[int]),
+		headerRows:    stmts.Statement("list_batches").Scan(query.Scanner[headerRow]()),
+		uploadRows:    stmts.Statement("find_upload").Scan(query.Scalar[string]),
+		create:        stmts.Statement("create"),
+		keepUpload:    stmts.Statement("keep_upload"),
+		dropUpload:    stmts.Statement("drop_upload"),
+		register:      stmts.Statement("register_chunker"),
+		start:         stmts.Statement("start"),
+		advance:       stmts.Statement("advance"),
+		end:           stmts.Statement("end"),
+		occurrences:   stmts.Statement("write_occurrences"),
+		sources:       stmts.Statement("write_sources"),
+		chunks:        stmts.Statement("write_chunks"),
+		embeddings:    stmts.Statement("write_embeddings"),
+		recordHeader:  stmts.Statement("record_batch"),
+		measured:      stmts.Statement("measure"),
+		recordCreated: stmts.Statement("record_stream"),
 	}
 	db.Register("ingest", stmts, s)
 	return s
@@ -179,6 +182,11 @@ func (s *store) chunker(ctx context.Context, tx *sqlate.Tx, splitter string) (in
 
 func (s *store) started(ctx context.Context, tx *sqlate.Tx, f Follow, space, chunker int, seq uint64) error {
 	_, err := s.start.Exec(ctx, tx, f.args().With("space", space).With("chunker", chunker).With("cursor", int64(seq)))
+	return err
+}
+
+func (s *store) recordStream(ctx context.Context, tx *sqlate.Tx, f Follow, created time.Time) error {
+	_, err := s.recordCreated.Exec(ctx, tx, f.args().With("created", created))
 	return err
 }
 
