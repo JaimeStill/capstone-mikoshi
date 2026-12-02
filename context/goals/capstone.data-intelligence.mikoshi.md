@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** signal-flow
+- **Branch:** signal-flow
 
 ## Tasks
 
@@ -46,129 +46,147 @@
 38. [ ] admin-overlay
 39. [ ] foundation-notes
 
-## Task brief · capstone.data-intelligence.mikoshi · upload-types
+## Task brief · capstone.data-intelligence.mikoshi · signal-flow
 
 **Problem**
 
-A browser gives some files no type, such as `.one` and `.msg`, and Mikoshi's upload handler
-refuses a creation without a Content-Type, so the client can't upload them. Where a browser gives
-a type, it guesses it from the extension: Chrome calls a `.heic` `image/heif`. docproc's
-`route.MediaType` types content itself, but it has three faults:
-- it calls every text file `text/plain`;
-- it calls every HEIF file `image/heic`;
-- it takes any head without a NUL byte as text.
+The client shows no event: `/signals` and an item's stages are placeholders, and no header action
+leads to `/signals`. With no cursor, `/api/events` starts at each stream's oldest event, so a live
+view would replay up to 30 days of Bunrei's jobs. It also can't narrow a read to one item. Neither
+the relay's latency (evidence 15) nor `events.max_reads` (64, provisional) has been measured.
+`sl-stage-timeline` has no start, duration, or attempt, and `sl-event-log` drops extensions such
+as `layer`.
 
 **Behaviors**
 
-docproc's `route` package:
+web-components:
 
-1. Content with no routed signature is text when its first 4096 bytes contain no control byte
-   other than tab, LF, CR, and FF, and are one of the following:
-   - valid UTF-8, allowing a rune cut off at the 4096-byte boundary;
-   - windows-1252, without its five undefined bytes (0x81, 0x8D, 0x8F, 0x90, 0x9D).
+1. A timeline stage takes these optional fields:
+   - `startedAt`. A complete or failed stage shows its duration, and an active one shows the
+     time elapsed, ticking each second. Durations use web-foundation's `formatDuration` in
+     `digital` style, in a slot as wide as the widest it holds. The element runs one timer, only
+     while an active stage has a start, and stops it on disconnect. A start that doesn't parse
+     shows no duration.
+   - `attempt`, a positive integer, shown as "Attempt n" in the detail line when above 1.
+   - `note`, free text on its own row under the detail line. It wraps to the timeline's width
+     and never widens it, and a failed stage shows both its note and its reason.
 
-   Otherwise the content is unrouted. `route.At` and `route.MediaType` share the test. Content
-   with a byte order mark still routes as text by its mark, ahead of the test.
-2. `route.MediaType` types text content with no signature by docproc's own table of extensions:
-   - `.md` and `.markdown`: `text/markdown`
-   - `.csv`: `text/csv`
-   - `.tsv`: `text/tab-separated-values`
-   - `.html` and `.htm`: `text/html`
-   - `.xml`: `application/xml`
-   - `.json`: `application/json`
-   - `.yaml` and `.yml`: `application/yaml`
-   - `.css`: `text/css`
-   - `.js` and `.mjs`: `text/javascript`
-   - `.ics`: `text/calendar`
-   - `.vcf`: `text/vcard`
-   - any other extension: `text/plain`
-
-   Content that isn't text is `application/octet-stream`, whatever its name.
-3. `route.MediaType` types HEIF content by its major brand. Routing is unchanged.
-   - `heic`, `heix`, `heim`, and `heis`: `image/heic`
-   - `hevc` and `hevx`: `image/heic-sequence`
-   - `heif`, `mif1`, and `miaf`: `image/heif`
-   - `msf1`: `image/heif-sequence`
-4. The release notes list the new types, and say that content with control bytes but no NUL byte
-   is no longer text.
+   Nothing moves or resizes as a stage ticks or advances. The timeline still sends no event,
+   holds nothing focusable, and binds no key.
+2. `LogEvent` takes `extensions`, a map of names to strings. Each extension shows as a labelled
+   line under source, subject, and id, and a long value is cut with an ellipsis.
+3. The CHANGELOG's 0.5.0 section lists both additions and the upgrade, and `package.json` gives
+   version 0.5.0.
 
 Mikoshi:
 
-5. The upload handler keeps a creation with no Content-Type as `application/octet-stream`. A
-   malformed Content-Type is still refused with a 415.
-6. Upload completion types every upload with `route.MediaType`, using the content and name it
-   already holds. The item and its `mikoshi.item.created` event carry that type. When docproc
-   gives `application/octet-stream`, the item keeps the type it was created with. For example:
-   - a `.one` created with no type becomes `application/onenote`;
-   - a `.msg` created with no type becomes `application/vnd.ms-outlook`;
-   - a `.heic` from Chrome becomes `image/heic`.
-7. Some things keep their types:
-   - an upload that matches an existing item returns that item unchanged;
-   - records and analyses keep the types they were created with;
-   - stored items aren't re-typed.
-8. The root's currency also runs the web client's, so the root's currency exits 0 only when both
-   are current.
-9. The items docs say that the completion types each upload with docproc, and when the type the
-   upload was created with stands.
+4. `GET /api/events` takes `item=<id>`. Its read carries the item's own events, its content's
+   events, and the Bunrei events of Mikoshi's jobs for that content, still narrowed by `type`.
+   An unknown or malformed id is refused before the stream opens.
+5. `GET /api/events` takes `start=end`, which starts the read after each stream's last event
+   when the read opens. A `Last-Event-ID` overrides it, so a reconnect resumes from its cursor.
+6. An integration measurement, gated on an environment variable, reads `/api/events` with 1, 16,
+   64, and 128 reads at once. It logs p50, p95, and p99 from publish to receipt. The relay's
+   docs record the result (evidence 15), and `events.max_reads` is set from it.
+7. The header gains Signals, bound to `f`, which opens `/signals`. Help lists seven keys.
+8. `/signals` reads from the stream's end. Its one region is the latency waterfall of one job,
+   by default the latest, chosen from a job select. Seven lanes:
+   - upload, from this browser's upload start to `mikoshi.item.created`, shown only for uploads
+     made in this browser;
+   - queue, from `queued` to `started`;
+   - docproc, the span of its events;
+   - docinfer, the span of its events;
+   - model calls (go-ai to Torii), from each inference's `took_ms`;
+   - batch commit (pgvector), from Bunrei's `batch` to `mikoshi.content.batch.committed`;
+   - relay to browser, from event time to receipt, as p50 and p95.
+
+   A fixed row shows pressure from job events alone: the jobs queued but not yet started, with
+   the oldest one's wait; and each `started` with an attempt above 1, and each `attempt.failed`,
+   with its replica. An Events dialog lists every event read in `sl-event-log`, with its
+   extensions.
+9. An item view's details are followed by a Stages disclosure, open while the ingest runs, which
+   holds `sl-stage-timeline` over the item scope:
+   - Uploaded, at `mikoshi.item.created`;
+   - Queued, at `bunrei.job.queued`;
+   - Processing, from `started` to `completed`, with its attempt and its replica as the note,
+     which a new attempt re-enters with its own start;
+   - Batches committed, its note counting the batches so far;
+   - Ingested, or Failed with the reason that `mikoshi.content.ingest.ended` carries.
+
+   The placeholder keeps `standing-analyses` and `lineage`.
+10. The live tier uploads a file and watches its stages advance in the item view. It kills the
+    dev stack's Bunrei mid-job and starts it again, then expects Processing at attempt 2 and
+    `/signals` to show the retry and a bar in each lane it timed. The step is skipped when ingest
+    is off.
 
 **Test seams**
 
-- docproc's `route` unit tests cover:
-  - UTF-8, a cut rune, and windows-1252;
-  - each undefined byte, and a control byte;
-  - a byte order mark ahead of the test;
-  - each extension in the table, and non-text content with a text extension;
-  - each HEIF brand.
-- Mikoshi's integration tier uploads through go-web-sdk's upload client:
-  - `.one`, `.msg`, and `.heic` content created with no media type (the `.heic` has major brand
-    `heic`);
-  - content created as `application/octet-stream`;
-  - content docproc can't type, created with a specific type, which keeps that type.
-- The browser tier: a `.one` file, which Chrome gives no type, uploads from the Upload dialog and
-  is placed. The fixture changes to keep a creation with no Content-Type as
-  `application/octet-stream`, as go-web-sdk v0.21.0 does.
-- Proof: in the integration tier, an upload created with no Content-Type gets the media type
-  docproc's `route.MediaType` gives it. In the browser tier, a file the browser gives no type
-  uploads.
+- web-components' browser tier:
+  - the timeline: ticking without moving, the timer stopping, attempt, note, a start that
+    doesn't parse;
+  - the log: extensions, and a long value cut.
+- Mikoshi's integration tier: the `item` and `start` reads and their refusals, and the gated
+  measurement.
+- Mikoshi's browser tier, over a fixture SSE route that streams a scripted run, a killed
+  replica's attempt 2 included: the key, the waterfall, pressure, the Events dialog, and Stages.
+  Unit tests cover the waterfall element.
+- Proof: the live tier step (behavior 10) against the dev stack.
 
 **Slices**
 
-1. **docproc upgrade.** Its sub-modules require the base at v0.13.0. `tools/mail` and
-   `tools/onenote` take pin-project-lite 0.2.19. Done when docproc's currency reports only held
-   items and its check passes.
-2. **The text test** in docproc, with its release-note line. Proves behavior 1.
-3. **Text types and HEIF brands** in `route.MediaType`. Proves behaviors 2 through 4.
-   **Checkpoint:** SHIP tags docproc `v0.14.0`.
-4. **Mikoshi upgrade**, with no replace directive. Proves behaviors 5 and 8. Done when the root's
-   currency exits 0 and the check passes.
-   - Go modules: docproc v0.14.0, docinfer v0.8.0, go-ai v0.7.0, and go-web-sdk v0.21.0.
-   - The dev stack's Bunrei image: 0.1.1.
-   - The web client: vite 8.4.1.
-   - The root's currency also runs the web client's.
-5. **Typing at completion**, with its integration cases and the items docs. Proves behaviors 6, 7,
-   and 9.
-6. **The browser tier's typeless upload.** The fixture keeps a creation with no Content-Type as
-   `application/octet-stream`, and a `.one` file uploads from the Upload dialog.
+1. **web-components upgrade:** claude-plugins 0.26.0, chrome-headless-shell 158.0.8127.91,
+   web-foundation dev pin v0.5.1 (the peer stays `^0.5.0`), and jdx/mise-action v5.5.0. Done
+   when its currency exits 0 and its check passes.
+2. **`sl-stage-timeline`'s start, duration, attempt, and note.** Proves behavior 1. Its
+   specimen's overflowing captures: a long note and a reason on one failed stage, and an attempt
+   with a running clock, at 390px and 1280px.
+3. **`sl-event-log`'s extensions,** with the CHANGELOG and version. Proves behaviors 2 and 3.
+   The overflowing capture: an event with many long extensions at 390px.
 
-No screen's layout changes, so no slice names checks of overflowing captures.
+   **Checkpoint:** SHIP merges web-components. Once CI is green on the merge commit, it creates
+   the tag `v0.5.0`, annotated "web-components v0.5.0", on a pack commit: the tree of
+   `pnpm pack`'s package, whose one parent is the merge commit. It pushes that tag alone,
+   dispatches the release workflow with the tag, and confirms the run succeeds.
+4. **Mikoshi's pin:** web-components `#v0.5.0`, web-foundation unchanged at `#v0.5.1`. Done
+   when the root's currency exits 0 and the check passes.
+5. **The relay's `item` and `start` parameters,** with their docs. Proves behaviors 4 and 5.
+6. **The relay measurement and `max_reads`,** with the docs' result. Proves behavior 6.
+7. **The waterfall element,** shaped to graduate, with its unit tests.
+8. **The signal-flow view:** the fixture SSE route, the header's `f`, the waterfall, pressure,
+   and the Events dialog. Proves behaviors 7 and 8. Overflowing captures at 390px and 1280px:
+   forty jobs in the select, a file name past 120 characters, many retries, and the Events
+   dialog holding two hundred events.
+9. **The item view's Stages.** Proves behavior 9. Overflowing captures at both widths: a long
+   failure reason, a long note, and an attempt 3.
+10. **The live tier's proof step.** Proves behavior 10.
+11. **Docs:** the client's views table, keys, and screenshot pages, the web README's fixtures and
+    live tier, and the capability map.
+
+Slices 2, 3, 8, and 9 change a screen. Validate runs their overflowing captures and lists them in
+Verify.
 
 **Out of scope**
 
-- Migrating stored items typed `application/octet-stream`.
-- Re-typing records and analyses.
-- The root's dataset loader, which takes docproc v0.14.0 at its next currency run.
-- docproc's sub-modules on v0.14.0, and their tags.
-- A client change: the client already sends no Content-Type for a file with no type.
+- The context activity log and the `context` scope, which go to `context-activity`.
+- Torii's own time, which waits for `cross-service-tracing`.
+- The depth and redeliveries of either work queue.
+- A second Bunrei replica in Mikoshi's dev stack.
+- The waterfall in web-components.
+- A web-foundation release.
+- Edits to the root's notes, which go to Pending edits.
 
 **Door**
 
-- One-way: the docproc `v0.14.0` tag. Its stricter text test changes how `route.At` routes content
-  that has control bytes but no NUL byte.
-- Two-way: Mikoshi's typing at completion, its upgrades, and the browser fixture.
+- One-way: web-components' `v0.5.0` tag.
+- Two-way: the relay's parameters, `max_reads`, and the client's views.
 
 **Release**
 
-- docproc `v0.14.0`
+- web-components `v0.5.0`
+
+## Progress
+
+slices 0/11 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -284,7 +302,6 @@ No screen's layout changes, so no slice names checks of overflowing captures.
 - chat-client: rejected `--purple`, `--orange`, and web-foundation's default as the accent for
   now, and an edge bar on the tree's selected row.
 - chat-client: rejected plain text for a person's messages, and collapsing the status line.
-- signal-flow settles the activity log's design.
 
 - web-regions: the narrow width is 390px at text 100% across the stack, Mikoshi included; the wide
   width stays 1280px. Rejected: 320px (at 100% or 200%), and any 200% text case.
@@ -307,11 +324,15 @@ No screen's layout changes, so no slice names checks of overflowing captures.
   free-text values for other arguments, and several targets per rule.
 - rules-client: rejected a key for the Tool rules dialog, a confirm on Remove, and a live-tier
   rules step.
-- event-relay: signal-flow adds `/api/events`' scope parameters and tunes `events.max_reads`
-  (64, provisional). Rejected: one endpoint per stream.
+- event-relay: rejected one endpoint per stream.
 - event-relay: go-core's `event` owns the CloudEvents JSON format. Rejected: Mikoshi-local, sdk-go.
 - upload-types: rejected migrating stored items typed `application/octet-stream`, and typing only
   uploads created as `application/octet-stream`.
+
+- signal-flow: rejected Observable Plot, Chart.js, and ECharts for the waterfall; percentiles
+  per layer; a queue-depth route; replaying from the oldest event; three regions on `/signals`;
+  a timeline step per attempt; a structured progress count.
+- context-activity: settles the activity log's design and the `context` scope.
 
 ## Pending edits
 
@@ -350,7 +371,7 @@ No screen's layout changes, so no slice names checks of overflowing captures.
     on rules-client's PR CI (run 46809393260); a flake to settle.
   - capstone-bunrei moves to go-messaging/nats v0.10.1 in its next image (on v0.10.0, its durables end on a
     recreated stream; idle follows lag ~30s on v0.10.0).
-- coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path` (a line breaks
+- coordinator · roadmap/mikoshi-web-graduation.toml: graduate the latency waterfall, `sl-context-path` (a line breaks
   it only after a `/`, a hyphen and its next letter sharing a `nowrap` span), `sl-tool-rules` (with
   `rule-lists.ts`),
   `sl-filter-editor`, `sl-analysis-origin` and `sl-citations` (with `origin-fields.ts`),
@@ -378,8 +399,6 @@ No screen's layout changes, so no slice names checks of overflowing captures.
   implementers import go-web-sdk).
 - architecture · principles/rolling-currency.md: cover a specification revision a library
   implements (pinned in its source, read from its registry such as datatracker), naming go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
-- coordinator · roadmap: event-relay's `repos` and proof; signal-flow adds
-  `/api/events` scopes, tunes `events.max_reads`.
 - capstone-data-intelligence · dataset/dataset.json: OPORD v2's (`opord-26-03-v2.docx`)
   `contexts` names `share/operations-planning/exercise-quiet-harbor`, which `.showcase`
   `demo-load` can't resolve once the live move relocates it under `share`; name the moved path,
@@ -411,6 +430,8 @@ No screen's layout changes, so no slice names checks of overflowing captures.
 - capstone-data-intelligence · showcase goal record: `demo-load`'s item load and reset stay
   driven by `MIKOSHI_URL` and tied to no stack port, since Mikoshi's dev stack runs them against
   `serve`.
-- coordinator · roadmap: upload-types' `repos` gains docproc; summary, proof: completion types every
-  upload by `route.MediaType`.
 - capstone-data-intelligence · dataset loader: docproc v0.14.0.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: `context-activity` after
+  `agent-prompt`; signal-flow's `repos` and lanes; event-relay's `repos` and proof; upload-types'
+  `repos` gains docproc.
+- capstone-data-intelligence · context/events.md: evidence 15.
