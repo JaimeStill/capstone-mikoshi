@@ -25,11 +25,8 @@ timeout=${INGEST_TIMEOUT:-300}
 poll=${INGEST_POLL:-5}
 item=''
 
-# Sends a request to Mikoshi: mikoshi_send <method> <path> [JSON body [header...]], the path under
-# MIKOSHI_URL. Prints the response's status on the first line and its body after it, whatever the
-# status; prints that Mikoshi is unreachable at MIKOSHI_URL and fails when no response comes.
-mikoshi_send() {
-  local method=$1 path=$2 response header
+mikoshi_call() {
+  local method=$1 path=$2 response code body detail header
   local -a args=(-s -X "$method" -w '\n%{http_code}')
   if (($# > 2)); then
     args+=(-H 'Content-Type: application/json' --data-raw "$3")
@@ -41,40 +38,15 @@ mikoshi_send() {
     echo "cannot reach Mikoshi at $url"
     return 1
   fi
-  printf '%s\n%s\n' "${response##*$'\n'}" "${response%$'\n'*}"
-}
-
-# Reads a response as mikoshi_send prints it: mikoshi_answer <method> <path> <response>. Prints
-# the body and succeeds on a 2xx status; otherwise prints the status with the problem's detail
-# and fails.
-mikoshi_answer() {
-  local code=${3%%$'\n'*} body='' detail
-  [[ $3 == *$'\n'* ]] && body=${3#*$'\n'}
+  code=${response##*$'\n'}
+  body=${response%$'\n'*}
   if [[ $code == 2?? ]]; then
     printf '%s\n' "$body"
     return 0
   fi
   detail=$(jq -r '.detail // .title // empty' 2>/dev/null <<<"$body")
-  echo "$1 $2 answered $code${detail:+: $detail}"
+  echo "$method $path answered $code${detail:+: $detail}"
   return 1
-}
-
-# Calls Mikoshi: mikoshi_call <method> <path> [JSON body [header...]], the path under
-# MIKOSHI_URL. Prints the response body and succeeds on a 2xx status; otherwise prints the reason,
-# the status with the problem's detail, or that Mikoshi is unreachable at MIKOSHI_URL, and fails.
-mikoshi_call() {
-  local response
-  if ! response=$(mikoshi_send "$@"); then
-    echo "$response"
-    return 1
-  fi
-  mikoshi_answer "$1" "$2" "$response"
-}
-
-# Creates a record item: mikoshi_record <name> <JSON content>, named by its Content-Disposition.
-# Prints the item as created, or mikoshi_call's reason and fails.
-mikoshi_record() {
-  mikoshi_call POST /api/items "$2" "Content-Disposition: attachment; filename=\"$1\""
 }
 
 fail() {
@@ -108,7 +80,8 @@ content=$(jq -nc --arg run "$stamp" --arg nonce "$nonce" \
   '{source: "ingest-live", run: $run, nonce: $nonce}')
 
 trap remove EXIT
-created=$(mikoshi_record "$name" "$content") || fail "the record was not created: $created"
+created=$(mikoshi_call POST /api/items "$content" \
+  "Content-Disposition: attachment; filename=\"$name\"") || fail "the record was not created: $created"
 item=$(jq -r .id <<<"$created")
 state=$(jq -r .ingest <<<"$created")
 echo "item $item: $name created, ingest $state"
