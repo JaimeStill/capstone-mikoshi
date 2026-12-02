@@ -7,7 +7,7 @@ import (
 	libconfig "github.com/standards-lab/go-core/config"
 )
 
-const defaultEventsMaxReads = 64
+const defaultEventsMaxReads = 128
 
 // EventsConfig is the service-owned policy of the event relay: the most
 // reads of GET /api/events one replica serves at once. It is fixed at
@@ -31,7 +31,7 @@ func (c *EventsConfig) Merge(src *EventsConfig) {
 	mergePtr(&c.MaxReads, src.MaxReads)
 }
 
-// Finalize applies the default, 64 concurrent reads, reads the block's
+// Finalize applies the default, 128 concurrent reads, reads the block's
 // environment override, and validates that max_reads is positive. An empty
 // prefix composes an empty name, which disables the override.
 func (c *EventsConfig) Finalize(envPrefix string) error {

@@ -140,7 +140,47 @@ The `events` block is the relay's policy, fixed at startup. Its field has a
 
 | Field | Default | Meaning |
 |-------|---------|---------|
-| `max_reads` | 64 | The most reads of `GET /api/events` one replica serves at once; the next read gets a 503 |
+| `max_reads` | 128 | The most reads of `GET /api/events` one replica serves at once; the next read gets a 503 |
 
-Startup refuses a `max_reads` that isn't positive. The default is provisional: the planned
-`signal-flow` task tunes it from its latency measure.
+Startup refuses a `max_reads` that isn't positive. The default is set from the relay's latency
+([The relay's latency](#the-relays-latency)).
+
+## The relay's latency
+
+The relay is the browser's one transport for events, so its extra hop is measured: the time from
+an event's publish onto `MIKOSHI` to its receipt by each open read. The integration tier's
+`TestRelay_MeasuresLatencyFromPublishToReceiptByConcurrency` runs only when
+`MIKOSHI_INTEGRATION_RELAY` is set. For each of 1, 16, 64, and 128 concurrent reads it starts its
+own service process, opens that many reads of `GET /api/events?type=mikoshi.relay.measured&start=end`,
+publishes 100 events of that type onto `MIKOSHI` through go-messaging's NATS broker, 20 ms apart,
+and logs the p50, p95, and p99 of every read's latency from just before each publish to the event's
+decoded receipt, with the reads refused. A service process takes `max_reads` from its environment,
+so the measurement runs with `MIKOSHI_EVENTS_MAX_READS` raised for 128 reads to open:
+
+```sh
+COMPOSE_PROJECT_NAME=mikoshi-integration COMPOSE_PROFILES=integration \
+  docker compose up -d --wait --build postgres-integration seaweedfs-integration nats-integration
+MIKOSHI_INTEGRATION_RELAY=1 MIKOSHI_EVENTS_MAX_READS=256 \
+  go test -count=1 -tags integration -run TestRelay_MeasuresLatency -v ./integration/
+```
+
+Measured on 2026-12-02 at `90e5e65` with this measurement added, on an Intel Core Ultra 9 185H
+(22 threads, 30 GiB) under Linux 7.2, against the integration stack's compose services in Docker
+29.9 (NATS 2.15.3 with JetStream on tmpfs, PostgreSQL, SeaweedFS), the service built by the tier
+with the race detector, on Go 1.27.4. Every read received every event, and none was refused. The
+table is the first of three runs; the other two stayed within 0.1 ms at p50 and p95 and 0.8 ms at
+p99.
+
+| Concurrent reads | p50 | p95 | p99 |
+|------------------|-----|-----|-----|
+| 1 | 0.68 ms | 1.08 ms | 1.18 ms |
+| 16 | 0.94 ms | 1.42 ms | 2.44 ms |
+| 64 | 1.27 ms | 1.95 ms | 3.14 ms |
+| 128 | 1.84 ms | 2.78 ms | 3.79 ms |
+
+A live view stays live while an event reaches it within about 250 ms, the delay past which a
+change on screen reads as lagging its cause. The p95 at 128 reads is about a hundredth of that,
+so `max_reads` is 128, the highest concurrency measured; at the former default of 64, the 128
+level opened 64 reads and refused 64. The latency grows by about 1 ms of p95 from 1 read to 128,
+so the limit isn't the relay's hop; it bounds the reads one replica holds open, and a higher one
+waits on a measurement past 128.

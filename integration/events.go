@@ -30,6 +30,18 @@ const (
 	EventPrefix = "mikoshi"
 )
 
+// RelayEnv names the environment variable that, when set to anything, runs
+// the relay measurement: it opens 1, 16, 64, and 128 concurrent reads of
+// GET /api/events from the end, each level against its own service
+// process, publishes events onto [EventStream] through [Broker], and logs
+// the latency from each publish to each read's receipt, as p50, p95, and
+// p99, and the reads refused. The service processes take the events
+// block's max_reads from the configuration, or from
+// MIKOSHI_EVENTS_MAX_READS in the suite's environment, which they inherit.
+// The measurement skips when it is unset; the integration task leaves it
+// unset.
+const RelayEnv = "MIKOSHI_INTEGRATION_RELAY"
+
 // Recorder returns a recorder over go-messaging's Postgres outbox that
 // stamps what the service's runtime stamps: the source mikoshi and the
 // layer extension mikoshi. A domain service a test builds over it writes
