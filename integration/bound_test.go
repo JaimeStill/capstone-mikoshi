@@ -1374,7 +1374,9 @@ func TestChat_ARelayReachesARunningSubAgentAndResumesAFinishedOneWhoseNewAnalysi
 		mu      sync.Mutex
 		childID string
 		parked  = make(chan struct{})
+		release = sync.OnceFunc(func() { close(parked) })
 	)
+	t.Cleanup(release)
 	gate := new(aitest.Gate)
 	endpoint := gatedSubagentEndpoint(t, gate,
 		func(last string) aitest.Reply {
@@ -1409,7 +1411,7 @@ func TestChat_ARelayReachesARunningSubAgentAndResumesAFinishedOneWhoseNewAnalysi
 
 	st := openStream(t, t.Context(), s, path, "summarize the harbor files")
 	gate.Await(t, 1)
-	close(parked)
+	release()
 	events := until(t, st, mainTurnCommitted(t, 2))
 	gate.Open()
 	rest, err := st.rest()
