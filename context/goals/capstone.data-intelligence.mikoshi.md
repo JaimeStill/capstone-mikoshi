@@ -177,6 +177,9 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
   released; #36 (`event-relay-infer`) merged, nats/v0.10.0 released. Slice 5 next on Mikoshi.
 - standards (Mikoshi) ✓ 8929377. spec round 1: 3 gaps (Bunrei half passed through unchecked;
   integration lacks 5–10 cases; proof resume not from the last cursor) → implementer.
+- spec gaps closed 68cbf30. Escalation: an idle nats follow misses a recreated stream; fix as
+  nats/v0.10.1? yes. Mikoshi exits 1 when MIKOSHI is recreated (ingest reactor's durable
+  consumer deleted): fix in this task (architect: yes, not backlog).
 - slice 8 decided: `ingest.follow_created` is stored to the microsecond and compared so (NATS
   reports ns); the first follow records it under the record's lock.
 - slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
