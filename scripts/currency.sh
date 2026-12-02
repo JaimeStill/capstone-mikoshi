@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # currency reports, or upgrades, every pin that trails its latest release: the mise tools, each Go
-# module's go directive and direct requirements, the workflows' action pins, the image lines of
-# the compose files and workflows, each compose Dockerfile's FROM tag, and each compose
-# Dockerfile's `ARG <NAME>_VERSION` whose `ADD` fetches a GitHub repository at
-# `v${<NAME>_VERSION}`, compared with that repository's highest semver tag. Both modes run the same
-# scans. report prints one line for each trailing pin, a pin the HOLDS list names as held with its
-# reason, and exits 1 when any it reports is not held; it reads the network and writes nothing.
-# upgrade moves every trailing pin but a held one, printing one line for each. The actions it
-# scans are those of the project root's workflows and, when the repository nests the project in a
-# subdirectory, of the git top-level's. A scan command that fails fails currency.
-# Run it through `mise run currency` or `mise run upgrade`.
+# module's go directive and direct requirements, the workflows' action pins, the image lines of the
+# compose files and workflows, the image tag of every FROM and COPY --from line in the root
+# Dockerfile and each compose Dockerfile, each compose Dockerfile's `ARG <NAME>_VERSION` whose `ADD`
+# fetches a GitHub repository at `v${<NAME>_VERSION}`, compared with that repository's highest
+# semver tag, and each root Dockerfile ARG release_pins names, compared with its GitHub repository's
+# latest release. Both modes run the same scans. report prints one line for each trailing pin, a pin
+# the HOLDS list names as held with its reason, and exits 1 when any it reports is not held; it
+# reads the network and writes nothing. upgrade moves every trailing pin but a held one, printing
+# one line for each. The actions it scans are those of the project root's workflows and, when the
+# repository nests the project in a subdirectory, of the git top-level's. A scan command that fails
+# fails currency. Run it through `mise run currency` or `mise run upgrade`.
 #
 # usage: scripts/currency.sh <report|upgrade>
 # See architecture/principles/rolling-currency.md
@@ -107,19 +108,23 @@ outdated_image_lines() {
 	done
 }
 
+dockerfile_images() {
+	sed -n -e 's/^FROM  *\(--platform=[^ ]*  *\)\{0,1\}\([^ ]*:[^ ]*\).*/\2/p' \
+		-e 's/^COPY  *--from=\([^ ]*:[^ ]*\) .*/\1/p' "$1" | sort -u
+}
+
 outdated_dockerfile_bases() {
-	local dockerfile ref image pinned latest
-	for dockerfile in compose/*/Dockerfile; do
-		if [ ! -e "$dockerfile" ]; then
-			continue
-		fi
-		ref=$(sed -n '/^FROM /{s/^FROM  *\([^ ]*\).*/\1/p;q;}' "$dockerfile") || return
-		image=${ref%:*}
-		pinned=${ref##*:}
-		latest=$(latest_dotted_release_tag "$image" "$pinned") || return
-		if [ "$pinned" != "$latest" ]; then
-			echo "$image $pinned $latest $dockerfile"
-		fi
+	local dockerfile refs ref image pinned latest
+	for dockerfile in "${dockerfiles[@]}"; do
+		refs=$(dockerfile_images "$dockerfile") || return
+		for ref in $refs; do
+			image=${ref%:*}
+			pinned=${ref##*:}
+			latest=$(latest_dotted_release_tag "$image" "$pinned") || return
+			if [ "$pinned" != "$latest" ]; then
+				echo "$image $pinned $latest $dockerfile"
+			fi
+		done
 	done
 }
 
@@ -133,8 +138,39 @@ latest_semver_git_tag() {
 	echo "$latest"
 }
 
+release_pins() {
+	cat <<-'EOF'
+		PNPM_VERSION pnpm/pnpm
+	EOF
+}
+
+latest_release() {
+	local repo=$1 tag
+	tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name) || return
+	echo "${tag#v}"
+}
+
+outdated_root_dockerfile_args() {
+	local pins arg repo pinned latest
+	pins=$(release_pins) || return
+	while read -r arg repo; do
+		pinned=$(sed -n "s/^ARG  *$arg=\([^ ]*\) *\$/\1/p" Dockerfile) || return
+		if [ -z "$pinned" ]; then
+			echo "currency: Dockerfile has no ARG $arg" >&2
+			return 1
+		fi
+		latest=$(latest_release "$repo") || return
+		if [ "$pinned" != "$latest" ]; then
+			echo "$repo $pinned $latest Dockerfile $arg"
+		fi
+	done <<<"$pins"
+}
+
 outdated_dockerfile_args() {
 	local dockerfile args arg pinned repo latest
+	if [ -e Dockerfile ]; then
+		outdated_root_dockerfile_args || return
+	fi
 	for dockerfile in compose/*/Dockerfile; do
 		if [ ! -e "$dockerfile" ]; then
 			continue
@@ -304,7 +340,8 @@ upgrade_dockerfile_bases() {
 		fi
 		echo "upgrade: $dockerfile: $name $pinned -> $latest"
 		key=$(escape_regex "$name:$pinned") || return
-		sed -i -E "s#^(FROM +)$key( |\$)#\\1$name:$latest\\2#" "$dockerfile"
+		sed -i -E -e "s#^(FROM +(--platform=[^ ]+ +)?)$key( |\$)#\\1$name:$latest\\3#" \
+			-e "s#^(COPY +--from=)$key( )#\\1$name:$latest\\2#" "$dockerfile"
 	done <<<"$scanned"
 }
 
@@ -327,6 +364,7 @@ candidates=("$root"/.github/workflows/*.yml)
 if [ "$top" != "$root" ]; then candidates+=("$top"/.github/workflows/*.yml); fi
 mapfile -t workflows < <(existing "${candidates[@]}")
 mapfile -t image_files < <(existing compose.yml compose/*.yml "${workflows[@]}")
+mapfile -t dockerfiles < <(existing Dockerfile compose/*/Dockerfile)
 
 go_minor=$(mise latest go | cut -d. -f1,2)
 if [ "$action" = report ]; then

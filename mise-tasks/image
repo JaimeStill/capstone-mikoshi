@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+#MISE description="Build the service image, start the isolated integration stack on its own project name and ports (NATS on 4232, PostgreSQL on 5446, the SeaweedFS S3 gateway on 8341), run a container of the image on the host's network on port 8098 pointed at the stack through MIKOSHI_* overrides, pass when /readyz answers 200 within a minute and / serves the client's HTML shell, print the container's and the stack's logs on a failure, and remove the container and tear the stack down"
+set -e
+export COMPOSE_PROJECT_NAME=mikoshi-image COMPOSE_PROFILES=integration NATS_PORT=4232 POSTGRES_PORT=5446 SEAWEEDFS_PORT=8341
+name=mikoshi-image
+url=http://127.0.0.1:8098
+cleanup() {
+  local rc=$?
+  if [ $rc -ne 0 ]; then
+    docker logs $name 2>&1 || true
+    docker compose logs
+  fi
+  docker rm -f $name >/dev/null 2>&1 || true
+  docker compose down
+  exit $rc
+}
+trap cleanup EXIT
+mise run image:build
+docker compose up -d --wait --build postgres-integration seaweedfs-integration nats-integration
+docker rm -f $name >/dev/null 2>&1 || true
+docker run -d --name $name --network host \
+  -e MIKOSHI_SERVER_HOST=127.0.0.1 -e MIKOSHI_SERVER_PORT=8098 \
+  -e MIKOSHI_DATABASE_HOST=127.0.0.1 -e MIKOSHI_DATABASE_PORT=$POSTGRES_PORT -e MIKOSHI_DATABASE_PASSWORD=app \
+  -e MIKOSHI_STORAGE_ENDPOINT=http://127.0.0.1:$SEAWEEDFS_PORT -e MIKOSHI_STORAGE_ACCOUNT=admin -e MIKOSHI_STORAGE_KEY=secret \
+  -e MIKOSHI_NATS_URL=nats://127.0.0.1:$NATS_PORT -e MIKOSHI_INGEST_NATS_QUEUE_URL=nats://127.0.0.1:$NATS_PORT \
+  -e MIKOSHI_BUNREI_NATS_URL=nats://127.0.0.1:$NATS_PORT \
+  capstone-mikoshi:local >/dev/null
+for _ in $(seq 60); do
+  status=$(curl -s -o /dev/null -w '%{http_code}' "$url/readyz" || true)
+  [ "$status" != 200 ] || break
+  sleep 1
+done
+if [ "$status" != 200 ]; then
+  echo "image: /readyz answered ${status:-nothing}, not 200" >&2
+  exit 1
+fi
+shell=$(curl -fsS -D - "$url/")
+if ! grep -qi '^content-type: text/html' <<<"$shell" || ! grep -qi '<!doctype html>' <<<"$shell"; then
+  echo "image: / didn't serve the client's HTML shell:" >&2
+  echo "$shell" >&2
+  exit 1
+fi
+echo "image: /readyz answered 200 and / served the client's HTML shell"
