@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
+- **State:** brief ready
 - **Task:** event-relay
 - **Branch:** event-relay
 
@@ -169,7 +169,7 @@ After `stack:reset`, three things go wrong:
 
 ## Progress
 
-slices 4/10 committed (1: go-core 81f3f18, go-messaging 0c36025; 2: go-core 0e02696; 3: go-messaging 6c0bbef; 4: go-messaging afb76d6) · standards — · spec — · editor —
+slices 4/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (libs) · release prep committed · brief 1 ready (1: go-core 81f3f18, go-messaging 0c36025; 2: go-core 0e02696; 3: go-messaging 6c0bbef; 4: go-messaging afb76d6)
 - plan: rounds 1–3; round 3 folded the backlog notes in, and moved the JSON format to go-core.
 - brief 1 covers slices 1–4 (go-core, go-messaging); SHIP releases go-core v0.15.0, then
   go-messaging v0.10.0 and nats/v0.10.0 on `event-relay-infer`; slices 5–9 follow on Mikoshi.
