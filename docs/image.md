@@ -6,8 +6,10 @@ slim image. One stage builds the client in [`web/`](../web/README.md) as its own
 second builds `cmd/server` with that build embedded, and the last copies the server, the base
 configuration, and the CA bundle into the slim image. The image holds no other tool.
 
-The Dockerfile holds every pin: the node, Go, and Debian images and the pnpm version.
-`mise run currency` reports each pin behind its latest, and `mise run upgrade` raises them.
+The Dockerfile pins the node, Go, and Debian images, and copies the pnpm version from
+[`web/mise.toml`](../web/mise.toml). `mise run currency` reports each image behind its latest and a
+pnpm version that differs from the web client's pin, and `mise run upgrade` raises the images and
+copies the pin.
 
 ## Building and testing it
 

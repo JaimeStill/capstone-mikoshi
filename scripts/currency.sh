@@ -4,13 +4,13 @@
 # compose files and workflows, the image tag of every FROM and COPY --from line in the root
 # Dockerfile and each compose Dockerfile, each compose Dockerfile's `ARG <NAME>_VERSION` whose `ADD`
 # fetches a GitHub repository at `v${<NAME>_VERSION}`, compared with that repository's highest
-# semver tag, and each root Dockerfile ARG release_pins names, compared with its GitHub repository's
-# latest release. Both modes run the same scans. report prints one line for each trailing pin, a pin
-# the HOLDS list names as held with its reason, and exits 1 when any it reports is not held; it
-# reads the network and writes nothing. upgrade moves every trailing pin but a held one, printing
-# one line for each. The actions it scans are those of the project root's workflows and, when the
-# repository nests the project in a subdirectory, of the git top-level's. A scan command that fails
-# fails currency. Run it through `mise run currency` or `mise run upgrade`.
+# semver tag, and each root Dockerfile ARG copied_pins names, compared with the mise pin it copies,
+# which upgrade copies into it. Both modes run the same scans. report prints one line for each
+# trailing pin, a pin the HOLDS list names as held with its reason, and exits 1 when any it reports
+# is not held; it reads the network and writes nothing. upgrade moves every trailing pin but a held
+# one, printing one line for each. The actions it scans are those of the project root's workflows
+# and, when the repository nests the project in a subdirectory, of the git top-level's. A scan
+# command that fails fails currency. Run it through `mise run currency` or `mise run upgrade`.
 #
 # usage: scripts/currency.sh <report|upgrade>
 # See architecture/principles/rolling-currency.md
@@ -138,30 +138,24 @@ latest_semver_git_tag() {
 	echo "$latest"
 }
 
-release_pins() {
+copied_pins() {
 	cat <<-'EOF'
-		PNPM_VERSION pnpm/pnpm
+		PNPM_VERSION web/mise.toml pnpm
 	EOF
 }
 
-latest_release() {
-	local repo=$1 tag
-	tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name) || return
-	echo "${tag#v}"
-}
-
 outdated_root_dockerfile_args() {
-	local pins arg repo pinned latest
-	pins=$(release_pins) || return
-	while read -r arg repo; do
+	local pins arg config tool pinned copied
+	pins=$(copied_pins) || return
+	while read -r arg config tool; do
 		pinned=$(sed -n "s/^ARG  *$arg=\([^ ]*\) *\$/\1/p" Dockerfile) || return
 		if [ -z "$pinned" ]; then
 			echo "currency: Dockerfile has no ARG $arg" >&2
 			return 1
 		fi
-		latest=$(latest_release "$repo") || return
-		if [ "$pinned" != "$latest" ]; then
-			echo "$repo $pinned $latest Dockerfile $arg"
+		copied=$(mise config get -f "$config" "tools.$tool") || return
+		if [ "$pinned" != "$copied" ]; then
+			echo "$tool $pinned $copied Dockerfile $arg"
 		fi
 	done <<<"$pins"
 }
