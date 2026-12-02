@@ -19,6 +19,7 @@ import (
 	"github.com/standards-lab/sqlate/query"
 
 	dbadmin "github.com/JaimeStill/capstone-mikoshi/admin/database"
+	"github.com/JaimeStill/capstone-mikoshi/cursor"
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
@@ -310,9 +311,13 @@ func TestTools_HistoryReturnsOnlyTheContextsEvents(t *testing.T) {
 		}
 	}
 
+	info, err := integration.Broker(t).Info(t.Context())
+	if err != nil {
+		t.Fatalf("stream info: %v", err)
+	}
 	first := readHistory(t, tool, `{"size":2}`)
-	if len(first.Events) != 2 || first.Next != strconv.FormatUint(all.Events[1].Sequence, 10) {
-		t.Fatalf("first page = %+v, want two events and next %d", first, all.Events[1].Sequence)
+	if want := (cursor.Position{Created: info.Created, Sequence: all.Events[1].Sequence}).String(); len(first.Events) != 2 || first.Next != want {
+		t.Fatalf("first page = %+v, want two events and next %s", first, want)
 	}
 	rest := readHistory(t, tool, `{"size":2,"cursor":"`+first.Next+`"}`)
 	if len(rest.Events) != 2 || rest.Events[0].Sequence != all.Events[2].Sequence || rest.Events[1].Sequence != all.Events[3].Sequence || rest.Next != "" {

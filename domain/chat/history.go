@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/standards-lab/go-messaging"
 
+	"github.com/JaimeStill/capstone-mikoshi/cursor"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/ingest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
@@ -43,7 +43,7 @@ var historyTypes = []string{
 	ingest.IngestEnded.Type(),
 }
 
-const historyDescription = `Read what happened in this chat's context, newest first, from the service's event stream: each event's sequence, type, subject, time, and data. An event is returned when its subject is a context of this context's subtree or an item the context covers, as they stand now; when it is a content event, a batch committed, an ingest, or an ingest's end, whose subject, a SHA-256, is the content of an item the context covers now; when it is a decision in a session of one of those contexts; or when it is the deletion of a context or item that entered this context's scope after the latest database reset, a context created or moved under it or an item added to it. History begins after the latest database reset. Two deletions are missed: one of something that entered scope before the oldest event the stream keeps, and one of an item only a query context's filter selected. A turn's event leaves out its answer text. Narrow the read by event types and by a time range, since and until, inclusive, on each event's time. Pass the next cursor a page returns to read the events before it.`
+const historyDescription = `Read what happened in this chat's context, newest first, from the service's event stream: each event's sequence, type, subject, time, and data. An event is returned when its subject is a context of this context's subtree or an item the context covers, as they stand now; when it is a content event, a batch committed, an ingest, or an ingest's end, whose subject, a SHA-256, is the content of an item the context covers now; when it is a decision in a session of one of those contexts; or when it is the deletion of a context or item that entered this context's scope after the latest database reset, a context created or moved under it or an item added to it. History begins after the latest database reset. Two deletions are missed: one of something that entered scope before the oldest event the stream keeps, and one of an item only a query context's filter selected. A turn's event leaves out its answer text. Narrow the read by event types and by a time range, since and until, inclusive, on each event's time. Pass the next cursor a page returns, as it is, to read the events before it. A cursor from before the event stream was recreated, or of any other form, is refused: read again without a cursor.`
 
 var historyParameters = func() string {
 	enum, err := json.Marshal(historyTypes)
@@ -87,7 +87,7 @@ type historyEvent struct {
 type historyRange struct {
 	types        []string
 	since, until time.Time
-	before       uint64
+	cursor       *cursor.Position
 	size         int
 }
 
@@ -101,6 +101,17 @@ func (b *binding) history(ctx context.Context, args jsontext.Value) (string, err
 		return "", fmt.Errorf("history: %w", err)
 	}
 	stream := b.service.history
+	info, err := stream.Info(ctx)
+	if err != nil {
+		return "", fmt.Errorf("history: read the stream's info: %w", err)
+	}
+	var before uint64
+	if r.cursor != nil {
+		if !r.cursor.Of(info.Created) {
+			return "", errors.New("history: the cursor is from an event stream since recreated, whose sequences name other events; read again without a cursor")
+		}
+		before = r.cursor.Sequence
+	}
 	var reset uint64
 	for e, err := range stream.Scan(ctx, messaging.ScanOptions{Types: []string{resetType}, HeadersOnly: true}) {
 		if err != nil {
@@ -108,7 +119,7 @@ func (b *binding) history(ctx context.Context, args jsontext.Value) (string, err
 		}
 		reset = e.Sequence
 	}
-	if r.before != 0 && r.before <= reset {
+	if before != 0 && before <= reset {
 		return "", errors.New("history: the cursor is at or before the latest database reset, where history begins")
 	}
 	scope, err := b.historyScope(ctx, r, reset)
@@ -116,7 +127,7 @@ func (b *binding) history(ctx context.Context, args jsontext.Value) (string, err
 		return "", fmt.Errorf("history: %w", err)
 	}
 	var kept []uint64
-	for e, err := range stream.Scan(ctx, messaging.ScanOptions{Types: r.types, After: reset, Before: r.before, HeadersOnly: true}) {
+	for e, err := range stream.Scan(ctx, messaging.ScanOptions{Types: r.types, After: reset, Before: before, HeadersOnly: true}) {
 		if err != nil {
 			return "", fmt.Errorf("history: read the stream: %w", err)
 		}
@@ -131,7 +142,7 @@ func (b *binding) history(ctx context.Context, args jsontext.Value) (string, err
 	out := historyOutput{Events: []historyEvent{}}
 	if len(kept) > r.size {
 		kept = kept[1:]
-		out.Next = strconv.FormatUint(kept[0], 10)
+		out.Next = cursor.Position{Created: info.Created, Sequence: kept[0]}.String()
 	}
 	for _, seq := range slices.Backward(kept) {
 		e, err := stream.Get(ctx, seq)
@@ -172,10 +183,11 @@ func (b *binding) historyRange(a historyArgs) (historyRange, error) {
 		return historyRange{}, errors.New("until must not be before since")
 	}
 	if a.Cursor != "" {
-		r.before, err = strconv.ParseUint(a.Cursor, 10, 64)
-		if err != nil || r.before == 0 {
-			return historyRange{}, errors.New("the cursor must be the next cursor a page of this history returned, a stream sequence")
+		p, err := cursor.Parse(a.Cursor)
+		if err != nil || p.Sequence == 0 {
+			return historyRange{}, fmt.Errorf("the cursor %q is not a next cursor this history returned; read again without a cursor", a.Cursor)
 		}
+		r.cursor = &p
 	}
 	return r, nil
 }
