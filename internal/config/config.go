@@ -20,11 +20,10 @@ const envPrefix = "mikoshi"
 // broker among them) plus the service-owned read, upload, sweep, search, and
 // event relay policies, the embedding endpoint, the agent the chat answers
 // through, and the ingest policy with the Bunrei service it submits content
-// to. It
-// embeds the lifecycle Coordinator's configuration by value and untagged,
-// so its shutdown_timeout is a top-level key and ShutdownTimeout a promoted
-// field; Config.Config is that lifecycle block, the one the composition
-// root hands the Coordinator.
+// to. It embeds the lifecycle Coordinator's configuration by value and
+// untagged, so its shutdown_timeout is a top-level key and ShutdownTimeout
+// a promoted field; Config.Config is that lifecycle block, the one the
+// composition root hands the Coordinator.
 type Config struct {
 	lifecycle.Config
 

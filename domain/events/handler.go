@@ -31,9 +31,9 @@ type handler struct {
 // from each stream's oldest event, and one with it after the cursor it
 // carries. The read answers 200 and lasts until its request or the run
 // context ends, or a stream it follows is deleted or recreated under it,
-// when it ends with nothing more written. logger records the
-// cause of every 5xx the group's error writer sends, and of a read that
-// ends with an error. Every refusal is a problem response: a type
+// when it ends with nothing more written. logger records the cause of
+// every 5xx the group's error writer sends, and of a read that ends with
+// an error. Every refusal is a problem response: a type
 // go-messaging cannot filter on a 400, a cursor the relay does not know a
 // 400 of type [ProblemUnknownCursor], and a read past the service's most
 // reads or of a stream that cannot be described a 503.
