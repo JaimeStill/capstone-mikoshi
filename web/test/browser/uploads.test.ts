@@ -155,10 +155,24 @@ async function listShows(page: Page, name: string): Promise<void> {
 
 const TOUR = CONTEXTS.tour.id;
 
-async function placedIn(app: Served, context: string, name: string): Promise<string[] | undefined> {
+interface ServedItem {
+  name: string;
+  media_type: string;
+  contexts: string[];
+}
+
+async function servedItem(
+  app: Served,
+  context: string,
+  name: string,
+): Promise<ServedItem | undefined> {
   const response = await fetch(`${app.origin}/api/contexts/${context}/items?size=100`);
-  const page = (await response.json()) as { items: { name: string; contexts: string[] }[] };
-  return page.items.find((item) => item.name === name)?.contexts;
+  const page = (await response.json()) as { items: ServedItem[] };
+  return page.items.find((item) => item.name === name);
+}
+
+async function placedIn(app: Served, context: string, name: string): Promise<string[] | undefined> {
+  return (await servedItem(app, context, name))?.contexts;
 }
 
 test("a file picked in the Upload dialog on an explicit context's view uploads into it with its progress, is placed, and the list shows it", async (t) => {
@@ -450,13 +464,9 @@ test("a file the browser gives no type uploads and is placed", async (t) => {
   await until(page, `${DROPZONE}.uploads[0]?.state === "done"`);
   assert.match(await rowText(page), /notebook\.one.*Done/);
   await listShows(page, "notebook.one");
-  assert.deepEqual(await placedIn(app, TOUR, "notebook.one"), [TOUR]);
-  const response = await fetch(`${app.origin}/api/contexts/${TOUR}/items?size=100`);
-  const { items } = (await response.json()) as { items: { name: string; media_type: string }[] };
-  assert.equal(
-    items.find((item) => item.name === "notebook.one")?.media_type,
-    "application/octet-stream",
-  );
+  const item = await servedItem(app, TOUR, "notebook.one");
+  assert.deepEqual(item?.contexts, [TOUR]);
+  assert.equal(item?.media_type, "application/octet-stream");
 });
 
 interface Layout {
