@@ -226,10 +226,11 @@ MIKOSHI_URL=http://localhost:8080 mise -C web run live
 
 `mise run dataset` runs capstone-data-intelligence's dataset command in its checkout beside this
 repository, against the Mikoshi `mise run serve` starts
-([Staging the demo dataset](../docs/stack.md#staging-the-demo-dataset)); `mise run dataset --
-source fetch` fills the cache the live files come from. Before a second run,
-`mise run dataset -- tree reset`, then `tree load`. The uploaded items and the saved analysis stay in the service, so a
-second run's uploads resolve to the items the first created and place them in the reloaded tree.
+([Staging the demo dataset](../docs/stack.md#staging-the-demo-dataset));
+`mise run dataset -- source fetch` fills the cache the live files come from. Before a second run,
+`mise run dataset -- tree reset`, then `tree load`. The uploaded items and the saved analysis stay
+in the service, so a second run's uploads resolve to the items the first created and place them in
+the reloaded tree.
 
 ## Config
 
