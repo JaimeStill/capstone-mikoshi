@@ -406,9 +406,8 @@ slices 5/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
 - go-web-sdk · next-minor list: `EventSender` refuses sends once the stream's context ends, so
   Mikoshi writes its shutdown `error` with go-core's `sse.Encoder` after `Serve` returns; a
   final-event hook on `EventStream` would carry it.
-- go-messaging · next-minor list: a changed `ack_wait` or `max_deliver` refuses startup
-  ("consumer already exists"); the outbox can't enqueue on a work queue, so `ingest` enqueues
-  inside its transaction before commit.
+- go-messaging · next-minor list: go-core v0.15.0, and postgres on v0.10.0; a changed
+  `ack_wait` or `max_deliver` refuses startup; the outbox can't enqueue on a work queue.
 - web-app-sdk · next-minor list: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
 - sqlate · next-minor list: `sqltest.Recorder` gains a way to wait for its pending responses,
   which Mikoshi's chat domain tests poll.
