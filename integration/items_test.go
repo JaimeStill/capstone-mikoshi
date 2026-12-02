@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -653,6 +654,50 @@ func TestItems_AFileItemIsItsContentAndName(t *testing.T) {
 	}
 	if counts[first.ID] != 1 || counts[renamed.ID] != 1 {
 		t.Errorf("created events by item = %v, want one for %s and one for %s", counts, first.ID, renamed.ID)
+	}
+}
+
+func heicOf(major string) []byte {
+	body := major + "\x00\x00\x00\x00mif1" + major
+	size := make([]byte, 4)
+	binary.BigEndian.PutUint32(size, uint32(8+len(body)))
+	return []byte(string(size) + "ftyp" + body + "\x00\x00\x00\x08meta")
+}
+
+func TestItems_CompletionTypesTheUploadWithDocproc(t *testing.T) {
+	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_STORAGE_CONTAINER=" + integration.BucketName(t)}})
+	stream := integration.Subscribe(t, items.ItemCreated.Type())
+	oneSection := []byte("\xe4\x52\x5c\x7b\x8c\xd8\xa7\x4d\xae\xb1\x53\x78\xd0\x29\x96\xd3" + strings.Repeat("\x00", 64))
+	ole2 := []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + strings.Repeat("\x00", 504))
+	untyped := []byte("\x8f\x03\xc1\x00\xfe\x7d\x00\x19\xb4\xe2\x00\x05\x99\xaa\x00\x01")
+
+	for _, tc := range []struct {
+		name, file, created, want string
+		content                   []byte
+	}{
+		{"onenote with no type", "notes.one", "", "application/onenote", oneSection},
+		{"outlook message with no type", "mail.msg", "", "application/vnd.ms-outlook", ole2},
+		{"heic created as heif", "photo.heic", "image/heif", "image/heic", heicOf("heic")},
+		{"markdown created as octet-stream", "readme.md", "application/octet-stream", "text/markdown", []byte("# Notes\n\nSome *markdown*.\n")},
+		{"content docproc can't type", "module.wasm", "application/wasm", "application/wasm", untyped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item, header := completeUpload(t, s, nil, 0, tc.file, tc.created, tc.content)
+			if item.MediaType != tc.want {
+				t.Errorf("media type = %q, want %q", item.MediaType, tc.want)
+			}
+			read := webtest.Decode[items.Item](t, s.Client().Get(t, "/api/items/"+item.ID), http.StatusOK)
+			if read.MediaType != tc.want {
+				t.Errorf("read media type = %q, want %q", read.MediaType, tc.want)
+			}
+			wantEvent(t, stream.AwaitType(t, items.ItemCreated.Type(), item.ID), requestIDOf(t, header), itemData(item))
+		})
+	}
+
+	first := uploadFile(t, s, nil, 0, "kept.bin", "application/x-first", untyped)
+	again, _ := completeUploadAs(t, s, nil, 0, "kept.bin", "application/x-second", untyped, http.StatusOK)
+	if again.MediaType != "application/x-first" || !sameItem(t, again, first) {
+		t.Errorf("matched completion = %+v, want the existing item %+v unchanged", again, first)
 	}
 }
 

@@ -199,12 +199,15 @@ func (s *Service) matching(ctx context.Context, n contexts.Node) ([]string, erro
 // SHA-256 and name settles any create it misses to the existing item.
 //
 // It routes the whole content with docproc's route package, by its
-// signature and c's name and media type, and stores the content as the
-// blob its SHA-256 names, at sha256/<hex>, unless that blob is available
-// already. The blob row is written pending, then the object, then the row
-// is marked available in the transaction that creates the item; when the
-// row is available, the item is created in the transaction that locks it.
-// The transaction that creates the item emits ItemCreated; a call that
+// signature and c's name and media type, and types it with that package
+// from the same reading: the item takes the media type docproc gives the
+// content and name, or c's media type when docproc gives
+// application/octet-stream. It stores the content as the blob its SHA-256
+// names, at sha256/<hex>, unless that blob is available already. The blob
+// row is written pending, then the object, then the row is marked
+// available in the transaction that creates the item; when the row is
+// available, the item is created in the transaction that locks it. The
+// transaction that creates the item emits ItemCreated; a call that
 // returns an existing item, the upload's or a match, emits nothing.
 // Content that is not c.Size bytes or does not match c.SHA256 is an error,
 // and a malformed command is ErrValidation.
@@ -238,7 +241,15 @@ func (s *Service) CreateFile(ctx context.Context, c CreateFile, content io.Reade
 		return Item{}, false, fmt.Errorf("items: the content's SHA-256 is %s, not the %s its upload declared", sum, c.SHA256)
 	}
 
-	r, kind, err := sniff(tmp, n, c.Name, c.MediaType)
+	head, err := readHead(tmp, n)
+	if err != nil {
+		return Item{}, false, err
+	}
+	r, kind, err := sniff(tmp, n, head, c.Name, c.MediaType)
+	if err != nil {
+		return Item{}, false, err
+	}
+	c.MediaType, err = mediaType(tmp, n, head, c.Name, c.MediaType)
 	if err != nil {
 		return Item{}, false, err
 	}
@@ -309,7 +320,11 @@ func (s *Service) createContent(ctx context.Context, n newItem, content []byte) 
 	n.SHA256 = hex.EncodeToString(sum[:])
 	n.Size = int64(len(content))
 	body := bytes.NewReader(content)
-	r, kind, err := sniff(body, n.Size, n.Name, n.MediaType)
+	head, err := readHead(body, n.Size)
+	if err != nil {
+		return Item{}, err
+	}
+	r, kind, err := sniff(body, n.Size, head, n.Name, n.MediaType)
 	if err != nil {
 		return Item{}, err
 	}
@@ -417,11 +432,15 @@ func (s *Service) explicit(ctx context.Context, contextID, itemID string) error 
 	return nil
 }
 
-func sniff(content io.ReaderAt, size int64, name, mediaType string) (string, *string, error) {
+func readHead(content io.ReaderAt, size int64) ([]byte, error) {
 	head := make([]byte, min(size, route.HeadLen))
 	if _, err := content.ReadAt(head, 0); err != nil && !errors.Is(err, io.EOF) {
-		return "", nil, fmt.Errorf("items: read the content's head: %w", err)
+		return nil, fmt.Errorf("items: read the content's head: %w", err)
 	}
+	return head, nil
+}
+
+func sniff(content io.ReaderAt, size int64, head []byte, name, mediaType string) (string, *string, error) {
 	r, _, err := route.At(content, size, head, name, mediaType)
 	if err != nil {
 		return "", nil, fmt.Errorf("items: route the content: %w", err)
@@ -431,6 +450,17 @@ func sniff(content io.ReaderAt, size int64, name, mediaType string) (string, *st
 		kind = new(string(k))
 	}
 	return string(r), kind, nil
+}
+
+func mediaType(content io.ReaderAt, size int64, head []byte, name, created string) (string, error) {
+	t, err := route.MediaType(content, size, head, name, created)
+	if err != nil {
+		return "", fmt.Errorf("items: type the content: %w", err)
+	}
+	if t == octetStream {
+		return created, nil
+	}
+	return t, nil
 }
 
 // PendingReclaimer returns the pending blobs' reclaimer over the service's

@@ -9,7 +9,9 @@
 // through the contexts service, which imports nothing from it. An item is a
 // named entry over a blob: content-keyed bytes, kept in the object store at
 // sha256/<hex> and shared by every item with that digest. An item is a
-// file, from a completed upload, a record, from a posted JSON body stored
+// file, from a completed upload, under the media type docproc's route
+// package gives its content and name, or the upload's own when docproc
+// gives application/octet-stream, a record, from a posted JSON body stored
 // byte for byte as application/json, or an analysis, from content a caller
 // derived, a saved chat answer or an extraction, under the media type the
 // caller gives; its route and kind are docproc's route package's output for

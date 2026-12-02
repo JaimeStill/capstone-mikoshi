@@ -227,6 +227,34 @@ func TestService_CreateFileWritesAPendingBlobsObjectAgain(t *testing.T) {
 	}
 }
 
+func TestService_CreateFileTypesTheContentWithDocproc(t *testing.T) {
+	oneSection := []byte("\xe4\x52\x5c\x7b\x8c\xd8\xa7\x4d\xae\xb1\x53\x78\xd0\x29\x96\xd3" + strings.Repeat("\x00", 64))
+	untyped := []byte("\x8f\x03\xc1\x00\xfe\x7d\x00\x19\xb4\xe2\x00\x05\x99\xaa\x00\x01")
+	for _, tc := range []struct {
+		name, file, created, want string
+		content                   []byte
+	}{
+		{"docproc's type over octet-stream", "notes.one", "application/octet-stream", "application/onenote", oneSection},
+		{"docproc's type over the created one", "report.pdf", "application/x-report", "application/pdf", pdf},
+		{"the created type when docproc gives octet-stream", "module.wasm", "application/wasm", "application/wasm", untyped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := service(t, none(), blob(tc.content, "available"), none(), itemRow(tc.content, "document", nil), eventWritten())
+			c := items.CreateFile{UploadID: uploadID, Name: tc.file, MediaType: tc.created, SHA256: digest(tc.content), Size: int64(len(tc.content))}
+			if _, _, err := f.service.CreateFile(t.Context(), c, bytes.NewReader(tc.content)); err != nil {
+				t.Fatal(err)
+			}
+			insert := callsTo(f.rec, "INSERT INTO item")
+			if len(insert) != 1 {
+				t.Fatalf("item inserts = %+v, want one", insert)
+			}
+			if got := insert[0].Args[3]; got != tc.want {
+				t.Errorf("inserted media type = %v, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 type unread struct{ t *testing.T }
 
 func (u unread) Read([]byte) (int, error) {
