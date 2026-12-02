@@ -292,7 +292,10 @@ func (o Origin) home() string {
 	return o.ContextID
 }
 
-const recordMediaType = "application/json"
+const (
+	recordMediaType = "application/json"
+	octetStream     = "application/octet-stream"
+)
 
 var hexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 

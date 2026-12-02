@@ -34,138 +34,141 @@
 26. [x] rules-client
 27. [x] relay-race
 28. [x] event-relay
-29. [ ] signal-flow
-30. [ ] chat-usage
-31. [ ] narrow-layout
-32. [ ] agent-prompt
-33. [ ] pgvector-types
-34. [ ] space-switch
-35. [ ] standing-analyses
-36. [ ] lineage
-37. [ ] admin-overlay
-38. [ ] foundation-notes
+29. [x] upload-types
+30. [ ] signal-flow
+31. [ ] chat-usage
+32. [ ] narrow-layout
+33. [ ] agent-prompt
+34. [ ] pgvector-types
+35. [ ] space-switch
+36. [ ] standing-analyses
+37. [ ] lineage
+38. [ ] admin-overlay
+39. [ ] foundation-notes
 
-## Task brief · capstone.data-intelligence.mikoshi · event-relay
+## Task brief · capstone.data-intelligence.mikoshi · upload-types
 
 **Problem**
 
-The live views need one stream of Mikoshi's events and of Bunrei's stages for the jobs Mikoshi
-submitted, and the browser reaches only Mikoshi. The relay is stateless per replica, so any
-replica resumes any read from its cursor. Today Mikoshi reads no `Last-Event-ID`, go-core can't
-write an event as a CloudEvents JSON document, and go-messaging can't tell which stream it reads:
-both of its follows retry forever on a deleted stream.
-
-After `stack:reset`, three things go wrong:
-- a stored cursor resumes partway into unrelated events;
-- the chat's history cursors fail the same way;
-- an ingest in flight never ends.
+A browser gives some files no type, such as `.one` and `.msg`, and Mikoshi's upload handler
+refuses a creation without a Content-Type, so the client can't upload them. Where a browser gives
+a type, it guesses it from the extension: Chrome calls a `.heic` `image/heif`. docproc's
+`route.MediaType` types content itself, but it has three faults:
+- it calls every text file `text/plain`;
+- it calls every HEIF file `image/heic`;
+- it takes any head without a NUL byte as text.
 
 **Behaviors**
 
-1. go-core's `event` package encodes a valid event as a CloudEvents 1.0 JSON-format document
-   and decodes one back, carrying every attribute and extension the binary codec carries.
-2. go-messaging's `History.Info` returns the stream's `StreamInfo{Created, LastSequence}` from
-   the memory and nats brokers.
-3. `FollowStream` and `Journal.Follow` take a `Created` option. When either one finds its stream
-   deleted, or with another creation time, it yields an error wrapping
-   `messaging.ErrStreamReplaced`, marked `event.Permanent`, and ends. A zero `Created` means the
-   stream as found at start.
-4. `GET /api/events` serves web-app-sdk's SSE wire contract:
-   - each event's `id:` is its cursor;
-   - its `data:` is behavior 1's JSON document;
-   - each `type` query parameter limits the read, on both streams.
-5. A read merges `MIKOSHI` with the events of Mikoshi's jobs from `BUNREI_JOBS`.
-   - Without a cursor, it starts at each stream's oldest event.
-   - With `Last-Event-ID`, it resumes after each stream's sequence, with no gap or duplicate.
-   - Each stream keeps its order. When both have an event ready, the earlier `time` goes first,
-     `MIKOSHI` on a tie.
-6. The cursor is `<MIKOSHI created ns>:<seq>:<BUNREI_JOBS created ns>:<seq>`. It is refused
-   whole, at 400 with problem type `urn:standards-lab:problem:unknown-cursor`, when it is
-   malformed, when either creation time differs from its stream's, or when either sequence is
-   past its stream's `LastSequence`.
-7. A Bunrei job's events are sent only when its id is an `ingest.job_id`, or when its `queued`
-   names the `sha256` of content Mikoshi holds under the configured profile. The read
-   remembers the jobs it has matched.
-8. When a stream under a live read is recreated or deleted, the read ends without writing
-   more. The client's reconnect gets the 400, or a 503 while the broker isn't ready.
-9. With ingest off, a read serves `MIKOSHI` alone, and the Bunrei half of its cursor is `0:0`.
-   With ingest on, a `0:0` half reads from Bunrei's oldest event.
-10. Past `events.max_reads` concurrent reads on a replica (default 64), a new read gets 503.
-    The docs record the default as provisional, for `signal-flow` to tune from its latency
-    measure.
-11. A read returns once its request or the run context ends, so a drain exits 0.
-12. The chat `history` tool's cursor is `<MIKOSHI created ns>:<seq>`. One with another
-    creation time, or a bare sequence, fails the tool call with an error telling the model to
-    read without a cursor.
-13. Ingest stores the creation time of `BUNREI_JOBS` beside `follow_cursor`. A follow that
-    yields `ErrStreamReplaced` ends its ingest failed, through the existing dead-letter path,
-    with an error naming the recreated stream.
+docproc's `route` package:
+
+1. Content with no routed signature is text when its first 4096 bytes contain no control byte
+   other than tab, LF, CR, and FF, and are one of the following:
+   - valid UTF-8, allowing a rune cut off at the 4096-byte boundary;
+   - windows-1252, without its five undefined bytes (0x81, 0x8D, 0x8F, 0x90, 0x9D).
+
+   Otherwise the content is unrouted. `route.At` and `route.MediaType` share the test. Content
+   with a byte order mark still routes as text by its mark, ahead of the test.
+2. `route.MediaType` types text content with no signature by docproc's own table of extensions:
+   - `.md` and `.markdown`: `text/markdown`
+   - `.csv`: `text/csv`
+   - `.tsv`: `text/tab-separated-values`
+   - `.html` and `.htm`: `text/html`
+   - `.xml`: `application/xml`
+   - `.json`: `application/json`
+   - `.yaml` and `.yml`: `application/yaml`
+   - `.css`: `text/css`
+   - `.js` and `.mjs`: `text/javascript`
+   - `.ics`: `text/calendar`
+   - `.vcf`: `text/vcard`
+   - any other extension: `text/plain`
+
+   Content that isn't text is `application/octet-stream`, whatever its name.
+3. `route.MediaType` types HEIF content by its major brand. Routing is unchanged.
+   - `heic`, `heix`, `heim`, and `heis`: `image/heic`
+   - `hevc` and `hevx`: `image/heic-sequence`
+   - `heif`, `mif1`, and `miaf`: `image/heif`
+   - `msf1`: `image/heif-sequence`
+4. The release notes list the new types, and say that content with control bytes but no NUL byte
+   is no longer text.
+
+Mikoshi:
+
+5. The upload handler keeps a creation with no Content-Type as `application/octet-stream`. A
+   malformed Content-Type is still refused with a 415.
+6. Upload completion types every upload with `route.MediaType`, using the content and name it
+   already holds. The item and its `mikoshi.item.created` event carry that type. When docproc
+   gives `application/octet-stream`, the item keeps the type it was created with. For example:
+   - a `.one` created with no type becomes `application/onenote`;
+   - a `.msg` created with no type becomes `application/vnd.ms-outlook`;
+   - a `.heic` from Chrome becomes `image/heic`.
+7. Some things keep their types:
+   - an upload that matches an existing item returns that item unchanged;
+   - records and analyses keep the types they were created with;
+   - stored items aren't re-typed.
+8. The root's currency also runs the web client's, so the root's currency exits 0 only when both
+   are current.
+9. The items docs say that the completion types each upload with docproc, and when the type the
+   upload was created with stands.
 
 **Test seams**
 
-- go-core `event`'s unit tests round-trip events through the JSON format and check it against
-  the CloudEvents spec's examples.
-- go-messaging's `messagingtest.RunHistory` and the journal conformance cases cover `Info` and
-  each follow's `ErrStreamReplaced`, on a stream recreated mid-follow and on a mismatched
-  `Created` at start. The memory broker runs them through a recreate hook.
-- Mikoshi's integration suite reads over HTTP with go-core's `sse` decoder. Its harness can
-  recreate either stream, and its fake Bunrei appends one job that Mikoshi didn't submit. The
-  suite proves behaviors 4 through 11 and 13.
-- `domain/chat`'s history tool, with scripted SQL and the memory broker.
-- Proof: in the integration tier, one read shows a created context and its item's Bunrei
-  stages in order and resumes from its last cursor with no gap or duplicate. A cursor taken
-  before its stream was recreated is refused as unknown.
+- docproc's `route` unit tests cover:
+  - UTF-8, a cut rune, and windows-1252;
+  - each undefined byte, and a control byte;
+  - a byte order mark ahead of the test;
+  - each extension in the table, and non-text content with a text extension;
+  - each HEIF brand.
+- Mikoshi's integration tier uploads through go-web-sdk's upload client:
+  - `.one`, `.msg`, and `.heic` content created with no media type (the `.heic` has major brand
+    `heic`);
+  - content created as `application/octet-stream`;
+  - content docproc can't type, created with a specific type, which keeps that type.
+- The browser tier: a `.one` file, which Chrome gives no type, uploads from the Upload dialog and
+  is placed. The fixture changes to keep a creation with no Content-Type as
+  `application/octet-stream`, as go-web-sdk v0.21.0 does.
+- Proof: in the integration tier, an upload created with no Content-Type gets the media type
+  docproc's `route.MediaType` gives it. In the browser tier, a file the browser gives no type
+  uploads.
 
 **Slices**
 
-1. **Upgrades.** go-core and go-messaging each take claude-plugins 0.26.0 and mise-action
-   v5.5.0. Done when currency exits 0 and the check passes, in each repository.
-2. **The JSON format** in go-core `event`, proving behavior 1. **Checkpoint:** SHIP tags
-   go-core `v0.15.0`.
-3. **Stream identity**: `StreamInfo` and `History.Info` in the base module, memory, and nats.
-   The changelog marks it Breaking for implementers. Proves behavior 2.
-4. **Follows that know their stream**: the `Created` options, `ErrStreamReplaced`, the memory
-   recreate hook, the nats checks, the conformance cases, and the docs. Proves behavior 3.
-   **Checkpoint:** SHIP tags `v0.10.0`, then `nats` requires it on `event-relay-infer` and is
-   tagged `nats/v0.10.0`.
-5. **Mikoshi on the new tags**, with no replace directive, and the history cursor. Proves
-   behavior 12.
-6. **The relay over `MIKOSHI`**: the route, the cursor and its refusals, the type filters,
-   the live close, the 503s, the read cap, the drain, and ingest off. Proves behaviors 4, 8
-   through 11, and 6 for `MIKOSHI`.
-7. **Mikoshi's Bunrei jobs**: the `ingest.job_id` index, job matching, the merge by `time`,
-   and the Bunrei half of the cursor. Proves behaviors 5 through 8.
-8. **Ingest on a recreated stream**: the migration that stores the stream's creation time,
-   and the follow's end through the dead-letter path. Proves behavior 13.
-9. **Prose**: Mikoshi's docs on the relay, stack, chat, ingest, and config; the capability
-   map; and the README.
-10. **The events note, at SHIP**: capstone-data-intelligence `context/events.md`, "The
-    browser's transport", gains that the relay serves Mikoshi's Bunrei job subjects at
-    `/api/events`, and that its cursor carries each stream's creation time and is refused once
-    a stream is recreated. It lands on an `event-relay` branch there if the repository is free
-    and no session holds it; otherwise it is handed to the session that holds it; otherwise it
-    is left for sync.
+1. **docproc upgrade.** Its sub-modules require the base at v0.13.0. `tools/mail` and
+   `tools/onenote` take pin-project-lite 0.2.19. Done when docproc's currency reports only held
+   items and its check passes.
+2. **The text test** in docproc, with its release-note line. Proves behavior 1.
+3. **Text types and HEIF brands** in `route.MediaType`. Proves behaviors 2 through 4.
+   **Checkpoint:** SHIP tags docproc `v0.14.0`.
+4. **Mikoshi upgrade**, with no replace directive. Proves behaviors 5 and 8. Done when the root's
+   currency exits 0 and the check passes.
+   - Go modules: docproc v0.14.0, docinfer v0.8.0, go-ai v0.7.0, and go-web-sdk v0.21.0.
+   - The dev stack's Bunrei image: 0.1.1.
+   - The web client: vite 8.4.1.
+   - The root's currency also runs the web client's.
+5. **Typing at completion**, with its integration cases and the items docs. Proves behaviors 6, 7,
+   and 9.
+6. **The browser tier's typeless upload.** The fixture keeps a creation with no Content-Type as
+   `application/octet-stream`, and a `.one` file uploads from the Upload dialog.
+
+No screen's layout changes, so no slice names checks of overflowing captures.
 
 **Out of scope**
 
-- Scope parameters on `/api/events`, which belong to `signal-flow`.
-- Client views, and the browser and live test tiers.
-- web-app-sdk.
-- `Scan` on a recreated stream.
-- The postgres module.
+- Migrating stored items typed `application/octet-stream`.
+- Re-typing records and analyses.
+- The root's dataset loader, which takes docproc v0.14.0 at its next currency run.
+- docproc's sub-modules on v0.14.0, and their tags.
+- A client change: the client already sends no Content-Type for a file with no type.
 
 **Door**
 
-- One-way: the tags go-core `v0.15.0`, go-messaging `v0.10.0`, and `nats/v0.10.0`, including
-  the break `History.Info` makes for implementers.
-- Two-way: the route, the cursor format, and the read cap, until `signal-flow` reads them; and
-  the migrations.
+- One-way: the docproc `v0.14.0` tag. Its stricter text test changes how `route.At` routes content
+  that has control bytes but no NUL byte.
+- Two-way: Mikoshi's typing at completion, its upgrades, and the browser fixture.
 
 **Release**
 
-- go-core `v0.15.0`
-- go-messaging `v0.10.0`
-- go-messaging `nats/v0.10.0`
+- docproc `v0.14.0`
 
 ## Decisions
 
@@ -307,6 +310,8 @@ After `stack:reset`, three things go wrong:
 - event-relay: signal-flow adds `/api/events`' scope parameters and tunes `events.max_reads`
   (64, provisional). Rejected: one endpoint per stream.
 - event-relay: go-core's `event` owns the CloudEvents JSON format. Rejected: Mikoshi-local, sdk-go.
+- upload-types: rejected migrating stored items typed `application/octet-stream`, and typing only
+  uploads created as `application/octet-stream`.
 
 ## Pending edits
 
@@ -314,8 +319,7 @@ After `stack:reset`, three things go wrong:
   findings: with base `/`, `mountClient` emits the not-found and `Mount` branches and a dead
   `strings` import; `doc.go`'s layer list lacks `client.go`; the `# Written by webappgen` header
   breaks comments.md; the browser tier's `ENTRY` and `RENDER_BLOCKING` aren't tied to Go's; the
-  client builds twice in the check, again in ci.yml; root `currency` skips `mise -C web run
-  currency`. go-web-sdk-template and go-web-sdk ship older `scripts/currency.sh` (no
+  client builds twice in the check, again in ci.yml. go-web-sdk-template and go-web-sdk ship older `scripts/currency.sh` (no
   Dockerfile scans or HOLDS); sqlate's and go-database's are current. web-app-sdk is the first
   JavaScript library to pin Go.
 - coordinator · retro topics:
@@ -333,6 +337,7 @@ After `stack:reset`, three things go wrong:
     the repository's `.agent/state/`, not a purged session `/tmp` scratchpad, until ai-hosting's
     `hosting key issue` names the variable it writes.
 - coordinator · backlog:
+  - A web-stack `currency.sh` upgrade mode.
   - A Mikoshi reset leaves bucket objects without blob rows, beyond the orphan reclaimer; an
     `OnReset` step could clear them.
   - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
@@ -406,3 +411,6 @@ After `stack:reset`, three things go wrong:
 - capstone-data-intelligence · showcase goal record: `demo-load`'s item load and reset stay
   driven by `MIKOSHI_URL` and tied to no stack port, since Mikoshi's dev stack runs them against
   `serve`.
+- coordinator · roadmap: upload-types' `repos` gains docproc; summary, proof: completion types every
+  upload by `route.MediaType`.
+- capstone-data-intelligence · dataset loader: docproc v0.14.0.

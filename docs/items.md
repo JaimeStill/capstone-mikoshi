@@ -61,10 +61,19 @@ When the last append completes the file and its SHA-256 matches the creation's, 
 hands it to the items domain's completion, which creates the file item and answers 201 with the
 item and a `Location` of `/api/items/{id}`; the handler then deletes the upload and its chunks.
 The completion routes the content with docproc's `route` package, by its signature, file name,
-and media type, and keeps the route and kind on the item. It is idempotent on the upload's id,
-which the item keeps under a unique constraint, so a repeated or overlapping completion answers
-with the item the first created. A completion that fails keeps the upload, so the client may
-repeat the completing request.
+and media type, and keeps the route and kind on the item. From the same reading of the content, it
+types the upload with that package's `MediaType`, by the content's signature and the file name.
+The item and its `mikoshi.item.created` event carry the type docproc gives, whatever type the
+upload was created with: a `.one` created with no type is `application/onenote`, a `.msg` is
+`application/vnd.ms-outlook`, and a `.heic` whose major brand is `heic` is `image/heic`. When
+docproc gives `application/octet-stream`, meaning it can't type the content, the type the upload
+was created with stands. The handler creates an upload that has no `Content-Type` as
+`application/octet-stream`. A completion that matches an existing item returns that item as it
+is, and records, analyses, and stored items aren't re-typed.
+
+The completion is idempotent on the upload's id, which the item keeps under a unique constraint,
+so a repeated or overlapping completion answers with the item the first created. A completion
+that fails keeps the upload, so the client may repeat the completing request.
 
 A file item's identity is its content and name. When another upload's file item has the
 completion's SHA-256 and name, the completion answers 200 with that item and its `Location`,

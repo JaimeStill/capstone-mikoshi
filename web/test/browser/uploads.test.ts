@@ -11,10 +11,11 @@
 // as completed but not placed is placed when the view mounts. A file whose content and name match a
 // file item already placed in the context is done, not failed, and the status line under the
 // dropzone says "<name> is already in this context"; the same file in another context is placed
-// there. At 390px and 1280px nothing in the dialog scrolls sideways, and given more uploads than
-// its body holds, the body scrolls while the header stays. Each case serves the build with fixtures
-// of its own and picks small temp files through the DevTools Protocol's DOM.setFileInputFiles on
-// the dropzone's input.
+// there. A file the browser gives no type, such as a .one, uploads with no Content-Type, is kept
+// as application/octet-stream, and is placed. At 390px and 1280px nothing in the dialog scrolls
+// sideways, and given more uploads than its body holds, the body scrolls while the header stays.
+// Each case serves the build with fixtures of its own and picks small temp files through the
+// DevTools Protocol's DOM.setFileInputFiles on the dropzone's input.
 
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -154,10 +155,24 @@ async function listShows(page: Page, name: string): Promise<void> {
 
 const TOUR = CONTEXTS.tour.id;
 
-async function placedIn(app: Served, context: string, name: string): Promise<string[] | undefined> {
+interface ServedItem {
+  name: string;
+  media_type: string;
+  contexts: string[];
+}
+
+async function servedItem(
+  app: Served,
+  context: string,
+  name: string,
+): Promise<ServedItem | undefined> {
   const response = await fetch(`${app.origin}/api/contexts/${context}/items?size=100`);
-  const page = (await response.json()) as { items: { name: string; contexts: string[] }[] };
-  return page.items.find((item) => item.name === name)?.contexts;
+  const page = (await response.json()) as { items: ServedItem[] };
+  return page.items.find((item) => item.name === name);
+}
+
+async function placedIn(app: Served, context: string, name: string): Promise<string[] | undefined> {
+  return (await servedItem(app, context, name))?.contexts;
 }
 
 test("a file picked in the Upload dialog on an explicit context's view uploads into it with its progress, is placed, and the list shows it", async (t) => {
@@ -439,6 +454,19 @@ test("the same file uploaded into a second context is placed there", async (t) =
   await until(views, `${DROPZONE}.uploads[0]?.state === "done"`);
   assert.match(await rowText(views), /shared\.txt.*Done/);
   await listShows(views, "shared.txt");
+});
+
+test("a file the browser gives no type uploads and is placed", async (t) => {
+  const app = await serve(0, t);
+  const page = await open(app, `contexts/${TOUR}`, t);
+  await openUpload(page, "tour");
+  await pick(page, await file("notebook.one", 2 * CHUNK, "onenote section "));
+  await until(page, `${DROPZONE}.uploads[0]?.state === "done"`);
+  assert.match(await rowText(page), /notebook\.one.*Done/);
+  await listShows(page, "notebook.one");
+  const item = await servedItem(app, TOUR, "notebook.one");
+  assert.deepEqual(item?.contexts, [TOUR]);
+  assert.equal(item?.media_type, "application/octet-stream");
 });
 
 interface Layout {
