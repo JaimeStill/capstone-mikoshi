@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
+- **State:** building
 - **Task:** signal-flow
 - **Branch:** signal-flow
 
@@ -187,6 +187,8 @@ Verify.
 ## Progress
 
 slices 11/11 committed · standards ✓ · spec ✓ · editor ✓
+- redirect, brief 1: `/signals` is hard to tie to a file (ids tell nothing), as is the Events
+  log, and the Events log can't scroll; Stages solid. Treated as gaps in behavior 8.
 - checkpoint: web-components #13 merged (92d7656); v0.5.0 released on pack commit 7e62659.
 - web-components standards review: e26bbd0 (consistency); a7a27d2 (components doc).
 - Mikoshi standards review: 2e05225 (test races), d2e31e4, 0f90a03; spec gaps closed in b94fa9b.
