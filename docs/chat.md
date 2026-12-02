@@ -621,8 +621,8 @@ a 404. The message queues on the session, under its one lease, and who takes it 
 is taken, by the sub-agent's status then:
 
 - **Running**: the route answers 202 without taking the lease, and the sub-agent takes the message
-  ahead of its next model call, its first included, where the message follows its instruction. A
-  `message_started` that carries `agent` announces it.
+  when its next model call reads its input, its first included, where the message follows its
+  instruction. A `message_started` that carries `agent` announces it.
 - **Paused**: the message is held for the sub-agent, which takes it after its decided turn once
   the decisions resume it. A plain one answers 202; an interrupting one denies every pending call
   as an interrupting message to the main agent does ([Messages and the

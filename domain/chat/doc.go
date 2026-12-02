@@ -84,9 +84,9 @@
 // "to": "..."}, by its child session's id; one that names no child of the
 // session is a 404. The message queues on the session, under its one
 // lease, naming the child. While the sub-agent runs, the route answers
-// 202 without taking the lease, and the sub-agent takes the message at
-// its next model call, announced by a message_started that carries its
-// id. While it is paused, the message is held for it: a plain one answers
+// 202 without taking the lease, and the sub-agent takes the message when
+// its next model call reads its input, its first included, announced by
+// a message_started that carries its id. While it is paused, the message is held for it: a plain one answers
 // 202, and an interrupting one denies every pending call as an
 // interrupting message to the main agent does, while the message stays
 // held. Once the sub-agent has finished, stopped, or failed, the message
