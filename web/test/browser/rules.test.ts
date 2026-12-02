@@ -41,7 +41,7 @@ import {
   UNKNOWN_TARGET,
 } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
-import { click, clickAt, mounted, openWith, press } from "./support/app.ts";
+import { click, clickAt, mounted, openWith, pathLines, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -885,23 +885,9 @@ for (const width of [390, 1280]) {
     assert.ok(after.header.bottom <= after.frame.top, "the header lies above the rules");
     assert.ok(after.frame.bottom <= after.actions.top, "the actions lie below the rules");
 
-    const lines: string[] = await page.evaluate(`(() => {
-      const row = ${RULES}.shadowRoot.querySelector(${JSON.stringify(`li[data-rule="${DEEP_RULES[DEEP_CONTEXTS.shift.id][1].id}"]`)});
-      row.scrollIntoView({ block: "center" });
-      const path = row.querySelector("sl-context-path");
-      const walker = document.createTreeWalker(path.shadowRoot, NodeFilter.SHOW_TEXT);
-      const lines = new Map();
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        for (let at = 0; at < node.length; at += 1) {
-          const range = document.createRange();
-          range.setStart(node, at);
-          range.setEnd(node, at + 1);
-          const top = Math.round(range.getBoundingClientRect().top);
-          lines.set(top, (lines.get(top) ?? "") + node.data[at]);
-        }
-      }
-      return [...lines.entries()].sort(([a], [b]) => a - b).map(([, text]) => text);
-    })()`);
+    const row = `${RULES}.shadowRoot.querySelector(${JSON.stringify(`li[data-rule="${DEEP_RULES[DEEP_CONTEXTS.shift.id][1].id}"]`)})`;
+    await page.evaluate(`(${row}).scrollIntoView({ block: "center" })`);
+    const lines = await pathLines(page, `(${row}).querySelector("sl-context-path")`);
     assert.equal(lines.join(""), FINDINGS_PATH);
     if (width === 390) assert.ok(lines.length > 1, "the long path wraps at 390px");
     const names = FINDINGS_PATH.split("/");

@@ -1,6 +1,6 @@
-// The browser tier's reading of the app: which view a page shows, and the navigations and key
-// presses a person makes, through the DevTools Protocol. Each wait is web-tooling's page wait,
-// until, which polls an expression inside the page.
+// The browser tier's reading of the app: which view a page shows, the lines a context's path lays
+// out on, and the navigations and key presses a person makes, through the DevTools Protocol. Each
+// wait is web-tooling's page wait, until, which polls an expression inside the page.
 
 import { until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
@@ -106,3 +106,21 @@ export async function shownPath(page: Page, selector: string): Promise<string> {
   await until(page, `${element}?.matches(":state(named)")`);
   return page.evaluate(`${element}.shadowRoot.textContent`);
 }
+
+/** The lines the sl-context-path `element`, an expression evaluated in the page, lays its path out
+ * on, top first, each the characters it holds. */
+export const pathLines = (page: Page, element: string): Promise<string[]> =>
+  page.evaluate(`(() => {
+    const walker = document.createTreeWalker((${element}).shadowRoot, NodeFilter.SHOW_TEXT);
+    const lines = new Map();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (let at = 0; at < node.length; at += 1) {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const top = Math.round(range.getBoundingClientRect().top);
+        lines.set(top, (lines.get(top) ?? "") + node.data[at]);
+      }
+    }
+    return [...lines.entries()].sort(([a], [b]) => a - b).map(([, text]) => text);
+  })()`);

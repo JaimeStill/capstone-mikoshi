@@ -24,7 +24,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
-import { click, mounted, openWith, press, reload, shownPath } from "./support/app.ts";
+import { click, mounted, openWith, pathLines, press, reload, shownPath } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -526,7 +526,6 @@ const DEEP_NAMES = [
 ];
 
 interface DeepHead {
-  lines: string[];
   under: boolean;
   head: { scrollWidth: number; clientWidth: number; left: number; right: number };
   pane: { left: number; right: number };
@@ -535,23 +534,10 @@ interface DeepHead {
 
 const DEEP_HEAD = `(() => {
   const head = document.querySelector("sl-drawer .side-head");
-  const path = head.querySelector(".context-selected sl-context-path");
-  const walker = document.createTreeWalker(path.shadowRoot, NodeFilter.SHOW_TEXT);
-  const lines = new Map();
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    for (let at = 0; at < node.length; at += 1) {
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + 1);
-      const top = Math.round(range.getBoundingClientRect().top);
-      lines.set(top, (lines.get(top) ?? "") + node.data[at]);
-    }
-  }
   const selected = head.querySelector(".context-selected").getBoundingClientRect();
   const pane = document.querySelector("sl-drawer .side-pane").getBoundingClientRect();
   const box = head.getBoundingClientRect();
   return {
-    lines: [...lines.entries()].sort(([a], [b]) => a - b).map(([, text]) => text),
     under: [...head.querySelectorAll(".context-actions button")]
       .every((button) => button.getBoundingClientRect().top >= selected.bottom),
     head: { scrollWidth: head.scrollWidth, clientWidth: head.clientWidth, left: box.left, right: box.right },
@@ -576,15 +562,19 @@ for (const width of [1280, 390]) {
       await shownPath(page, "sl-drawer .context-selected sl-context-path"),
       DEEP_NAMES.join("/"),
     );
-    const head: DeepHead = await page.evaluate(DEEP_HEAD);
-    assert.equal(head.lines.join(""), DEEP_NAMES.join("/"));
-    assert.ok(head.lines.length > 1, "the path takes more than one line");
-    for (const line of head.lines) {
+    const lines = await pathLines(
+      page,
+      `document.querySelector("sl-drawer .context-selected sl-context-path")`,
+    );
+    assert.equal(lines.join(""), DEEP_NAMES.join("/"));
+    assert.ok(lines.length > 1, "the path takes more than one line");
+    for (const line of lines) {
       assert.ok(
         line.split("/").every((name) => name === "" || DEEP_NAMES.includes(name)),
         `the line ${JSON.stringify(line)} holds whole names`,
       );
     }
+    const head: DeepHead = await page.evaluate(DEEP_HEAD);
     assert.ok(head.under, "the actions sit under the path");
     assert.ok(head.head.scrollWidth <= head.head.clientWidth, "the head doesn't overflow sideways");
     assert.ok(
