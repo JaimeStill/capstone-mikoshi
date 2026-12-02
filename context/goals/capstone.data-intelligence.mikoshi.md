@@ -30,7 +30,7 @@
 22. [x] web-regions
 23. [x] scroll-regions
 24. [x] search-client
-25. [ ] bunrei-dev
+25. [x] bunrei-dev
 26. [ ] rules-client
 27. [ ] relay-race
 28. [ ] event-relay
@@ -45,119 +45,135 @@
 37. [ ] admin-overlay
 38. [ ] foundation-notes
 
-## Task brief · capstone.data-intelligence.mikoshi · search-client
+## Task brief · capstone.data-intelligence.mikoshi · bunrei-dev
 
 **Problem**
 
-Mikoshi's search API ranks a context's chunks and narrows them by filters, but the client has no
-search, only a placeholder behind a Search tab. Nothing in the header starts a search, `/` is
-unbound, and `sl-filter-editor` knows only text and number fields, offering every operator to
-each one. The search API's docs and code, the chat's `search` tool, and its tests call the
-narrowing conditions "facets". People call them filters, which is the word the client will use.
+Mikoshi's dev stack runs PostgreSQL, SeaweedFS, and NATS but no Bunrei. A `mise run serve` Mikoshi
+therefore ingests nothing unless Bunrei runs from another repository's stack, and every item reads
+`ingest: pending`. Bunrei now publishes an image, so the dev stack can run it with no source build.
+Mikoshi's container tasks are still named `db:`, though the stack now runs more than a database.
+Nothing scripts the proof: confirming that ingest works takes a hand-made item and polling.
+Mikoshi's dev stack also can't stage the demo dataset. Its context tree is built by
+capstone-data-intelligence's `dataset` commands, whose default Mikoshi is moving to the root
+stack's, so a developer has to point them at `serve` by hand.
 
 **Behaviors**
 
-1. Everything that narrows a search is called a filter: the chat's `search` tool argument
-   (`filters`, which replaces `facets`), its description and its error text (`filters[<i>]`), the
-   search domain's comments and names, and the search, chat, and client docs. The HTTP API's
-   `field[op]=value` parameters are unchanged.
-2. A search call stored with `facets` is replayed to the model as history only and is never
-   decoded again. A call that was waiting on a decision when the rename shipped, and is approved
-   later, is refused by the tool as an unknown argument. The model sees the refusal and can search
-   again with `filters`.
-3. The header holds a `role="search"` field between the title and the actions. Its placeholder
-   names the selected context's path, and it shows a `/` key hint. Below 48rem it takes a
-   full-width row of its own. Nothing scrolls sideways at 390px or 1280px.
-4. `/` focuses the field, unless focus is already in a text field, where `/` is text. Escape
-   leaves the field. Help lists `/` with the other keys.
-5. Enter in the field searches the selected context. On the search view, a new query keeps the
-   applied filters. From any other view, it opens `/contexts/{context}/search?q=…` with no
-   filters. Each submitted query and each Apply adds a history entry, so Back returns to the
-   previous search.
-6. A context's tab row is Context and Chat. The search view marks neither tab.
-7. The search view's fixed rows are the path, the tabs, a toolbar with the heading and a Filters
-   button that counts the applied filters, a one-line summary of the applied filters, and a
-   reserved one-line lexical-only row. Its one region is `sl-search-results`.
-8. With no `q`, the view sends no request and `sl-search-results` shows its prompt. The Filters
-   button stays enabled.
-9. A search sends `q` and the URL's filters, as `field[op]=value`, to the context's search at the
-   service's default size. Results are scoped to the context's subtree.
-10. Each hit gives one match per distinct item it occurs in. The match's id is
-    `<text_sha256>/<item_id>`, and its field is content.
-    - Its name is the item's name. The view reads each distinct item once and shows the id when
-      that read fails. It shows the matches once the names are read.
-    - Its snippet is a window of about 200 characters around the query's first occurrence in the
-      hit's text, or from the text's start when the query doesn't occur. Each cut end has an
-      ellipsis.
-    - Opening a match opens its item's view under the context.
-11. When the semantic ranking didn't run, the lexical-only row names why, in one plain phrase per
-    reason code. Otherwise the row is empty and keeps its height.
-12. A refused search shows its problem in `sl-search-results`' error state. In the Filters dialog,
-    each condition the problem names is marked refused, whether the problem names it as
-    `field[op]` or as `filter[<i>]`.
-13. The Filters dialog is the foundation's dialog column. It opens on the first condition's field
-    select and applies with Apply in its fixed action row. Closing without Apply changes nothing.
-14. `sl-filter-editor` offers only the operators that can narrow each field:
-    - `type`: eq, ne, in
-    - `source`: eq, ne, in
-    - `route`: eq, ne, like, in
-    - `kind`: eq, ne, like, in, null, notnull
-    - `duration`: eq, ne, gt, ge, lt, le, in, null, notnull
-    - `created_at`: gt, ge, lt, le
-15. `type` and `source` take their values from a select, and their `in` lists from checkboxes.
-    `route` is free text that suggests docproc's eleven routes.
-16. A time field takes a date and time in the browser's zone, sends it as UTC RFC 3339, and shows
-    it back in local time.
-17. A second condition on the same field and operator, other than `in`, is marked refused before
-    any search, with its reason.
-18. The New context dialog's query-context filter keeps its fields and operators.
+1. Mikoshi's container tasks form the `stack:` group: `stack:up`, `stack:down`, and `stack:reset`
+   replace `db:up`, `db:down`, and `db:reset`. No `db:` task or alias remains, and every document
+   in the repository uses the new names.
+2. `stack:up` builds and starts PostgreSQL, SeaweedFS, NATS, and Bunrei, and waits until all four
+   are healthy.
+   - Bunrei comes from `ghcr.io/jaimestill/capstone-bunrei` and compiles nothing. Its build's
+     `FROM` pins tag `0.1.0`, the only place that pin lives.
+   - Bunrei starts once the other three are healthy. It reports healthy while `/readyz` answers 200.
+   - It is published on `127.0.0.1:${BUNREI_PORT:-8082}`.
+3. Bunrei runs on Mikoshi's own servers:
+   - NATS, for its job stream and work queue;
+   - SeaweedFS, under the published development credentials, in its bucket `bunrei`, which Bunrei
+     creates;
+   - PostgreSQL, in database `bunrei` as role `bunrei` (password `bunrei`, not a superuser).
+
+   Its work directory lives on its own named volume. `stack:down` keeps that volume, and
+   `stack:reset` drops it.
+4. On an empty data volume, the dev stack's PostgreSQL creates role and database `bunrei`. Mikoshi
+   keeps `app`. The PostgreSQL that the integration and image tiers start creates neither. A dev
+   stack with existing volumes takes one `stack:reset`, and the stack doc says so.
+5. The key:
+   - Mikoshi's encrypted secrets hold `BUNREI_GATEWAY_TOKEN`: the bulk Torii key issued to
+     consumer `mikoshi-bunrei`, with a description in the convention's form.
+   - Only `stack:up` is granted it, and the stack hands it to Bunrei as `AI_GATEWAY_TOKEN`.
+   - Mikoshi's own `AI_GATEWAY_TOKEN` and the tasks it is granted to are unchanged.
+   - Without a key that decrypts, Bunrei fails its startup and `stack:up` reports the failure. The
+     secrets doc says how to supply a key of your own.
+6. Under the local overlay, ingest is on: Bunrei's base URL is `http://127.0.0.1:8082/api` and its
+   job stream is on `nats://127.0.0.1:4228`.
+7. The integration tier's local-overlay lifecycle case passes with ingest on, against the
+   harness's fake Bunrei. An empty `MIKOSHI_BUNREI_BASE_URL` doesn't clear the overlay's URL. The
+   integration and image tiers never start Bunrei.
+8. `mise run currency` reports Bunrei's pin against GHCR's tags, and `mise run upgrade` moves it,
+   with no change to the currency script.
+9. After `stack:reset` and then `stack:up`, an item created on a `mise run serve` Mikoshi ends its
+   ingest `completed`.
+10. The docs follow:
+    - The stack doc describes Bunrei in the stack: its port, its database, the key, and the
+      one-time reset.
+    - The ingest doc's live test names the dev stack's Bunrei (`http://127.0.0.1:8082/api`, NATS
+      `nats://127.0.0.1:4228`).
+    - The live-test helpers' comment gives the dev stack's NATS as its example.
+    - The secrets doc gains `BUNREI_GATEWAY_TOKEN`'s row.
+11. `mise run ingest:live` proves ingest against the running dev stack and `serve`, starting
+    neither. It fails naming `mise run stack:up` unless Bunrei's `/readyz` at `BUNREI_URL`
+    (`http://127.0.0.1:8082`) answers 200, and naming `mise run serve` unless Mikoshi's at
+    `MIKOSHI_URL` (`http://127.0.0.1:8080`) answers. It creates a record unique to the run, polls
+    every `INGEST_POLL` (5) seconds for up to `INGEST_TIMEOUT` (300) until the ingest leaves
+    `pending` and `running`, prints each change, passes only on `completed` ("ingest-live:
+    passed, item <id> ingested through <BUNREI_URL>"), else fails naming the state or the
+    timeout, and deletes the item either way. The check never runs it; the ingest doc describes
+    it.
+12. `mise run dataset -- <group> <verb> [args...]` runs the root's dataset command in the
+    capstone-data-intelligence checkout beside this repository (or at `CAPSTONE_ROOT`), under its
+    mise tools, against `MIKOSHI_URL` (`http://127.0.0.1:8080` unless set). With no checkout it
+    fails naming the path and `CAPSTONE_ROOT`; with no arguments it lists the commands. After
+    `stack:up` and `serve`, `tree load` creates the contexts, a second creates none, `tree reset`
+    removes the three top-level contexts, and `source fetch` fills the cache the web live tier
+    reads.
+13. `mise run dataset:live` runs the root's `dataset:live` with behavior 12's defaults, passes
+    against `stack:up` and `serve`, and leaves the tree loaded. The check never runs it.
+14. The stack doc describes staging the dataset (checkout, `CAPSTONE_ROOT`, `MIKOSHI_URL`,
+    `source fetch`, `dataset:live`'s reset of `tour`, `share`, and `views`, items arriving with
+    `.showcase` `demo-load`); the web README's live-tier recipe runs `mise run dataset -- tree
+    load`.
 
 **Test seams**
 
-- The Go unit and integration tiers, for the rename in the search domain and the chat tool.
-- The web unit tier, for the editor's conditions, the time conversion, the snippet window, and
-  the hit-to-match mapping.
-- The web browser tier against its fixture API, which gains a search route that honors scope and
-  filters, at 390px and 1280px.
-- The root `mise run check`.
+- The compose stack through `stack:up`, and Bunrei's `/readyz`.
+- The integration tier's lifecycle case, with the fake Bunrei.
+- An item's ingest state through Mikoshi's items API (the live proof).
+- The check's secrets lint, and `mise run currency`.
+- `mise run ingest:live` against the running dev stack and `serve`.
+- `mise run dataset` and `mise run dataset:live` against the running dev stack and `serve`.
 
 **Slices**
 
-1. **The term "filter"** (behaviors 1 and 2): the chat tool's argument, schema, description, and
-   errors; the search domain's comments and names; the docs; and the Go tests' names and cases,
-   including a stored `facets` call that is replayed and an approved one that is refused.
-2. **The filter editor** (behaviors 14–18): per-field operators, per-field values, and the time
-   type, with unit tests. The New context dialog is unchanged.
-3. **The header search** (behaviors 3–6): the field, `/`, Help, navigation from other views, and
-   the two-tab row. The layout and focus tests gain the header at both widths.
-4. **The results** (behaviors 7–11): the search request, the matches, the names, the snippet, the
-   lexical-only row, the empty-query prompt, and history. Done when captures with overflowing
-   fixtures, a long list of matches, long item names, and a long snippet, show the page never
-   scrolling, the results scrolling inside their region, and nothing scrolling sideways at 390px
-   and 1280px.
-5. **The Filters dialog** (behaviors 5, 12, and 13): the dialog, the button's count, the summary
-   row, and the refusal marks. The dialog-focus test covers ten dialogs. The browser case proves
-   the task: a search shows only the selected context's matches under a filter. Done when
-   captures with a long filter summary and more conditions than the dialog's body holds show the
-   summary on one line and the body scrolling with Apply in view, at both widths.
-6. **Docs and review:** the client page's layout, keys, tabs, views table, and gaps (the default
-   size with no paging; `SearchMatch` has no source kind or score; `sl-search-results` marks the
-   whole query as one phrase), and the capability map. The screenshot review's search page shows
-   results, the dialog open, and the lexical-only row.
+1. The rename: `db:*` becomes `stack:*` in the tasks and in every document that names them. The
+   check passes, and `stack:up`, `stack:down`, and `stack:reset` run the stack as `db:*` did.
+2. The key:
+   - BUILD escalates to the architect, who issues `mikoshi-bunrei` (bulk) with `hosting key issue`
+     into a scratch copy of Mikoshi's encrypted secrets file, which carries the same recipients.
+     The architect then commits ai-hosting's key list and renders the gateway on gb10-2.
+   - The implementer moves the ciphertext into Mikoshi's secrets as `BUNREI_GATEWAY_TOKEN`, with
+     its description, and adds the secrets doc's row.
+
+   The check passes, and a model listing with the key answers 200.
+3. Bunrei in the stack:
+   - the init script on the dev PostgreSQL only;
+   - Bunrei's service, its build pinning the image, its settings, health check, port, volume, and
+     key grant;
+   - the local overlay turning ingest on;
+   - the lifecycle case against the fake Bunrei;
+   - the stack, ingest, and live-test docs.
+
+   The check and `mise run integration` pass. After `stack:reset` and `stack:up`, behavior 9 holds.
+4. `ingest:live` and the ingest doc (behavior 11). Done when it passes against `stack:up` and
+   `serve`, fails naming `mise run serve` without one, and leaves no item behind.
+5. `dataset` and `dataset:live`, the stack doc, and the web README (behaviors 12–14). Done when
+   `tree load` reports 18 created then 18 exist, `dataset:live` passes, and a missing
+   `CAPSTONE_ROOT` path fails naming it.
 
 **Out of scope**
 
-- The Upload dialog, which scroll-regions shipped, and whose upload half of the proof its upload
-  tests already prove.
-- Paging, or a More control.
-- The live tier's search step.
-- Graduating `sl-filter-editor` or `sl-search-results`' gaps (`mikoshi-web-graduation`).
-- Any change to the HTTP API's parameters or hits.
+- The root stack, and its notes and tasks (Pending edits).
+- Mikoshi's interactive key, and an ai-hosting option for naming the secret a key is written under.
+- Running Mikoshi itself in its dev stack.
+- arm64, and Bunrei's own dev stack.
+- Loading the dataset's files, records, and references (`.showcase` `demo-load`); a copy of the
+  root's dataset tooling in Mikoshi; a Mikoshi-side file cache.
 
 **Door**
 
-Two-way. Nothing is released. The tool argument's rename changes no stored data, and a refused
-stale call recovers in the conversation.
+Two-way. The `mikoshi-bunrei` key-list entry can be revoked, and no tag is pushed.
 
 ## Decisions
 
@@ -282,6 +298,21 @@ stale call recovers in the conversation.
 
 - web-regions: the narrow width is 390px at text 100% across the stack, Mikoshi included; the wide
   width stays 1280px. Rejected: 320px (at 100% or 200%), and any 200% text case.
+- bunrei-dev: rejected Mikoshi's interactive key and a copy of the root's bulk key for the dev
+  stack's Bunrei, which presents its own bulk key.
+- bunrei-dev: rejected a `bunrei` compose profile with its own task; plain `stack:up` starts
+  Bunrei, since the local overlay turns ingest on.
+- bunrei-dev: rejected `db:` aliases for the `stack:` tasks.
+- bunrei-dev: rejected copying `compose/postgres/bunrei.sql` into the PostgreSQL image the
+  integration and image tiers share.
+- bunrei-dev: the local-overlay lifecycle case runs against the fake Bunrei, since an empty
+  `MIKOSHI_BUNREI_BASE_URL` doesn't clear the overlay's base URL.
+- bunrei-dev: `ingest:live` is a bash script over the running `serve` Mikoshi's HTTP API, as the
+  root's is. Rejected: a task wrapping `TestIngest_LiveBunreiLandsTheStandardProfileInSpaceOne`
+  (its own Mikoshi on the integration tier), and the task starting Mikoshi itself.
+- bunrei-dev: Mikoshi's `dataset` and `dataset:live` run the root checkout's tasks with
+  `MIKOSHI_URL` defaulting to `serve`; items wait for `.showcase` `demo-load`. Rejected: copying
+  the root's tooling, a doc-only recipe, and dropping `ingest:live`.
 
 ## Pending edits
 
@@ -304,6 +335,9 @@ stale call recovers in the conversation.
     `ErrConnectionFailed`, so Mikoshi's reads answer 500, not 503, during shutdown.
   - The chat's session create, save, unsave, and queue change state but emit no event, despite messaging.md's one-event rule.
   - `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
+  - A key issued for a second variable is staged in a scratch copy of the consumer's fnox.toml:
+    stage it under the repository's `.agent/state/`, not a session's `/tmp` scratchpad, which is
+    purged (until ai-hosting's `hosting key issue` names the variable it writes).
 - coordinator · backlog:
   - A Mikoshi reset leaves bucket objects without blob rows, beyond the orphan reclaimer; an
     `OnReset` step could clear them.
@@ -352,3 +386,21 @@ stale call recovers in the conversation.
   ("consumer already exists"); the outbox can't enqueue on a work queue, so `ingest` enqueues
   inside its transaction before commit.
 - web-app-sdk · next-minor list: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: bunrei-dev's summary names
+  consumer `mikoshi-bunrei`, secret `BUNREI_GATEWAY_TOKEN`, `stack:reset`; proof "After
+  `stack:up`, …".
+- architecture · standards/go-elemental/principles/release-and-ci.md: `stack:up/down/reset` as the
+  group for a stack of several services, beside the `db:` example.
+- coordinator · context/agent-layout.md, Defects: the go-storage/go-messaging line contrasts with
+  the group names once release-and-ci.md changes.
+- capstone-data-intelligence · context/stack.md: the host-run Mikoshi recipe adds
+  `MIKOSHI_BUNREI_NATS_URL=nats://127.0.0.1:4226`; drop "the overlay already reads Bunrei's job
+  stream on 4226" and "when `MIKOSHI_BUNREI_BASE_URL` is unset, ingest is off".
+- capstone-data-intelligence · mise.toml: `ingest:live`'s description names
+  `MIKOSHI_BUNREI_NATS_URL` beside `MIKOSHI_BUNREI_BASE_URL`.
+- ai-hosting · next-minor list: `hosting key issue` takes the variable name it writes.
+- capstone-data-intelligence · showcase goal record: `demo-load`'s item load and reset stay
+  driven by `MIKOSHI_URL` and tied to no stack port, since Mikoshi's dev stack runs them against
+  `serve`.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: bunrei-dev's summary also names
+  `ingest:live`, `dataset`, and `dataset:live`.
