@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
@@ -36,8 +37,13 @@ type relayRead struct {
 
 func relayRequest(t *testing.T, svc *integration.Service, last string, types ...string) (*http.Response, context.Context, context.CancelFunc) {
 	t.Helper()
+	return relayRequestWithin(t, svc, processtest.Failsafe, last, types...)
+}
+
+func relayRequestWithin(t *testing.T, svc *integration.Service, within time.Duration, last string, types ...string) (*http.Response, context.Context, context.CancelFunc) {
+	t.Helper()
 	q := url.Values{"type": types}
-	ctx, cancel := context.WithTimeout(context.Background(), processtest.Failsafe)
+	ctx, cancel := context.WithTimeout(context.Background(), within)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, svc.URL()+"/api/events?"+q.Encode(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +62,12 @@ func relayRequest(t *testing.T, svc *integration.Service, last string, types ...
 
 func openRelay(t *testing.T, svc *integration.Service, last string, types ...string) *relayRead {
 	t.Helper()
-	res, ctx, cancel := relayRequest(t, svc, last, types...)
+	return openRelayWithin(t, svc, processtest.Failsafe, last, types...)
+}
+
+func openRelayWithin(t *testing.T, svc *integration.Service, within time.Duration, last string, types ...string) *relayRead {
+	t.Helper()
+	res, ctx, cancel := relayRequestWithin(t, svc, within, last, types...)
 	r := &relayRead{ctx: ctx, res: res, dec: sse.NewDecoder(res.Body), stop: cancel}
 	t.Cleanup(r.close)
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "text/event-stream" {
@@ -119,14 +130,60 @@ func TestRelay_ReadsResumesAndEndsOnARecreatedStream(t *testing.T) {
 	}
 
 	integration.RecreateEventStream(t)
-	if got, err := resumed.dec.Next(); !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+	resumed.ends(t)
+	unknownCursor(t, svc, "reconnect after the recreate", atB, created)
+}
+
+func (r *relayRead) ends(t *testing.T) {
+	t.Helper()
+	if got, err := r.dec.Next(); !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("after the recreate: %+v, %v, want the stream ended", got, err)
 	}
-	if resumed.ctx.Err() != nil {
+	if r.ctx.Err() != nil {
 		t.Fatal("the read ended by its failsafe, not by the recreate")
 	}
+}
 
-	unknownCursor(t, svc, "reconnect after the recreate", atB, created)
+func (r *relayRead) endsAcrossAReconnect(t *testing.T, forwarder *processtest.Forwarder, recreate func(testing.TB)) {
+	t.Helper()
+	forwarder.Sever()
+	recreate(t)
+	forwarder.Restore(t)
+	restored := time.Now()
+	r.ends(t)
+	if took := time.Since(restored); took > processtest.Failsafe {
+		t.Fatalf("the read ended %s after the broker came back, want within %s", took, processtest.Failsafe)
+	}
+}
+
+func TestRelay_AnIdleReadEndsOnAStreamRecreatedAcrossAReconnect(t *testing.T) {
+	forwarder, env := integration.ForwardNATS(t)
+	svc := integration.Start(t, integration.Options{Env: []string{env}})
+	created := contexts.ContextCreated.Type()
+
+	read := openRelayWithin(t, svc, 2*processtest.Failsafe, "", created)
+	ctx := createContext(t, svc.Client(), explicit(contexts.Root, "before the reconnect"))
+	at := read.await(t, ctx.ID)
+
+	read.endsAcrossAReconnect(t, forwarder, integration.RecreateEventStream)
+	unknownCursor(t, svc, "reconnect after the recreate", at, created)
+}
+
+func TestRelay_AnIdleReadEndsOnAJobStreamRecreatedAcrossAReconnect(t *testing.T) {
+	forwarder, env := integration.ForwardJobNATS(t)
+	f := startIngesting(t, integration.Options{Env: []string{env}})
+	types := []string{contexts.ContextCreated.Type(), client.TypeQueued}
+
+	read := openRelayWithin(t, f.s, 2*processtest.Failsafe, "", types...)
+	item := f.postRecord(t, "idle.json", `{"idle":"`+t.Name()+`"}`)
+	f.handled(t, item)
+	job := f.submissions(t, 1)[0].Job
+	f.bunrei.Append(t, job, client.TypeQueued, client.Queued{Profile: integration.BunreiProfile, Name: "idle.json", MediaType: "application/json", Size: item.Size, SHA256: item.SHA256}, nil)
+	got := read.until(t, jobEvent(job, client.TypeQueued))
+	at := got[len(got)-1].id
+
+	read.endsAcrossAReconnect(t, forwarder, integration.RecreateJobStream)
+	unknownCursor(t, f.s, "reconnect after the recreate", at, types...)
 }
 
 func TestRelay_ADrainEndsALiveRead(t *testing.T) {
@@ -256,11 +313,11 @@ func TestRelay_MergesMikoshisJobsResumesAndEndsOnARecreatedJobStream(t *testing.
 	ctx2 := createContext(t, f.s.Client(), explicit(contexts.Root, "relayed after the first read"))
 	published.AwaitType(t, created, ctx2.ID)
 
-	resumed := openRelay(t, f.s, atStarted, types...)
-	second := resumed.until(t, about(ctx2.ID))
 	f.bunrei.Append(t, foreign, client.TypeWarning, nil, nil)
 	f.bunrei.Append(t, job, client.TypeWarning, nil, nil)
-	second = append(second, resumed.until(t, jobEvent(job, client.TypeWarning))...)
+
+	resumed := openRelay(t, f.s, atStarted, types...)
+	second := resumed.until(t, jobEvent(job, client.TypeWarning))
 	atWarning := second[len(second)-1].id
 
 	all := append(slices.Clone(first), second...)
@@ -286,12 +343,7 @@ func TestRelay_MergesMikoshisJobsResumesAndEndsOnARecreatedJobStream(t *testing.
 	}
 
 	integration.RecreateJobStream(t)
-	if got, err := resumed.dec.Next(); !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Fatalf("after the recreate: %+v, %v, want the stream ended", got, err)
-	}
-	if resumed.ctx.Err() != nil {
-		t.Fatal("the read ended by its failsafe, not by the recreate")
-	}
+	resumed.ends(t)
 	unknownCursor(t, f.s, "reconnect after the recreate", atWarning, types...)
 }
 

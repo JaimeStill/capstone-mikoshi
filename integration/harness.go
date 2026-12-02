@@ -200,12 +200,26 @@ func natsURL(t testing.TB) string {
 // the broker's connection at the network and restores it.
 func ForwardNATS(t testing.TB) (*processtest.Forwarder, string) {
 	t.Helper()
+	return forwardNATS(t, "MIKOSHI_NATS_URL")
+}
+
+// ForwardJobNATS starts a forwarder to the NATS server [NATSEnv] names, as
+// [ForwardNATS] does, and returns it with the override,
+// MIKOSHI_BUNREI_NATS_URL, that points a service process's broker of
+// Bunrei's [JobStream] through it.
+func ForwardJobNATS(t testing.TB) (*processtest.Forwarder, string) {
+	t.Helper()
+	return forwardNATS(t, "MIKOSHI_BUNREI_NATS_URL")
+}
+
+func forwardNATS(t testing.TB, env string) (*processtest.Forwarder, string) {
+	t.Helper()
 	u, err := url.Parse(natsURL(t))
 	if err != nil {
 		t.Fatalf("parse the NATS URL: %v", err)
 	}
 	f := processtest.Forward(t, u.Host)
-	return f, "MIKOSHI_NATS_URL=nats://" + f.Addr()
+	return f, env + "=nats://" + f.Addr()
 }
 
 // Bucket returns a client of the bucket name on the gateway [StorageEnv]

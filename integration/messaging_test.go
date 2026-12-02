@@ -15,6 +15,7 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
 
+	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
 )
 
@@ -42,6 +43,31 @@ func TestMessaging_ServiceProvisionsItsStream(t *testing.T) {
 	}
 	if cfg.MaxAge != 168*time.Hour {
 		t.Errorf("%s max_age = %s, want 168h", integration.EventStream, cfg.MaxAge)
+	}
+}
+
+func TestMessaging_ServiceKeepsWorkingOnARecreatedStream(t *testing.T) {
+	f := startIngesting(t, integration.Options{})
+	before := f.postRecord(t, "before.json", `{"before":"`+t.Name()+`"}`)
+	f.handled(t, before)
+	f.submissions(t, 1)
+
+	integration.RecreateEventStream(t)
+	created := integration.Subscribe(t, items.ItemCreated.Type())
+	after := f.postRecord(t, "after.json", `{"after":"`+t.Name()+`"}`)
+	created.AwaitType(t, items.ItemCreated.Type(), after.ID)
+	submissionOf(t, f.submissions(t, 2), after)
+
+	f.s.Await(t, "readiness after the recreate", func() bool {
+		res, err := http.Get(f.s.URL() + web.ReadyPath)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = res.Body.Close() }()
+		return res.StatusCode == http.StatusOK
+	})
+	if code := f.s.Stop(t); code != 0 {
+		t.Fatalf("exit code = %d, want 0 after the recreate:\n%s", code, f.s.Output())
 	}
 }
 

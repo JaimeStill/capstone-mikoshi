@@ -86,7 +86,9 @@ Every refusal is a problem response, sent before the stream opens.
 
 A stream, `MIKOSHI` or `BUNREI_JOBS`, recreated or deleted under a live read ends the read with
 nothing more written, and the reader's reconnect gets the unknown-cursor 400; web-app-sdk's adapter
-then starts over without a cursor. A reconnect while a broker isn't ready gets the 503 and
+then starts over without a cursor. A read that has caught up and waits for its next event ends
+too, within a few seconds of the recreation or of its broker's reconnect, since go-messaging's
+`nats` follow pulls with a five-second expiry and a one-second heartbeat. A reconnect while a broker isn't ready gets the 503 and
 retries.
 
 ## Ingest off

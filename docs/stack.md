@@ -190,6 +190,14 @@ outbox row commits exactly when the change it reports does, and the relay publis
 outbox row to the broker. The relay holds the quiesce gate shared for each row, so it
 pauses while an admin verb holds the gate. `/readyz` lists `broker` and `relay`.
 
+Mikoshi survives its stream's recreation. When `MIKOSHI` is deleted and created again under a
+running Mikoshi, as an operator's reset of the stream does, each durable consumer on it, the ingest
+submitter's `ingest`, binds again on the new stream with the same configuration and goes on
+receiving from the new stream's first event; the relay publishes to the new stream, and `/readyz`
+stays ready. A consumer deleted on an unchanged stream, or a stream deleted and not created again
+within two seconds, still fails its reactor and stops the service. A reset of `MIKOSHI` leaves
+`MIKOSHI_WORK` alone.
+
 Every event carries `source` `mikoshi`. The recorder stamps the `layer` extension `mikoshi` on
 every event, and each raise sets the `correlationid` extension through the
 [`correlation`](../correlation/doc.go) package: the request's id, which its response carries as
