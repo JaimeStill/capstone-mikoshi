@@ -1,32 +1,35 @@
 // The fixture's event relay, a fake of GET /api/events: the events Mikoshi's stream and Bunrei's
 // job stream hold, merged into one log in the order they are appended, each a CloudEvents JSON
 // document with its extensions at its top level, `layer` among them, and Bunrei's job events
-// carrying the job's id as `correlationid`. An event's cursor is its place in the log, from 1. A
-// read starts at the oldest event, or, with `start=end`, after the last, or, with a Last-Event-ID,
-// after that cursor, which must be one the log gave out; it sends each event as an SSE event of its
-// `id:` and its `data:`, with no `event:`, then waits for the next one appended, until its client
-// goes. With `item`, a read carries only that item's events: Mikoshi's whose subject is the item or
-// its content's SHA-256, and Bunrei's of the jobs over that content, as a `queued` or a content
-// event names it. The log starts holding EARLIER's job begun before any read: queued, started, and
-// a part. Each read that opens at the end with no run going appends the scripted run, RUN_LENGTH
-// events, an event every STEP ms, its times the moments each is appended: RUN.waiting's job is
-// queued, and never starts; EARLIER's job goes on to its end; an item, RUN.item, is created and its
-// job queued; its first attempt starts on RUN.replicas.first, runs docproc and docinfer, its
-// inferences carrying `took_ms`, and commits a batch; then, as after a killed replica, its second
-// attempt starts on RUN.replicas.second, commits another batch, and completes, and its content is
-// ingested. A busy relay's run goes on with BUSY_LENGTH events of BUSY's jobs, BUSY.jobs more, each
-// queued, run, and completed, the last named past 120 characters and retried BUSY.retries times
-// across the two replicas, so the log holds more than two hundred events. Each item an upload
-// creates appends its own `mikoshi.item.created` as the upload completes, and then its job's run.
-// An ingesting item's run, which api.ts asks for as the item's first read opens, appends its
-// history at once, its `mikoshi.item.created` at its creation, its job queued a second later, and,
-// for a running item, its first attempt started, then plays the rest, an event every ITEM_STEP ms,
-// waiting once its last attempt has started until the relay's hold, if any, settles.
-// A run that completes commits a batch on each attempt, INGEST.attempts of them, each on the next
-// of INGEST.replicas, then completes and is ingested; one that fails fails its first attempt and
-// its second, each with INGEST.reason, then fails the job and ends the ingest `failed` with it. A
-// long relay's runs take INGEST.long's replicas, named past 80 characters, its attempts, three, and
-// its reason, past 300 characters.
+// carrying the job's id as `correlationid`; beside the log, the items it knows created, which
+// `itemsOver` reads by their content, as the items read by content does. An event's cursor is its
+// place in the log, from 1. A read starts at the oldest event, or, with `start=end`, after the
+// last, or, with a Last-Event-ID, after that cursor, which must be one the log gave out; it sends
+// each event as an SSE event of its `id:` and its `data:`, with no `event:`, then waits for the
+// next one appended, until its client goes. With `item`, a read carries only that item's events:
+// Mikoshi's whose subject is the item or its content's SHA-256, and Bunrei's of the jobs over that
+// content, as a `queued` or a content event names it. The log starts holding EARLIER's job begun
+// before any read: queued, started, and a part, over an item, EARLIER.item, created before the
+// log's first event, so no read holds its creation. Each read that opens at the end with no run
+// going appends the scripted run, RUN_LENGTH events, an event every STEP ms, its times the moments
+// each is appended: RUN.waiting's job is queued, and never starts; EARLIER's job goes on to its
+// end; an item, RUN.item, is created and its job queued; its first attempt starts on
+// RUN.replicas.first, runs docproc and docinfer, its inferences carrying `took_ms`, and commits a
+// batch; then, as after a killed replica, its second attempt starts on RUN.replicas.second, commits
+// another batch, and completes, and its content is ingested. A busy relay's run goes on with
+// BUSY_LENGTH events of BUSY's jobs, BUSY.jobs more, each queued, run, and completed, the last
+// named past 120 characters and retried BUSY.retries times across the two replicas, so the log
+// holds more than two hundred events. Each item an upload creates appends its own
+// `mikoshi.item.created` as the upload completes, and then its job's run. An ingesting item's run,
+// which api.ts asks for as the item's first read opens, appends its history at once, its
+// `mikoshi.item.created` at its creation, its job queued a second later, and, for a running item,
+// its first attempt started, then plays the rest, an event every ITEM_STEP ms, waiting once its
+// last attempt has started until the relay's hold, if any, settles. A run that completes commits a
+// batch on each attempt, INGEST.attempts of them, each on the next of INGEST.replicas, then
+// completes and is ingested; one that fails fails its first attempt and its second, each with
+// INGEST.reason, then fails the job and ends the ingest `failed` with it. A long relay's runs take
+// INGEST.long's replicas, named past 80 characters, its attempts, three, and its reason, past 300
+// characters.
 // See ../../../../docs/events.md
 // See ../../../../docs/ingest.md
 
@@ -53,11 +56,13 @@ export const STEP = 30;
 /** The milliseconds between two of a busy run's events. */
 export const BUSY_STEP = 2;
 
-/** The job begun before any read, its file's name and id. */
+/** The job begun before any read, its file's name, its content, and the id of the item over that
+ * content, created before the log's first event. */
 export const EARLIER = {
   job: "019adf00-0000-7000-8000-00000000e001",
   name: "intercept-log-0412.txt",
   sha256: "e".repeat(64),
+  item: "019adf00-0000-7000-8000-00000000e0c1",
 };
 
 /** The scripted run: its item, its file's name, the replicas its attempts run on, and the job
@@ -308,6 +313,7 @@ export class Relay {
   readonly #waiting = new Set<() => void>();
   readonly #jobs = new Map<string, string>();
   readonly #items = new Map<string, string>();
+  readonly #created: CreatedItem[] = [];
   readonly #contentOf: (item: string) => string | undefined;
   readonly #busy: boolean;
   readonly #long: boolean;
@@ -325,6 +331,17 @@ export class Relay {
     this.#busy = busy;
     this.#long = long;
     this.#hold = hold;
+    this.#created.push({
+      id: EARLIER.item,
+      type: "file",
+      name: EARLIER.name,
+      media_type: "text/plain",
+      sha256: EARLIER.sha256,
+      size: 4096,
+      route: "text",
+      kind: null,
+      duration: null,
+    });
     const at = Date.now() - 60_000;
     [
       queued(earlier, "text/plain"),
@@ -343,8 +360,15 @@ export class Relay {
     return this.#items.get(id) ?? this.#contentOf(id);
   }
 
+  /** The items the relay knows created over the content whose SHA-256 is `sha256`, the earliest
+   * first. */
+  itemsOver(sha256: string): CreatedItem[] {
+    return this.#created.filter((item) => item.sha256 === sha256);
+  }
+
   /** Appends `item`'s creation now, then its job's run. */
   uploaded(item: CreatedItem): void {
+    this.#created.push(item);
     this.#append(itemCreated(item));
     void this.#play(shortRun({ job: randomUUID(), name: item.name, sha256: item.sha256 }), STEP);
   }
@@ -361,6 +385,7 @@ export class Relay {
     if (this.#ingesting.has(item.id)) return;
     this.#ingesting.add(item.id);
     const { created_at, ...created } = item;
+    this.#created.push(created);
     const { replicas, attempts, reason } = this.#long ? INGEST.long : INGEST;
     const content: Content = { job: randomUUID(), name: item.name, sha256: item.sha256 };
     const at = Date.parse(created_at);
@@ -408,6 +433,7 @@ export class Relay {
     this.#running = true;
     const { item, drafts } = scripted();
     this.#items.set(item.id, item.sha256);
+    this.#created.push(item);
     void this.#play(drafts, STEP).then(async () => {
       if (this.#busy) await this.#play(busyRun(), BUSY_STEP);
       this.#running = false;

@@ -1,19 +1,22 @@
 // The signal-flow view's reading of the events it read. The jobs are Bunrei's, by `correlationid`
 // and Mikoshi's content events' `job`, the latest to start first, each named by its `queued`, else
-// the item created over its content, else this browser's upload of it, else its content or id. A
-// job's waterfall has an upload lane only for this browser's upload of its item, from its start to
-// the item's creation; queue from `queued` to the first `started`, open while it waits; docproc and
-// docinfer the span of their layers' events; model calls each inference's `took_ms` ending at its
-// time, summed up; batch commit each batch to its commit by `jobsequence`, a mark for one not
-// committed, summed up as the average; and relay to browser each of the job's events and its item's
-// creation from its time to its receipt, summed up as p50 and p95 over those. The pressure is the
-// jobs queued and not started, the oldest's wait, and the retries, newest first, each with its
-// replica.
+// the item created over its content, else the file the items read resolved for its content, else
+// this browser's upload of it, else, named by no file, its content or id; the contents no file
+// names are the ones the view asks the items read for. An event's file is its created item's, its
+// job's, or its content's resolved name. A job's waterfall has an upload lane only for this
+// browser's upload of its item, from its start to the item's creation; queue from `queued` to the
+// first `started`, open while it waits; docproc and docinfer the span of their layers' events;
+// model calls each inference's `took_ms` ending at its time, summed up; batch commit each batch to
+// its commit by `jobsequence`, a mark for one not committed, summed up as the average; and relay to
+// browser each of the job's events and its item's creation from its time to its receipt, summed up
+// as p50 and p95 over those. The pressure is the jobs queued and not started, the oldest's wait,
+// and the retries, newest first, each naming its job's file and its replica.
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  eventFile,
   jobOption,
   jobWaterfall,
   jobsOf,
@@ -21,6 +24,7 @@ import {
   pressureOf,
   queueText,
   retriesText,
+  unnamedContents,
 } from "../../src/domains/signals.ts";
 import type { Received, UploadStart } from "../../src/domains/signals.ts";
 import type { WaterfallLane } from "../../src/components/waterfall-axis.ts";
@@ -125,6 +129,52 @@ describe("the jobs", () => {
       `content ${"a".repeat(12)}`,
     );
     assert.equal(jobsOf([bunrei(JOB, "started", 900, { attempt: 1 })])[0].name, "job 019adf00");
+  });
+
+  test("a job whose item's creation wasn't read is named by its content's resolved name", () => {
+    const names = new Map([[SHA, "resolved.ogg"]]);
+    const uploads: UploadStart[] = [{ started: T0, name: "upload.ogg", item: ITEM, sha256: SHA }];
+    const [job] = jobsOf([content("batch.committed", JOB, 900)], uploads, names);
+    assert.deepEqual([job.name, job.named], ["resolved.ogg", true]);
+    const [read] = jobsOf(
+      [created(100, ITEM, SHA, "tape.ogg"), content("ingested", JOB, 900)],
+      [],
+      names,
+    );
+    assert.equal(read.name, "tape.ogg", "an item created in the read names its job first");
+  });
+
+  test("the contents no file names are those to resolve, each once", () => {
+    const other = "b".repeat(64);
+    const events = [
+      content("batch.committed", JOB, 900),
+      content("ingested", JOB, 950),
+      event("mikoshi.content.ingested", 960, {
+        subject: other,
+        data: { sha256: other, job: OTHER },
+      }),
+      bunrei("019adf00-0000-7000-8000-0000000000d4", "started", 970, { attempt: 1 }),
+    ];
+    assert.deepEqual(unnamedContents(jobsOf(events)), [other, SHA]);
+    assert.deepEqual(unnamedContents(jobsOf(events, [], new Map([[SHA, "a.ogg"]]))), [other]);
+    const named = jobsOf(
+      events,
+      [],
+      new Map([
+        [SHA, "a.ogg"],
+        [other, "b.ogg"],
+      ]),
+    );
+    assert.deepEqual(unnamedContents(named), []);
+    assert.deepEqual(
+      named.map(({ name, named }) => [name, named]),
+      [
+        ["job 019adf00", false],
+        ["b.ogg", true],
+        ["a.ogg", true],
+      ],
+      "a job whose content no event names stays named by its id",
+    );
   });
 
   test("events of no job, and a job with no time, are left out", () => {
@@ -235,16 +285,37 @@ describe("the pressure", () => {
     assert.equal(pressure.queued, 2);
     assert.deepEqual(pressure.oldest, { job: OTHER, name: "notes.pdf", wait: 5000 });
     assert.deepEqual(
-      pressure.retries.map(({ attempt, failed, replica }) => [attempt, failed, replica]),
+      pressure.retries.map(({ attempt, name, failed, replica }) => [
+        attempt,
+        name,
+        failed,
+        replica,
+      ]),
       [
-        [2, false, "replica-b"],
-        [1, true, "replica-a"],
+        [2, "ghost-tape-3.ogg", false, "replica-b"],
+        [1, "ghost-tape-3.ogg", true, "replica-a"],
       ],
     );
     assert.equal(queueText(pressure), "Queue: 2 jobs waiting, oldest notes.pdf for 5s");
     assert.equal(
       retriesText(pressure),
-      "Retries: 2: attempt 2 on replica-b, attempt 1 failed on replica-a",
+      "Retries: 2: attempt 2 of ghost-tape-3.ogg on replica-b, " +
+        "attempt 1 of ghost-tape-3.ogg failed on replica-a",
+    );
+  });
+
+  test("a retry whose job's queued and item weren't read names the content's resolved file", () => {
+    const events = [
+      bunrei(JOB, "started", 500, { attempt: 2, replica: "replica-b" }),
+      content("batch.committed", JOB, 600, { sequence: 4 }),
+    ];
+    assert.equal(
+      retriesText(pressureOf(events, T0 + 1000, [], new Map([[SHA, "resolved.ogg"]]))),
+      "Retries: 1: attempt 2 of resolved.ogg on replica-b",
+    );
+    assert.equal(
+      retriesText(pressureOf(events, T0 + 1000)),
+      `Retries: 1: attempt 2 of content ${"a".repeat(12)} on replica-b`,
     );
   });
 
@@ -260,5 +331,42 @@ describe("the pressure", () => {
       bunrei(OTHER, "cancelled", 400),
     ];
     assert.equal(pressureOf(events, T0 + 1000).queued, 0);
+  });
+});
+
+describe("the events' files", () => {
+  test("an item's creation, a job's event, and a content's event name their file", () => {
+    const events = run();
+    const jobs = jobsOf(events);
+    const file = (received: Received) => eventFile(received, events, jobs);
+    assert.equal(file(events[0]), "ghost-tape-3.ogg", "the created item's own name");
+    assert.equal(file(events[2]), "ghost-tape-3.ogg", "a Bunrei event by its job");
+    assert.equal(file(events[7]), "ghost-tape-3.ogg", "a content event by its job");
+  });
+
+  test("an item's and a reference's events name the item another event created", () => {
+    const events = [
+      created(100),
+      event("mikoshi.context.item.added", 200, {
+        subject: OTHER,
+        data: { context_id: OTHER, item_id: ITEM },
+      }),
+      event("mikoshi.item.deleted", 300, { subject: ITEM, data: { id: ITEM } }),
+      event("mikoshi.item.deleted", 400, { subject: OTHER, data: { id: OTHER } }),
+    ];
+    assert.deepEqual(
+      events.map((received) => eventFile(received, events, [])),
+      ["ghost-tape-3.ogg", "ghost-tape-3.ogg", "ghost-tape-3.ogg", undefined],
+    );
+  });
+
+  test("a content's event whose job no file names takes the content's resolved name, else none", () => {
+    const events = [content("ingested", JOB, 900)];
+    const names = new Map([[SHA, "resolved.ogg"]]);
+    assert.equal(eventFile(events[0], events, jobsOf(events), names), "resolved.ogg");
+    assert.equal(eventFile(events[0], events, jobsOf(events, [], names)), "resolved.ogg");
+    assert.equal(eventFile(events[0], events, jobsOf(events)), undefined);
+    const started = bunrei(JOB, "started", 900, { attempt: 1 });
+    assert.equal(eventFile(started, [started], jobsOf([started])), undefined);
   });
 });

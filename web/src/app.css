@@ -82,14 +82,16 @@
  *                   select, .signals-jobs, 48ch wide whatever its options say, so they change
  *                   without moving the row, and narrower where the row must be, then the read's
  *                   status line, .signals-status, taking the width left, one line cut with an
- *                   ellipsis.
+ *                   ellipsis, then, on a line of its own, the chosen job's file, .signals-file, one
+ *                   line of the strong weight cut with an ellipsis, a line tall while empty.
  *   .signals-pressure
  *                   the signal-flow view's pressure row: the queue's line, .signals-queue, and the
  *                   retries' line, .signals-retries, each one line of the small type cut with an
  *                   ellipsis, so a line that grows moves nothing.
  *   .signals-dialog the Events dialog: its header's heading with none of the main pane's heading
- *                   space; its body's one frame, .signals-log, holding the event log, so the
- *                   dialog holds its height as events arrive; and its actions row, the count read,
+ *                   space; its body's one frame, .signals-log, holding the event log to its own
+ *                   height, so the log's frame scrolls inside it and the dialog holds its height
+ *                   as events arrive; and its actions row, the count read,
  *                   .signals-events-count, in the muted text color, at the inline start.
  *   .item-name      an item view's heading, its name, which wraps anywhere.
  *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
@@ -480,6 +482,13 @@
     white-space: nowrap;
   }
 
+  .signals-file {
+    flex: 1 0 100%;
+    min-block-size: 1lh;
+    margin: 0;
+    font-weight: 600;
+  }
+
   .signals-pressure {
     margin-block-end: var(--space-2xs);
     font-size: var(--text-s);
@@ -492,6 +501,10 @@
   .signals-dialog {
     & > .dialog-header > h2 {
       margin-block: 0;
+    }
+
+    & .signals-log {
+      grid-template-rows: minmax(0, 1fr);
     }
 
     & .signals-events-count {

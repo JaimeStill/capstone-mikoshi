@@ -3,19 +3,23 @@
 // web-app-sdk's sseSequence, which reconnects from the last event's cursor, kept in an EventFeed
 // (sdk/event-feed.ts) and ended when the view goes. Its fixed rows are its head, the heading and
 // the Events button; the job row, the Job select, 48ch wide whatever its options say, each option a
-// job the events hold, the latest to start first, named by its file and its start time, and the
-// read's status line; and the pressure row, two lines each cut with an ellipsis, its whole text its
-// title: the jobs queued and not yet started, with the oldest's wait, ticking each second, and the
-// retries, each attempt after the first started and each attempt failed, with its replica. Its one
-// region is the chosen job's latency waterfall, sl-waterfall: upload, for an upload this browser
-// started, queue, docproc, docinfer, model calls, batch commit, and relay to browser, as
-// domains/signals.ts reads them from the events. The select shows the latest job until a person
-// chooses one, which it keeps. Events, by the show-modal command, opens the Events dialog, the
-// foundation's dialog column: its heading, which it opens on, and Close, a body whose one frame
-// holds sl-event-log of every event read, newest first, each with its extensions, and an actions
-// row of the count read and a Close button. Everything shown is redrawn once a frame as events
-// arrive, in rows that keep their size. It renders into light DOM, as the context view does. Loaded
-// on its first visit, with the latency waterfall, sl-waterfall, and sl-event-log.
+// job the events hold, the latest to start first, named by its file and its start time, the read's
+// status line, and the chosen job's file on a line of its own; and the pressure row, two lines each
+// cut with an ellipsis, its whole text its title: the jobs queued and not yet started, with the
+// oldest's wait, ticking each second, and the retries, each attempt after the first started and
+// each attempt failed, with its job's file and its replica. A job whose content no event read names
+// a file for is named by the first item the items read finds over that content, asked once per
+// content and kept while the view lives. Its one region is the chosen job's latency waterfall,
+// sl-waterfall: upload, for an upload this browser started, queue, docproc, docinfer, model calls,
+// batch commit, and relay to browser, as domains/signals.ts reads them from the events. The select
+// shows the latest job until a person chooses one, which it keeps. Events, by the show-modal
+// command, opens the Events dialog, the foundation's dialog column: its heading, which it opens on,
+// and Close, a body whose one frame holds sl-event-log to its height, so the log scrolls inside, of
+// every event read, oldest first, each with its extensions and its subject led by its file's name
+// where known, and an actions row of the count read and a Close button. Everything shown is redrawn
+// once a frame as events arrive, in rows that keep their size. It renders into light DOM, as the
+// context view does. Loaded on its first visit, with the latency waterfall, sl-waterfall, and
+// sl-event-log.
 // See ../../../docs/events.md
 
 import "@standards-lab/web-components/event-log.js";
@@ -27,13 +31,16 @@ import x from "@standards-lab/web-icons/octicon/x-16";
 import "../components/waterfall.ts";
 
 import { api } from "../api.ts";
+import { items } from "../domains/items.ts";
 import {
+  eventFile,
   jobOption,
   jobWaterfall,
   jobsOf,
   pressureOf,
   queueText,
   retriesText,
+  unnamedContents,
 } from "../domains/signals.ts";
 import type { Job } from "../domains/signals.ts";
 import { EventFeed } from "../sdk/event-feed.ts";
@@ -101,6 +108,9 @@ class AppSignals extends HTMLElement {
   #chosen?: string;
   #jobs = document.createElement("select");
   #status = document.createElement("p");
+  #file = document.createElement("p");
+  #names = new Map<string, string>();
+  #asked = new Set<string>();
   #queue = document.createElement("p");
   #retries = document.createElement("p");
   #waterfall = document.createElement("sl-waterfall");
@@ -131,7 +141,8 @@ class AppSignals extends HTMLElement {
     const choice = document.createElement("div");
     choice.className = "signals-choice";
     this.#status.className = "signals-status text-quiet-s";
-    choice.append(label, jobs, this.#status);
+    this.#file.className = "signals-file text-truncate";
+    choice.append(label, jobs, this.#status, this.#file);
 
     const pressure = document.createElement("div");
     pressure.className = "signals-pressure";
@@ -196,9 +207,13 @@ class AppSignals extends HTMLElement {
   #render(): void {
     const events = this.#feed?.events ?? [];
     const starts = uploads().starts();
-    const jobs = jobsOf(events, starts);
+    const jobs = jobsOf(events, starts, this.#names);
+    this.#resolve(unnamedContents(jobs));
     const shown = jobs.find((job) => job.id === this.#chosen) ?? jobs[0];
     this.#showJobs(jobs, shown);
+    const file = shown?.name ?? "";
+    if (this.#file.textContent !== file) this.#file.textContent = file;
+    this.#file.title = shown ? [file, shown.sha256, shown.id].filter(Boolean).join(" · ") : "";
     const waterfall = this.#waterfall;
     const lanes = shown && jobWaterfall(shown.id, events, starts);
     waterfall.label = shown ? `Latency of ${shown.name}` : "Latency";
@@ -212,6 +227,24 @@ class AppSignals extends HTMLElement {
     this.#status.title = this.#status.textContent;
     this.#showPressure();
     if (this.#dialog?.open) this.#showLog();
+  }
+
+  #resolve(contents: readonly string[]): void {
+    const signal = this.#listening?.signal;
+    for (const sha256 of contents) {
+      if (this.#asked.has(sha256)) continue;
+      this.#asked.add(sha256);
+      void items(api())
+        .ofContent(sha256, { size: 1 }, signal)
+        .then((result) => {
+          if (signal?.aborted) this.#asked.delete(sha256);
+          if (signal?.aborted || !result.ok) return;
+          const item = result.data.items[0];
+          if (item === undefined) return;
+          this.#names.set(sha256, item.name);
+          this.#schedule();
+        });
+    }
   }
 
   #showJobs(jobs: readonly Job[], shown: Job | undefined): void {
@@ -238,7 +271,12 @@ class AppSignals extends HTMLElement {
   }
 
   #showPressure(): void {
-    const pressure = pressureOf(this.#feed?.events ?? [], Date.now(), uploads().starts());
+    const pressure = pressureOf(
+      this.#feed?.events ?? [],
+      Date.now(),
+      uploads().starts(),
+      this.#names,
+    );
     for (const [line, text] of [
       [this.#queue, queueText(pressure)],
       [this.#retries, retriesText(pressure)],
@@ -251,7 +289,13 @@ class AppSignals extends HTMLElement {
   #showLog(): void {
     const events = this.#feed?.events ?? [];
     if (this.#log) {
-      this.#log.events = events.map(({ event }) => event as LogEvent).reverse();
+      const jobs = jobsOf(events, uploads().starts(), this.#names);
+      this.#log.events = events.map((received) => {
+        const event = received.event as LogEvent;
+        const file = eventFile(received, events, jobs, this.#names);
+        if (file === undefined) return event;
+        return { ...event, subject: event.subject ? `${file} · ${event.subject}` : file };
+      });
     }
     if (this.#count) this.#count.textContent = counted(events.length);
   }

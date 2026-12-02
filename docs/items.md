@@ -155,6 +155,10 @@ item's `contexts` is empty, except an analysis's, which names the context the cr
 `GET /api/items/{id}` adds an analysis's `origin`; the paged reads leave it out. The paged reads,
 of every item and of the items a context covers, return items in creation order, take `page` and
 `size` or the `cursor` the previous page returned, and refuse `sort` and `filter`.
+`GET /api/items?sha256=<hex>` narrows the read of every item to the items over one content, by
+its SHA-256 in 64 lowercase hex digits, through the item table's index on it
+([`content.sql`](../domain/items/statements/content.sql)), and answers an empty page for content no
+item holds; the signal-flow view names a job's file by it ([Client](client.md#the-signal-flow-view)).
 
 `GET /api/items/{id}/content` serves the bytes of the item's blob, for a file, a record, or an
 analysis alike, through go-web-sdk's `WriteObject`. The response carries the item's media type,
@@ -280,7 +284,7 @@ The routes mount under `/api`. Every refusal is a problem response.
 | `POST` | `/api/uploads` | Create a resumable upload (draft-16); the completing request answers 201 with the file item, or 200 with the file item of the same content and name |
 | `HEAD`, `PATCH`, `DELETE` | `/api/uploads/{id}` | Read an upload's offset, append to it, or cancel it |
 | `POST` | `/api/items` | Create a record from a JSON body named by `Content-Disposition`; 201 with the item and its `Location` |
-| `GET` | `/api/items` | One page of every item, in creation order |
+| `GET` | `/api/items` | One page of every item, in creation order; with `sha256`, of the items over that content |
 | `GET` | `/api/items/{id}` | The item, an analysis with its `origin` |
 | `GET`, `HEAD` | `/api/items/{id}/content` | The item's content as a download, with its SHA-256 as `ETag`; 304 on a matching `If-None-Match` |
 | `DELETE` | `/api/items/{id}` | Delete the item and its references; 204 |
@@ -291,8 +295,8 @@ The routes mount under `/api`. Every refusal is a problem response.
 
 The items and reference routes refuse with:
 
-- 400: a malformed id; a `sort` or `filter` on a read; a cursor the read did not issue; a record
-  with no name or a body that is not JSON.
+- 400: a malformed id or `sha256`; a `sort` or `filter` on a read; a cursor the read did not
+  issue; a record with no name or a body that is not JSON.
 - 404: an unknown item, or a reference's unknown context or item; a reference's read of an item
   not placed in the context.
 - 408: a record body slower than the transfer rate.

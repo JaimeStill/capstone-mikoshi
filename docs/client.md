@@ -673,7 +673,10 @@ shows only what it read: a job begun before the view opened shows from its first
 
 - the head: the Signals heading and the Events button;
 - the job row: the Job select, 48ch wide whatever its options say, and the read's status line,
-  which counts the events read, as "212 events read", or says the read failed with its problem;
+  which counts the events read, as "212 events read", or says the read failed with its problem,
+  then, on a line of its own, the chosen job's file name, in the strong weight, cut with an ellipsis
+  and whole in its `title` beside the job's content and id, so the waterfall below it is plainly
+  about one file;
 - the pressure row.
 
 Its one region is the chosen job's latency waterfall. As events arrive, the view redraws what it
@@ -683,9 +686,15 @@ events in pure logic in [`web/src/domains/signals.ts`](../web/src/domains/signal
 - **The jobs.** A job is Bunrei's: its events carry its id as their `correlationid`, and Mikoshi's
   content events name it as their data's `job`. The select lists each job the events hold, the
   latest to start first, each option showing the job's file name and start time. The name is its
-  `queued`'s file name, else the name of the item created over its content, else the name of this
-  browser's upload of that content, else its content's SHA-256's first twelve digits, else its id's
-  first eight. The select shows the latest job until a person chooses one, which it then keeps.
+  `queued`'s file name, else the name of the item created over its content, else the name the
+  items read finds over its content, else the name of this browser's upload of that content, else
+  its content's SHA-256's first twelve digits, else its id's first eight. Since the view reads from
+  the stream's end, most jobs' `queued` and item creation came before the read; for each content
+  no event read names, the view asks once for the first item over it,
+  `GET /api/items?sha256=<hex>&size=1` ([Items](items.md#reads-references-and-covered-items)),
+  and keeps the name it finds for as long as it shows. Only content no item holds, or a job whose
+  events name no content yet, falls to the digits. The select shows the latest job until a person
+  chooses one, which it then keeps.
   With no job read, the select is disabled and the waterfall says "No job read yet."
 - **The waterfall.** `sl-waterfall`
   ([`web/src/components/waterfall.ts`](../web/src/components/waterfall.ts)), an element that
@@ -713,14 +722,19 @@ events in pure logic in [`web/src/domains/signals.ts`](../web/src/domains/signal
   an ellipsis and whole in its `title`. The queue's line counts the jobs queued and neither started
   nor ended, with the oldest one's name and its wait, ticking each second: "Queue: 2 jobs waiting,
   oldest vlf-channel-notes.pdf for 12s", or "Queue: no job waiting". The retries' line counts and lists,
-  newest first, each `started` of an attempt above 1 and each `attempt.failed`, each with the replica
-  that ran the attempt when its `started` was read: "Retries: 1: attempt 2 on bunrei-7f9c4d-b2",
-  or "Retries: none".
+  newest first, each `started` of an attempt above 1 and each `attempt.failed`, each naming its
+  job's file as the select does, with the replica that ran the attempt when its `started` was read:
+  "Retries: 1: attempt 2 of ghost-tape-3.ogg on bunrei-7f9c4d-b2", or "Retries: none".
 - **The Events dialog.** The Events button opens the Events dialog, web-foundation's dialog
   column, with focus on its heading. Its body's one frame holds web-components' `sl-event-log` of
-  every event the view read, newest first, each with its extensions, `layer` and `correlationid`
-  among them. Its actions row counts the events read beside its Close button. While open, the dialog
-  adds events as they arrive.
+  every event the view read, oldest first, each with its extensions, `layer` and `correlationid`
+  among them. The frame holds the log to its own height, so the log's frame scrolls inside it, by
+  the wheel and the keyboard, and follows the newest event while the reader is at its end. An event
+  whose file is known shows its subject as the file's name and then its id, as
+  "ghost-tape-3.ogg · 019adf00-…", cut with an ellipsis and whole in its title: a created item's
+  name, the name of the item another event read created for an item's or a reference's event, and
+  the job's file, or else its content's, for a job's or a content's event. Its actions row counts
+  the events read beside its Close button. While open, the dialog adds events as they arrive.
 
 ## The views
 

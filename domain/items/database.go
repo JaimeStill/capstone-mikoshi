@@ -37,6 +37,7 @@ type store struct {
 	referenceRows query.Rows[string]
 	list          query.Projection[Item]
 	covered       query.Projection[Item]
+	content       query.Projection[Item]
 	create        query.Returning[Item]
 	touchBlob     query.Returning[blobRow]
 	createBlob    query.Statement
@@ -77,6 +78,7 @@ func newStore(db *data.Database, objects *storage.Store, events *Recorder, profi
 		referenceRows: stmts.Statement("find_reference").Scan(query.Scalar[string]),
 		list:          stmts.Statement("list").Project(scan),
 		covered:       stmts.Statement("covered").Project(scan),
+		content:       stmts.Statement("content").Project(scan),
 		create:        stmts.Statement("create").Returning(scan),
 		touchBlob:     stmts.Statement("touch_blob").Returning(query.Scanner[blobRow]()),
 		createBlob:    stmts.Statement("create_blob"),
@@ -104,11 +106,11 @@ func newStore(db *data.Database, objects *storage.Store, events *Recorder, profi
 	return s
 }
 
-// Verify prepares every statement and the list and covered projections'
-// field contracts against the live schema over sess, making the store a
-// query.Verifier.
+// Verify prepares every statement and the list, covered, and content
+// projections' field contracts against the live schema over sess, making
+// the store a query.Verifier.
 func (s *store) Verify(ctx context.Context, sess sqlate.Session) error {
-	return query.Verify(ctx, sess, s.stmts, s.list, s.covered)
+	return query.Verify(ctx, sess, s.stmts, s.list, s.covered, s.content)
 }
 
 func filterFields(db *data.Database) []query.Field {
@@ -304,6 +306,10 @@ func (s *store) placed(ctx context.Context, contextID, itemID string) (bool, err
 
 func (s *store) page(ctx context.Context, q web.Query) ([]Item, web.Paging, error) {
 	return read(ctx, s.db, s.list, q)
+}
+
+func (s *store) pageContent(ctx context.Context, sha256 string, q web.Query) ([]Item, web.Paging, error) {
+	return read(ctx, s.db, s.content, q, query.Args{"sha256": sha256})
 }
 
 const collectPageSize = 500

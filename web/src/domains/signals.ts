@@ -4,8 +4,9 @@
 // Bunrei's: its events carry its id as their `correlationid`, and Mikoshi's content events name it
 // as their data's `job`. A job's content is the SHA-256 its `queued` or a content event names, and
 // the item created over that content, by `mikoshi.item.created`, names its file where `queued`
-// doesn't. Only what was read is shown: a job that began before the read shows from its first event
-// read.
+// doesn't; where neither was read, the item the items read finds over that content names it, by a
+// map of content to file name the view resolves. Only what was read is shown: a job that began
+// before the read shows from its first event read.
 // See ../../../docs/events.md
 // See ../../../docs/ingest.md
 
@@ -24,11 +25,16 @@ export interface UploadStart {
   sha256?: string;
 }
 
-/** A job the events hold: its id, its file's name, its content's SHA-256 when an event names it,
- * and `start`, the epoch milliseconds of its earliest event read. */
+/** The file names of contents, by their SHA-256, as the items read over each content found them. */
+export type ContentNames = ReadonlyMap<string, string>;
+
+/** A job the events hold: its id, its name, `named` true when that is its file's name and false
+ * when no file was found for it, its content's SHA-256 when an event names it, and `start`, the
+ * epoch milliseconds of its earliest event read. */
 export interface Job {
   id: string;
   name: string;
+  named: boolean;
   sha256?: string;
   start: number;
 }
@@ -40,9 +46,11 @@ export interface JobWaterfall {
 }
 
 /** A retry the job events show: a `started` of an attempt after the first, or an
- * `attempt.failed`, with the replica that ran the attempt when its `started` was read. */
+ * `attempt.failed`, of the job named `name`, with the replica that ran the attempt when its
+ * `started` was read. */
 export interface Retry {
   job: string;
+  name: string;
   attempt: number;
   failed: boolean;
   replica?: string;
@@ -133,10 +141,15 @@ function created(events: readonly Received[], sha256: string | undefined): Recei
 }
 
 /** The jobs `events` hold, the latest to start first: each named by its `queued`'s file name, else
- * the name of the item created over its content, else the name of this browser's upload of that
- * content in `uploads`, else its content's SHA-256's first twelve digits, else its id's first
- * eight. A job with no event that has a time is left out. */
-export function jobsOf(events: readonly Received[], uploads: readonly UploadStart[] = []): Job[] {
+ * the name of the item created over its content, else its content's name in `names`, else the name
+ * of this browser's upload of that content in `uploads`, else, not named by a file, its content's
+ * SHA-256's first twelve digits, else its id's first eight. A job with no event that has a time is
+ * left out. */
+export function jobsOf(
+  events: readonly Received[],
+  uploads: readonly UploadStart[] = [],
+  names: ContentNames = new Map(),
+): Job[] {
   const jobs: Job[] = [];
   for (const [id, own] of byJob(events)) {
     const times = own.map(timeIn).filter((ms): ms is number => ms !== null);
@@ -144,14 +157,57 @@ export function jobsOf(events: readonly Received[], uploads: readonly UploadStar
     const sha256 = own.map(contentOf).find((sha) => sha !== undefined);
     const queued = own.find(({ event }) => event.type === QUEUED);
     const item = created(events, sha256);
-    const name =
+    const file =
       text(record(queued?.event.data).name) ??
       text(record(item?.event.data).name) ??
-      uploads.find((upload) => sha256 !== undefined && upload.sha256 === sha256)?.name ??
-      (sha256 === undefined ? `job ${short(id)}` : `content ${sha256.slice(0, 12)}`);
-    jobs.push({ id, name, start: Math.min(...times), ...(sha256 !== undefined && { sha256 }) });
+      (sha256 === undefined ? undefined : names.get(sha256)) ??
+      uploads.find((upload) => sha256 !== undefined && upload.sha256 === sha256)?.name;
+    const name =
+      file ?? (sha256 === undefined ? `job ${short(id)}` : `content ${sha256.slice(0, 12)}`);
+    jobs.push({
+      id,
+      name,
+      named: file !== undefined,
+      start: Math.min(...times),
+      ...(sha256 !== undefined && { sha256 }),
+    });
   }
   return jobs.sort((a, b) => b.start - a.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** The contents of `jobs` that no file names, each once, for the items read to resolve. */
+export function unnamedContents(jobs: readonly Job[]): string[] {
+  return [
+    ...new Set(
+      jobs.flatMap(({ named, sha256 }) => (named || sha256 === undefined ? [] : [sha256])),
+    ),
+  ];
+}
+
+/** The file the event `received` is about, by its name, or undefined where none is known: a
+ * created item's own name; the name of an item another of `events` created, for an item's or a
+ * reference's event; and, for a job's or a content's event, the name of its job in `jobs` when that
+ * names a file, else its content's name in `names`. */
+export function eventFile(
+  received: Received,
+  events: readonly Received[],
+  jobs: readonly Job[],
+  names: ContentNames = new Map(),
+): string | undefined {
+  const { type, subject, data } = received.event;
+  if (type === ITEM_CREATED) return text(record(data).name);
+  if (type.startsWith("mikoshi.item.") || type.startsWith("mikoshi.context.item.")) {
+    const item = type.startsWith("mikoshi.item.") ? subject : text(record(data).item_id);
+    const creation = events.find(
+      ({ event }) => event.type === ITEM_CREATED && item !== undefined && event.subject === item,
+    );
+    return text(record(creation?.event.data).name);
+  }
+  const id = jobOf(received);
+  const job = id === undefined ? undefined : jobs.find((each) => each.id === id);
+  if (job?.named) return job.name;
+  const sha256 = contentOf(received);
+  return sha256 === undefined ? undefined : names.get(sha256);
 }
 
 /** What a job's option in the job select says: its file's name and when it started, by `time`. */
@@ -333,14 +389,15 @@ export function jobWaterfall(
 }
 
 /** The pressure the job events in `events` show at `now`, epoch milliseconds: the jobs queued and
- * neither started nor ended, the oldest named as `jobsOf` names it with how long it has waited,
- * and each retry, newest first. */
+ * neither started nor ended, the oldest with how long it has waited, and each retry, newest first,
+ * each job named as `jobsOf` names it over `uploads` and `names`. */
 export function pressureOf(
   events: readonly Received[],
   now: number,
   uploads: readonly UploadStart[] = [],
+  files: ContentNames = new Map(),
 ): Pressure {
-  const names = new Map(jobsOf(events, uploads).map((job) => [job.id, job.name]));
+  const names = new Map(jobsOf(events, uploads, files).map((job) => [job.id, job.name]));
   let queued = 0;
   let oldest: Pressure["oldest"];
   const retries: Retry[] = [];
@@ -361,12 +418,14 @@ export function pressureOf(
       const attempt = count(record(data).attempt);
       const time = timeIn(received);
       if (attempt === undefined || time === null) continue;
+      const name = names.get(job) ?? `job ${short(job)}`;
       if (type === STARTED) {
         const replica = text(record(data).replica);
         if (replica !== undefined) replicas.set(attempt, replica);
         if (attempt > 1) {
           retries.push({
             job,
+            name,
             attempt,
             failed: false,
             at: time,
@@ -377,6 +436,7 @@ export function pressureOf(
         const replica = replicas.get(attempt);
         retries.push({
           job,
+          name,
           attempt,
           failed: true,
           at: time,
@@ -398,10 +458,11 @@ export function queueText({ queued, oldest }: Pressure): string {
   )}`;
 }
 
-/** What a retry says: its attempt, whether it failed, and the replica that ran it. */
-export function retryText({ attempt, failed, replica }: Retry): string {
+/** What a retry says: its attempt, its job's name, whether it failed, and the replica that ran
+ * it. */
+export function retryText({ attempt, name, failed, replica }: Retry): string {
   const on = replica === undefined ? "" : ` on ${replica}`;
-  return failed ? `attempt ${attempt} failed${on}` : `attempt ${attempt}${on}`;
+  return `attempt ${attempt} of ${name}${failed ? " failed" : ""}${on}`;
 }
 
 /** What the retries' pressure says: none, or how many and each, newest first. */

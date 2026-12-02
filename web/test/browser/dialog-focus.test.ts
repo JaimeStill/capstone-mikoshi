@@ -11,8 +11,9 @@
 // context and Filters, their filters longer than the dialog holds, scroll their bodies, each
 // between its header and its actions row, which stay in view, the dialog inside the viewport and
 // nothing in it scrolling sideways; and Events, over a busy relay's two hundred events and more,
-// holds its size as they arrive and scrolls them inside its body's frame, its header and actions in
-// place.
+// holds its size as they arrive, its body's frame holding the event log to the frame's height, so
+// the log follows the newest at its end and the wheel over it scrolls the log's own frame back, its
+// header and actions in place.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -365,25 +366,43 @@ for (const width of [390, 1280]) {
 }
 
 for (const width of [390, 1280]) {
-  test(`at ${width}px, Events' two hundred events scroll inside its body's frame, between its header and its actions, which stay as events arrive`, async (t) => {
+  test(`at ${width}px, Events' two hundred events scroll by the wheel inside the log, between its header and its actions, which stay as events arrive`, async (t) => {
     const page = await open("signals", "app-signals", t, width, { busyRelay: true });
     await click(page, "main .signals-open-events");
     await until(page, `${DIALOG("signals-events")}?.matches(":modal")`);
-    const count = `${DIALOG("signals-events")}.querySelector("sl-event-log").events.length`;
-    await until(page, `${count} >= 20`);
+    const log = `${DIALOG("signals-events")}.querySelector("sl-event-log")`;
+    const logFrame = `${log}.shadowRoot.querySelector(".frame")`;
+    await until(page, `${log}.events.length >= 20`);
     const early = await layout(page, "signals-events");
-    await until(page, `${count} >= ${RUN_LENGTH + BUSY_LENGTH}`, 20000);
+    await until(page, `${log}.events.length >= ${RUN_LENGTH + BUSY_LENGTH}`, 20000);
     assert.ok(RUN_LENGTH + BUSY_LENGTH >= 200, "the relay holds two hundred events");
-    await page.evaluate(`${DIALOG("signals-events")}.querySelector("sl-event-log").updateComplete`);
+    await page.evaluate(`${log}.updateComplete`);
     const before = await layout(page, "signals-events");
     assert.deepEqual(before.dialog, early.dialog, "the dialog holds its size as events arrive");
-    assert.equal(before.frame?.overflows, true, "the log holds more than its frame shows");
+    assert.equal(before.frame?.overflows, false, "the body's frame holds the log to its height");
     assert.equal(before.body.overflows, false, "the body holds the frame");
-    await page.evaluate(
-      `${DIALOG("signals-events")}.querySelector(".scroll-frame").scrollTop = 1e6`,
+    const end = `${logFrame}.scrollHeight - ${logFrame}.clientHeight`;
+    assert.equal(
+      await page.evaluate(`${logFrame}.scrollHeight > ${logFrame}.clientHeight`),
+      true,
+      "the log holds more than its frame shows",
     );
+    await until(page, `${logFrame}.scrollTop >= ${end} - 2`);
+    const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
+      const box = ${logFrame}.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`);
+    await page.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await page.cdp("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x,
+      y,
+      deltaX: 0,
+      deltaY: -600,
+    });
+    await until(page, `${logFrame}.scrollTop < ${end} - 300`);
     const after = await layout(page, "signals-events");
-    assert.ok((after.frame?.scrolled ?? 0) > 0, "the log scrolls inside its frame");
+    assert.equal(after.frame?.scrolled, 0, "the wheel scrolls the log, not the frame around it");
     inPlace(before, after, "Events");
   });
 }

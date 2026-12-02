@@ -1,14 +1,18 @@
 // The signal-flow view over the fixture's event relay. F, the header's Signals button's key, opens
 // it from any view. It reads the relay from the end, so the scripted run its read starts fills it:
-// the Job select names each job by its file, the latest to start first and shown, and the
+// the Job select names each job by its file, the latest to start first and shown, the job begun
+// before the read, whose queued and item's creation the read never holds, by the file the items
+// read over its content finds, and the job row's file line names the shown job's file; the
 // waterfall's lanes fill from the stream, queue, docproc, docinfer, model calls with their count
 // and total, batch commit with its average, and relay to browser with its p50 and p95, and no
 // upload lane for a job this browser didn't upload. Choosing a job in the select shows its lanes:
 // the job begun before the read shows only the part read, and the job still queued an open queue
-// span. The pressure row names the queued job and the second attempt with its replica. An upload
+// span. The pressure row names the queued job and the second attempt with its job's file and its
+// replica. An upload
 // made from the header's Upload dialog adds its job, which the select shows as the latest, with an
 // upload lane from the upload's start to its item's creation. The Events button opens the Events
-// dialog on its heading, listing every event read, newest first, with its `layer`. The relay itself
+// dialog on its heading, listing every event read, oldest first, with its `layer`, each event's
+// subject led by its file's name. The relay itself
 // honours the read's parameters as the service does: the oldest event by default, the end with
 // `start=end`, a cursor's Last-Event-ID, an item's events alone with `item`, and its refusals.
 
@@ -68,6 +72,7 @@ const VIEW = `document.querySelector("main > app-signals")`;
 const SELECT = `${VIEW}.querySelector(".signals-jobs")`;
 const WATERFALL = `${VIEW}.querySelector("sl-waterfall")`;
 const STATUS = `${VIEW}.querySelector(".signals-status")`;
+const FILE = `${VIEW}.querySelector(".signals-file")`;
 const COUNT = `parseInt(${STATUS}.textContent, 10)`;
 
 interface Lane {
@@ -105,6 +110,10 @@ async function choose(page: Page, name: string): Promise<void> {
 
 async function runRead(page: Page): Promise<void> {
   await until(page, `${COUNT} >= ${RUN_LENGTH}`, 15000);
+  await until(
+    page,
+    `[...${SELECT}.options].some((option) => option.text.startsWith(${JSON.stringify(`${EARLIER.name} · `)}))`,
+  );
   await page.evaluate(`new Promise((resolve) => requestAnimationFrame(resolve))`);
   await page.evaluate(`${WATERFALL}.updateComplete`);
 }
@@ -130,12 +139,13 @@ test("the waterfall's lanes fill from the stream, the latest job shown", async (
   const page = await open(app, "signals", "app-signals", t);
   await runRead(page);
   const names = (await options(page)).map((text) => text.split(" · ")[0]);
-  assert.deepEqual(names, [
-    RUN.item.name,
-    `content ${EARLIER.sha256.slice(0, 12)}`,
-    RUN.waiting.name,
-  ]);
+  assert.deepEqual(
+    names,
+    [RUN.item.name, EARLIER.name, RUN.waiting.name],
+    "the job begun before the read is named by the items read over its content",
+  );
   assert.equal(await shownName(page), RUN.item.name);
+  assert.equal(await page.evaluate(`${FILE}.textContent`), RUN.item.name, "the file line");
   const shown = await lanes(page);
   assert.deepEqual(
     shown.map(({ key }) => key),
@@ -166,7 +176,8 @@ test("the job select switches jobs: the job begun before the read shows only the
   const app = await serve(t);
   const page = await open(app, "signals", "app-signals", t);
   await runRead(page);
-  await choose(page, `content ${EARLIER.sha256.slice(0, 12)}`);
+  await choose(page, EARLIER.name);
+  assert.equal(await page.evaluate(`${FILE}.textContent`), EARLIER.name);
   const earlier = await lanes(page);
   const lane = (key: string) => earlier.find((each) => each.key === key);
   assert.equal(lane("queue")?.spans, 0, "its queued and started came before the read");
@@ -201,7 +212,10 @@ test("the pressure row shows the queued job and the second attempt with its repl
     pressure.queue,
     new RegExp(`^Queue: 1 job waiting, oldest ${RUN.waiting.name.replace(/\./g, "\\.")} for \\S+$`),
   );
-  assert.equal(pressure.retries, `Retries: 1: attempt 2 on ${RUN.replicas.second}`);
+  assert.equal(
+    pressure.retries,
+    `Retries: 1: attempt 2 of ${RUN.item.name} on ${RUN.replicas.second}`,
+  );
 });
 
 test("an upload from this browser adds its job with an upload lane, to its item's creation", async (t) => {
@@ -236,7 +250,7 @@ test("an upload from this browser adds its job with an upload lane, to its item'
   );
 });
 
-test("the Events dialog opens on its heading and lists every event read, newest first, with its layer", async (t) => {
+test("the Events dialog opens on its heading and lists every event read, oldest first, with its layer and its file", async (t) => {
   const app = await serve(t);
   const page = await open(app, "signals", "app-signals", t);
   await runRead(page);
@@ -252,8 +266,14 @@ test("the Events dialog opens on its heading and lists every event read, newest 
     shown: number;
     labels: boolean;
     count: string;
+    subjects: string[];
+    drawn: string[];
   } = await page.evaluate(`({
       times: ${log}.events.map((event) => Date.parse(event.time)),
+      subjects: ${log}.events.map((event) => event.subject),
+      drawn: [...${log}.shadowRoot.querySelectorAll(".pair")]
+        .filter((pair) => pair.querySelector("dt").textContent.trim() === "subject")
+        .map((pair) => pair.querySelector("dd").title),
       layers: [...new Set(${log}.events.map((event) => event.extensions?.layer))].sort(),
       shown: ${log}.shadowRoot.querySelectorAll(".event").length,
       labels: [...${log}.shadowRoot.querySelectorAll("dt")].some((term) => term.textContent.trim() === "layer"),
@@ -261,9 +281,19 @@ test("the Events dialog opens on its heading and lists every event read, newest 
     })`);
   assert.deepEqual(
     listed.times,
-    [...listed.times].sort((a, b) => b - a),
-    "newest first",
+    [...listed.times].sort((a, b) => a - b),
+    "oldest first",
   );
+  const files = [RUN.item.name, EARLIER.name, RUN.waiting.name];
+  for (const subject of listed.subjects) {
+    const [file, id] = subject.split(" · ");
+    assert.ok(files.includes(file) && id !== undefined, `${subject} leads with its file`);
+  }
+  assert.ok(
+    listed.subjects.some((subject) => subject.startsWith(`${EARLIER.name} · `)),
+    "the earlier job's events name its file",
+  );
+  assert.deepEqual(listed.drawn, listed.subjects, "each subject is drawn whole in its title");
   assert.deepEqual(listed.layers, ["bunrei", "docinfer", "docproc", "mikoshi"]);
   assert.equal(listed.shown, listed.times.length, "the log shows every event");
   assert.equal(listed.labels, true, "each event shows its layer");

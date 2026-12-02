@@ -26,7 +26,8 @@ type handler struct {
 }
 
 // Routes builds the layer's route group, /items: the record create, the
-// read by id, the paged read of every item, under limits, and the delete
+// read by id, the paged read of every item, under limits, or, with a
+// sha256 query parameter, of the items over that content, and the delete
 // by id, which answers 204 once the item and its references are gone, and
 // the read of an item's content, a GET or HEAD of /{id}/content, which
 // serves its blob's bytes as a download named by the item, under its media
@@ -37,12 +38,12 @@ type handler struct {
 // bounds the body and whose rate sets the connection's deadlines; it
 // answers 201 with the item and a Location of the request's path, then the
 // item's id. logger records the cause of every 5xx the group's error
-// writer sends. Every refusal is a problem response: a malformed id, a
-// sort or filter, a cursor the read did not issue, a record with no name
-// or a body that is not JSON a 400, an unknown item a 404, a body slower
-// than the rate a 408, a body over the limit a 413, and an unreachable
-// database a 503. A zero records or downloads Transfer is a wiring defect
-// and panics.
+// writer sends. Every refusal is a problem response: a malformed id or
+// sha256, a sort or filter, a cursor the read did not issue, a record with
+// no name or a body that is not JSON a 400, an unknown item a 404, a body
+// slower than the rate a 408, a body over the limit a 413, and an
+// unreachable database a 503. A zero records or downloads Transfer is a
+// wiring defect and panics.
 func Routes(service *Service, limits web.Limits, records, downloads web.Transfer, logger *slog.Logger) *web.Group {
 	downloads.Limit()
 	h := &handler{service: service, limits: limits, records: records, downloads: downloads, limit: records.Limit()}
@@ -193,11 +194,22 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) error {
-	q, err := web.ParseQuery(r.URL.Query(), h.limits)
+	values := r.URL.Query()
+	content, byContent := values["sha256"]
+	values.Del("sha256")
+	q, err := web.ParseQuery(values, h.limits)
 	if err != nil {
 		return err
 	}
-	items, paging, err := h.service.List(r.Context(), q)
+	var (
+		items  []Item
+		paging web.Paging
+	)
+	if byContent {
+		items, paging, err = h.service.ListContent(r.Context(), content[0], q)
+	} else {
+		items, paging, err = h.service.List(r.Context(), q)
+	}
 	if err != nil {
 		return err
 	}

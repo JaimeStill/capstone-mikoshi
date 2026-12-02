@@ -60,7 +60,8 @@ export interface PageQuery {
 
 /** The items service over `client`: `find`, the item with id `id`, an analysis with its origin;
  * `content`, its content's bytes, as text when `as` is `text` and as a Blob when it is `blob`, as
- * the artifact viewer's `viewOf` asks for the item's media type; `covered`, one page of the items
+ * the artifact viewer's `viewOf` asks for the item's media type; `ofContent`, one page of the items
+ * over the content whose SHA-256 is `sha256`, in creation order; `covered`, one page of the items
  * the context with id `id` covers, in creation order; `placed`, the read of the reference of item
  * `item` in the context with id `id`, which answers no content when the item is placed there and
  * a 404 when it is not; and `place`, the reference that places item `item` in the explicit context
@@ -79,6 +80,8 @@ export const items = (client: Client) =>
         ? client.get(path, { as: "text", signal })
         : client.get<Blob>(path, { signal });
     },
+    ofContent: (sha256: string, { page, size }: PageQuery = {}, signal?: AbortSignal) =>
+      client.get<Page<Item>>("items", { query: { sha256, page, size }, signal }),
     covered: (id: string, { page, size }: PageQuery = {}, signal?: AbortSignal) =>
       client.get<Page<Item>>(`contexts/${encodeURIComponent(id)}/items`, {
         query: { page, size },

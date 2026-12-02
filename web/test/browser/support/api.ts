@@ -14,55 +14,57 @@
 // the count. The covered-items read answers from ITEMS, placed by reference in explicit contexts
 // and selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a
 // page by default, by page number or by the cursor each page with more after it returns. Every item
-// read carries the item's contexts, the explicit contexts it is placed in. Each item has content of
-// its own, its size and SHA-256 that content's: a short Opus recording for the audio
-// (ghost-tape.ogg), an empty zip for the Word document, a one-page PDF, and text for the Markdown
-// and the JSON. The item read answers an item with an analysis's origin, which the paged reads
-// leave out, and the content read its bytes, under the headers go-web-sdk's WriteObject writes. The
-// analyses cover the origin's three kinds: a saved answer, an extraction, and two bound analyses of
-// one sub-agent, the second continuing the first, approved by a person and allowed by a rule. The
-// uploads are draft-16 resumable uploads as go-web-sdk's upload handler serves them, enough of the
-// protocol for web-app-sdk's uploader: a creation, its Repr-Digest required, answers 201 with the
-// upload's Location, offset 0, and an Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an
-// append at the offset, its Content-Digest checked, moves it, after the routes' appendDelay, and
-// one at another offset is the mismatching-offset 409; a DELETE cancels; and the completing append
-// checks the whole file against the creation's Repr-Digest, a mismatch the handler's 400 that fails
-// the upload, and otherwise answers 201 with the new file item, in no context, and its Location, or
-// 200 with the file item of the same SHA-256 and name and its Location when one exists. A reference
-// places an item in an explicit context, a query context refusing it with a 409, and its read
-// answers 204 when the item is placed in the context and 404 when it is not. The sessions read
-// answers a context's sessions from CHATS, newest first, SESSIONS_PAGE a page by default, continued
-// by the cursor each page with more after it returns; a create answers 201 with a new session and
-// its Location; and a session's read answers it with its turns and its queued messages. A message
-// to a session answers 200 with a text/event-stream of a scripted answer, ANSWER, which takes the
-// session's queued messages ahead of its own, commits its two turns to the session as it streams,
-// the second citing ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR.
-// While an answer holds the session, a message is queued and answers 202 with the queued message:
-// the answer takes the interrupting ones, announced with message_started, into its second turn, and
-// once it settles, each later message starts a run of QUEUED_ANSWER on the same stream. A client
-// that disconnects ends the answer: it commits nothing more, and the messages it took that no
-// committed turn holds go back to the head of the queue, as an answer that fails leaves them. To
-// ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call, the answer
-// held there until the routes' answerHold settles, and a main-agent call, listed by
-// interaction_required and by the session read's pending, the sub-agent in its children;
-// CHATS.asking waits on a main-agent call and a held sub-agent's call, HELD_CALL, and holds another
-// sub-agent's call decided already. The decisions route takes each undecided call decided exactly
-// once, refusing otherwise with 400, and with 409 while nothing is pending or an answer holds the
-// session; it streams a resumed answer: each main-agent call's tool_result, turn_committed of call
-// 0, each paused sub-agent resumed and finished, the closing text, and done. The asking answer's
-// main-agent start_subagent call is decided by the rules on the session's context's path, as the
-// service decides a call: a matching deny on any context of the path wins; otherwise the nearest
-// context with a matching rule decides, a rule on the target over one on the whole tool and, among
-// them, ask over allow; otherwise the call asks, its tool's default. An allowed call starts and
-// finishes ASKING_AGENTS.signal, and a denied one's output is policyDenied's, neither waiting on a
-// decision. An `always` approval adds an allow rule, at the session's context or a sub-agent's
-// target, which the rules read lists. The rules read lists a context's own rules, in the order
-// added, and, as inherited, its ancestors', nearest first; a rule's POST adds one to the context,
-// 201 with the rule and its Location, refusing with the service's 400 a rule naming a tool TOOLS
-// doesn't hold, an effect other than allow, deny, or ask, values without an argument, an argument
-// other than its tool's permission key, or an argument with no values; a rule's DELETE removes it,
-// 204, refusing with 404 a rule the context doesn't hold, such as one already removed; and the
-// tools read answers TOOLS, the service's nine tools.
+// read carries the item's contexts, the explicit contexts it is placed in. The items read answers
+// every item, or, with `sha256`, the items over that content, the event relay's own among them, a
+// page of `size`, continued by cursor. Each item has content of its own, its size and SHA-256 that
+// content's: a short Opus recording for the audio (ghost-tape.ogg), an empty zip for the Word
+// document, a one-page PDF, and text for the Markdown and the JSON. The item read answers an item
+// with an analysis's origin, which the paged reads leave out, and the content read its bytes, under
+// the headers go-web-sdk's WriteObject writes. The analyses cover the origin's three kinds: a saved
+// answer, an extraction, and two bound analyses of one sub-agent, the second continuing the first,
+// approved by a person and allowed by a rule. The uploads are draft-16 resumable uploads as
+// go-web-sdk's upload handler serves them, enough of the protocol for web-app-sdk's uploader: a
+// creation, its Repr-Digest required, answers 201 with the upload's Location, offset 0, and an
+// Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an append at the offset, its
+// Content-Digest checked, moves it, after the routes' appendDelay, and one at another offset is the
+// mismatching-offset 409; a DELETE cancels; and the completing append checks the whole file against
+// the creation's Repr-Digest, a mismatch the handler's 400 that fails the upload, and otherwise
+// answers 201 with the new file item, in no context, and its Location, or 200 with the file item of
+// the same SHA-256 and name and its Location when one exists. A reference places an item in an
+// explicit context, a query context refusing it with a 409, and its read answers 204 when the item
+// is placed in the context and 404 when it is not. The sessions read answers a context's sessions
+// from CHATS, newest first, SESSIONS_PAGE a page by default, continued by the cursor each page with
+// more after it returns; a create answers 201 with a new session and its Location; and a session's
+// read answers it with its turns and its queued messages. A message to a session answers 200 with a
+// text/event-stream of a scripted answer, ANSWER, which takes the session's queued messages ahead
+// of its own, commits its two turns to the session as it streams, the second citing
+// ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR. While an answer
+// holds the session, a message is queued and answers 202 with the queued message: the answer takes
+// the interrupting ones, announced with message_started, into its second turn, and once it settles,
+// each later message starts a run of QUEUED_ANSWER on the same stream. A client that disconnects
+// ends the answer: it commits nothing more, and the messages it took that no committed turn holds
+// go back to the head of the queue, as an answer that fails leaves them. To ASKING_MESSAGE the
+// answer stops for decisions, ASKING: a sub-agent paused at a call, the answer held there until the
+// routes' answerHold settles, and a main-agent call, listed by interaction_required and by the
+// session read's pending, the sub-agent in its children; CHATS.asking waits on a main-agent call
+// and a held sub-agent's call, HELD_CALL, and holds another sub-agent's call decided already. The
+// decisions route takes each undecided call decided exactly once, refusing otherwise with 400, and
+// with 409 while nothing is pending or an answer holds the session; it streams a resumed answer:
+// each main-agent call's tool_result, turn_committed of call 0, each paused sub-agent resumed and
+// finished, the closing text, and done. The asking answer's main-agent start_subagent call is
+// decided by the rules on the session's context's path, as the service decides a call: a matching
+// deny on any context of the path wins; otherwise the nearest context with a matching rule decides,
+// a rule on the target over one on the whole tool and, among them, ask over allow; otherwise the
+// call asks, its tool's default. An allowed call starts and finishes ASKING_AGENTS.signal, and a
+// denied one's output is policyDenied's, neither waiting on a decision. An `always` approval adds
+// an allow rule, at the session's context or a sub-agent's target, which the rules read lists. The
+// rules read lists a context's own rules, in the order added, and, as inherited, its ancestors',
+// nearest first; a rule's POST adds one to the context, 201 with the rule and its Location,
+// refusing with the service's 400 a rule naming a tool TOOLS doesn't hold, an effect other than
+// allow, deny, or ask, values without an argument, an argument other than its tool's permission
+// key, or an argument with no values; a rule's DELETE removes it, 204, refusing with 404 a rule the
+// context doesn't hold, such as one already removed; and the tools read answers TOOLS, the
+// service's nine tools.
 // To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
 // then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
 // and its end, finished with the brief analysis saved, then, once resultHold settles, the main
@@ -602,6 +604,9 @@ export type SemanticReason =
   | "endpoint_unreachable"
   | "endpoint_error"
   | "dimension_mismatch";
+
+/** When the relay's items, those its runs created, read as created. */
+const RELAY_CREATED = "2026-12-02T09:00:00Z";
 
 /** How many items a page of the covered-items read holds unless the read names a size. */
 export const ITEMS_PAGE = 3;
@@ -2534,6 +2539,49 @@ export function fixtureRoutes({
             },
           };
         });
+      },
+    },
+    {
+      method: "GET",
+      path: "items",
+      answer: (_params, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const sha256 = query.get("sha256");
+        if (sha256 !== null && !/^[0-9a-f]{64}$/.test(sha256)) {
+          return problem(400, "invalid item request: sha256 must be 64 lowercase hex digits");
+        }
+        const size = Number(query.get("size") ?? ITEMS_PAGE);
+        if (!Number.isInteger(size) || size < 1 || size > ITEMS_MAX) {
+          return problem(400, `query size=${JSON.stringify(query.get("size"))}: out of range`);
+        }
+        const own = placed.filter(({ item }) => sha256 === null || item.sha256 === sha256);
+        const relayed = sha256 === null ? [] : relay.itemsOver(sha256);
+        const all = [
+          ...own.map(read),
+          ...relayed
+            .filter(({ id }) => !own.some(({ item }) => item.id === id))
+            .map((item) => ({
+              ...item,
+              created_at: RELAY_CREATED,
+              contexts: [],
+              ingest: "completed",
+            })),
+        ];
+        const cursor = query.get("cursor");
+        const from = cursor === null ? 0 : all.findIndex(({ id }) => `after:${id}` === cursor) + 1;
+        if (cursor !== null && from === 0) return problem(400, "cursor: not one the read issued");
+        const items = all.slice(from, from + size);
+        const more = from + size < all.length;
+        return {
+          status: 200,
+          body: {
+            items,
+            ...(cursor === null && { page: 1, total: all.length }),
+            size,
+            more,
+            ...(more && { next: `after:${items.at(-1)?.id}` }),
+          },
+        };
       },
     },
     {
