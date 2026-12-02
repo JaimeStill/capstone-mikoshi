@@ -130,6 +130,23 @@ adds the routes and fixtures its views read.
   may answer every search lexical-only with a reason (`lexicalOnly`), or the searches of the
   contexts it names (`lexicalIn`, a reason by context id). A blank `q` and an unknown field are
   refused with the search's 400.
+- **Events.** The events read, `GET /api/events`, is a fake of the event relay
+  (`test/browser/support/relay.ts`), streamed as server-sent events: Mikoshi's and Bunrei's job
+  events merged into one log, each event's cursor its place in the log. A read starts at the
+  oldest event, after the last with `start=end`, or after a `Last-Event-ID`; it refuses a `start`
+  other than `end`, an `item` that isn't one UUID, and a cursor the log never gave out with the
+  relay's 400, and an item no route holds with 404. With `item`, a read carries only that item's
+  events, its content's, and its jobs'. The log starts holding a job begun before any read. Each
+  read that opens at the end with no run going appends a scripted run, an event every 30ms: a job
+  queued and never started, the earlier job ending, and an item's ingest whose first attempt is
+  cut short, as by a killed replica, and whose second, on another replica, completes. A file item
+  an upload creates is announced on the relay, then its job's run. The first read of an item
+  `INGESTING` names plays that item's ingesting run, the Word document's completing and the
+  Markdown notes' failing, and the item's reads then show its ingest's state as the run moves it.
+  A server's `busyRelay` option goes on after the scripted run with thirty-eight more jobs, the
+  last named past 120 characters and retried six times, so the log holds over two hundred events;
+  its `longIngest` option gives the ingesting runs replicas named past 80 characters, three
+  attempts, and a failure's reason past 300 characters.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text
@@ -174,7 +191,16 @@ full-page captures of `share`'s search for "ghost", which the screenshot server'
 lexical-only through `lexicalIn`. The `rules` page's captures are `-390px` and `-wide`, viewport
 captures of `vlf-channel-shift`'s Tool rules dialog open over `DEEP_FIXTURE`, which the screenshot
 server's fixture adds, and `-target-390px` and `-target-wide`, the same dialog adding a
-`start_subagent` rule with the target tree shown and a target picked. The captures go to
+`start_subagent` rule with the target tree shown and a target picked. The screenshot server's
+fixture also runs the busy relay and the long ingesting runs, `busyRelay` and `longIngest`. The
+`signals` page's captures are `-390px` and `-wide`, viewport captures of the signal-flow view once
+it has read the busy relay's run: forty jobs in its select, the latest named past 120 characters
+and retried many times. Its `-events-390px` and `-events-wide` are the same view with its Events
+dialog open, holding over two hundred events. The `stages` page is the item view of the Word
+document in `share`, and the `stages-failed` page the item view of the Markdown notes in
+`share/intelligence`, each viewport captures at each width once its ingesting run has ended, the
+Stages open and scrolled to the top: the one completed on attempt 3, its replicas named past 80
+characters, and the other failed, its reason past 300 characters. The captures go to
 `screenshots/`, which git ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
@@ -291,10 +317,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
   first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
   Upload, Help, and Settings open their dialogs, and Contexts shows and hides the side pane.
-  Notices opens the notices popover by `popovertarget`. Their `data-keys`, and the search
-  field's, bind T, U, N, ?, S, and / through the foundation's `keys.js`, and Help's
-  `sl-shortcuts` lists the keys. Each glyph is the markup of web-icons' module for its icon, as no
-  build fills a page the service renders.
+  Notices opens the notices popover by `popovertarget`, and the entry navigates to the
+  signal-flow view on Signals. Their `data-keys`, and the search field's, bind T, U, N, F, ?, S,
+  and / through the foundation's `keys.js`, and Help's `sl-shortcuts` lists the seven keys. Each
+  glyph is the markup of web-icons' module for its icon, as no build fills a page the service
+  renders.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
   `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,
@@ -365,11 +392,14 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/local-time.ts`, which the unit tier tests.
 - An item's view ([Client](../docs/client.md#the-item-view)), `src/views/item.ts`, reads the item
   through the items service's `find` and its content through the service's `content`, and shows
-  them in web-components' `sl-artifact-viewer`. An analysis's view also shows its origin in
-  `sl-analysis-origin` (`src/components/analysis-origin.ts`), a lit element that fetches nothing:
-  it takes the origin, the labels for its ids, and how to link them. The origin's kind, inferred
-  from the fields only that kind keeps, and the words a chunk key and a span show as are pure
-  logic in `src/components/origin-fields.ts`, which the unit tier tests.
+  them in web-components' `sl-artifact-viewer`. A file's view shows its ingest stages in a Stages
+  disclosure holding web-components' `sl-stage-timeline`, over an `EventFeed` of the relay's item
+  read; the stages are pure logic in `src/domains/stages.ts`, which the unit tier tests. An
+  analysis's view also shows its origin in `sl-analysis-origin`
+  (`src/components/analysis-origin.ts`), a lit element that fetches nothing: it takes the origin,
+  the labels for its ids, and how to link them. The origin's kind, inferred from the fields only
+  that kind keeps, and the words a chunk key and a span show as are pure logic in
+  `src/components/origin-fields.ts`, which the unit tier tests.
 - The chat views ([Client](../docs/client.md#the-chat-views)), `src/views/chat.ts`, read a
   context's sessions and a session's turns through the chat service, `src/domains/chat.ts`, and
   show the turns in web-components' `sl-chat-thread` with an `sl-composer`. Their own elements, in
@@ -430,6 +460,16 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     and the name given. The view saves the answer through the chat service's `saveAnswer`, and
     saves or unsaves the session through its `keep`, from the toolbar's save toggle, a glyph button
     whose `aria-pressed` is the session's saved state.
+- The signal-flow view ([Client](../docs/client.md#the-signal-flow-view)), `src/views/signals.ts`,
+  reads the relay from its end through web-app-sdk's `sseSequence`, kept in an `EventFeed`
+  (`src/sdk/event-feed.ts`), a stateful service that holds each event a read delivers with the
+  moment it arrived, which the unit tier tests. The view's jobs, each job's lanes, and the
+  pressure are pure logic in `src/domains/signals.ts`, which the unit tier tests. It draws the
+  lanes in `sl-waterfall` (`src/components/waterfall.ts`), a lit element that fetches nothing: it
+  takes an origin and lanes of spans and marks, each with its label and summary. Its axis, its
+  ticks, and the lanes' validation and placing are pure logic in
+  `src/components/waterfall-axis.ts`, which the unit tier tests. The Events dialog lists the events
+  read in web-components' `sl-event-log`.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
   `src/page.ts`, which the Go package's `RenderBlocking` names, so the shell loads them, in that
   order, render-blocking, ahead of the entry: the stored theme is on the root and the page drawn
@@ -462,11 +502,14 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   Markdown, the YAML, and `pnpm-lock.yaml`.
 - The lint requires a description on every ESLint and TypeScript directive.
 - `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one
-  direction. `src/components/` holds elements bound for web-components and imports only itself,
-  lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
-  web-app-sdk, among them the stored queue of unfinished uploads, the side pane's stored collapse
-  flag, the page's chat answers, and the page's notices, and imports only itself. The app, the rest
-  of `src/`, imports itself, both layers, and the dependencies `package.json` declares. The
+  direction. `src/components/` holds elements bound for web-components, among them the context
+  tree, the filter editor, the chat's elements, and the latency waterfall, `sl-waterfall`, and
+  imports only itself, lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client
+  services bound for web-app-sdk, among them the stored queue of unfinished uploads, the side
+  pane's stored collapse flag, the page's chat answers, the page's notices, and the views' event
+  feeds (`event-feed.ts`), and imports only itself. The app, the rest of `src/`, among it the
+  domains in `src/domains/`, from `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`,
+  imports itself, both layers, and the dependencies `package.json` declares. The
   `layers` table in `eslint.config.js` defines the rule, and `test/unit/layers.test.ts` proves it
   by linting a tree of allowed and forbidden imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's

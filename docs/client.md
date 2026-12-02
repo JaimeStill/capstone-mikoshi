@@ -12,8 +12,9 @@ it, and each client task keeps the [table of views](#the-views) current. The cli
 The page is two panes under a header ([`web/src/page.ts`](../web/src/page.ts)):
 
 - **The header** holds the Contexts (T) button, the title, the search field (/), and the Upload
-  (U), Notices (N), Help (?), and Settings (S) buttons. Upload, Help, and Settings open their
-  dialogs, and Help lists the six keys.
+  (U), Notices (N), Signals (F), Help (?), and Settings (S) buttons. Upload, Help, and Settings
+  open their dialogs, Signals, a pulse glyph button, opens the signal-flow view
+  ([The signal-flow view](#the-signal-flow-view)), and Help lists the seven keys.
 - **The search field** is a `role="search"` form between the title and the actions
   ([`web/src/header-search.ts`](../web/src/header-search.ts)). At 48rem and wider it takes the
   width the title and the actions leave; below 48rem it takes a full-width row of its own under
@@ -71,9 +72,10 @@ Each dialog is web-foundation's dialog column: a fixed header with its heading a
 a body that scrolls, and, in a dialog with actions, a fixed row of them. Each opens with focus on
 its first control that edits or chooses, such as a field, the checked radio, or a tree's current
 row, else on its heading, never on its Close button, whose hint would then show. The client has
-eleven dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a session's
-Citations and Answers, and a search's Filters, which opens on its first condition's field select,
-or on Add condition when it holds none.
+twelve dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a session's
+Citations and Answers, a search's Filters, which opens on its first condition's field select, or
+on Add condition when it holds none, and the signal-flow view's Events, which opens on its
+heading.
 
 The client's accent is each palette's cyan, not web-foundation's default magenta:
 [`web/src/app.css`](../web/src/app.css) sets web-foundation's `--color-accent` hook, which marks
@@ -330,6 +332,23 @@ heading, then its type, media type, size, creation, and ingest state.
   downloads it.
 - **The states.** The viewer says so while the item and its content are read. A refused or failed
   read of either shows the viewer's error state with the problem.
+- **The Stages.** A file's view adds a Stages disclosure under its details, holding web-components'
+  `sl-stage-timeline` over the item's events, read from the stream's start through the relay's
+  item scope, `GET /api/events?item=<id>` ([Events](events.md#an-items-read)), and redrawn as they
+  arrive ([`web/src/domains/stages.ts`](../web/src/domains/stages.ts)). Its five stages are:
+  - Uploaded, at the item's `mikoshi.item.created`;
+  - Queued, at its job's `bunrei.job.queued`;
+  - Processing, from the latest attempt's `started` to the job's end, the attempt shown above 1
+    and the replica that runs it as the note, "No replica yet" before one starts; a new attempt
+    re-enters it with its own start, and a failed or cancelled job fails it with Bunrei's error;
+  - Batches committed, active while the job runs, its note counting the batches committed so far;
+  - Ingested, complete at `mikoshi.content.ingested`, or failed with the reason
+    `mikoshi.content.ingest.ended` carries.
+
+  A stage that a later stage's event shows passed is complete, with no time when its own event
+  wasn't read. The disclosure is open when the item's read says its ingest is pending or running,
+  and closes once the events show the ingest ended, unless the person toggled it first; otherwise
+  it starts closed. A record or an analysis has no Stages.
 - **The origin.** An analysis's view adds its origin ([Items](items.md#analyses)) in
   `sl-analysis-origin` ([`web/src/components/analysis-origin.ts`](../web/src/components/analysis-origin.ts)),
   an element that fetches nothing. The origin's kind is a saved answer, an extraction, or a bound
@@ -351,8 +370,7 @@ heading, then its type, media type, size, creation, and ingest state.
   analysis's context. A label whose read fails shows the id.
 
 Below them, a placeholder stands for what later tasks add: an analysis's versions
-(`standing-analyses`), the item's stage timeline (`signal-flow`), and the walk to the source bytes
-(`lineage`).
+(`standing-analyses`) and the walk to the source bytes (`lineage`).
 
 ## The search view
 
@@ -641,6 +659,66 @@ never streams, so its keys are the first column's.
 - The session read doesn't name the analyses saved from its turns, so after a reload a saved answer
   no longer links to its analysis and can be saved again, as a new analysis.
 
+## The signal-flow view
+
+`/signals` ([`web/src/views/signals.ts`](../web/src/views/signals.ts)) shows how one ingest job
+crossed the architecture, timed layer by layer, as the relay's events arrive. The header's Signals
+button, or F, opens it. It spans every context, so it has no context's path or tab row, and it
+selects none ([The selection](#the-selection)). While it shows, it holds one read of the relay
+from the end, `GET /api/events?start=end` ([Events](events.md#where-a-read-starts)), which
+reconnects from the last event's cursor, and it ends the read when it goes. It shows only what it
+read: a job begun before the view opened shows from its first event read. Its fixed rows are:
+
+- the head, the Signals heading and the Events button;
+- the job row: the Job select, 48ch wide whatever its options say, and the read's status line,
+  which counts the events read, as "212 events read", or says the read failed with its problem;
+- the pressure row.
+
+Its one region is the chosen job's latency waterfall. Everything shown is redrawn once a frame as
+events arrive, in rows that keep their size. The view's reading of the events is pure logic in
+[`web/src/domains/signals.ts`](../web/src/domains/signals.ts).
+
+- **The jobs.** A job is Bunrei's: its events carry its id as their `correlationid`, and Mikoshi's
+  content events name it as their data's `job`. The select lists each job the events hold, the
+  latest to start first, each option its file's name and its start time. The name is its
+  `queued`'s file name, else the name of the item created over its content, else the name of this
+  browser's upload of that content, else its content's SHA-256's first twelve digits, else its id's
+  first eight. The select shows the latest job until a person chooses one, which it then keeps.
+  With no job read, the select is disabled and the waterfall says "No job read yet."
+- **The waterfall.** `sl-waterfall`
+  ([`web/src/components/waterfall.ts`](../web/src/components/waterfall.ts)), an element that
+  fetches nothing, draws the job's lanes on one time axis from the job's earliest time. Each lane
+  is a row of its label, its track of bars, and its summary; an open bar grows to now each second,
+  and a lane with nothing to time shows its label over an empty track. Its seven lanes are:
+  - **upload**, from the start of this browser's upload to the item's `mikoshi.item.created`,
+    shown only for an upload this browser started;
+  - **queue**, from `bunrei.job.queued` to the first `bunrei.job.started`, open while the job waits;
+  - **docproc**, the span of the job's events whose `layer` is `docproc`;
+  - **docinfer**, the span of the job's events whose `layer` is `docinfer`;
+  - **model calls**, go-ai's calls to Torii: each `bunrei.job.inference`'s `took_ms` as a bar
+    ending at its event, summed up as the calls' count and total;
+  - **batch commit**, the commit into pgvector: each Bunrei `bunrei.job.batch` to the
+    `mikoshi.content.batch.committed` of its sequence, a tick where the commit wasn't read, summed
+    up as the commits' average;
+  - **relay to browser**, each of the job's events, and its item's creation, from its time to its
+    arrival in the browser, summed up as the p50 and p95 of every event read.
+- **What doesn't show.** Torii's own time doesn't show apart from go-ai's call, which the model
+  calls lane times whole. Neither work queue's depth shows, Bunrei's or Mikoshi's follow queue's,
+  nor the follow queue's redeliveries of Mikoshi's follows
+  ([Ingest](ingest.md#following-a-job)): the view reads the relay's events alone.
+- **The pressure.** The pressure row reads the job events alone, in two lines, each cut with an
+  ellipsis and whole in its `title`. The queue's line counts the jobs queued and neither started
+  nor ended, with the oldest one's name and its wait, ticking each second: "Queue: 2 jobs waiting,
+  oldest vlf-channel-notes.pdf for 12s", or "Queue: no job waiting". The retries' line counts each
+  `started` of an attempt above 1 and each `attempt.failed`, newest first, each with the replica
+  that ran the attempt when its `started` was read: "Retries: 1: attempt 2 on bunrei-7f9c4d-b2",
+  or "Retries: none".
+- **The Events dialog.** The Events button opens the Events dialog, web-foundation's dialog
+  column, with focus on its heading. Its body's one frame holds web-components' `sl-event-log` of
+  every event the view read, newest first, each with its extensions, `layer` and `correlationid`
+  among them. Its actions row counts the events read beside its Close button. While it is open, it
+  takes the events as they arrive.
+
 ## The views
 
 Each placeholder ([`web/src/placeholder.ts`](../web/src/placeholder.ts)) names its view, the
@@ -655,14 +733,14 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | View | Task | What the task builds | Elements | Gaps |
 |------|------|----------------------|----------|------|
 | The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | |
-| A context's view, `/` and `/contexts/{context}` | `items-client`, then `signal-flow` | The items the context covers. `signal-flow` adds the context's activity | `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `DocumentItem` has no note field, so the placement mark rides `content_type` |
+| A context's view, `/` and `/contexts/{context}` | `items-client`, then `context-activity` | The items the context covers. `context-activity` adds the context's activity | `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `DocumentItem` has no note field, so the placement mark rides `content_type` |
 | The Upload dialog, opened from the header | `items-client`, then `scroll-regions` | The upload into a target context picked in its tree, through web-app-sdk's `./upload.js`, resumed after a reload ([The Upload dialog](#the-upload-dialog)) | `sl-upload-dropzone`, the context-tree browser | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so, and only a failed row shows a message |
-| An item's view, `/contexts/{context}/items/{item}` | `items-client`, then `standing-analyses`, `signal-flow`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `signal-flow` the item's stage timeline; `lineage` the walk to the source bytes | `sl-artifact-viewer`, the analysis's versions, `sl-stage-timeline`. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
+| An item's view, `/contexts/{context}/items/{item}` | `items-client` and `signal-flow`, then `standing-analyses`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin; a file's ingest stages in its Stages, from `signal-flow` ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `lineage` the walk to the source bytes | `sl-artifact-viewer`, `sl-stage-timeline`, the analysis's versions. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
 | Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context from the header's search field, on Enter, each query and each Apply a history entry; one match per hit and item; the filters edited in the Filters dialog ([The search view](#the-search-view)). `lineage` adds a match's walk to the source bytes | `sl-search-results`, `sl-filter-editor`. New: the lineage walk | Three, two for `mikoshi-web-graduation` ([Gaps in the search view](#gaps-in-the-search-view)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions, newest first, a page at a time, a saved one marked; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
 | A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; saving the session, and its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the answer saves, `sl-answer-saves`; the lineage walk | Nine, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
 | The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool and effect, with a keyed tool's one target (`start_subagent`'s) picked in the dialog's own context tree ([The Tool rules dialog](#the-tool-rules-dialog)). An "always allow" decided in `chat-client` shows as a rule | The context-tree browser. New: the tool rules, `sl-tool-rules` | |
-| The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | Each event crossing its layer live, the per-layer latency waterfall, and queue and retry pressure | `sl-event-log`, `sl-stage-timeline`. New: the latency waterfall | Its captures need live data ([The screenshot review](#the-screenshot-review)) |
+| The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | One job's latency waterfall across seven lanes, chosen in the Job select; the queue's and the retries' pressure; every event read, in the Events dialog ([The signal-flow view](#the-signal-flow-view)) | `sl-event-log`. New: the latency waterfall, `sl-waterfall` | |
 | The admin overlay, opened from the header | `admin-overlay` | Bunrei's prompt overrides per profile and stage; Mikoshi's agent prompt override (`agent-prompt`), each with its default and active override; the embedding spaces' status, activation, and rollback (`space-switch`) | Opened as `sl-settings` is, in the Settings and Help pattern | |
 | Not found | `client-design` | Says nothing lives at the path and links the root context | | |
 
@@ -712,7 +790,9 @@ steps 2 to 6, and step 7's chat, through the client against a running Mikoshi ov
 loaded tree. It interrupts the Ghost Tape's upload with a reload and resumes it, sends each chat
 message with Enter, the question from the session's view, and saves the answer from its Answers
 dialog. The model writes the answer, so the walk checks its
-structure, not its words.
+structure, not its words. With ingest on, it then kills Bunrei mid-job and starts it again: the
+uploaded file's Stages show Processing re-entered at attempt 2, and `/signals` lists the retry and
+times the job in its lanes.
 
 ## The screenshot review
 
@@ -721,30 +801,37 @@ structure, not its words.
 and mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are
 `root`, `context`, `search` (a context's search under a filter on the items' creation, its
 matches named and its filter summed up), `chat`, `session` (a saved session's turns, citations,
-and answer to save), `session-agents` (a session with a paused sub-agent in the agent select, waiting on decisions
-in the main thread), `session-subagent-decisions` (the same session's paused sub-agent's thread, its
-call waiting as a decision there), `session-results` (a session's main thread with a finished and
-a failed sub-agent's result lines and a message redirected from the ended one), `notices` (the
-notices popover open, listing a decision waiting), `item` (a file's item view), `analysis` (a
-bound analysis's item view), `signals`, and `rules` (viewport captures at each width of a deep
-context's Tool rules dialog, which holds thirty rules of its own, its four ancestors' rules, a
-target whose path runs past 120 characters, and a target whose path can't be read; and of the
-same dialog adding a `start_subagent` rule, with the target tree shown and a target picked)
+and answer to save), `session-agents` (a session with a paused sub-agent in the agent select,
+waiting on decisions in the main thread), `session-subagent-decisions` (the same session's paused
+sub-agent's thread, its call waiting as a decision there), `session-results` (a session's main
+thread with a finished and a failed sub-agent's result lines and a message redirected from the
+ended one), `notices` (the notices popover open, listing a decision waiting), `item` (a file's
+item view), `analysis` (a bound analysis's item view), `stages` and `stages-failed` (viewport
+captures at each width of a file's item view once its ingest has ended, its Stages open: one
+completed on attempt 3, its replicas named past 80 characters, and one failed, its reason past
+300 characters), `signals` (viewport captures at each width of the signal-flow view over a busy
+relay: forty jobs in its select, the latest named past 120 characters and retried many times;
+and, as `signals-events`, the same view with its Events dialog open, holding over two hundred
+events), and `rules` (viewport captures at each width of a deep context's Tool rules dialog, which
+holds thirty rules of its own, its four ancestors' rules, a target whose path runs past 120
+characters, and a target whose path can't be read; and of the same dialog adding a
+`start_subagent` rule, with the target tree shown and a target picked)
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The `session` page
 adds viewport captures at each width with the Citations dialog open, with the Answers dialog open,
 and with the save toggle's hint shown, which a full-page capture doesn't reach. The `search` page
 adds viewport captures at each width with the Filters dialog open, and full-page captures at each
-width of a search the fixture answers lexical-only. The browser tier's
-shell server serves them and answers `/api/` from fixtures, so a run needs no service or stack.
+width of a search the fixture answers lexical-only. The browser tier's shell server serves them
+and answers `/api/` from fixtures, so a run needs no service or stack.
 
 A review runs one profile, scheme, or page at a time through the flags after `--`, which the
 client's README lists ([Screenshots](../web/README.md#screenshots)). The captures go to
 `web/screenshots/`, which git ignores, so they are never committed. The check never runs the
 review.
 
-Each later client task adds its pages to the description. A page that needs live data, as the
-signal-flow view or an item's stage timeline does, needs a screenshot server that starts the
-service, which the shell server doesn't.
+Each later client task adds its pages to the description. The signal-flow view's and the Stages'
+captures read fixtures too: for the review, the shell server runs the fixture API's busy relay and
+its long ingesting runs, which script the events those pages read
+([README](../web/README.md#screenshots)).
 
 ## Rejected alternatives
 

@@ -1,7 +1,7 @@
-// Mikoshi's development stack as the live tier drives it: the compose project its root's compose.yml
-// names, as `mise run stack:up` starts it, run through the host's docker compose with that file, so
-// the project and the Bunrei service come from the file and never from a container's name; and
-// whether a running Mikoshi has ingest on, by the ingest checks its /readyz lists.
+// Mikoshi's development stack as the live tier drives it: the compose project its root's
+// compose.yml names, as `mise run stack:up` starts it, run through the host's docker compose with
+// that file, so the project and the Bunrei service come from the file and never from a container's
+// name; and whether a running Mikoshi has ingest on, by the ingest checks its /readyz lists.
 
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
