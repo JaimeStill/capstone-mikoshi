@@ -212,6 +212,13 @@ func jobStream(t testing.TB) *nats.Broker {
 // event with its stream sequence.
 func (b *Bunrei) Append(t testing.TB, job, typ string, data any, ext map[string]string) messaging.Entry {
 	t.Helper()
+	return b.AppendAt(t, job, typ, time.Now().UTC(), data, ext)
+}
+
+// AppendAt appends an event as [Bunrei.Append] does, with when as its
+// time, so a test can give a job's event the time of another event.
+func (b *Bunrei) AppendAt(t testing.TB, job, typ string, when time.Time, data any, ext map[string]string) messaging.Entry {
+	t.Helper()
 	body, err := json.Marshal(data)
 	if err != nil {
 		t.Fatalf("marshal %s's data: %v", typ, err)
@@ -221,7 +228,7 @@ func (b *Bunrei) Append(t testing.TB, job, typ string, data any, ext map[string]
 	b.sequences[job]++
 	e := event.Event{
 		ID: uuid.NewV7().String(), Source: client.Source, Type: typ, Subject: job,
-		Time: time.Now().UTC(), DataContentType: "application/json", Data: body,
+		Time: when, DataContentType: "application/json", Data: body,
 		Extensions: map[string]string{client.ExtCorrelation: job, client.ExtSequence: strconv.Itoa(b.sequences[job])},
 	}
 	maps.Copy(e.Extensions, ext)

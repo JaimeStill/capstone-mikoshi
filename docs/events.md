@@ -69,9 +69,10 @@ duplicate on either stream. A `BUNREI_JOBS` half of `0:0` reads that stream from
 and the read's cursors then carry the stream's creation time. The creation time is what tells a
 reconnect that a stream was recreated and its sequences started again.
 
-A read that doesn't follow `BUNREI_JOBS`, because ingest is off or its types name none of Bunrei's,
-carries the cursor's `BUNREI_JOBS` half through unchanged, `0:0` without a cursor, and doesn't
-check it.
+With ingest on, a read whose types name none of Bunrei's doesn't follow `BUNREI_JOBS`, but it still
+checks the cursor's `BUNREI_JOBS` half against that stream and carries it through; a `0:0` half, or
+no cursor, comes through as the stream's creation time with sequence 0. With ingest off, see
+[Ingest off](#ingest-off).
 
 ## Refusals
 
@@ -79,9 +80,9 @@ Every refusal is a problem response, sent before the stream opens.
 
 | Status | Problem type | When |
 |--------|--------------|------|
-| 400 | `urn:standards-lab:problem:unknown-cursor` | The cursor is malformed, or a half of a stream the read follows names a creation time that isn't the stream's or a sequence past the stream's last |
+| 400 | `urn:standards-lab:problem:unknown-cursor` | The cursor is malformed, or either half names a creation time that isn't its stream's or a sequence past its stream's last; with ingest off, only the `MIKOSHI` half is checked |
 | 400 | `about:blank` | A `type` isn't an event type go-messaging can filter on (`CheckType`) |
-| 503 | `about:blank` | The replica already serves `max_reads` reads, or `History.Info` fails for a stream the read follows because its broker isn't ready |
+| 503 | `about:blank` | The replica already serves `max_reads` reads, or `History.Info` fails for `MIKOSHI` or, with ingest on, `BUNREI_JOBS`, because its broker isn't ready, whatever the read's types |
 
 A stream, `MIKOSHI` or `BUNREI_JOBS`, recreated or deleted under a live read ends the read with
 nothing more written, and the reader's reconnect gets the unknown-cursor 400; web-app-sdk's adapter
@@ -90,8 +91,10 @@ retries.
 
 ## Ingest off
 
-With no `bunrei` base URL there is no `bunrei jobs` node, and the relay serves `MIKOSHI` alone,
-carrying the `BUNREI_JOBS` half through as `0:0`, or as a cursor gave it.
+With no `bunrei` base URL there is no `bunrei jobs` node, and the relay serves `MIKOSHI` alone. It
+writes every cursor's `BUNREI_JOBS` half as `0:0`, whatever well-formed half the request's cursor
+carried. Once ingest is on, a `0:0` half reads `BUNREI_JOBS` from its oldest event; only Mikoshi's
+jobs pass, so a reader loses none of their events.
 
 ## Configuration
 

@@ -63,14 +63,17 @@ func New(db *data.Database, stream messaging.History, opts Options) *Service {
 // messaging.CheckType fails with an error wrapping [ErrValidation]; a read
 // past the service's MaxReads with [ErrBusy]; a stream History.Info
 // cannot describe with [ErrNotReady]; and a last that is not a relay
-// cursor, or whose half of a stream the read follows was taken in a
+// cursor, or whose half of a stream the service reads was taken in a
 // stream since recreated or names a sequence past the stream's last, with
 // [ErrUnknownCursor]. A type in the MIKOSHI prefix names MIKOSHI's events,
 // one in the Jobs prefix Bunrei's, and any other none, so a read of such
 // types alone yields nothing. A read follows the job stream when ingest is
-// on and its types are empty or name one of Bunrei's; one that does not
-// carries the cursor's BUNREI_JOBS half through unchanged into every
-// cursor it yields. The caller closes the [Read] it is given.
+// on and its types are empty or name one of Bunrei's. With ingest on, a
+// read checks the cursor's BUNREI_JOBS half against the job stream whether
+// it follows it or not, and one that does not carries the half through
+// into every cursor it yields, a 0:0 half as the stream's creation time
+// and sequence 0. With ingest off, every cursor a read yields has a
+// BUNREI_JOBS half of 0:0. The caller closes the [Read] it is given.
 func (s *Service) Open(ctx context.Context, types []string, last string) (*Read, error) {
 	var own, theirs []string
 	for _, t := range types {
@@ -126,13 +129,13 @@ func (s *Service) open(ctx context.Context, p plan, last string, from position) 
 		}
 	}
 	r := &Read{
-		at:    position{mikoshi: cursor.Position{Created: info.Created, Sequence: from.mikoshi.Sequence}, bunrei: from.bunrei},
+		at:    position{mikoshi: cursor.Position{Created: info.Created, Sequence: from.mikoshi.Sequence}},
 		slots: s.slots,
 	}
 	if p.mikoshi {
 		r.mikoshi = &lane{stream: s.stream, types: p.own, after: from.mikoshi.Sequence, last: info.LastSequence, created: info.Created}
 	}
-	if !p.jobs {
+	if s.jobs == nil {
 		return r, nil
 	}
 	jobs, err := s.jobs.Stream.Info(ctx)
@@ -145,6 +148,9 @@ func (s *Service) open(ctx context.Context, p plan, last string, from position) 
 		}
 	}
 	r.at.bunrei = cursor.Position{Created: jobs.Created, Sequence: from.bunrei.Sequence}
+	if !p.jobs {
+		return r, nil
+	}
 	r.jobs = &lane{stream: s.jobs.Stream, after: from.bunrei.Sequence, last: jobs.LastSequence, created: jobs.Created}
 	r.match = &matcher{store: s.store, profile: s.jobs.Profile, types: p.theirs, jobs: map[string]bool{}}
 	return r, nil

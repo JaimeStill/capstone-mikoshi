@@ -194,6 +194,20 @@ func natsURL(t testing.TB) string {
 	return url
 }
 
+// ForwardNATS starts a forwarder to the NATS server [NATSEnv] names and
+// returns it with the override, MIKOSHI_NATS_URL, that points a service
+// process's broker of [EventStream] through it, so an outage case severs
+// the broker's connection at the network and restores it.
+func ForwardNATS(t testing.TB) (*processtest.Forwarder, string) {
+	t.Helper()
+	u, err := url.Parse(natsURL(t))
+	if err != nil {
+		t.Fatalf("parse the NATS URL: %v", err)
+	}
+	f := processtest.Forward(t, u.Host)
+	return f, "MIKOSHI_NATS_URL=nats://" + f.Addr()
+}
+
 // Bucket returns a client of the bucket name on the gateway [StorageEnv]
 // names, with the credentials the harness hands every service process, so
 // a test can check what the service keeps there. It creates nothing.

@@ -13,7 +13,7 @@ var (
 
 	// ErrUnknownCursor classifies a read whose cursor the relay does not
 	// know: one that is not a relay cursor, or one whose half of a stream
-	// the read follows was taken in a stream since recreated or is past
+	// the service reads was taken in a stream since recreated or is past
 	// the stream's last sequence.
 	ErrUnknownCursor = errors.New("the relay does not know the cursor")
 

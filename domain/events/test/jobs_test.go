@@ -295,8 +295,52 @@ func TestRoutes_TypesLimitTheMergedRead(t *testing.T) {
 	bunreiOnly.end()
 	lookups(t, rec, job, held, job, held)
 
-	mikoshiOnly, _ := relay(t, l.broker, unready{}, 4)
-	own := open(t, mikoshiOnly, path+"?type="+itemType, "")
-	same(t, own.next(), l.cursor(1, "0:0"), m1)
-	same(t, own.next(), l.cursor(3, "0:0"), m3)
+	own := open(t, h, path+"?type="+itemType, "")
+	same(t, own.next(), both(l, 1, j, 0), m1)
+	same(t, own.next(), both(l, 3, j, 0), m3)
+}
+
+func TestRoutes_AMikoshiOnlyReadChecksAndCarriesTheBunreiHalf(t *testing.T) {
+	l, j := newStream(t), newJobStream(t)
+	l.publishAt(itemType, at(1))
+	job := newJob()
+	j.append(job, client.TypeStarted, at(2), nil)
+	j.append(job, client.TypeBatch, at(3), nil)
+	m2 := l.publishAt(itemType, at(4))
+	h, rec := relay(t, l.broker, j.broker, 4)
+	own := path + "?type=" + itemType
+	created := strconv.FormatInt(j.created(), 10)
+
+	carried := open(t, h, own, both(l, 1, j, 2))
+	same(t, carried.next(), both(l, 2, j, 2), m2)
+	carried.end()
+
+	unread := open(t, h, own, l.cursor(1, "0:0"))
+	same(t, unread.next(), both(l, 2, j, 0), m2)
+	unread.end()
+	lookups(t, rec)
+
+	cases := map[string]string{
+		"another creation time":  l.cursor(1, strconv.FormatInt(j.created()-1, 10)+":1"),
+		"past the last sequence": l.cursor(1, created+":3"),
+	}
+	for name, last := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := problemType(t, get(h, own, last), http.StatusBadRequest); got != events.ProblemUnknownCursor {
+				t.Errorf("problem type = %q, want %s", got, events.ProblemUnknownCursor)
+			}
+		})
+	}
+	before := both(l, 1, j, 2)
+	j.broker.Recreate()
+	if got := problemType(t, get(h, own, before), http.StatusBadRequest); got != events.ProblemUnknownCursor {
+		t.Errorf("a cursor of the recreated job stream: problem type = %q, want %s", got, events.ProblemUnknownCursor)
+	}
+
+	notReady, _ := relay(t, l.broker, unready{}, 4)
+	for _, last := range []string{"", l.cursor(1, "0:0")} {
+		if p := problemOf(t, get(notReady, own, last), http.StatusServiceUnavailable); p.Detail != events.ErrNotReady.Error() {
+			t.Errorf("Last-Event-ID %q: problem = %+v, want the 503 of a job stream that is not ready", last, p)
+		}
+	}
 }

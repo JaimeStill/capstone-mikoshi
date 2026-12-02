@@ -16,15 +16,18 @@
 // starts at that stream's oldest event. Each stream keeps its order, and
 // when both have an event ready the earlier time goes first, MIKOSHI's on
 // a tie. Each event's cursor carries both halves as they stand after it.
-// A cursor is refused when it is malformed, or when a half of a stream the
-// read follows names another creation time than the stream's, so the
-// stream was recreated since, or a sequence past the stream's last. Each
-// read follows each stream as History.Info found it when the read opened,
-// so a stream deleted or recreated under a live read ends it, with nothing
-// more written, and the reader's reconnect is refused for its cursor. A
-// read that does not follow BUNREI_JOBS, because ingest is off or its
-// types name none of Bunrei's, carries the cursor's BUNREI_JOBS half
-// through unchanged, 0:0 without one.
+// A cursor is refused when it is malformed, or when either half names
+// another creation time than its stream's, so the stream was recreated
+// since, or a sequence past the stream's last; with ingest off, only the
+// MIKOSHI half is checked. Each read follows each stream as History.Info
+// found it when the read opened, so a stream deleted or recreated under a
+// live read ends it, with nothing more written, and the reader's reconnect
+// is refused for its cursor. With ingest on, a read whose types name none
+// of Bunrei's checks the BUNREI_JOBS half all the same and carries it
+// through, a 0:0 half as the stream's creation time and sequence 0. With
+// ingest off, a read writes the BUNREI_JOBS half as 0:0, whatever half its
+// cursor carried, so a later read with ingest on starts at that stream's
+// oldest event.
 //
 // A Bunrei job's events are relayed only when the job is Mikoshi's: an
 // ingest record names it, or its bunrei.job.queued names the SHA-256 of

@@ -272,15 +272,27 @@ func TestRoutes_ResumesAfterTheCursorWithNoGapOrDuplicate(t *testing.T) {
 	second, third := l.publish(ctxType), l.publish(itemType)
 	h := routes(t, l.broker, 4)
 
-	r := open(t, h, path, l.cursor(1, bunreiHalf))
-	expect(t, r.next(), l.cursor(2, bunreiHalf), second)
-	expect(t, r.next(), l.cursor(3, bunreiHalf), third)
+	r := open(t, h, path, l.cursor(1, "0:0"))
+	expect(t, r.next(), l.cursor(2, "0:0"), second)
+	expect(t, r.next(), l.cursor(3, "0:0"), third)
 	fourth := l.publish(ctxType)
-	expect(t, r.next(), l.cursor(4, bunreiHalf), fourth)
+	expect(t, r.next(), l.cursor(4, "0:0"), fourth)
 
 	atLast := open(t, h, path, l.cursor(4, "0:0"))
 	fifth := l.publish(itemType)
 	expect(t, atLast.next(), l.cursor(5, "0:0"), fifth)
+}
+
+func TestRoutes_WithIngestOffWritesTheBunreiHalfAsUnread(t *testing.T) {
+	l := newStream(t)
+	l.publish(itemType)
+	second := l.publish(ctxType)
+	h := routes(t, l.broker, 4)
+
+	r := open(t, h, path, l.cursor(1, bunreiHalf))
+	expect(t, r.next(), l.cursor(2, "0:0"), second)
+	third := l.publish(itemType)
+	expect(t, r.next(), l.cursor(3, "0:0"), third)
 }
 
 func TestRoutes_RefusesACursorTheRelayDoesNotKnow(t *testing.T) {

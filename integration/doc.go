@@ -22,7 +22,9 @@
 //     broker, and its [Stream] matches the events it receives by subject.
 //     [RecreateEventStream] deletes [EventStream] and creates it again, as
 //     an operator's reset of the stream would, and [RecreateJobStream] does
-//     the same to a [FakeBunrei]'s [JobStream].
+//     the same to a [FakeBunrei]'s [JobStream]. [ForwardNATS] relays the
+//     server through a forwarder a service process's broker of
+//     [EventStream] connects to, so an outage case severs it.
 //   - [Options] holds the database one service process connects to and the
 //     MIKOSHI_* overrides it adds.
 //   - [Start] runs the service on a reserved port, against its own
