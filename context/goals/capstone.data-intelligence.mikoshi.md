@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
+- **State:** building
 - **Task:** event-relay
 - **Branch:** event-relay
 
@@ -183,7 +183,8 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
 - go-messaging `event-relay-fix`: db090d7, cce66c6 (Release nats/v0.10.1), 18d1906 standards;
   spec ✓. Escalation: a consumer deleted with its stream unchanged rebinds? no — rebind only on
   a recreated stream (architect).
-- rebind narrowed aa95d91. Brief 2 (nats/v0.10.1) ready.
+- rebind narrowed aa95d91. Brief 2 accepted: go-messaging #37 merged, nats/v0.10.1 released.
+  Next: Mikoshi on nats/v0.10.1 with a recreated-MIKOSHI test, editor, brief 3.
 - slice 8 decided: `ingest.follow_created` is stored to the microsecond and compared so (NATS
   reports ns); the first follow records it under the record's lock.
 - slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
