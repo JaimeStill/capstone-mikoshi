@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
-- **Task:** rules-client
-- **Branch:** rules-client
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -31,7 +31,7 @@
 23. [x] scroll-regions
 24. [x] search-client
 25. [x] bunrei-dev
-26. [ ] rules-client
+26. [x] rules-client
 27. [ ] relay-race
 28. [ ] event-relay
 29. [ ] signal-flow
@@ -131,10 +131,6 @@ tools read.
 **Door**
 
 Two-way: an additive read-only route and client code, with no release and no schema change.
-
-## Progress
-
-slices 4/4 committed · standards ✓ · spec ✓ (no gaps) · editor ✓
 
 ## Decisions
 
