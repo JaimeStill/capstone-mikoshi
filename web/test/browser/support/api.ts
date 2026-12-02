@@ -2777,13 +2777,7 @@ export function fixtureRoutes({
             headers: incomplete,
           };
         }
-        const type = request.headers["content-type"];
-        if (!type) {
-          return {
-            ...problem(415, "the creation requires the file's Content-Type"),
-            headers: incomplete,
-          };
-        }
+        const type = request.headers["content-type"] || "application/octet-stream";
         const length = Number(request.headers["upload-length"]);
         if (!Number.isSafeInteger(length) || length < 0 || body.length > 0) {
           return {
