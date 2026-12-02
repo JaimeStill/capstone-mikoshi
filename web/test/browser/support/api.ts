@@ -89,8 +89,10 @@
 // search doesn't take, an operator it doesn't know, or a value its field doesn't read. The events
 // read is the event relay's (relay.ts), refusing with the relay's 400 a `start` other than `end`,
 // an `item` that isn't one UUID, and a Last-Event-ID the log never gave out, as an unknown cursor,
-// and with 404 an item no route holds; each file item an upload creates is announced on it. Each
-// later client task adds the routes and fixtures its views read.
+// and with 404 an item no route holds; each file item an upload creates is announced on it. The
+// first read of an item INGESTING names plays that item's ingesting run (relay.ts), ending as
+// INGESTING says, and the item's reads then show its ingest's state as the run moves it. Each later
+// client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -102,6 +104,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { Citation, Origin } from "../../../src/components/origin-fields.ts";
 import { Relay } from "./relay.ts";
+import type { IngestOutcome } from "./relay.ts";
 
 /** The base the fixture API answers under unless a case names its own: the config's apiBase. */
 export const API = "/api/";
@@ -1671,7 +1674,8 @@ interface Upload {
  * context answers in place of `lexicalOnly`'s; `contexts`, contexts added to the tree, none by
  * default; `rules`, by context id, the rules each context starts with, none by default; and
  * `busyRelay`, whether the event relay's scripted run goes on with BUSY's jobs (relay.ts), false by
- * default. */
+ * default; and `longIngest`, whether the ingesting items' runs take INGEST.long's replicas,
+ * attempts, and reason (relay.ts), false by default. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
@@ -1681,7 +1685,15 @@ export interface FixtureOptions {
   contexts?: readonly Context[];
   rules?: Readonly<Record<string, readonly Rule[]>>;
   busyRelay?: boolean;
+  longIngest?: boolean;
 }
+
+/** The items whose ingest a read of their events plays, by id, and how each run ends: the running
+ * Word document's completes, and the pending Markdown notes' fails. */
+export const INGESTING: Readonly<Record<string, IngestOutcome>> = {
+  [ITEMS.opord.item.id]: "completed",
+  [ITEMS.notes.item.id]: "failed",
+};
 
 /** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
  * change, and uploads of their own. */
@@ -1694,6 +1706,7 @@ export function fixtureRoutes({
   contexts = [],
   rules: seeded = {},
   busyRelay = false,
+  longIngest = false,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -1722,6 +1735,7 @@ export function fixtureRoutes({
   const relay = new Relay(
     (id) => placed.find(({ item }) => item.id === id)?.item.sha256,
     busyRelay,
+    longIngest,
   );
 
   const chats: Chat[] = Object.values(CHATS).map((chat) => structuredClone(chat));
@@ -2285,6 +2299,14 @@ export function fixtureRoutes({
         }
         const [item] = items;
         if (item !== undefined && relay.contentOf(item) === undefined) return problem(404);
+        const ingesting = placed.find((entry) => entry.item.id === item)?.item;
+        const outcome = item === undefined ? undefined : INGESTING[item];
+        if (ingesting && outcome) {
+          const { ingest, ...created } = ingesting;
+          relay.ingest(created, ingest === "running", outcome, (state) => {
+            ingesting.ingest = state as Item["ingest"];
+          });
+        }
         const cursor = request.headers["last-event-id"];
         let from = 0;
         if (typeof cursor === "string" && cursor !== "") {

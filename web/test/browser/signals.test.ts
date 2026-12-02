@@ -1,16 +1,16 @@
 // The signal-flow view over the fixture's event relay. F, the header's Signals button's key, opens
 // it from any view. It reads the relay from the end, so the scripted run its read starts fills it:
 // the Job select names each job by its file, the latest to start first and shown, and the
-// waterfall's lanes fill from the stream, queue, docproc, docinfer, model calls with their count and
-// total, batch commit with its average, and relay to browser with its p50 and p95, and no upload
-// lane for a job this browser didn't upload. Choosing a job in the select shows its lanes: the job
-// begun before the read shows only the part read, and the job still queued an open queue span. The
-// pressure row names the queued job and the second attempt with its replica. An upload made from
-// the header's Upload dialog adds its job, which the select shows as the latest, with an upload lane
-// from the upload's start to its item's creation. The Events button opens the Events dialog on its
-// heading, listing every event read, newest first, with its `layer`. The relay itself honours the
-// read's parameters as the service does: the oldest event by default, the end with `start=end`, a
-// cursor's Last-Event-ID, an item's events alone with `item`, and its refusals.
+// waterfall's lanes fill from the stream, queue, docproc, docinfer, model calls with their count
+// and total, batch commit with its average, and relay to browser with its p50 and p95, and no
+// upload lane for a job this browser didn't upload. Choosing a job in the select shows its lanes:
+// the job begun before the read shows only the part read, and the job still queued an open queue
+// span. The pressure row names the queued job and the second attempt with its replica. An upload
+// made from the header's Upload dialog adds its job, which the select shows as the latest, with an
+// upload lane from the upload's start to its item's creation. The Events button opens the Events
+// dialog on its heading, listing every event read, newest first, with its `layer`. The relay itself
+// honours the read's parameters as the service does: the oldest event by default, the end with
+// `start=end`, a cursor's Last-Event-ID, an item's events alone with `item`, and its refusals.
 
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";

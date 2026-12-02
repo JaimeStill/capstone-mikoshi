@@ -179,11 +179,9 @@ const routes: {
     attributes: { context: CONTEXT, item: ITEM },
     current: null,
     says: [
-      "the item view's versions, stages, and lineage, a placeholder",
+      "the item view's versions and lineage, a placeholder",
       "standing-analyses task fills it",
       "the analysis's versions",
-      "signal-flow task adds to it",
-      "sl-stage-timeline",
       "lineage task adds to it",
       `the lineage walk, ${NEW}`,
     ],

@@ -1,20 +1,29 @@
 // The item view, an item seen from a context: the context's path and tab row, none of its links
 // current, as the item is none of the context's three views; then the item, read through the items
 // service's find, its name as the heading over its type, media type, size, creation, and ingest
-// state; then its content in sl-artifact-viewer, read through the content route as text or as a
-// Blob, whichever the viewer's viewOf asks for the media type; then, for an analysis, its origin in
-// sl-analysis-origin, its contexts labelled by their paths and its cited and continued items by
-// their names as their reads arrive, each linked to the client's own route: a context to its view,
-// and an item to its view under the context the origin's citations were resolved in, a bound
-// analysis's target and any other's context. A failed read of the item or its content shows the
-// viewer's error state with the problem. The placeholder after them stands for what
-// standing-analyses, signal-flow, and lineage add. The tab row is the view's fixed row, and the
-// rest, from the heading on, its one region, scrolling inside. Its route sets the context's id as
-// the `context` attribute and the item's as `item`. It renders into light DOM, as the context view
-// does. Loaded on its first visit.
+// state; then, for a file, its Stages, a disclosure holding sl-stage-timeline over a read of the
+// item's events from the stream's start, `events?item=<id>`, through web-app-sdk's sseSequence,
+// which reconnects from the last event's cursor, kept in an EventFeed (sdk/event-feed.ts) and ended
+// when the view goes: the five stages domains/stages.ts reads from the events, redrawn once a frame
+// as events arrive. The disclosure is open when the item's read says its ingest is pending or
+// running, and closes once the events show the ingest ended, unless the person toggled it first;
+// otherwise it starts closed. Then its content in sl-artifact-viewer, read through the content
+// route as text or as a Blob, whichever the viewer's viewOf asks for the media type; then, for an
+// analysis, its origin in sl-analysis-origin, its contexts labelled by their paths and its cited
+// and continued items by their names as their reads arrive, each linked to the client's own route:
+// a context to its view, and an item to its view under the context the origin's citations were
+// resolved in, a bound analysis's target and any other's context. A failed read of the item or its
+// content shows the viewer's error state with the problem. The placeholder after them stands for
+// what standing-analyses and lineage add. The tab row is the view's fixed row, and the rest, from
+// the heading on, its one region, scrolling inside. Its route sets the context's id as the
+// `context` attribute and the item's as `item`. It renders into light DOM, as the context view
+// does. Loaded on its first visit, with sl-stage-timeline.
+// See ../../../docs/events.md
 
 import "@standards-lab/web-components/artifact-viewer.js";
 import { viewOf } from "@standards-lab/web-components/artifact-viewer.js";
+import "@standards-lab/web-components/stage-timeline.js";
+import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
 import { formatBytes, formatDateTime } from "@standards-lab/web-foundation/format.js";
 
 import "../components/analysis-origin.ts";
@@ -25,7 +34,9 @@ import { api, problemText } from "../api.ts";
 import { contexts, pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
 import type { FoundItem } from "../domains/items.ts";
+import { stagesOf } from "../domains/stages.ts";
 import { placeholder } from "../placeholder.ts";
+import { EventFeed } from "../sdk/event-feed.ts";
 import { ROOT } from "../selection.ts";
 import { contextHref, contextTabs, itemHref } from "./context-tabs.ts";
 
@@ -34,6 +45,14 @@ export const itemTag = "app-item";
 
 /** What the item view's heading says until the item's read gives its name. */
 export const ITEM_HEADING = "Item";
+
+/** What the Stages disclosure's summary says. */
+export const STAGES_LABEL = "Stages";
+
+/** The relay's read of item `id`'s events, under the API's base: from the stream's start. */
+export const itemEventsPath = (id: string): string => `events?item=${encodeURIComponent(id)}`;
+
+const RUNNING = new Set(["pending", "running"]);
 
 const TYPE_LABELS: Record<string, string> = {
   file: "File",
@@ -71,6 +90,9 @@ function metaList(item: FoundItem): HTMLDListElement {
 
 class AppItem extends HTMLElement {
   #read?: AbortController;
+  #feed?: EventFeed;
+  #listening?: AbortController;
+  #frame = 0;
 
   connectedCallback() {
     const context = this.getAttribute("context") ?? ROOT;
@@ -92,10 +114,9 @@ class AppItem extends HTMLElement {
       viewer,
       origin,
       placeholder({
-        view: "the item view's versions, stages, and lineage",
+        view: "the item view's versions and lineage",
         fills: [
           { task: "standing-analyses", uses: ["the analysis's versions"] },
-          { task: "signal-flow", uses: ["sl-stage-timeline"] },
           { task: "lineage", uses: ["the lineage walk, a new element in web/src/components"] },
         ],
       }),
@@ -107,6 +128,11 @@ class AppItem extends HTMLElement {
 
   disconnectedCallback() {
     this.#read?.abort();
+    this.#feed?.stop();
+    this.#feed = undefined;
+    this.#listening?.abort();
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
   }
 
   async #show(
@@ -128,7 +154,9 @@ class AppItem extends HTMLElement {
     }
     const item = found.data;
     heading.textContent = item.name;
-    heading.after(metaList(item));
+    const meta = metaList(item);
+    heading.after(meta);
+    if (item.type === "file") meta.after(this.#stages(id, RUNNING.has(item.ingest)));
     viewer.name = item.name;
     viewer.contentType = item.media_type;
     const { view, content: as } = viewOf(item.media_type);
@@ -143,6 +171,49 @@ class AppItem extends HTMLElement {
     }
     viewer.content = content.data;
     viewer.state = "ready";
+  }
+
+  #stages(id: string, running: boolean): HTMLDetailsElement {
+    const disclosure = document.createElement("details");
+    disclosure.className = "item-stages";
+    disclosure.open = running;
+    const summary = document.createElement("summary");
+    summary.textContent = STAGES_LABEL;
+    const timeline = document.createElement("sl-stage-timeline");
+    disclosure.append(summary, timeline);
+    this.#listening?.abort();
+    const listening = new AbortController();
+    this.#listening = listening;
+    const { signal } = listening;
+    let closing = running;
+    summary.addEventListener("click", () => (closing = false), { signal });
+    const feed = new EventFeed(
+      sseSequence({ client: api(), path: itemEventsPath(id), attempts: 5, delay: 1000 }),
+    );
+    this.#feed?.stop();
+    this.#feed = feed;
+    const render = () => {
+      const { stages, ended } = stagesOf(feed.events, id);
+      timeline.stages = stages;
+      if (ended && closing) {
+        closing = false;
+        disclosure.open = false;
+      }
+    };
+    feed.addEventListener(
+      "change",
+      () => {
+        if (this.#frame !== 0) return;
+        this.#frame = requestAnimationFrame(() => {
+          this.#frame = 0;
+          render();
+        });
+      },
+      { signal },
+    );
+    render();
+    feed.start();
+    return disclosure;
   }
 
   #showOrigin(data: Origin, section: HTMLElement, signal: AbortSignal): void {

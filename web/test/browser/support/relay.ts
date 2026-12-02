@@ -18,6 +18,14 @@
 // queued, run, and completed, the last named past 120 characters and retried BUSY.retries times
 // across the two replicas, so the log holds more than two hundred events. Each item an upload
 // creates appends its own `mikoshi.item.created` as the upload completes, and then its job's run.
+// An ingesting item's run, which api.ts asks for as the item's first read opens, appends its
+// history at once, its `mikoshi.item.created` at its creation, its job queued a second later, and,
+// for a running item, its first attempt started, then plays the rest, an event every ITEM_STEP ms.
+// A run that completes commits a batch on each attempt, INGEST.attempts of them, each on the next
+// of INGEST.replicas, then completes and is ingested; one that fails fails its first attempt and
+// its second, each with INGEST.reason, then fails the job and ends the ingest `failed` with it. A
+// long relay's runs take INGEST.long's replicas, named past 80 characters, its attempts, three, and
+// its reason, past 300 characters.
 // See ../../../../docs/events.md
 // See ../../../../docs/ingest.md
 
@@ -66,6 +74,27 @@ export const BUSY = {
   name: `${"signals-collection-cell-overnight-intercept-transcript-".repeat(3)}final.ogg`,
   retries: 6,
 };
+
+/** The milliseconds between two of an ingesting item's run's events. */
+export const ITEM_STEP = 100;
+
+const LONG_REPLICA = "bunrei-ingest-workers-europe-west4-preemptible-pool-7f9c4d8b6a-";
+
+/** An ingesting item's run: the replicas its attempts run on, in turn, how many attempts a run
+ * that completes makes, and the reason a run that fails fails with; a long relay's in `long`. */
+export const INGEST = {
+  replicas: [RUN.replicas.first, RUN.replicas.second],
+  attempts: 2,
+  reason: "docproc: the document's cross-reference table is damaged",
+  long: {
+    replicas: ["x9k2", "m4q7", "z1w8"].map((tail) => `${LONG_REPLICA}${tail}`),
+    attempts: 3,
+    reason: `docproc: ${"the document's cross-reference table points past the end of the file, ".repeat(4)}and no repair recovered page one`,
+  },
+};
+
+/** How an ingesting item's run ends. */
+export type IngestOutcome = "completed" | "failed";
 
 /** The item an upload created, as the relay's `mikoshi.item.created` carries it. */
 export interface CreatedItem {
@@ -151,6 +180,20 @@ const committed = ({ job, sha256 }: Content, sequence: number) =>
     "mikoshi.content.batch.committed",
     sha256,
     { sha256, profile: PROFILE, job, sequence, digest: "d".repeat(64), chunks: 4 },
+    job,
+  );
+
+const attemptFailed = ({ job }: Content, attempt: number, error: string) =>
+  bunrei(job, "attempt.failed", { attempt, error });
+
+const failed = ({ job }: Content, attempt: number, error: string) =>
+  bunrei(job, "failed", { attempt, error });
+
+const ended = ({ job, sha256 }: Content, error: string) =>
+  mikoshi(
+    "mikoshi.content.ingest.ended",
+    sha256,
+    { sha256, profile: PROFILE, job, outcome: "failed", error },
     job,
   );
 
@@ -257,7 +300,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 /** The relay's log over `contentOf`, which finds an item's content's SHA-256 by its id; `busy`
- * runs BUSY's jobs after each scripted run. */
+ * runs BUSY's jobs after each scripted run, and `long` plays INGEST.long's ingesting runs. */
 export class Relay {
   readonly #log: RelayEvent[] = [];
   readonly #waiting = new Set<() => void>();
@@ -265,11 +308,14 @@ export class Relay {
   readonly #items = new Map<string, string>();
   readonly #contentOf: (item: string) => string | undefined;
   readonly #busy: boolean;
+  readonly #long: boolean;
+  readonly #ingesting = new Set<string>();
   #running = false;
 
-  constructor(contentOf: (item: string) => string | undefined, busy = false) {
+  constructor(contentOf: (item: string) => string | undefined, busy = false, long = false) {
     this.#contentOf = contentOf;
     this.#busy = busy;
+    this.#long = long;
     const at = Date.now() - 60_000;
     [
       queued(earlier, "text/plain"),
@@ -292,6 +338,56 @@ export class Relay {
   uploaded(item: CreatedItem): void {
     this.#append(itemCreated(item));
     void this.#play(shortRun({ job: randomUUID(), name: item.name, sha256: item.sha256 }), STEP);
+  }
+
+  /** Plays `item`'s ingesting run, once, ending as `outcome` says, its history from `running`'s
+   * state: started when true, queued when false. `changed` hears each state the item's ingest
+   * moves to. */
+  ingest(
+    item: CreatedItem & { created_at: string },
+    running: boolean,
+    outcome: IngestOutcome,
+    changed: (state: string) => void,
+  ): void {
+    if (this.#ingesting.has(item.id)) return;
+    this.#ingesting.add(item.id);
+    const { created_at, ...created } = item;
+    const { replicas, attempts, reason } = this.#long ? INGEST.long : INGEST;
+    const content: Content = { job: randomUUID(), name: item.name, sha256: item.sha256 };
+    const at = Date.parse(created_at);
+    this.#append(itemCreated(created), new Date(at).toISOString());
+    this.#append(queued(content, item.media_type), new Date(at + 1000).toISOString());
+    const first = started(content, 1, replicas[0]);
+    if (running) this.#append(first);
+    const rest: Draft[] =
+      outcome === "completed"
+        ? [
+            ...Array.from({ length: attempts }, (_, n) => [
+              ...(n === 0 ? [] : [started(content, n + 1, replicas[n % replicas.length])]),
+              part(content, n),
+              inference(content, 14 + n),
+              batch(content, (n + 1) * 4),
+              committed(content, (n + 1) * 4),
+            ]).flat(),
+            completed(content, attempts),
+            ingested(content),
+          ]
+        : [
+            part(content, 0),
+            attemptFailed(content, 1, reason),
+            started(content, 2, replicas[1 % replicas.length]),
+            attemptFailed(content, 2, reason),
+            failed(content, 2, reason),
+            ended(content, reason),
+          ];
+    void (async () => {
+      if (!running) {
+        await this.#play([first], ITEM_STEP);
+        changed("running");
+      }
+      await this.#play(rest, ITEM_STEP);
+      changed(outcome);
+    })();
   }
 
   /** Starts the scripted run unless one is going. */

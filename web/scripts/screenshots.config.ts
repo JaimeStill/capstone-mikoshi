@@ -21,7 +21,11 @@
 // rule, its target's tree shown and a target picked, viewport captures at each width. The `signals`
 // page is the signal-flow view over the server's busy relay, viewport captures at each width once
 // its run is read: forty jobs in its select, the latest named past 120 characters and retried many
-// times, and the same view with its Events dialog open, holding over two hundred events. Each
+// times, and the same view with its Events dialog open, holding over two hundred events. The
+// `stages` and `stages-failed` pages are a file's item view over the server's long ingesting runs,
+// viewport captures at each width once the run has ended, the Stages opened and scrolled to the
+// top: the Word document's completed on attempt 3, its replicas named past 80 characters, and the
+// Markdown notes' failed, its reason past 300 characters. Each
 // capture waits for every context path in the side pane and the main pane to show, for the side
 // pane's context tree to finish reading, expanded down to the selected context, for a context
 // view's list of items to finish reading its first page, for an item view's content to finish
@@ -160,6 +164,25 @@ const eventsOpen: Step = async (page) => {
   await page.evaluate(`document.querySelector("main .signals-open-events").click()`);
   await until(page, `document.getElementById("signals-events").open`);
   await page.evaluate(`document.querySelector("#signals-events sl-event-log").updateComplete`);
+  await page.evaluate(SETTLED);
+};
+
+const stagesShown: Step = async (page) => {
+  await shown(page);
+  const disclosure = `document.querySelector("main .item-stages")`;
+  const timeline = `${disclosure}?.querySelector("sl-stage-timeline")`;
+  await until(
+    page,
+    `${timeline}?.stages.at(-1)?.state !== undefined &&
+    ${timeline}.stages.at(-1).state !== "pending"`,
+    15000,
+  );
+  await page.evaluate(`(() => {
+    const disclosure = ${disclosure};
+    disclosure.open = true;
+    disclosure.scrollIntoView({ block: "start" });
+  })()`);
+  await page.evaluate(`${timeline}.updateComplete`);
   await page.evaluate(SETTLED);
 };
 
@@ -337,6 +360,23 @@ const signalsStates = (name: string, caption: string): DescribedState[] => [
   ]),
 ];
 
+const stagesStates = (name: string, caption: string): DescribedState[] => [
+  {
+    name: `${name}-390px`,
+    caption: `${caption}, 390px`,
+    viewport: narrow,
+    full: false,
+    open: stagesShown,
+  },
+  {
+    name: `${name}-wide`,
+    caption: `${caption}, 1280px`,
+    viewport: wide,
+    full: false,
+    open: stagesShown,
+  },
+];
+
 const layoutStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
@@ -361,7 +401,7 @@ const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
-type Kind = "search" | "session" | "notices" | "rules" | "signals";
+type Kind = "search" | "session" | "notices" | "rules" | "signals" | "stages";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
@@ -398,6 +438,18 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["item", "a file seen from a context", `contexts/${CONTEXT}/items/${ITEM}`],
   ["analysis", "an analysis seen from a context", `contexts/${CONTEXT}/items/${ANALYSIS}`],
   [
+    "stages",
+    "a file's Stages once its ingest completed on attempt 3, its replicas named past 80 characters",
+    `contexts/${CONTEXTS.share.id}/items/${ITEMS.opord.item.id}`,
+    "stages",
+  ],
+  [
+    "stages-failed",
+    "a file's Stages once its ingest failed, its reason past 300 characters",
+    `contexts/${CONTEXTS.intelligence.id}/items/${ITEMS.notes.item.id}`,
+    "stages",
+  ],
+  [
     "signals",
     "the signal-flow view over a busy relay: forty jobs, the latest named past 120 characters and retried many times",
     "signals",
@@ -423,11 +475,13 @@ const description: Description = {
           ? rulesStates(name, caption)
           : kind === "signals"
             ? signalsStates(name, caption)
-            : [
-                ...layoutStates(name, caption),
-                ...(kind === "session" ? sessionStates(name, caption) : []),
-                ...(kind === "search" ? searchStates(name, caption) : []),
-              ],
+            : kind === "stages"
+              ? stagesStates(name, caption)
+              : [
+                  ...layoutStates(name, caption),
+                  ...(kind === "session" ? sessionStates(name, caption) : []),
+                  ...(kind === "search" ? searchStates(name, caption) : []),
+                ],
   })),
   facets: [
     { flag: "palette", attribute: "data-palette", default: "zen" },
@@ -446,6 +500,7 @@ const description: Description = {
         lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" },
         ...DEEP_FIXTURE,
         busyRelay: true,
+        longIngest: true,
       },
     });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };

@@ -20,6 +20,8 @@
 // forty jobs, one named past 120 characters and retried many times, moves none of its rows or its
 // region as the events arrive, and nothing in it scrolls sideways. A session's queued strip, given
 // more messages than it holds, stays at most a quarter of the view tall and scrolls on its own.
+// A running file's item view, its Stages open over its ingesting run, moves none of the stages, the
+// disclosure, or the content after it as the stages advance, and nothing in it scrolls sideways.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -32,6 +34,7 @@ import { mounted, openWith } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "./support/relay.ts";
+import { recordStages, stagesSeen } from "./support/stages.ts";
 
 let browser: Browser;
 let app: Served;
@@ -142,6 +145,15 @@ const VIEWS: View[] = [
     ready: `document.querySelector("main sl-composer")?.disabled === false`,
     fixed: [".context-tabs", ".session-toolbar", ".session-bar", "app-session > sl-composer"],
     region: THREAD_FRAME,
+  },
+  {
+    name: "a running file seen from a context, its Stages open",
+    path: `contexts/${CONTEXTS.share.id}/items/${ITEMS.opord.item.id}`,
+    tag: "app-item",
+    ready: `document.querySelector("main sl-artifact-viewer")?.getAttribute("state") === "ready" &&
+      document.querySelector("main .item-stages sl-stage-timeline") !== null`,
+    fixed: [".context-tabs"],
+    region: REGION,
   },
   {
     name: "an analysis seen from a context",
@@ -450,6 +462,39 @@ for (const width of [390, 1280]) {
       );
       const long = await placed();
       assert.deepEqual(long, shown, "a long placeholder moves nothing");
+    });
+
+    test("an item view's Stages move nothing as the stages advance, nothing sideways", async (t) => {
+      const ingesting = await serveBuild();
+      t.after(() => ingesting.stop());
+      const page = await openWith(browser, "about:blank", async (page) => {
+        await page.cdp("Emulation.setDeviceMetricsOverride", {
+          width,
+          height: 720,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+        await recordStages(page);
+      });
+      t.after(() => page.close());
+      await page.goto(
+        `${ingesting.origin}${ingesting.base}contexts/${CONTEXTS.share.id}/items/${ITEMS.opord.item.id}`,
+      );
+      await mounted(page, "app-item");
+      await until(page, `window.stagesSeen?.some((sample) => !sample.open)`, 10000);
+      const open = (await stagesSeen(page)).filter((sample) => sample.open);
+      const states = new Set(open.map(({ stages }) => JSON.stringify(stages)));
+      assert.ok(states.size >= 5, `the stages advance while open, ${states.size} times`);
+      const [first] = open;
+      for (const sample of open) {
+        assert.deepEqual(sample.steps, first.steps, "each step stays in place");
+        assert.deepEqual(sample.disclosure, first.disclosure, "the disclosure holds its box");
+        assert.equal(sample.viewer?.[0], first.viewer?.[0], "the content stays in place");
+        assert.ok(
+          sample.sideways.every((by) => by <= 0),
+          `nothing scrolls sideways: ${sample.sideways}`,
+        );
+      }
     });
 
     test("the signal-flow view over a busy relay moves nothing as events arrive, nothing sideways", async (t) => {
