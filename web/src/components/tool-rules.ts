@@ -33,13 +33,14 @@ export const NO_INHERITED = "No rules are inherited from its ancestors.";
 
 /**
  * A context's tool rules, once `rules` is set; while it is undefined, nothing. First its own,
- * `rules`, in the order given, each entry's `data-rule` its id: the rule's effect and tool, and on a
- * rule with an argument, the argument and its values, a value of a rule keyed by its tool's
+ * `rules`, in the order given, each entry's `data-rule` its id: the rule's effect and tool, and on
+ * a rule with an argument, the argument and its values, a value of a rule keyed by its tool's
  * permission key, as `tools` declares it, shown as the path `targets` names for it, else as the
- * context's id; then a Remove glyph button, disabled, named by the rule's words. With none, it says
- * NO_RULES. Then the inherited rules, `groups`, each under its ancestor's path, or the ancestor's id
- * when the group has no names, its entries as the own rules' but without Remove; with none, it says
- * NO_INHERITED. A path breaks only after a "/", unless one name alone is longer than the line.
+ * context's id; then a Remove glyph button, disabled, named by the rule's words. With none, it
+ * says NO_RULES. Then the inherited rules, `groups`, each under its ancestor's path, or the
+ * ancestor's id when the group has no names, its entries as the own rules' but without Remove;
+ * with none, it says NO_INHERITED. A path breaks only after a "/", unless one name alone is longer
+ * than the line.
  */
 export class ToolRules extends LitElement {
   static styles = [

@@ -46,13 +46,14 @@
  *   .side-collapsed the body's class while the docked side pane is collapsed (side-pane.ts).
  *   .side-pane      the side pane's content, a .fixed-rows column as tall as the drawer's body:
  *                   its head over the context tree.
- *   .side-head      the side pane's head, a wrapping row, inset as the tree's rows inset their
- *                   names: the selected context's path of names, .context-selected, an
- *                   sl-context-path the entry fills, kept out of sight, its room held, until it
- *                   shows a path, its state named, beside the actions.
+ *   .side-head      the side pane's head, inset as the tree's rows inset their names: the
+ *                   selected context's path of names, .context-selected, an sl-context-path the
+ *                   entry fills, a row of the head's whole width, breaking after a "/", kept out of
+ *                   sight, a line's room held, until it shows a path, its state named, over the
+ *                   actions.
  *   .context-actions
  *                   the side pane's actions on the selected context, a row of glyph buttons at the
- *                   head's inline end.
+ *                   head's inline end, under the path.
  *   .context-actions-note
  *                   why New context is unavailable, under the head, inset as the head is.
  *   .side-tree      the side pane's sl-context-tree, a .scroll-frame, the column's one region.
@@ -345,11 +346,12 @@
   }
 
   .context-selected {
-    flex: 1 1 8ch;
+    flex: 1 0 100%;
     min-inline-size: 0;
+    min-block-size: 1lh;
     margin: 0;
     font-weight: bold;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 
     &:has(sl-context-path:not(:state(named))) {
       visibility: hidden;
