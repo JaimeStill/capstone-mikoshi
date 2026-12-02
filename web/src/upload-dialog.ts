@@ -26,6 +26,7 @@ import type { ContextTree, TreeEventDetail } from "./components/context-tree.ts"
 import { ContextTreeModel } from "./context-tree.ts";
 import { pathNames } from "./domains/contexts.ts";
 import type { Context, contexts } from "./domains/contexts.ts";
+import { find } from "./find.ts";
 import { ROOT } from "./selection.ts";
 import { uploads } from "./uploads.ts";
 
@@ -35,12 +36,6 @@ export const QUERY_REFUSES =
 
 /** What the dialog says of a target whose path can't be read. */
 export const UNREAD_REFUSES = "The context couldn't be read, so no file is uploaded into it.";
-
-function find<T extends Element>(root: ParentNode, selector: string): T {
-  const element = root.querySelector<T>(selector);
-  if (!element) throw new Error(`the page has no ${selector}`);
-  return element;
-}
 
 /** The page's Upload dialog, `dialog#upload`, reading contexts through `service`. */
 export class UploadDialog {

@@ -20,6 +20,7 @@ import { problemText } from "./api.ts";
 import { ContextTreeModel } from "./context-tree.ts";
 import { descendants, FILTER_FIELDS, pathNames, refusedConditions } from "./domains/contexts.ts";
 import type { Context, contexts } from "./domains/contexts.ts";
+import { find } from "./find.ts";
 import { ROOT } from "./selection.ts";
 
 /** The contexts service the actions call. */
@@ -45,12 +46,6 @@ interface Dialog {
   form: HTMLFormElement;
   problem: HTMLElement;
   submit: HTMLButtonElement;
-}
-
-function find<T extends Element>(root: ParentNode, selector: string): T {
-  const element = root.querySelector<T>(selector);
-  if (!element) throw new Error(`the page has no ${selector}`);
-  return element;
 }
 
 function dialogOf(id: string): Dialog {

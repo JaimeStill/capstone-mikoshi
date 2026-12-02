@@ -145,7 +145,7 @@ export class ToolRules extends LitElement {
   /** The path of names below the root of each context a keyed rule names, by its id; a context
    * missing shows as its id. */
   declare targets: Readonly<Record<string, readonly string[]>>;
-  /** Whether a removal is under way, which disables every Remove. */
+  /** Whether the host is changing the rules, which disables every Remove. */
   declare busy: boolean;
 
   constructor() {

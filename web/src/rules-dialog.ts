@@ -29,16 +29,11 @@ import { ContextTreeModel } from "./context-tree.ts";
 import { pathNames } from "./domains/contexts.ts";
 import type { Context, contexts } from "./domains/contexts.ts";
 import type { rules } from "./domains/rules.ts";
+import { find } from "./find.ts";
 import { ROOT } from "./selection.ts";
 
 /** What the status line says while the rules are read. */
 export const READING = "Reading the rules…";
-
-function find<T extends Element>(root: ParentNode, selector: string): T {
-  const element = root.querySelector<T>(selector);
-  if (!element) throw new Error(`the page has no ${selector}`);
-  return element;
-}
 
 /** The page's Tool rules dialog, `dialog#context-rules`, and its action in `side`, the side pane,
  * reading contexts' paths through `paths` and the rules and tools through `service`. */
@@ -168,14 +163,17 @@ export class RulesDialog {
     await this.#read(path, reading);
   }
 
+  get #chosenTool(): Tool | undefined {
+    return this.#tools.find(({ name }) => name === this.#tool.value);
+  }
+
   get #rule(): NewRule | undefined {
-    const tool = this.#tools.find(({ name }) => name === this.#tool.value);
     const effect = this.#form.querySelector<HTMLInputElement>("input[name=effect]:checked");
-    return newRule(tool, (effect?.value ?? "allow") as Effect, this.#picked);
+    return newRule(this.#chosenTool, (effect?.value ?? "allow") as Effect, this.#picked);
   }
 
   #chosen(): void {
-    const tool = this.#tools.find(({ name }) => name === this.#tool.value);
+    const tool = this.#chosenTool;
     this.#default.textContent = tool ? defaultText(tool.default) : "";
     const keyed = tool?.key !== undefined;
     this.#tree.hidden = !keyed;
