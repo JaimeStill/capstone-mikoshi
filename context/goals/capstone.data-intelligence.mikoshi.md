@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
+- **State:** brief ready
 - **Task:** upload-types
 - **Branch:** upload-types
 
@@ -106,8 +106,8 @@ Mikoshi:
    - an upload that matches an existing item returns that item unchanged;
    - records and analyses keep the types they were created with;
    - stored items aren't re-typed.
-8. The root's currency and upgrade tasks also run the web client's, so the root's currency exits 0
-   only when both are current.
+8. The root's currency also runs the web client's, so the root's currency exits 0 only when both
+   are current.
 9. The items docs say that the completion types each upload with docproc, and when the type the
    upload was created with stands.
 
@@ -144,7 +144,7 @@ Mikoshi:
    - Go modules: docproc v0.14.0, docinfer v0.8.0, go-ai v0.7.0, and go-web-sdk v0.21.0.
    - The dev stack's Bunrei image: 0.1.1.
    - The web client: vite 8.4.1.
-   - The root's currency and upgrade tasks also run the web client's.
+   - The root's currency also runs the web client's.
 5. **Typing at completion**, with its integration cases and the items docs. Proves behaviors 6, 7,
    and 9.
 6. **The browser tier's typeless upload.** The fixture keeps a creation with no Content-Type as
@@ -172,7 +172,9 @@ No screen's layout changes, so no slice names checks of overflowing captures.
 
 ## Progress
 
-slices 0/6 committed · standards — · spec — · editor —
+slices 6/6 committed (docproc 60c692f, 592fffa, 1fda2bb; mikoshi 57204eb, 3d5ea7e, 7a532f5) · standards ✓ (b486613) · spec ✓ (1 gap closed: 8cee7f7, 999550f) · editor ✓ (f9eadde) · docproc checkpoint: brief 1 of 2 accepted; PR #54 merged (2a287f7), v0.14.0 tagged and released
+- checkpoint: docproc ships as session brief 1 of 2, as event-relay's libraries did. Accepted.
+- escalation, behavior 8: web/ has no upgrade task to call; narrow it to currency? yes.
 
 ## Decisions
 
@@ -314,13 +316,8 @@ slices 0/6 committed · standards — · spec — · editor —
 - event-relay: signal-flow adds `/api/events`' scope parameters and tunes `events.max_reads`
   (64, provisional). Rejected: one endpoint per stream.
 - event-relay: go-core's `event` owns the CloudEvents JSON format. Rejected: Mikoshi-local, sdk-go.
-- upload-types: completion types every upload by docproc's `route.MediaType`, keeping the
-  creation's type when docproc gives `application/octet-stream`. Rejected: typing only
-  octet-stream uploads, or migrating.
-- upload-types: docproc types text by its own extension table. Rejected:
-  `mime.TypeByExtension` (host-dependent; lacks `.md`, `.csv`, `.yaml`).
-- upload-types: docproc's text test (`route.At` and `route.MediaType`): the 4096-byte head is
-  UTF-8 or windows-1252 with no undefined byte, and no control byte but tab, LF, CR, FF.
+- upload-types: rejected migrating stored items typed `application/octet-stream`, and typing only
+  uploads created as `application/octet-stream`.
 
 ## Pending edits
 
@@ -346,6 +343,7 @@ slices 0/6 committed · standards — · spec — · editor —
     the repository's `.agent/state/`, not a purged session `/tmp` scratchpad, until ai-hosting's
     `hosting key issue` names the variable it writes.
 - coordinator · backlog:
+  - A web-stack `currency.sh` upgrade mode.
   - A Mikoshi reset leaves bucket objects without blob rows, beyond the orphan reclaimer; an
     `OnReset` step could clear them.
   - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
@@ -419,6 +417,6 @@ slices 0/6 committed · standards — · spec — · editor —
 - capstone-data-intelligence · showcase goal record: `demo-load`'s item load and reset stay
   driven by `MIKOSHI_URL` and tied to no stack port, since Mikoshi's dev stack runs them against
   `serve`.
-- coordinator · roadmap: upload-types' `repos` gains docproc; summary and proof: completion types
-  every upload by `route.MediaType`, proven in the integration tier.
+- coordinator · roadmap: upload-types' `repos` gains docproc; summary, proof: completion types every
+  upload by `route.MediaType`.
 - capstone-data-intelligence · dataset loader: docproc v0.14.0.
