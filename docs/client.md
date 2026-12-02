@@ -667,7 +667,8 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | Not found | `client-design` | Says nothing lives at the path and links the root context | | |
 
 `event-relay`, `agent-prompt`, and `space-switch` have no view of their own: `event-relay` is the
-stream the live views read, and the other two are edited in the admin overlay.
+stream the live views read ([Events](events.md)), and the other two are edited in the admin
+overlay.
 
 ### Open questions
 

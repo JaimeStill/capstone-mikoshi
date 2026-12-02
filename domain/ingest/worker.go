@@ -2,7 +2,6 @@ package ingest
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,21 +39,32 @@ const (
 // follower resumes it.
 //
 // Follow first holds the content's blob row, as [Service.Submit] does, so
-// it waits for a submission still committing, and reads the content's
+// it waits for a submission still committing, and locks the content's
 // ingest record. A record that has ended, or names another job, ends the
 // follow; content whose blob and record are both gone ends it too. A
 // content still held with no record is a submission that rolled back, an
 // error, so the job is redelivered until its redelivered submission
 // records it.
 //
-// The follow then reads the job's events on its subject in order, after
-// the record's cursor, the stream sequence of the last event it handled,
-// as each is stored. Each event it acts on is handled in a transaction of
-// its own, which holds the content's blob row, claims the event under
-// [Follower] in the inbox, and locks the record: a redelivered event
-// changes nothing but the cursor, one at or behind the cursor is skipped,
-// and content whose blob is gone ends the ingest cancelled, raising
-// [IngestEnded], and cancels the job. Otherwise:
+// Under the hold, the follow reads the creation time of Bunrei's job stream
+// from its Info. The record's first follow records it beside the cursor, to
+// the microsecond, as the column keeps it; a later follow whose stream's
+// creation time is not the recorded one, to the microsecond, takes the
+// recorded one. The follow then reads the job's events on its subject in
+// order, after the record's cursor, the stream sequence of the last event
+// it handled, as each is stored, under that creation time: a stream found
+// deleted or recreated, when the follow starts or while it reads, ends the
+// follow with an error that names the stream's recorded creation time and
+// wraps go-messaging's ErrStreamReplaced, marked event.Permanent, so the
+// follow is dead-lettered and [Service.Exhausted] ends the ingest failed
+// with it.
+//
+// Each event it acts on is handled in a transaction of its own, which
+// holds the content's blob row, claims the event under [Follower] in the
+// inbox, and locks the record: a redelivered event changes nothing but the
+// cursor, one at or behind the cursor is skipped, and content whose blob
+// is gone ends the ingest cancelled, raising [IngestEnded], and cancels
+// the job. Otherwise:
 //
 //   - bunrei.job.started resolves the embedding space, the registered
 //     space whose capability, served model, settings, and dimensions are
@@ -86,12 +96,16 @@ const (
 // final attempt is dead-lettered, and [Service.Exhausted] ends its ingest.
 // When ctx ends, Follow returns its error.
 func (s *Service) Follow(ctx context.Context, f Follow) error {
-	r, ok, err := s.begin(ctx, f)
-	if err != nil || !ok {
+	b, err := s.begin(ctx, f)
+	if err != nil || !b.ok {
 		return err
 	}
 	subject := s.deps.JobsPrefix + "." + f.Job
-	for entry, err := range s.deps.Jobs.Follow(ctx, subject, r.Cursor, messaging.FollowOptions{}) {
+	for entry, err := range s.deps.Jobs.Follow(ctx, subject, b.r.Cursor, messaging.FollowOptions{Created: b.created}) {
+		if errors.Is(err, messaging.ErrStreamReplaced) {
+			return fmt.Errorf("ingest: follow job %s: Bunrei's job stream created at %s was deleted or recreated, so its sequences no longer name the job's events: %w",
+				f.Job, b.created.Format(time.RFC3339Nano), err)
+		}
 		if err != nil {
 			return fmt.Errorf("ingest: follow job %s: %w", f.Job, err)
 		}
@@ -106,28 +120,45 @@ func (s *Service) Follow(ctx context.Context, f Follow) error {
 	return errFollowEnded
 }
 
-func (s *Service) begin(ctx context.Context, f Follow) (Record, bool, error) {
-	type begun struct {
-		r  Record
-		ok bool
-	}
-	b, err := s.store.db.Transact(ctx, func(tx *sqlate.Tx) (begun, error) {
+type begun struct {
+	r       Record
+	created time.Time
+	ok      bool
+}
+
+func (s *Service) begin(ctx context.Context, f Follow) (begun, error) {
+	return s.store.db.Transact(ctx, func(tx *sqlate.Tx) (begun, error) {
 		held, err := s.deps.Items.Hold(ctx, tx, f.SHA256)
 		if err != nil {
 			return begun{}, err
 		}
-		r, err := s.store.find(ctx, tx, f.SHA256, f.Profile)
+		r, found, err := s.store.lock(ctx, tx, f)
 		switch {
-		case errors.Is(err, sql.ErrNoRows) && held:
-			return begun{}, errNotRecorded
-		case errors.Is(err, sql.ErrNoRows):
-			return begun{}, nil
 		case err != nil:
 			return begun{}, err
+		case !found && held:
+			return begun{}, errNotRecorded
+		case !found || r.JobID == nil || *r.JobID != f.Job || r.State.Ended():
+			return begun{}, nil
 		}
-		return begun{r: r, ok: r.JobID != nil && *r.JobID == f.Job && !r.State.Ended()}, nil
+		created, err := s.stream(ctx, tx, f, r.Created)
+		return begun{r: r, created: created, ok: err == nil}, err
 	}, nil)
-	return b.r, b.ok, err
+}
+
+func (s *Service) stream(ctx context.Context, tx *sqlate.Tx, f Follow, recorded *time.Time) (time.Time, error) {
+	info, err := s.deps.Jobs.Info(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("ingest: follow job %s: the job stream's info: %w", f.Job, err)
+	}
+	current := info.Created.UTC()
+	if recorded == nil {
+		return current, s.store.recordStream(ctx, tx, f, current.Truncate(time.Microsecond))
+	}
+	if stored := recorded.UTC(); !current.Truncate(time.Microsecond).Equal(stored) {
+		return stored, nil
+	}
+	return current, nil
 }
 
 func (s *Service) handle(ctx context.Context, f Follow, entry messaging.Entry) (bool, error) {

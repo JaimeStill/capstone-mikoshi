@@ -51,6 +51,20 @@ func (s *stream) publish(typ, subject string, at time.Time, data string) uint64 
 	return uint64(s.n)
 }
 
+func (s *stream) recreate() {
+	s.broker.Recreate()
+	s.n = 0
+}
+
+func (s *stream) cursor(seq uint64) string {
+	s.t.Helper()
+	info, err := s.broker.Info(s.t.Context())
+	if err != nil {
+		s.t.Fatalf("info: %v", err)
+	}
+	return strconv.FormatInt(info.Created.UnixNano(), 10) + ":" + strconv.FormatUint(seq, 10)
+}
+
 func historyTool(t *testing.T, h messaging.History, responses ...sqltest.Response) agent.Tool {
 	t.Helper()
 	s, _ := serviceOver(t, h, policy, responses...)
@@ -187,10 +201,10 @@ func TestHistory_BeginsAfterTheLatestReset(t *testing.T) {
 	if got, want := sequences(p), []uint64{after}; !slices.Equal(got, want) {
 		t.Errorf("sequences = %v, want %v, after the latest reset and without it", got, want)
 	}
-	for _, cursor := range []uint64{reset, reset - 1} {
-		_, err := historyTool(t, s.broker, inScope()...).Run(t.Context(), []byte(`{"cursor":"`+strconv.FormatUint(cursor, 10)+`"}`))
+	for _, cursor := range []string{s.cursor(reset), s.cursor(reset - 1)} {
+		_, err := historyTool(t, s.broker, inScope()...).Run(t.Context(), []byte(`{"cursor":"`+cursor+`"}`))
 		if err == nil || !strings.Contains(err.Error(), "reset") {
-			t.Errorf("cursor %d: error = %v, want a refusal naming the reset", cursor, err)
+			t.Errorf("cursor %s: error = %v, want a refusal naming the reset", cursor, err)
 		}
 	}
 }
@@ -331,8 +345,8 @@ func TestHistory_PagesBackwardByCursor(t *testing.T) {
 	if got, want := sequences(first), []uint64{seqs[4], seqs[3]}; !slices.Equal(got, want) {
 		t.Fatalf("first page = %v, want %v at the default size", got, want)
 	}
-	if first.Next == nil || *first.Next != strconv.FormatUint(seqs[3], 10) {
-		t.Fatalf("next = %v, want %d, the page's oldest sequence", first.Next, seqs[3])
+	if want := s.cursor(seqs[3]); first.Next == nil || *first.Next != want {
+		t.Fatalf("next = %v, want %s, the stream's creation time and the page's oldest sequence", first.Next, want)
 	}
 	second := historyPage(t, historyTool(t, s.broker, inScope()...), `{"cursor":"`+*first.Next+`","size":3}`)
 	if got, want := sequences(second), []uint64{seqs[2], seqs[1], seqs[0]}; !slices.Equal(got, want) {
@@ -340,6 +354,50 @@ func TestHistory_PagesBackwardByCursor(t *testing.T) {
 	}
 	if second.Next != nil {
 		t.Errorf("next = %q on the last page, want absent", *second.Next)
+	}
+}
+
+func TestHistory_RefusesACursorFromBeforeTheStreamWasRecreated(t *testing.T) {
+	s := newStream(t)
+	for range 3 {
+		s.publish("mikoshi.context.renamed", contextID, stamp, `{}`)
+	}
+	first := historyPage(t, historyTool(t, s.broker, inScope()...), `{}`)
+	if first.Next == nil {
+		t.Fatal("next absent, want a cursor into the first stream")
+	}
+	s.recreate()
+	var seqs []uint64
+	for range 3 {
+		seqs = append(seqs, s.publish("mikoshi.context.renamed", contextID, stamp, `{}`))
+	}
+
+	_, err := historyTool(t, s.broker, inScope()...).Run(t.Context(), []byte(`{"cursor":"`+*first.Next+`"}`))
+	if err == nil || !strings.Contains(err.Error(), "recreated") || !strings.Contains(err.Error(), "read again without a cursor") {
+		t.Errorf("error = %v, want a refusal naming the recreated stream and telling the model to read again without a cursor", err)
+	}
+	fresh := historyPage(t, historyTool(t, s.broker, inScope()...), `{}`)
+	if want := s.cursor(seqs[1]); fresh.Next == nil || *fresh.Next != want || *fresh.Next == *first.Next {
+		t.Errorf("next after the recreation = %v, want %s, the new stream's creation time", fresh.Next, want)
+	}
+}
+
+func TestHistory_RefusesACursorItDidNotWrite(t *testing.T) {
+	s := newStream(t)
+	for range 3 {
+		s.publish("mikoshi.context.renamed", contextID, stamp, `{}`)
+	}
+	for name, cursor := range map[string]string{
+		"a bare sequence":            "2",
+		"a malformed cursor":         "h4",
+		"a zero sequence":            s.cursor(0),
+		"a sequence with no created": ":2",
+		"a third part":               s.cursor(2) + ":1",
+	} {
+		_, err := historyTool(t, s.broker, inScope()...).Run(t.Context(), []byte(`{"cursor":"`+cursor+`"}`))
+		if err == nil || !strings.HasPrefix(err.Error(), "history: ") || !strings.Contains(err.Error(), "read again without a cursor") {
+			t.Errorf("%s: error = %v, want the tool's refusal telling the model to read again without a cursor", name, err)
+		}
 	}
 }
 
@@ -408,6 +466,10 @@ func (f failing) FollowStream(context.Context, messaging.StreamFollowOptions) it
 
 func (f failing) Get(context.Context, uint64) (messaging.Entry, error) {
 	return messaging.Entry{}, f.err
+}
+
+func (f failing) Info(context.Context) (messaging.StreamInfo, error) {
+	return messaging.StreamInfo{}, f.err
 }
 
 func TestHistory_ABrokerFailureIsItsError(t *testing.T) {

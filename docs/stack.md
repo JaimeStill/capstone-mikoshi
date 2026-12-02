@@ -123,10 +123,11 @@ Only these packages import a provider or use pgvector:
   endpoint, nil when no `base_url` is set, and `domain.go`'s `embedder` node adapts it to the
   search domain's `Embedder`; its `agent` node is go-ai's client of the `agent` block's endpoint,
   nil the same way, which `domain.go` hands the chat domain. Its `bunrei jobs` node is
-  go-messaging's `nats` broker bound to Bunrei's job stream, its `ingest queue` node the `nats`
-  work queue of ingest's follows, each nil when ingest is off, and its `inbox` node go-messaging's
-  inbox over the `postgres` engine's statements. `admin.go` declares pgvector to the
-  migrator by name, from sqlate's `postgres/pgvector`, and declares go-messaging's `postgres`
+  go-messaging's `nats` broker bound to Bunrei's job stream, a `JobStream` that is both the
+  `Journal` ingest follows and the `History` the event relay reads, and its `ingest queue` node
+  is the `nats` work queue of ingest's follows, each nil when ingest is off. Its `inbox` node is
+  go-messaging's inbox over the `postgres` engine's statements. `admin.go` declares pgvector to
+  the migrator by name, from sqlate's `postgres/pgvector`, and declares go-messaging's `postgres`
   migration set beneath Mikoshi's own. `reactors.go` builds the messaging runtime over the broker
   and go-messaging's `postgres` statements, the sweeper's two retentions from that engine, and a
   second runtime over the broker that runs ingest's followers.
@@ -185,9 +186,16 @@ The broker owns the stream `MIKOSHI`: its `Start` creates the stream or updates 
 block, capturing the subjects `mikoshi.>` and keeping each event for `max_age`, 168h. Every event
 type Mikoshi emits starts with `mikoshi.`, and each event is published with its type as its NATS
 subject. A domain emits through the runtime's recorder in its command's transaction, so the
-outbox row commits exactly when the change it reports does, and the relay publishes each committed
-outbox row to the broker. The relay holds the quiesce gate shared for each row, so it
-pauses while an admin verb holds the gate. `/readyz` lists `broker` and `relay`.
+outbox row commits exactly when the change it reports does, and the outbox relay publishes each
+committed outbox row to the broker. The outbox relay holds the quiesce gate shared for each row,
+so it pauses while an admin verb holds the gate. `/readyz` lists `broker` and `relay`.
+
+Mikoshi survives the recreation of `MIKOSHI`. When an operator's reset deletes the stream and
+creates it again under a running Mikoshi, each durable consumer on it (the ingest submitter's
+`ingest`) binds again to the new stream with the same configuration and receives from its first
+event. The outbox relay publishes to the new stream, and `/readyz` stays ready. A consumer
+deleted on an unchanged stream, or a stream deleted and not created again within two seconds,
+still fails its reactor and stops the service. A reset of `MIKOSHI` leaves `MIKOSHI_WORK` alone.
 
 Every event carries `source` `mikoshi`. The recorder stamps the `layer` extension `mikoshi` on
 every event, and each raise sets the `correlationid` extension through the
@@ -205,10 +213,12 @@ Ingest uses two more streams ([Ingest](ingest.md#following-a-job)). Mikoshi owns
 the follow queue, a go-messaging work queue whose subjects, `mikoshi-work.ingest` for follows and
 `mikoshi-work.dead` for dead letters, lie outside the `mikoshi.>` that `MIKOSHI` captures. It reads
 Bunrei's `BUNREI_JOBS` as a consumer, never its owner, each job on its subject
-`bunrei.job.<job>`. Each follow claims the job events it handles in the inbox under the consumer
-`ingest-follow`. The follows run on a second runtime that holds no quiesce gate, since a follow
-lasts as long as its job; each job event's transaction holds the gate shared instead. The
-integration harness owns a `BUNREI_JOBS` stream of its own, which its fake Bunrei appends to.
+`bunrei.job.<job>`, and the event relay reads the whole stream through the same broker
+([Events](events.md#mikoshis-jobs)). Each follow claims the job events it handles in the inbox
+under the consumer `ingest-follow`. The follows run on a second runtime that holds no quiesce
+gate, since a follow lasts as long as its job; each job event's transaction holds the gate shared
+instead. The integration harness owns a `BUNREI_JOBS` stream of its own, which its fake Bunrei
+appends to.
 
 The sweeper also runs the messaging tables' retentions, each scheduled by its block under
 `sweep`:

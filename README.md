@@ -156,6 +156,7 @@ Configuration layers in a fixed precedence, later sources winning:
    - `MIKOSHI_SWEEP_<RECLAIMER>_<FIELD>` ([Items](docs/items.md#reclamation))
    - `MIKOSHI_SEARCH_<FIELD>` and `MIKOSHI_EMBEDDING_<FIELD>` ([Search](docs/search.md#configuration))
    - `MIKOSHI_AGENT_<FIELD>` ([Chat](docs/chat.md#configuration))
+   - `MIKOSHI_EVENTS_MAX_READS` ([Events](docs/events.md#configuration))
    - `MIKOSHI_INGEST_<FIELD>` and `MIKOSHI_BUNREI_<FIELD>` ([Ingest](docs/ingest.md#configuration))
    - `MIKOSHI_SHUTDOWN_TIMEOUT`
 
@@ -165,14 +166,14 @@ declare fails the load.
 
 ## Building out the service
 
-The composition root, `internal/app`, is laid out as one file per layer of the architecture,
-and those files are the build points. [Building out the service](docs/building-out.md) covers
-how the layer files define and mount their nodes, and walks through adding each kind of service,
-a reactor, middleware, and configuration.
-[Contexts](docs/contexts.md) covers the first domain service, the context tree under
-`/api/contexts`.
+The composition root, `internal/app`, has one file per architecture layer, and those files are
+the build points. [Building out the service](docs/building-out.md) covers how the layer files
+define and mount their nodes, and walks through adding each kind of service, a reactor,
+middleware, and configuration.
+[Contexts](docs/contexts.md) covers the context tree, `/api/contexts`.
 [Items](docs/items.md) covers uploads, records, blobs, and references.
 [Ingest](docs/ingest.md) covers ingest through Bunrei.
 [Search](docs/search.md) covers hybrid search, `/api/contexts/{id}/search`.
 [Chat](docs/chat.md) covers the chat under `/api/contexts/{id}/sessions`, its agent loop, and
 the ingress rules.
+[Events](docs/events.md) covers the event relay, `/api/events`.

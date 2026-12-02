@@ -24,6 +24,7 @@ import (
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/chat"
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
+	"github.com/JaimeStill/capstone-mikoshi/domain/events"
 	"github.com/JaimeStill/capstone-mikoshi/domain/ingest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/domain/search"
@@ -37,6 +38,15 @@ type App struct {
 	graph *graph.Graph
 	nodes Nodes
 	ran   bool
+}
+
+// JobStream is Bunrei's job stream as the bunrei jobs node binds it: the
+// Journal ingest follows each job's subject on, and the History whose Info
+// ingest records the stream's creation time from and the events relay
+// reads the whole stream through, one NATS broker for both.
+type JobStream interface {
+	messaging.Journal
+	messaging.History
 }
 
 // Nodes is the App's graph, one handle per node: the single description of
@@ -65,7 +75,8 @@ type Nodes struct {
 	// through, nil when the bunrei block names no base URL, which turns
 	// ingest off; the bunrei jobs node is go-messaging's NATS broker bound
 	// to Bunrei's job stream as a consumer, never its owner, the journal
-	// ingest follows each job's subject on, and the ingest queue is
+	// ingest follows each job's subject on and the history the events
+	// relay reads the stream through, and the ingest queue is
 	// go-messaging's NATS work queue of the follows, on a stream Mikoshi
 	// owns, each nil when ingest is off; the inbox is go-messaging's inbox
 	// over its Postgres statements, which the follows claim Bunrei's job
@@ -79,7 +90,7 @@ type Nodes struct {
 	Embedding       *graph.Node[*ai.Client]
 	Agent           *graph.Node[*ai.Client]
 	Bunrei          *graph.Node[*client.Client]
-	BunreiJobs      *graph.Node[messaging.Journal]
+	BunreiJobs      *graph.Node[JobStream]
 	IngestQueue     *graph.Node[messaging.Queue]
 	Inbox           *graph.Node[*inbox.Inbox]
 
@@ -99,9 +110,11 @@ type Nodes struct {
 	// configured; the search service, hybrid search over the chunks of a
 	// context's items; and the chat service, the chat sessions of a
 	// context, the agent loop's session store, and the answers to a
-	// person's messages through the agent client; and the ingest service,
-	// the submission of each new content to Bunrei and the ingest records,
-	// nil when ingest is off.
+	// person's messages through the agent client; the ingest service, the
+	// submission of each new content to Bunrei and the ingest records, nil
+	// when ingest is off; and the events service, the relay of the broker's
+	// stream, merged with the events of Mikoshi's jobs in Bunrei's job
+	// stream while ingest is on, to its readers.
 	Contexts *graph.Node[*contexts.Service]
 	Uploads  *graph.Node[*uploads.Service]
 	Items    *graph.Node[*items.Service]
@@ -109,6 +122,7 @@ type Nodes struct {
 	Search   *graph.Node[*search.Service]
 	Chat     *graph.Node[*chat.Service]
 	Ingest   *graph.Node[*ingest.Service]
+	Events   *graph.Node[*events.Service]
 
 	// Reactors (reactors.go): the group each reactor joins with graph.In.
 	// A reactor is reached by no Use, so the group is one of [App.Roots],

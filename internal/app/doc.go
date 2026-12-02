@@ -82,7 +82,9 @@
 // bunrei node, the client of Bunrei's API at the bunrei block's base URL,
 // nil when the block names none, which turns ingest off; and the bunrei
 // jobs node, go-messaging's NATS broker bound to Bunrei's job stream as a
-// consumer, never its owner, which ingest follows each job's subject on;
+// consumer, never its owner, which ingest follows each job's subject on,
+// under the creation time its Info reports, and the events relay reads
+// whole, its node's JobStream both a Journal and a History;
 // and the ingest queue, go-messaging's NATS work queue of the follows, on
 // the stream the ingest block's nats_queue names, which Mikoshi owns, each
 // nil when ingest is off; and the inbox, go-messaging's inbox over its
@@ -169,7 +171,14 @@
 // agent block's model, system prompt, most model calls, lease, and read and
 // event text caps; and ingest, the submission of each new content to Bunrei
 // and the ingest records, built over the sql node, the items node, the
-// bunrei node, and the ingest block's profile, nil when the bunrei node is.
+// bunrei node, and the ingest block's profile, nil when the bunrei node is;
+// and events, the relay of the MIKOSHI stream to its readers, merged with
+// the events of Mikoshi's jobs in Bunrei's job stream, built over the sql
+// node, the broker node as the stream's History, the nats block's prefix,
+// the events block's max_reads, and, while ingest is on, the bunrei jobs
+// node as the job stream's History, the bunrei block's nats prefix, and
+// the ingest block's profile, and mounted at /api/events, its read's event
+// stream built by the server block's EventStream.
 // The items node is built with that profile while ingest is on, and with
 // none while it is off, so every item reads pending. The embedder node is
 // search's Embedder over the embedding node and the embedding block's

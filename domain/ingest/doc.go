@@ -31,34 +31,40 @@
 // [Service.Follow], which reads the job's events in order on its subject
 // in Bunrei's job stream, from the record's cursor, the stream sequence of
 // the last event it handled, so a follower that replaces one that stopped
-// resumes where it left off. Each event it acts on commits in one
-// transaction that holds the content's blob row, claims the event in the
-// inbox, and moves the cursor: an attempt's started resolves the
-// embedding space and the chunker its profile names, registering the
-// chunker, and moves the record running, or, matching no registered
-// space, ends it failed and cancels the job; a batch writes its source
-// occurrences, sources, chunks, embeddings, and header, keyed by content
-// so a replay adds no row, and raises [BatchCommitted]; an output of
-// docproc's media metadata on the input part records the content's
+// resumes where it left off. The record's first follow records the job
+// stream's creation time beside the cursor, the stream the cursor's
+// sequences belong to, and every follow reads under it: a follow that
+// finds the stream deleted or recreated, when it starts or while it reads,
+// as a reset of Bunrei's stream leaves it, ends with a permanent error
+// that names the stream and is dead-lettered, so the ingest ends failed
+// with it rather than reading another stream's sequences. Each event it
+// acts on commits in one transaction that holds the content's blob row,
+// claims the event in the inbox, and moves the cursor: an attempt's
+// started resolves the embedding space and the chunker its profile names,
+// registering the chunker, and moves the record running, or, matching no
+// registered space, ends it failed and cancels the job; a batch writes its
+// source occurrences, sources, chunks, embeddings, and header, keyed by
+// content so a replay adds no row, and raises [BatchCommitted]; an output
+// of docproc's media metadata on the input part records the content's
 // duration, its record fetched from Bunrei; completed tallies the job's
-// committed batch headers with Bunrei's client.Tally against the
-// manifest it carries, and ends the ingest completed, filling the
-// duration on every item over the content and raising [Ingested], or, on
-// a mismatch, incomplete, keeping the committed rows; failed and
-// cancelled end it failed, with Bunrei's error, and cancelled; and content
-// whose blob is gone ends the ingest cancelled and cancels the job. A
-// follow that fails its final attempt is dead-lettered, and the follow
-// queue's dead-letter workers, under [Exhauster], hand it to
-// [Service.Exhausted], which ends the ingest failed. An ingest that ends
-// other than completed raises [IngestEnded]. Each event the follow raises
-// has the content's SHA-256 as its subject and the job event that caused
-// it as its causationid, or, for an exhausted follow, the follow job's
-// event.
+// committed batch headers with Bunrei's client.Tally against the manifest
+// it carries, and ends the ingest completed, filling the duration on every
+// item over the content and raising [Ingested], or, on a mismatch,
+// incomplete, keeping the committed rows; failed and cancelled end it
+// failed, with Bunrei's error, and cancelled; and content whose blob is
+// gone ends the ingest cancelled and cancels the job. A follow that fails
+// its final attempt is dead-lettered, and the follow queue's dead-letter
+// workers, under [Exhauster], hand it to [Service.Exhausted], which ends
+// the ingest failed. An ingest that ends other than completed raises
+// [IngestEnded]. Each event the follow raises has the content's SHA-256 as
+// its subject and the job event that caused it as its causationid, or, for
+// an exhausted follow, the follow job's event.
 //
 // An ingest record is one row per content and profile: its [State], the
 // Bunrei job, the refusal of a submission Bunrei refused or the reason an
-// ingest ended, the follow's cursor, the space and chunker the job's latest
-// attempt resolved to, and the content's duration; beside it, one batch
+// ingest ended, the follow's cursor and the creation time of the job
+// stream it belongs to, the space and chunker the job's latest attempt
+// resolved to, and the content's duration; beside it, one batch
 // header per committed batch; and, while a large content's submission is
 // in doubt, the upload it kept, deleted when the record is written or the
 // content's blob goes. A job's record starts pending; a refused
@@ -71,6 +77,7 @@
 //
 // The package's API:
 //
+//   - [JobStream]: Bunrei's job stream as a follow reads it.
 //   - [Service], built by [New] over its [Dependencies]:
 //     [Service.Submit], the consumer's handler, [Service.Follow], the
 //     follow queue's, and [Service.Exhausted], its dead letters'.
