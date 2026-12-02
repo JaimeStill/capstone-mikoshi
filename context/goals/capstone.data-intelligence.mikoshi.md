@@ -134,7 +134,7 @@ Two-way: an additive read-only route and client code, with no release and no sch
 
 ## Progress
 
-slices 1/4 committed · standards — · spec — · editor —
+slices 2/4 committed · standards — · spec — · editor —
 
 ## Decisions
 
