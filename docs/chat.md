@@ -363,14 +363,14 @@ it.
 - **The reset.** History begins after the latest `mikoshi.database.reset`. The tool returns no
   event at or before it, nor the reset itself.
 - **Order and pages.** Events come newest first. `size` defaults to the `reads` block's default
-  and is refused above its maximum. `next` is `<created>:<sequence>`, absent on the last page:
-  the stream's creation time, which go-messaging's `History.Info` reports, in Unix nanoseconds,
-  and the stream sequence of the page's oldest event, each in decimal. Passing it back as
-  `cursor` returns the events before it. A cursor carrying another creation time than the
-  stream's, one taken before the stream was deleted and created again, whose sequences now name
-  other events, is refused, as is any other form, a bare sequence among them; the error tells
-  the model to read again without a cursor. The root-level [`cursor`](../cursor/doc.go) package
-  writes and reads the form.
+  and is refused above its maximum. `next`, absent on the last page, is `<created>:<sequence>`:
+  the stream's creation time in Unix nanoseconds, as go-messaging's `History.Info` reports it,
+  and the stream sequence of the page's oldest event, each in decimal. The root
+  [`cursor`](../cursor/doc.go) package writes and reads it. Passing it back as `cursor` returns
+  the events before it. The tool refuses a cursor in any other form, a bare sequence included,
+  and one whose creation time isn't the stream's: such a cursor was taken before the stream was
+  deleted and created again, so its sequence now names another event. The error tells the model
+  to read again without a cursor.
 - **Filters.** `types` names event types from the tool's list, which its JSON Schema enumerates:
   Mikoshi's event types other than the reset. Without `types`, the tool reads every type.
   `since` and `until` are RFC 3339 times, each inclusive, compared with each event's `time`.
@@ -378,14 +378,14 @@ it.
   `truncated`; the session's turns keep the answer's text, and a saved answer is an analysis item.
 
 The tool refuses an unknown argument, a malformed value, an unknown type, `until` before `since`,
-a cursor the tool did not write or from a recreated stream, and a cursor at or before the latest
-reset with an error output the model reads. When the broker
-fails a read, the failure is the call's error output, and the answer goes on.
+a cursor the tool didn't write or one from a recreated stream, and a cursor at or before the
+latest reset with an error output the model reads. When the broker fails a read, the failure is
+the call's error output, and the answer goes on.
 
-Each call reads the stream's info, then scans the stream's headers from the reset, keeps the sequences of one page, and then
-fetches those events whole. When the types it reads include a deletion type, it first reads the
-events of the deletion replay whole. The call runs under the answer's context, so cancelling the
-answer ends the scan.
+Each call reads the stream's info, scans the stream's headers from the reset, keeps the
+sequences of one page, and then fetches those events whole. When the types it reads include a
+deletion type, it first reads the events of the deletion replay whole. The call runs under the
+answer's context, so cancelling the answer ends the scan.
 
 ### How history finds deletions
 

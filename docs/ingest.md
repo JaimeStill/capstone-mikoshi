@@ -16,12 +16,12 @@ Each content has one ingest record per profile, a row of `ingest`
 ([`0031_ingest`](../data/migrations/0031_ingest.up.sql), widened by
 [`0032_ingest_follow`](../data/migrations/0032_ingest_follow.up.sql),
 [`0034_ingest_duration`](../data/migrations/0034_ingest_duration.up.sql), and
-[`0038_ingest_follow_created`](../data/migrations/0038_ingest_follow_created.up.sql), its jobs indexed by
-[`0037_ingest_job`](../data/migrations/0037_ingest_job.up.sql) for the event relay's match,
-[Events](events.md#mikoshis-jobs)). It holds the state, the
-Bunrei job, the refusal or the reason the ingest ended, the follow's cursor and the creation time
-of the job stream it belongs to, the embedding space
-and chunker the job's latest attempt resolved to, and the content's duration. Beside it,
+[`0038_ingest_follow_created`](../data/migrations/0038_ingest_follow_created.up.sql)). It holds
+the state, the Bunrei job, the refusal or the reason the ingest ended, the follow's cursor and
+the creation time of the job stream the cursor belongs to, the embedding space and chunker the
+job's latest attempt resolved to, and the content's duration.
+[`0037_ingest_job`](../data/migrations/0037_ingest_job.up.sql) indexes its jobs for the event
+relay, which finds Mikoshi's jobs by them ([Events](events.md#mikoshis-jobs)). Beside it,
 `ingest_batch` ([`0033_ingest_batch`](../data/migrations/0033_ingest_batch.up.sql)) keeps one
 header per committed batch, and `ingest_upload`
 ([`0035_ingest_upload`](../data/migrations/0035_ingest_upload.up.sql)) keeps the upload of a large
@@ -80,13 +80,13 @@ the cursor, committing the rows and events an uninterrupted run would.
 
 A cursor's sequences name events only in the `BUNREI_JOBS` stream they were read from, so the
 record keeps that stream's creation time beside the cursor, in `follow_created`, to the
-microsecond. The record's first follow reads it from the stream's info and records it, before it
-reads an event; every follow, a resumed one included, reads under it, taking the stream as the
-same while its info's creation time matches the recorded one to the microsecond. A follow that finds `BUNREI_JOBS` deleted or
-recreated, at its start, as after a Mikoshi restart following `stack:reset`, or while it reads,
-ends with an error naming the stream, marked permanent: the follow is dead-lettered at once, and
-the `ingest-exhausted` worker ends the ingest `failed`, keeping that error as the record's reason
-and in its `mikoshi.content.ingest.ended`.
+microsecond. The record's first follow reads the creation time from the stream's info and records
+it before it reads an event. Every follow, a resumed one included, takes the stream as the same
+while its info's creation time matches the recorded one to the microsecond. A follow that finds
+`BUNREI_JOBS` deleted or recreated, at its start (as after a Mikoshi restart following
+`stack:reset`) or while it reads, ends with an error naming the stream, marked permanent, so
+the follow is dead-lettered at once. The `ingest-exhausted` worker then ends the ingest `failed`,
+keeping that error as the record's reason and in its `mikoshi.content.ingest.ended`.
 
 | Bunrei event | What the follow does |
 |--------------|----------------------|

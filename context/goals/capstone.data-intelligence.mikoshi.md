@@ -191,7 +191,8 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
 - slice 8 decided: `ingest.follow_created` is stored to the microsecond and compared so (NATS
   reports ns); the first follow records it under the record's lock.
 - slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
-  sha256; events owns its two statements; a read without Bunrei types never checks that half;
+  sha256; events owns its two statements; a read without Bunrei types never checks that half
+  (reversed at spec round 1: with ingest on, every read checks it);
   foreign events don't advance the Bunrei half; a match's database error ends the read.
 - slice 6 decided: `domain/events`; a malformed cursor is refused before `Info`; types outside
   `mikoshi.` drop from MIKOSHI's filter; a replaced stream ends the read unlogged.
@@ -210,10 +211,9 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
 - capstone: Bunrei's `client` module is released by tag (`client/v0.1.0` at `api`); Mikoshi imports the published version, never a replace directive.
 - signal boundary: a model's token stream travels as direct SSE inside the one request that asked for it; only committed outcomes become go-messaging events (one per committed turn or analysis, with lineage); live views read events, never streams. Rejected: token deltas on go-messaging (a JetStream ack per publish, an outbox row and transaction, retention, lost cancellation).
 - SSE layering: the codec is go-core's `sse` package, and the HTTP writer is go-web-sdk's `EventStream`. Rejected: a Mikoshi-local relay package, tmaxmax/go-sse, r3labs/sse.
-- evidence 15: the browser's transport is Mikoshi's SSE relay (`event-relay`), which also serves
-  the job subjects of the jobs Mikoshi submitted from Bunrei's job stream, so the live views see
-  Bunrei's stages through Mikoshi; `ingest` re-raises none of them. Rejected: re-raising each
-  stage event into Mikoshi's stream (an outbox row per `inference`).
+- evidence 15: `ingest` re-raises none of Bunrei's stage events; the event relay serves them
+  (docs/events.md). Rejected: re-raising each stage event into Mikoshi's stream (an outbox row
+  per `inference`).
 - store: each embedding space is registered by its own migration, so adding a space means a Mikoshi release. Rejected: runtime registration issuing DDL outside the migration history.
 - store: the schema check caches its readiness for a few seconds, so `/readyz` trails an out-of-band schema change by that long.
 - browser-upload: web-app-sdk's own `./upload.js` is the draft-16 browser client, and
@@ -231,7 +231,6 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
 - event-extensions: go-core's envelope stays standard-library-only. Rejected: CloudEvents sdk-go v2.16.2 (no correlation helper; would replace the envelope every consumer reads).
 - context-events: `standing-analyses` resolves a deleted item's contexts itself, since `mikoshi.item.deleted` carries only `{"id"}` and the references it withdraws emit none.
 - sse-writer: a handler on `EventStream.Serve` must return once its context ends, or the drain outlasts `ShutdownTimeout` and `Service.Run` exits 1. Rejected: a run context the caller passes to `Serve`.
-- sse-writer: `Last-Event-ID` is left for the handler to read.
 - sse-writer: `middleware/rate-limit`'s go-core `v0.14.0` and go-web-sdk `v0.19.0` bumps stay Unreleased, and no rate-limit tag ships with `v0.20.0`.
 - go-ai-sse: a sub-module that must require its base's new tag moves at a checkpoint in the same
   session, after SHIP tags the base, on `<slug>-infer`. Rejected: a separate task.
@@ -343,15 +342,14 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
   free-text values for other arguments, and several targets per rule.
 - rules-client: rejected a key for the Tool rules dialog, a confirm on Remove, and a live-tier
   rules step.
-- event-relay: `/api/events` merges `MIKOSHI` with Mikoshi's Bunrei jobs under one cursor
-  carrying each stream's creation time, filtered by `type` only; signal-flow adds scope
-  parameters and tunes `events.max_reads` (64, provisional). Rejected: one endpoint per stream.
+- event-relay: signal-flow adds `/api/events`' scope parameters and tunes `events.max_reads`
+  (64, provisional). Rejected: one endpoint per stream.
 - event-relay: go-core's `event` owns the CloudEvents JSON format. Rejected: Mikoshi-local, sdk-go.
 
 ## Pending edits
 
-- coordinator · context/web-client.md (backlog summary at budget), webappgen findings from
-  web-shell: with base `/`, `mountClient` emits the not-found and `Mount` branches and a dead
+- coordinator · context/web-client.md (backlog summary at budget), web-shell's webappgen
+  findings: with base `/`, `mountClient` emits the not-found and `Mount` branches and a dead
   `strings` import; `doc.go`'s layer list lacks `client.go`; the `# Written by webappgen` header
   breaks comments.md; the browser tier's `ENTRY` and `RENDER_BLOCKING` aren't tied to Go's; the
   client builds twice in the check, again in ci.yml; root `currency` skips `mise -C web run
@@ -362,27 +360,29 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
   - Settle cross-repository references: lint-references can't resolve
     capstone-data-intelligence's `context/chunks.md`, so migration headers link it by GitHub URL.
   - go-database's admin `Verify` checks statements only through a `Seeder`; Mikoshi's checks
-    none, so the verify route checks none (Mikoshi checks them at startup, docs/admin.md).
+    none, so its verify route checks none (startup checks them, docs/admin.md).
   - sqlate's postgres native forms don't flag full-text search (`@@`, `ts_rank_cd`, `*_tsquery`,
     `to_tsvector`).
   - sqlate doesn't classify PostgreSQL's shutdown errors (57P01, 57P03, EOF on connect) as
     `ErrConnectionFailed`, so Mikoshi's reads answer 500, not 503, during shutdown.
   - The chat's session create, save, unsave, and queue change state but emit no event, despite messaging.md's one-event rule.
   - `domain/chat/history.go` repeats `admin/database.StateReset`'s type as a string.
-  - A key issued for a second variable is staged in a scratch copy of the consumer's fnox.toml:
-    stage it under the repository's `.agent/state/`, not a session's `/tmp` scratchpad, which is
-    purged (until ai-hosting's `hosting key issue` names the variable it writes).
+  - The scratch copy of the consumer's fnox.toml that stages a second variable's key belongs in
+    the repository's `.agent/state/`, not a purged session `/tmp` scratchpad, until ai-hosting's
+    `hosting key issue` names the variable it writes.
 - coordinator · backlog:
   - A Mikoshi reset leaves bucket objects without blob rows, beyond the orphan reclaimer; an
     `OnReset` step could clear them.
   - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
   - An ingest retry route (fresh idempotency ID).
-  - Repeated "always allow" approvals of the same call each add a rule, so a context can hold
-    duplicates; nothing refuses or merges them.
+  - Each repeated "always allow" of the same call adds a rule, so a context can hold duplicates;
+    nothing refuses or merges them.
   - A `start_subagent` rule keeps a deleted target's id in its values (no foreign key), and the
-    Tool rules dialog shows it as that id; nothing removes it.
+    Tool rules dialog shows the bare id; nothing removes it.
   - The browser test `web/test/browser/rules.test.ts:927` ("the body holds both frames") failed
     on rules-client's PR CI (run 46809393260); a flake to settle.
+  - capstone-bunrei moves to go-messaging/nats v0.10.1 in its next image (on v0.10.0, its durables end on a
+    recreated stream; idle follows lag ~30s on v0.10.0).
 - coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path` (a line breaks
   it only after a `/`, a hyphen and its next letter sharing a `nowrap` span), `sl-tool-rules` (with
   `rule-lists.ts`),
@@ -397,9 +397,9 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
   kind and a score; `sl-search-results` marks the whole query as one phrase, not each word.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: scroll-regions' summary gains
   the global Upload dialog; search-client's loses it, says "filters" for "facets", and its proof
-  drops the upload half, which scroll-regions' upload tests prove. narrow-layout's summary gains
-  a risk: a context path that wraps at 390px still shifts the rows under it once it arrives, as
-  its line holds only one line's height while it is read.
+  drops the upload half, which scroll-regions' tests prove. narrow-layout's summary gains
+  a risk: a context path that wraps at 390px still shifts the rows under it on arrival, its line
+  holding one line's height while it is read.
 - architecture · standards/web-elemental/principles/dialog-focus.md: re-cite Mikoshi at
   scroll-regions' merge (Move and Answers opened on headings at `47edd2f`).
 - coordinator · docs/data-intelligence.md, "The presentation": `.showcase` `acceptance` owns the
@@ -420,17 +420,16 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
   `demo-load` can't resolve once the live move relocates it under `share`; name the moved path,
   or settle placement first.
 - go-ai · next-minor list: `aitest.ChatReply` scripts tool calls; `ChatRequest` decodes `tools`
-  and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item` (Mikoshi keeps
-  its own, `domain/chat/entities.go`), and `protocol.Usage`
-  has no JSON tags.
+  and a tool message's `tool_call_id`. go-ai exports no JSON codec for `protocol.Item` (Mikoshi's
+  is in `domain/chat/entities.go`), and `protocol.Usage` has no JSON tags.
 - go-web-sdk · next-minor list: `EventSender` refuses sends once the stream's context ends, so
   Mikoshi writes its shutdown `error` with go-core's `sse.Encoder` after `Serve` returns; a
   final-event hook on `EventStream` would carry it.
 - go-messaging · next-minor list: go-core v0.15.0, and postgres on v0.10.0; a changed
   `ack_wait` or `max_deliver` refuses startup; the outbox can't enqueue on a work queue.
 - web-app-sdk · next-minor list: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
-- sqlate · next-minor list: `sqltest.Recorder` gains a way to wait for its pending responses,
-  which Mikoshi's chat domain tests poll.
+- sqlate · next-minor list: `sqltest.Recorder` gains a wait for its pending responses, which
+  `domain/chat`'s tests poll.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: bunrei-dev's summary names
   consumer `mikoshi-bunrei`, secret `BUNREI_GATEWAY_TOKEN`, `stack:reset`, `ingest:live`,
   `dataset`, and `dataset:live`; proof "After `stack:up`, …".

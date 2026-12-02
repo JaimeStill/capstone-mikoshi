@@ -18,12 +18,19 @@ The read answers 200 with `text/event-stream`. Each event's `id:` is its cursor
 ([The cursor](#the-cursor)) and its `data:` the event's CloudEvents 1.0 JSON-format document
 (go-core's `event.EncodeJSON`): the context attributes and the extensions as top-level members,
 and the payload as `data`, or `data_base64` when it isn't JSON. The relay writes no `event:`
-field. A type in `MIKOSHI`'s `mikoshi` prefix becomes a subject filter on that stream's consumer,
-since its subjects are the event types. A type in the `bunrei` block's `nats.prefix`,
-`bunrei.job`, such as `bunrei.job.queued`, is checked against each `BUNREI_JOBS` event's type in
-the relay, since that stream's subjects are its jobs. A type in neither names no event, so a read
-of such types alone yields nothing. A read whose types name no `MIKOSHI` event doesn't follow
+field.
+
+A type in `MIKOSHI`'s `mikoshi` prefix becomes a subject filter on that stream's consumer, since
+its subjects are the event types. A type in the `bunrei` block's `nats.prefix`, `bunrei.job`,
+such as `bunrei.job.queued`, is checked against each `BUNREI_JOBS` event's type in the relay,
+since that stream's subjects are its jobs. A type in neither names no event, so a read of such
+types alone yields nothing. A read whose types name no `MIKOSHI` event doesn't follow
 `MIKOSHI`, and one whose types name none of Bunrei's doesn't follow `BUNREI_JOBS`.
+
+A read lasts until its request ends, the service drains, or a stream it follows is deleted or
+recreated under it. In each case the relay ends the response with nothing more written: no
+closing or `error` event. A read returns as soon as the drain begins, so a drain with live reads
+exits 0.
 
 ## The merge
 
@@ -44,17 +51,13 @@ events only when the job is Mikoshi's:
   profile, the `ingest` block's `profile`. Bunrei appends `queued` before the transaction that
   records the job commits, so this is how a read finds a job that new.
 
-A read remembers each job it matched, so the job's later events pass without a query, and each job
-whose `queued` it found foreign, whose later events it drops without one. A job whose `queued` the
-read didn't see, such as one that began before the read's cursor, is looked up by its ingest record
-at each event until it matches. The relay finds both in the database through its own statements,
+A read remembers each job it matched and each job whose `queued` it found foreign, so it passes
+or drops their later events without a query. A job whose `queued` the read didn't see, such as
+one that began before the read's cursor, is looked up by its ingest record at each event until it
+matches. The relay looks up ingest records and held content through its own statements,
 [`find_job.sql`](../domain/events/statements/find_job.sql) and
 [`find_content.sql`](../domain/events/statements/find_content.sql). It reads a `queued` for the
 match even when the read's types leave `queued` out. A foreign job's events are never sent.
-
-A read lasts until its request ends, the service drains, or a stream it follows is deleted or
-recreated under it. In each case the relay ends the response with nothing more written: no closing or
-`error` event. A read returns as soon as the drain begins, so a drain with live reads exits 0.
 
 ## The cursor
 
@@ -88,8 +91,8 @@ A stream, `MIKOSHI` or `BUNREI_JOBS`, recreated or deleted under a live read end
 nothing more written, and the reader's reconnect gets the unknown-cursor 400; web-app-sdk's adapter
 then starts over without a cursor. A read that has caught up and waits for its next event ends
 too, within a few seconds of the recreation or of its broker's reconnect, since go-messaging's
-`nats` follow pulls with a five-second expiry and a one-second heartbeat. A reconnect while a broker isn't ready gets the 503 and
-retries.
+`nats` follow pulls with a five-second expiry and a one-second heartbeat. A reconnect while a
+broker isn't ready gets the 503 and retries.
 
 ## Ingest off
 
@@ -107,5 +110,5 @@ The `events` block is the relay's policy, fixed at startup. Its field has a
 |-------|---------|---------|
 | `max_reads` | 64 | The most reads of `GET /api/events` one replica serves at once; the next read gets a 503 |
 
-The default is provisional: `signal-flow` tunes it from its latency measure. Startup refuses a
-`max_reads` that isn't positive.
+Startup refuses a `max_reads` that isn't positive. The default is provisional: the planned
+`signal-flow` task tunes it from its latency measure.

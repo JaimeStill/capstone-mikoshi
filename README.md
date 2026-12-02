@@ -167,13 +167,13 @@ declare fails the load.
 ## Building out the service
 
 The composition root, `internal/app`, has one file per architecture layer, and those files are
-the build points. [Building out the service](docs/building-out.md) covers
-how the layer files define and mount their nodes, and walks through adding each kind of service,
-a reactor, middleware, and configuration.
+the build points. [Building out the service](docs/building-out.md) covers how the layer files
+define and mount their nodes, and walks through adding each kind of service, a reactor,
+middleware, and configuration.
 [Contexts](docs/contexts.md) covers the context tree, `/api/contexts`.
 [Items](docs/items.md) covers uploads, records, blobs, and references.
 [Ingest](docs/ingest.md) covers ingest through Bunrei.
 [Search](docs/search.md) covers hybrid search, `/api/contexts/{id}/search`.
 [Chat](docs/chat.md) covers the chat under `/api/contexts/{id}/sessions`, its agent loop, and
 the ingress rules.
-[Events](docs/events.md) covers the relay, `/api/events`.
+[Events](docs/events.md) covers the event relay, `/api/events`.

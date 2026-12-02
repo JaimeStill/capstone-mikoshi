@@ -41,9 +41,9 @@ writes nothing. The event's subject is the state, `empty`, its data the state's 
 string, `"empty"`, and its `correlationid` the reset request's `X-Request-Id`. The reset keeps the
 `MIKOSHI` stream, so the event reaches every subscriber; it emits none for the entities the revert
 drops, so a consumer holding a copy of Mikoshi's entities discards it on
-`mikoshi.database.reset`. The reset holds the gate, so the relay pauses and publishes the event
-once the reset releases it. The schema verbs, `verify`, `up`, `down`, `steps`, and `force`, emit
-nothing.
+`mikoshi.database.reset`. The reset holds the gate, so the outbox relay pauses and publishes the
+event once the reset releases it. The schema verbs, `verify`, `up`, `down`, `steps`, and `force`,
+emit nothing.
 
 `up`, `down`, `steps`, and `state` change the schema, so each holds the process's quiesce gate
 exclusively. They exclude one another and the sweeper, which holds the gate shared for each
