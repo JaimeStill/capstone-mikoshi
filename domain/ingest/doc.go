@@ -54,8 +54,10 @@
 // failed, with Bunrei's error, and cancelled; and content whose blob is
 // gone ends the ingest cancelled and cancels the job. A follow that fails
 // its final attempt is dead-lettered, and the follow queue's dead-letter
-// workers, under [Exhauster], hand it to [Service.Exhausted], which ends
-// the ingest failed. An ingest that ends other than completed raises
+// workers, under [Exhauster], hand it to [Service.Exhausted]: a follow
+// whose deliveries ran out with no error after its record's cursor moved
+// past the cursor it started from is enqueued again, to resume from the
+// cursor, and any other ends the ingest failed. An ingest that ends other than completed raises
 // [IngestEnded]. Each event the follow raises has the content's SHA-256 as
 // its subject and the job event that caused it as its causationid, or, for
 // an exhausted follow, the follow job's event.

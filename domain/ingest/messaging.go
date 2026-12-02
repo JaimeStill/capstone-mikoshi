@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/standards-lab/go-core/event"
@@ -49,7 +50,7 @@ func followJob(source string, f Follow, now time.Time) (event.Event, error) {
 		return event.Event{}, err
 	}
 	return event.Event{
-		ID:              f.Job,
+		ID:              followID(f),
 		Source:          source,
 		Type:            TypeFollow,
 		Subject:         f.SHA256,
@@ -58,6 +59,13 @@ func followJob(source string, f Follow, now time.Time) (event.Event, error) {
 		Data:            data,
 		Extensions:      map[string]string{correlation.Extension: f.Job},
 	}, nil
+}
+
+func followID(f Follow) string {
+	if f.From == nil || *f.From == 0 {
+		return f.Job
+	}
+	return f.Job + "@" + strconv.FormatUint(*f.From, 10)
 }
 
 func raiseCommitted(ctx context.Context, q *event.Queue, f Follow, cause event.Event, seq uint64, digest string, chunks int) {

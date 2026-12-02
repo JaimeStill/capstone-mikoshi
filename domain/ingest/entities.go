@@ -68,11 +68,16 @@ type Record struct {
 
 // Follow is the data of a follow job on the follow queue, [TypeFollow]:
 // the content's SHA-256, the processing profile it was submitted under,
-// and the Bunrei job whose events the follow reads.
+// the Bunrei job whose events the follow reads, and From, the record's
+// cursor when the follow job was enqueued: 0 for a submission's follow,
+// and the cursor a handoff resumes from for a follow [Service.Exhausted]
+// hands off. A follow job enqueued before From existed decodes with it
+// nil, and is taken to have made no progress.
 type Follow struct {
-	SHA256  string `json:"sha256"`
-	Profile string `json:"profile"`
-	Job     string `json:"job"`
+	SHA256  string  `json:"sha256"`
+	Profile string  `json:"profile"`
+	Job     string  `json:"job"`
+	From    *uint64 `json:"from,omitempty"`
 }
 
 // BatchCommittedData is the data of [BatchCommitted]: the content's

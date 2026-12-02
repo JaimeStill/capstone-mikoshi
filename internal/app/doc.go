@@ -249,8 +249,8 @@
 // of workers on the ingest queue, under ingest.Follower, each running one
 // job's follow at a time under the block's max_deliver, ack_wait, and
 // backoff; the exhauster is one dead-letter worker on the queue's
-// dead-letter subject, under ingest.Exhauster, which ends the ingest of
-// each follow that failed its final attempt. Each orders itself after the
+// dead-letter subject, under ingest.Exhauster, which hands off or ends
+// the ingest of each follow that failed its final attempt. Each orders itself after the
 // schema and the relay, and has no member when the ingest node is nil.
 //
 // The request edge's readiness is a fresh node, so each Build's starts

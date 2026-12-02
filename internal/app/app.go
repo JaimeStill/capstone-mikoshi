@@ -142,9 +142,9 @@ type Nodes struct {
 	// instead; it builds the ingest followers, the ingest block's
 	// followers count of workers on the ingest queue, each running one
 	// job's follow at a time, and the ingest exhauster, one dead-letter
-	// worker on the ingest queue's dead-letter subject, which ends the
-	// ingest of each follow that failed its final attempt, each with no
-	// member when ingest is off.
+	// worker on the ingest queue's dead-letter subject, which hands off or
+	// ends the ingest of each follow that failed its final attempt, each
+	// with no member when ingest is off.
 	Reactors        *graph.Group
 	Sweeper         *graph.Node[*sweep.Sweeper]
 	Runtime         *graph.Node[*messaging.Runtime]

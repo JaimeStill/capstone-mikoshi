@@ -100,8 +100,18 @@ keeping that error as the record's reason and in its `mikoshi.content.ingest.end
 The follow reads past every other event. Content whose blob is gone when an event arrives ends
 the ingest `cancelled` and cancels the job. A follow that fails its final attempt, after
 `max_deliver` deliveries spaced by `backoff`, or that meets event data that does not decode, is
-dead-lettered to `mikoshi-work.dead`, and the `ingest-exhausted` dead-letter worker ends its
-ingest `failed`.
+dead-lettered to `mikoshi-work.dead`, and the `ingest-exhausted` dead-letter worker takes it.
+
+Each follow job carries `from`, the record's cursor when it was enqueued: 0 for a submission's
+follow. A replica that drains mid-job, as at each Mikoshi restart, returns the follow to the queue
+with no error, which still spends one of its `max_deliver` deliveries, so a long job can run out
+of deliveries while it progresses. A dead letter whose last attempt returned no error, and whose
+record's cursor has moved past its `from`, is handed off: the follow is enqueued again under the
+event id `<job>@<cursor>`, with `from` the cursor, and resumes from it while the ingest stays
+`running`. The deterministic id lets the queue store a repeated dead letter's handoff once. Any
+other dead letter, one whose last attempt errored or whose follow made no progress, ends the
+ingest `failed`, so a follow that crashes without progress still ends. A follow job enqueued
+before `from` existed is taken to have made no progress.
 
 ## Committing a batch
 
@@ -192,7 +202,8 @@ The integration tier runs ingest through the service process against a fake Bunr
 while the harness appends Bunrei-shaped events to a `BUNREI_JOBS` stream it owns. Its cases cover
 redelivery, replayed attempts, a manifest mismatch, content deleted mid-job, an unregistered
 space, Bunrei's failure and cancellation, a follower stopped mid-job, a service process killed
-with SIGKILL mid-job (Linux only), large-content upload, and ingest off.
+with SIGKILL mid-job (Linux only), a follow's handoff after its deliveries run out, large-content
+upload, and ingest off.
 
 `TestIngest_LiveBunreiLandsTheStandardProfileInSpaceOne` runs only when
 `MIKOSHI_INTEGRATION_BUNREI` names a running Bunrei's API base URL, such as the development

@@ -22,8 +22,8 @@ import (
 // claims each job event a follow handles under.
 const Follower = "ingest-follow"
 
-// Exhauster is the follow queue's dead-letter worker group, which ends the
-// ingest of each follow that failed its final attempt.
+// Exhauster is the follow queue's dead-letter worker group, which hands
+// off or ends the ingest of each follow that failed its final attempt.
 const Exhauster = "ingest-exhausted"
 
 const reasonDeleted = "the content was deleted while its job ran"
@@ -93,8 +93,8 @@ const (
 // gives no duration. Each transaction moves the record's cursor to its
 // event, so a follower that resumes the job reads on after it. Data that
 // does not decode is refused with event.Permanent. A follow that fails its
-// final attempt is dead-lettered, and [Service.Exhausted] ends its ingest.
-// When ctx ends, Follow returns its error.
+// final attempt is dead-lettered, and [Service.Exhausted] hands it off or
+// ends its ingest. When ctx ends, Follow returns its error.
 func (s *Service) Follow(ctx context.Context, f Follow) error {
 	b, err := s.begin(ctx, f)
 	if err != nil || !b.ok {
@@ -349,22 +349,30 @@ func (s *Service) cancelled(ctx context.Context, tx *sqlate.Tx, q *event.Queue, 
 	return true, s.end(ctx, tx, q, f, entry, StateCancelled, "")
 }
 
-// Exhausted ends the ingest of the follow job f failed, the handler
-// go-messaging's Runtime.Work hands each dead letter of the follow queue
-// under [Exhauster]: the follow failed its final attempt, max_deliver
-// reached, or the queue refused it. It returns the outcome as
-// [Service.Follow] does.
+// Exhausted ends the ingest of the follow job f failed, or hands the
+// follow off, the handler go-messaging's Runtime.Work hands each dead
+// letter of the follow queue under [Exhauster]: the follow failed its
+// final attempt, max_deliver reached, or the queue refused it. It returns
+// the outcome as [Service.Follow] does.
 //
 // In one transaction, it holds the content's blob row, as
 // [Service.Follow] does, and locks the content's ingest record. A record
 // that is gone, has ended, or names another job is left as it is, so a
-// repeated dead letter ends nothing more. Otherwise the record ends
-// failed, its cursor where it stood, with the reason the dead letter's
-// last error gives, and raises [IngestEnded], caused by the follow job's
-// event. When ctx ends, Exhausted returns its error.
+// repeated dead letter ends nothing more. A dead letter whose last
+// attempt returned no error, as when each of its deliveries ended with a
+// draining replica, and whose record's cursor has moved past f.From is
+// handed off: the follow is enqueued again, From the record's cursor,
+// under the event ID <job>@<cursor>, so the queue stores a repeated dead
+// letter's handoff once, and the ingest runs on. Any other dead letter,
+// one that errored or one whose follow made no progress, f.From nil
+// included, ends the record failed, its cursor where it stood, with the
+// reason the dead letter's last error gives, and raises [IngestEnded],
+// caused by the follow job's event. When ctx ends, Exhausted returns its
+// error.
 func (s *Service) Exhausted(ctx context.Context, f Follow) error {
 	reason := "the follow failed its final attempt"
-	if d, ok := messaging.DeadLetterOf(ctx); ok && d.Errored {
+	d, dead := messaging.DeadLetterOf(ctx)
+	if dead && d.Errored {
 		reason = fmt.Sprintf("the follow failed its final attempt, %d: %s", d.Attempts, d.Err)
 	}
 	cause, err := followJob(s.deps.Source, f, time.Now())
@@ -378,6 +386,9 @@ func (s *Service) Exhausted(ctx context.Context, f Follow) error {
 		r, found, err := s.store.lock(ctx, tx, f)
 		if err != nil || !found || r.State.Ended() || r.JobID == nil || *r.JobID != f.Job {
 			return false, err
+		}
+		if dead && !d.Errored && f.From != nil && r.Cursor > *f.From {
+			return false, s.enqueue(ctx, Follow{SHA256: f.SHA256, Profile: f.Profile, Job: f.Job, From: new(r.Cursor)})
 		}
 		return true, s.end(ctx, tx, q, f, messaging.Entry{Event: cause, Sequence: r.Cursor}, StateFailed, reason)
 	})

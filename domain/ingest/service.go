@@ -138,7 +138,7 @@ func (s *Service) Submit(ctx context.Context, c Created, claim Claim) error {
 		if err := s.store.record(ctx, tx, r); err != nil || r.JobID == nil {
 			return struct{}{}, err
 		}
-		return struct{}{}, s.enqueue(ctx, Follow{SHA256: r.SHA256, Profile: r.Profile, Job: *r.JobID})
+		return struct{}{}, s.enqueue(ctx, Follow{SHA256: r.SHA256, Profile: r.Profile, Job: *r.JobID, From: new(uint64(0))})
 	}, nil)
 	return err
 }
