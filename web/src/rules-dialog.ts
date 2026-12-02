@@ -5,21 +5,31 @@
 // once per context, and shows them together, so nothing moves as they arrive; the inherited rules
 // group under the ancestors the selected context's path names. A status line says the rules are
 // being read, and a refused read shows its problem. Remove deletes its rule at once, then reads the
-// rules again in place; a refused remove shows its problem in the dialog's alert.
+// rules again in place, focus going to the Tool select when it leaves the dialog; a refused remove
+// shows its problem in the dialog's alert. The add form, reset as the dialog opens, takes a tool
+// from the served tools, saying its default, and an effect; a tool with a permission key takes a
+// target, picked in a tree browser of the dialog's own and named by its path once read, and Add
+// rule stays disabled until it has one. Add rule adds the rule, then reads the rules again, the
+// form kept; a refused add shows its problem in the alert, the form kept.
 // See ../../docs/client.md
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 
 import "./components/context-path.ts";
+import "./components/context-tree.ts";
 import "./components/tool-rules.ts";
 
 import type { ContextPath } from "./components/context-path.ts";
+import type { ContextTree, TreeEventDetail } from "./components/context-tree.ts";
 import type { ToolRules } from "./components/tool-rules.ts";
 import { problemText } from "./api.ts";
-import { ruleGroups, targetIds } from "./components/rule-lists.ts";
+import { defaultText, newRule, ruleGroups, targetIds } from "./components/rule-lists.ts";
+import type { Effect, NewRule, Tool } from "./components/rule-lists.ts";
+import { ContextTreeModel } from "./context-tree.ts";
 import { pathNames } from "./domains/contexts.ts";
 import type { Context, contexts } from "./domains/contexts.ts";
 import type { rules } from "./domains/rules.ts";
+import { ROOT } from "./selection.ts";
 
 /** What the status line says while the rules are read. */
 export const READING = "Reading the rules…";
@@ -36,13 +46,25 @@ export class RulesDialog {
   #paths: ReturnType<typeof contexts>;
   #service: ReturnType<typeof rules>;
   #button: HTMLButtonElement;
+  #dialog: HTMLDialogElement;
+  #form: HTMLFormElement;
   #subject: ContextPath;
+  #tool: HTMLSelectElement;
+  #default: HTMLElement;
+  #tree: ContextTree;
+  #targetLine: HTMLElement;
+  #target: ContextPath;
+  #submit: HTMLButtonElement;
   #list: ToolRules;
   #status: HTMLElement;
   #problem: HTMLElement;
   #path: Context[] | undefined;
   #shown: Context[] | undefined;
   #reading = 0;
+  #tools: readonly Tool[] = [];
+  #model: ContextTreeModel | undefined;
+  #picked: string | undefined;
+  #adding = false;
 
   constructor(
     side: ParentNode,
@@ -53,10 +75,31 @@ export class RulesDialog {
     this.#service = service;
     this.#button = find(side, '[data-action="rules"]');
     const dialog = find<HTMLDialogElement>(document, "dialog#context-rules");
+    this.#dialog = dialog;
+    this.#form = find(dialog, "form");
     this.#subject = find(dialog, ".context-subject sl-context-path");
     this.#list = find(dialog, "sl-tool-rules");
+    this.#tool = find(dialog, "select[name=tool]");
+    this.#default = find(dialog, ".rules-default");
+    this.#tree = find(dialog, "sl-context-tree");
+    this.#targetLine = find(dialog, ".rules-target");
+    this.#target = find(dialog, ".rules-target sl-context-path");
+    this.#submit = find(dialog, "button[type=submit]");
     this.#status = find(dialog, ".rules-status");
     this.#problem = find(dialog, ".rules-problem");
+    this.#form.addEventListener("change", () => this.#chosen());
+    this.#form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.#add();
+    });
+    const tree = this.#tree;
+    tree.addEventListener("expand", (event) => void this.#model?.expand(event.detail.id));
+    tree.addEventListener("collapse", (event) => this.#model?.collapse(event.detail.id));
+    tree.addEventListener("more", (event) => void this.#model?.more(event.detail.id));
+    tree.addEventListener("select", (event) => {
+      const { id } = (event as CustomEvent<TreeEventDetail>).detail;
+      this.#pick(id);
+    });
     dialog.addEventListener("command", (event) => {
       if ((event as CommandEvent).command !== "show-modal") return;
       if (!this.#path) {
@@ -67,7 +110,7 @@ export class RulesDialog {
     });
     this.#list.addEventListener("remove", (event) => void this.#remove(event.detail.rule));
     dialog.addEventListener("close", () => {
-      this.#reading += 1;
+      if (!dialog.open) this.#reading += 1;
     });
   }
 
@@ -82,6 +125,13 @@ export class RulesDialog {
     const reading = ++this.#reading;
     this.#shown = path;
     this.#subject.names = pathNames(path);
+    this.#form.reset();
+    this.#model = undefined;
+    this.#picked = undefined;
+    this.#tree.nodes = [];
+    this.#tree.selected = undefined;
+    this.#target.names = undefined;
+    this.#chosen();
     this.#list.rules = undefined;
     this.#list.groups = [];
     this.#list.busy = false;
@@ -98,8 +148,67 @@ export class RulesDialog {
     this.#problem.textContent = "";
     const removed = await this.#service.remove(path[path.length - 1].id, rule);
     if (reading !== this.#reading) return;
-    if (!removed.ok) return this.#refused(removed.problem);
+    if (!removed.ok) this.#refused(removed.problem);
+    else await this.#read(path, reading);
+    if (this.#dialog.open && !this.#dialog.matches(":focus-within")) this.#tool.focus();
+  }
+
+  async #add(): Promise<void> {
+    const path = this.#shown;
+    const rule = this.#rule;
+    if (!path || !rule || this.#adding) return;
+    const reading = ++this.#reading;
+    this.#adding = true;
+    this.#list.busy = true;
+    this.#problem.textContent = "";
+    const added = await this.#service.add(path[path.length - 1].id, rule);
+    this.#adding = false;
+    if (reading !== this.#reading) return;
+    if (!added.ok) return this.#refused(added.problem);
     await this.#read(path, reading);
+  }
+
+  get #rule(): NewRule | undefined {
+    const tool = this.#tools.find(({ name }) => name === this.#tool.value);
+    const effect = this.#form.querySelector<HTMLInputElement>("input[name=effect]:checked");
+    return newRule(tool, (effect?.value ?? "allow") as Effect, this.#picked);
+  }
+
+  #chosen(): void {
+    const tool = this.#tools.find(({ name }) => name === this.#tool.value);
+    this.#default.textContent = tool ? defaultText(tool.default) : "";
+    const keyed = tool?.key !== undefined;
+    this.#tree.hidden = !keyed;
+    this.#targetLine.hidden = !keyed;
+    if (keyed && !this.#model) {
+      this.#model = new ContextTreeModel(this.#paths, (nodes) => {
+        this.#tree.nodes = nodes;
+      });
+      void this.#model.expand(ROOT);
+    }
+    this.#submit.disabled = this.#rule === undefined;
+  }
+
+  #pick(id: string): void {
+    this.#picked = id;
+    this.#tree.selected = id;
+    this.#target.names = undefined;
+    this.#chosen();
+    void this.#paths.path(id).then((result) => {
+      if (this.#picked === id) this.#target.names = result.ok ? pathNames(result.data) : undefined;
+    });
+  }
+
+  #offer(tools: readonly Tool[]): void {
+    this.#tools = tools;
+    const names = tools.map(({ name }) => name);
+    const offered = [...this.#tool.options].map(({ value }) => value);
+    if (names.join("\n") !== offered.join("\n")) {
+      const chosen = this.#tool.value;
+      this.#tool.replaceChildren(...names.map((name) => new Option(name, name)));
+      if (names.includes(chosen)) this.#tool.value = chosen;
+    }
+    this.#chosen();
   }
 
   async #read(path: Context[], reading: number): Promise<void> {
@@ -110,6 +219,7 @@ export class RulesDialog {
     ]);
     if (reading !== this.#reading) return;
     if (!tools.ok) return this.#refused(tools.problem);
+    this.#offer(tools.data.tools);
     if (!read.ok) return this.#refused(read.problem);
     const { rules: own, inherited } = read.data;
     const ids = targetIds([...own, ...inherited], tools.data.tools);

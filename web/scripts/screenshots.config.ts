@@ -16,15 +16,18 @@
 // `session-results` page is share/intelligence's reported session: its main thread's result lines,
 // a finished sub-agent's and a failed one's, and a message redirected from the ended one. The
 // `session` page adds viewport captures at each width of its Citations dialog open, its Answers
-// dialog open, and its toolbar with the save toggle's hint shown. Each capture waits for every
-// context path in the side pane and the main pane to show, for the side pane's context tree to
-// finish reading, expanded down to the selected context, for a context view's list of items to
-// finish reading its first page, for an item view's content to finish reading and its origin's
-// links to show their labels, for a search's matches to show, named, for a chat sessions view's
-// first page of sessions and a session view's turns to finish reading, its citations' links to show
-// their items' names, and its agent select to name each target. The facets are the foundation's,
-// palette, space, and type, at zen, regular, and mono by default; --all takes the four palettes,
-// compact space, and sans type. The bin's flags choose the profiles, pages, schemes, and output.
+// dialog open, and its toolbar with the save toggle's hint shown. The `rules` page is a deep
+// context's Tool rules dialog, its rules overflowing, and the same dialog adding a start_subagent
+// rule, its target's tree shown and a target picked, viewport captures at each width. Each capture
+// waits for every context path in the side pane and the main pane to show, for the side pane's
+// context tree to finish reading, expanded down to the selected context, for a context view's list
+// of items to finish reading its first page, for an item view's content to finish reading and its
+// origin's links to show their labels, for a search's matches to show, named, for a chat sessions
+// view's first page of sessions and a session view's turns to finish reading, its citations' links
+// to show their items' names, and its agent select to name each target. The facets are the
+// foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes the
+// four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
+// schemes, and output.
 // See README.md
 
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
@@ -132,6 +135,36 @@ const rulesOpen: Step = async (page) => {
   await page.evaluate(SETTLED);
 };
 
+const RULES_TARGET = ["tour", "exercise-quiet-harbor", "signals-collection-cell"];
+
+const rulesTarget: Step = async (page) => {
+  await rulesOpen(page);
+  const dialog = `document.getElementById("context-rules")`;
+  await page.evaluate(`(() => {
+    const select = ${dialog}.querySelector("select[name=tool]");
+    select.value = "start_subagent";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  const tree = `${dialog}.querySelector("sl-context-tree")`;
+  for (const [at, name] of RULES_TARGET.entries()) {
+    const row = `[...(${tree}.shadowRoot?.querySelectorAll('[role="treeitem"]') ?? [])].find((row) =>
+      row.querySelector(":scope > .row .name").textContent === ${JSON.stringify(name)})`;
+    await until(page, `${row} != null`);
+    const part = at === RULES_TARGET.length - 1 ? ".name" : ".toggle";
+    await page.evaluate(`(() => {
+      const part = ${row}.querySelector(":scope > .row ${part}");
+      part.closest(".row").scrollIntoView({ block: "center" });
+      part.click();
+    })()`);
+  }
+  await until(
+    page,
+    `${dialog}.querySelector(".rules-target sl-context-path").text === ${JSON.stringify(RULES_TARGET.join("/"))}`,
+  );
+  await page.evaluate(`${tree}.updateComplete`);
+  await page.evaluate(SETTLED);
+};
+
 const narrow = { width: 390, height: 720 };
 const wide = { width: 1280, height: 720 };
 
@@ -235,6 +268,20 @@ const rulesStates = (name: string, caption: string): DescribedState[] => [
     viewport: wide,
     full: false,
     open: rulesOpen,
+  },
+  {
+    name: `${name}-target-390px`,
+    caption: `${caption}, adding a start_subagent rule, its target picked, 390px`,
+    viewport: narrow,
+    full: false,
+    open: rulesTarget,
+  },
+  {
+    name: `${name}-target-wide`,
+    caption: `${caption}, adding a start_subagent rule, its target picked, 1280px`,
+    viewport: wide,
+    full: false,
+    open: rulesTarget,
   },
 ];
 

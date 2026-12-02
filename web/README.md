@@ -78,9 +78,18 @@ adds the routes and fixtures its views read.
     and finished, its start call's result, closing text, and `done`. An `always` approval adds an
     allow rule, keyed by `target` for `start_subagent`, at the session's context, or at the
     sub-agent's target for a sub-agent's call; the context's rules read
-    (`GET /api/contexts/{id}/rules`) lists it.
+    (`GET /api/contexts/{id}/rules`) lists it. The rules on the session's context's path decide
+    `call-z` as the service decides a call: a matching deny on any context of the path wins;
+    otherwise the nearest context with a matching rule decides, a rule on the target over one on
+    the whole tool and, among them, ask over allow; otherwise it asks, its tool's default. An
+    allowed `call-z` starts and finishes the sub-agent Signal survey, and a denied one's
+    `tool_result` carries the service's error output; either way only `call-x/call-y` waits.
   - **Rules and tools.** The rules read lists a context's own rules, in the order added, and, as
-    `inherited`, its ancestors', nearest first. A rule's DELETE
+    `inherited`, its ancestors', nearest first. A rule's POST
+    (`POST /api/contexts/{id}/rules`) adds one to the context, 201 with the rule and its
+    `Location`, and refuses with the service's 400, its detail naming the rule, a tool the tools
+    read doesn't list, an effect other than `allow`, `deny`, or `ask`, values without an argument,
+    an argument other than its tool's permission key, or an argument with no values. A rule's DELETE
     (`DELETE /api/contexts/{id}/rules/{rule}`) removes it, 204, and refuses with 404 a rule the
     context doesn't hold, so a case makes a remove refuse by deleting the rule first. The tools read (`GET /api/tools`) answers the
     service's nine tools, each with its default and, for `start_subagent`, its permission key. A
@@ -163,7 +172,8 @@ captures of the Filters dialog open on its filter, and `-lexical-390px` and `-le
 full-page captures of `share`'s search for "ghost", which the screenshot server's fixture answers
 lexical-only through `lexicalIn`. The `rules` page is `-390px` and `-wide`, viewport captures of
 `vlf-channel-shift`'s Tool rules dialog open over `DEEP_FIXTURE`, which the screenshot server's
-fixture adds. The captures go to `screenshots/`, which git ignores. The check
+fixture adds, and `-target-390px` and `-target-wide`, the same dialog adding a `start_subagent`
+rule, its target's tree shown and a target picked. The captures go to `screenshots/`, which git ignores. The check
 never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:

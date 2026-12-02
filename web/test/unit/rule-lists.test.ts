@@ -1,10 +1,18 @@
 // The tool rules' pure logic: the inherited rules grouped under each ancestor, nearest first, named
-// by the selected context's path; the contexts the keyed rules name; and the words a rule shows as.
+// by the selected context's path; the contexts the keyed rules name; the words a rule shows as;
+// what a tool's default says; and the rule the add form names.
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { isTargeted, ruleGroups, ruleLabel, targetIds } from "../../src/components/rule-lists.ts";
+import {
+  defaultText,
+  isTargeted,
+  newRule,
+  ruleGroups,
+  ruleLabel,
+  targetIds,
+} from "../../src/components/rule-lists.ts";
 import type { Rule, Tool } from "../../src/components/rule-lists.ts";
 
 const TOOLS: Tool[] = [
@@ -116,5 +124,38 @@ describe("ruleLabel", () => {
       ruleLabel(keyed, (id) => (id === "psyops" ? "share/psyops" : id)),
       "allow start_subagent when target is share/psyops or intel",
     );
+  });
+});
+
+describe("defaultText", () => {
+  test("says what each default does with a call no rule decides", () => {
+    assert.deepEqual((["allow", "ask", "deny"] as const).map(defaultText), [
+      "Allowed when no rule decides",
+      "Asks when no rule decides",
+      "Denied when no rule decides",
+    ]);
+  });
+});
+
+describe("newRule", () => {
+  const [search, , start] = TOOLS;
+
+  test("a tool with no permission key takes a rule on the whole tool, whatever the target", () => {
+    assert.deepEqual(newRule(search, "deny", undefined), { tool: "search", effect: "deny" });
+    assert.deepEqual(newRule(search, "ask", "intel"), { tool: "search", effect: "ask" });
+  });
+
+  test("a keyed tool's rule names its one target by the key", () => {
+    assert.deepEqual(newRule(start, "allow", "intel"), {
+      tool: "start_subagent",
+      argument: "target",
+      values: ["intel"],
+      effect: "allow",
+    });
+  });
+
+  test("names no rule for a keyed tool with no target, or with no tool", () => {
+    assert.equal(newRule(start, "allow", undefined), undefined);
+    assert.equal(newRule(undefined, "allow", "intel"), undefined);
   });
 });

@@ -1,6 +1,7 @@
 // The tool rules' pure logic, which sl-tool-rules (tool-rules.ts) and the app share: a rule and a
 // tool as the rules and tools reads give them, the inherited rules grouped under each ancestor,
-// nearest first, the contexts a rule's permission key names, and the words a rule shows as.
+// nearest first, the contexts a rule's permission key names, the words a rule shows as, what a
+// tool's default says, and the rule the add form names.
 // See ../../../docs/chat.md
 
 /** What a rule makes of the calls it matches. */
@@ -83,4 +84,35 @@ export function ruleLabel(rule: Rule, shown: (value: string) => string = (value)
   const head = `${rule.effect} ${rule.tool}`;
   if (rule.argument === undefined) return head;
   return `${head} when ${rule.argument} is ${(rule.values ?? []).map(shown).join(" or ")}`;
+}
+
+/** A rule as the add takes it: `argument` and `values` only on a rule keyed by its tool's
+ * permission key, absent on a rule for the whole tool. */
+export interface NewRule {
+  tool: string;
+  argument?: string;
+  values?: string[];
+  effect: Effect;
+}
+
+const DEFAULTS: Record<Effect, string> = { allow: "Allowed", ask: "Asks", deny: "Denied" };
+
+/** What a tool whose default is `effect` does with a call no rule decides, as "Asks when no rule
+ * decides". */
+export function defaultText(effect: Effect): string {
+  return `${DEFAULTS[effect]} when no rule decides`;
+}
+
+/** The rule the add form names: `tool`'s rule with `effect`, for a tool with a permission key on
+ * `target` alone, the key its argument and the target's id its one value, and for any other tool
+ * on the whole tool; undefined with no tool, or for a keyed tool with no target. */
+export function newRule(
+  tool: Tool | undefined,
+  effect: Effect,
+  target: string | undefined,
+): NewRule | undefined {
+  if (tool === undefined) return undefined;
+  if (tool.key === undefined) return { tool: tool.name, effect };
+  if (target === undefined) return undefined;
+  return { tool: tool.name, argument: tool.key, values: [target], effect };
 }

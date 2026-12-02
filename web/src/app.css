@@ -136,10 +136,17 @@
  *                   lines tall, so the body scrolls before the tree shrinks past them.
  *   .rules-dialog   the Tool rules dialog: its body's rows stacked --space-s apart, the context's
  *                   path wrapping after a "/"; its rules, .rules-list, a framed .scroll-frame at
- *                   least six lines tall, so the body scrolls before the list shrinks past them;
- *                   its status line, .rules-status; and the refusal it shows, .rules-problem, in
- *                   the danger hook, var(--color-danger, var(--red)), a line tall while it is
- *                   empty, so a refusal of a line arriving moves nothing.
+ *                   least four lines tall, so the body scrolls before the list shrinks past them;
+ *                   the add form's choices, .rules-choice, a wrapping row of the tool, .rules-tool,
+ *                   its label beside the Tool select, 24ch wide whatever its options say, the
+ *                   tool's default, .rules-default, in the muted text color, its room held, 30ch
+ *                   and a line, while it is empty, and the Effect radios, .rules-effect, a row
+ *                   after their legend, unframed; the target's tree, .rules-tree, framed as the
+ *                   rules are, at least four lines tall and sharing the body's height with them,
+ *                   taking no room while hidden; and the target's path, .rules-target; its status
+ *                   line, .rules-status; and the refusal it shows, .rules-problem, in the danger
+ *                   hook, var(--color-danger, var(--red)), a line tall while it is empty, so a
+ *                   refusal of a line arriving moves nothing.
  */
 
 @layer app {
@@ -738,10 +745,62 @@
     }
 
     & .rules-list {
-      min-block-size: 6lh;
+      min-block-size: 4lh;
       border: var(--line-s) solid var(--border);
       border-radius: var(--radius-sm);
       padding: var(--space-2xs);
+    }
+
+    & .rules-choice {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2xs) var(--space-m);
+    }
+
+    & .rules-tool {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2xs);
+      max-inline-size: 100%;
+    }
+
+    & .rules-tool select {
+      inline-size: 24ch;
+      min-inline-size: 0;
+    }
+
+    & .rules-default {
+      flex: 1 1 30ch;
+      min-block-size: 1lh;
+      margin: 0;
+      color: var(--fg-2);
+    }
+
+    & .rules-effect {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2xs) var(--space-s);
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    & .rules-effect legend {
+      float: inline-start;
+      padding: 0;
+    }
+
+    & .rules-tree {
+      min-block-size: 4lh;
+      border: var(--line-s) solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--space-2xs);
+    }
+
+    & .rules-tree[hidden] {
+      display: none;
     }
 
     & .rules-problem {

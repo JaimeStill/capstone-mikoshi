@@ -16,17 +16,19 @@
 // Upload dialog, whose body holds the target's path, the target's tree, a frame of its own, the
 // dropzone, its status line, and its note, which the entry answers (upload-dialog.ts); and the
 // dialog of each action, a form the entry answers, its fields in the body over an actions row of
-// its submit button, Move's tree a frame of its own; the Tool rules dialog, the selected context's
-// path over its rules, sl-tool-rules, a frame of its own, a status line, and a refusal, over an
-// actions row with nothing in it yet; the notices popover, its heading, its list of notices, and
-// what it says while there are none; and the page's one polite live region, which says each new
-// notice. Each dialog is the foundation's dialog column, its header and any actions fixed around a
-// body that scrolls. Each opens on its first control that edits or chooses, a field, the checked
-// radio, or a tree's current row, or else on its heading, never on its Close button. The body takes
-// the side pane's stored collapsed state (side-pane.ts) before first paint. The drawer's module
-// loads with the entry, so app.css keeps the drawer out of sight until it is defined. The glyphs
-// are web-icons' modules, each its icon's <svg> markup, since the service renders the page and no
-// build fills a marker.
+// its submit button, Move's tree a frame of its own; the Tool rules dialog, a form the entry
+// answers, the selected context's path over its rules, sl-tool-rules, a frame of its own, the add
+// form's Tool select, which it opens on, the tool's default, the Effect radios, the target's tree,
+// a frame of its own shown for a tool with a permission key, and the target's path, then a status
+// line and a refusal, over an actions row of its Add rule button; the notices popover, its
+// heading, its list of notices, and what it says while there are none; and the page's one polite
+// live region, which says each new notice. Each dialog is the foundation's dialog column, its
+// header and any actions fixed around a body that scrolls. Each opens on its first control that
+// edits or chooses, a field, the checked radio, a select, or a tree's current row, or else on its
+// heading, never on its Close button. The body takes the side pane's stored collapsed state
+// (side-pane.ts) before first paint. The drawer's module loads with the entry, so app.css keeps
+// the drawer out of sight until it is defined. The glyphs are web-icons' modules, each its icon's
+// <svg> markup, since the service renders the page and no build fills a marker.
 
 import moved from "@standards-lab/web-icons/octicon/file-moved-16";
 import bell from "@standards-lab/web-icons/octicon/bell-16";
@@ -272,7 +274,7 @@ document.body.innerHTML = `
   )}
   <dialog id="context-rules" class="dialog-wide rules-dialog" aria-labelledby="context-rules-title">
     <header class="dialog-header">
-      <h2 id="context-rules-title" tabindex="-1" autofocus>Tool rules</h2>
+      <h2 id="context-rules-title">Tool rules</h2>
       <button
         type="button"
         class="glyph-button"
@@ -287,13 +289,32 @@ document.body.innerHTML = `
       </button>
       <div id="context-rules-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
     </header>
-    <div class="dialog-body">
-      <p>Rules on <strong class="context-subject"><sl-context-path></sl-context-path></strong></p>
-      <sl-tool-rules class="rules-list scroll-frame"></sl-tool-rules>
-      <p class="rules-status status-line" role="status"></p>
-      <p class="rules-problem" role="alert"></p>
-    </div>
-    <footer class="dialog-actions"></footer>
+    <form>
+      <div class="dialog-body">
+        <p>Rules on <strong class="context-subject"><sl-context-path></sl-context-path></strong></p>
+        <sl-tool-rules class="rules-list scroll-frame"></sl-tool-rules>
+        <div class="rules-choice">
+          <div class="rules-tool">
+            <label for="context-rules-tool">Tool</label>
+            <select id="context-rules-tool" name="tool" aria-describedby="context-rules-default" autofocus></select>
+          </div>
+          <p id="context-rules-default" class="rules-default"></p>
+          <fieldset class="rules-effect">
+            <legend>Effect</legend>
+            <label><input type="radio" name="effect" value="allow" checked /> Allow</label>
+            <label><input type="radio" name="effect" value="ask" /> Ask</label>
+            <label><input type="radio" name="effect" value="deny" /> Deny</label>
+          </fieldset>
+        </div>
+        <sl-context-tree class="rules-tree scroll-frame" label="Target context" hidden></sl-context-tree>
+        <p class="rules-target" hidden>Target: <strong><sl-context-path fallback="none chosen"></sl-context-path></strong></p>
+        <p class="rules-status status-line" role="status"></p>
+        <p class="rules-problem" role="alert"></p>
+      </div>
+      <footer class="dialog-actions">
+        <button type="submit" class="button button-blue" disabled>Add rule</button>
+      </footer>
+    </form>
   </dialog>`;
 
 function action(name: string, label: string, glyph: string) {

@@ -1,16 +1,24 @@
 // The side pane's Tool rules action and its dialog, over a fixture API of each case's own. The
 // action, a glyph button named Tool rules with its hint and no key, follows Delete, disabled until
 // the selected context's path is read, and opens the dialog by the show-modal command, filling the
-// cap, its header, body, and empty actions row in place. The dialog names the selected context by
-// its path and lists its own rules in the order added, each its effect and tool, a keyed rule its
-// argument and its targets' paths, and a Remove; then the inherited rules under each ancestor's
-// path, nearest first; and says so when there are none of either. Each distinct target is read
-// once, and one whose path can't be read shows as its id. A rule an "always" approval writes shows
-// the next time the dialog opens, as it reads the rules afresh. Remove deletes its rule with no
-// confirm step and the dialog reads the rules again; a refused remove shows its problem in the
-// dialog's reserved alert, moving nothing, and keeps the rule listed. At 390px and 1280px,
-// a long rule list scrolls inside its frame while the header and actions stay, nothing scrolls
-// sideways, and a long target path breaks only after a "/".
+// cap, its header and its form's body and actions row in place, on its Tool select. The dialog
+// names the selected context by its path and lists its own rules in the order added, each its
+// effect and tool, a keyed rule its argument and its targets' paths, and a Remove; then the
+// inherited rules under each ancestor's path, nearest first; and says so when there are none of
+// either. Each distinct target is read once, and one whose path can't be read shows as its id. A
+// rule an "always" approval writes shows the next time the dialog opens, as it reads the rules
+// afresh. Remove deletes its rule with no confirm step and the dialog reads the rules again, focus
+// going to the Tool select; a refused remove shows its problem in the dialog's reserved alert,
+// moving nothing, and keeps the rule listed. The add form offers the served tools in a select whose
+// width they don't change, says the chosen tool's default, and takes an effect; a keyed tool shows
+// the target's tree, the picked target named by its path, and Add rule waits for one. Add rule
+// adds the rule, which the dialog lists as it reads the rules again, the chosen tool kept; a
+// refused add shows its problem in the alert, the form kept. A rule added from the dialog decides
+// the next chat call: an allow on the target lets the asking answer's start_subagent call run
+// unasked, and a deny on an ancestor, listed as inherited in the descendant's dialog, denies it. At
+// 390px and 1280px, a long rule list scrolls inside its frame while the header and actions stay,
+// nothing scrolls sideways, and a long target path breaks only after a "/"; with a keyed tool, the
+// rule list and the target's tree share the body, each a region of its own.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -20,12 +28,16 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import {
   API,
+  ASKING,
   ASKING_AGENTS,
+  ASKING_MESSAGE,
   CHATS,
   CONTEXTS,
   DEEP_CONTEXTS,
   DEEP_FIXTURE,
   DEEP_RULES,
+  policyDenied,
+  TOOLS,
   UNKNOWN_TARGET,
 } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
@@ -235,7 +247,7 @@ test("Tool rules follows Delete, a glyph button with its hint and no key, disabl
   assert.equal(await page.evaluate(`${BUTTON}.hidden`), false, "the root offers it too");
 });
 
-test("the dialog fills the cap, its header, body, and actions row in place, and opens on its heading", async (t) => {
+test("the dialog fills the cap, its header, its form's body and actions row in place, and opens on its Tool select", async (t) => {
   const { page } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
   await openRules(page);
   assert.deepEqual(
@@ -247,16 +259,18 @@ test("the dialog fills the cap, its header, body, and actions row in place, and 
       dialog.style.inlineSize = "";
       return {
         wide: dialog.classList.contains("dialog-wide") && width === cap,
-        rows: [...dialog.children].map((child) => child.className),
+        rows: [...dialog.children].map((child) => child.className || child.localName),
+        form: [...dialog.querySelector("form").children].map((child) => child.className),
         title: dialog.querySelector("h2").textContent,
         focused: document.activeElement.id,
       };
     })()`),
     {
       wide: true,
-      rows: ["dialog-header", "dialog-body", "dialog-actions"],
+      rows: ["dialog-header", "form"],
+      form: ["dialog-body", "dialog-actions"],
       title: "Tool rules",
-      focused: "context-rules-title",
+      focused: "context-rules-tool",
     },
   );
   await closeRules(page);
@@ -426,6 +440,77 @@ test("a rule an always approval writes shows the next time the dialog opens", as
   );
 });
 
+const TOOL = `${DIALOG}.querySelector("select[name=tool]")`;
+const ADD = `${DIALOG}.querySelector("button[type=submit]")`;
+const TARGET_TREE = `${DIALOG}.querySelector("sl-context-tree")`;
+const TARGET = `${DIALOG}.querySelector(".rules-target sl-context-path")`;
+const PROBLEM = `${DIALOG}.querySelector('.rules-problem[role="alert"]')`;
+
+interface Form {
+  tool: string;
+  tools: string[];
+  default: string;
+  effect: string;
+  tree: boolean;
+  target: string | null;
+  add: boolean;
+}
+
+const form = (page: Page): Promise<Form> =>
+  page.evaluate(`(() => {
+    const dialog = ${DIALOG};
+    const line = dialog.querySelector(".rules-target");
+    return {
+      tool: ${TOOL}.value,
+      tools: [...${TOOL}.options].map(({ value }) => value),
+      default: dialog.querySelector(".rules-default").textContent,
+      effect: dialog.querySelector("input[name=effect]:checked").value,
+      tree: !${TARGET_TREE}.hidden && ${TARGET_TREE}.getBoundingClientRect().height > 0,
+      target: line.hidden ? null : ${TARGET}.text,
+      add: !${ADD}.disabled,
+    };
+  })()`);
+
+async function chooseTool(page: Page, name: string): Promise<void> {
+  await page.evaluate(`(() => {
+    const select = ${TOOL};
+    select.value = ${JSON.stringify(name)};
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+}
+
+async function chooseEffect(page: Page, effect: string): Promise<void> {
+  const radio = `${DIALOG}.querySelector(${JSON.stringify(`input[name=effect][value=${effect}]`)})`;
+  await page.evaluate(`(${radio}).scrollIntoView({ block: "center" })`);
+  await clickAt(page, radio);
+}
+
+const treeRow = (name: string) =>
+  `[...${TARGET_TREE}.shadowRoot.querySelectorAll('[role="treeitem"]')].find((row) =>
+    row.querySelector(":scope > .row .name").textContent === ${JSON.stringify(name)})`;
+
+async function pickTarget(page: Page, names: string[]): Promise<void> {
+  for (const [at, name] of names.entries()) {
+    await until(page, `${treeRow(name)} != null`);
+    const part = at === names.length - 1 ? ".name" : ".toggle";
+    const element = `${treeRow(name)}.querySelector(":scope > .row ${part}")`;
+    await page.evaluate(`(${element}).scrollIntoView({ block: "center" })`);
+    await clickAt(page, element);
+  }
+  await until(page, `${TARGET}.text === ${JSON.stringify(names.join("/"))}`);
+}
+
+async function addRule(page: Page, words: string): Promise<void> {
+  await until(page, `!${ADD}.disabled`);
+  await clickAt(page, ADD);
+  await until(
+    page,
+    `[...(${RULES}.shadowRoot?.querySelectorAll(".own li.rule") ?? [])]
+      .some((row) => (${WORDS})(row.querySelector(".words")) === ${JSON.stringify(words)})`,
+  );
+  await page.evaluate(`${RULES}.updateComplete`);
+}
+
 const removeOf = (rule: string) =>
   `${RULES}.shadowRoot.querySelector(${JSON.stringify(`li[data-rule="${rule}"] button.remove`)})`;
 
@@ -460,6 +545,11 @@ test("Remove deletes the rule at once and the dialog reads the rules again, the 
   );
   const after = await shown(page);
   assert.equal(reads(), 2, "the rules are read again");
+  assert.equal(
+    await page.evaluate(`document.activeElement === ${TOOL}`),
+    true,
+    "focus goes to the Tool select as its button goes",
+  );
   assert.deepEqual(
     after.own.map(({ id }) => id),
     own.filter(({ id }) => id !== own[1].id).map(({ id }) => id),
@@ -516,6 +606,210 @@ test("a refused remove shows its problem in the dialog's alert, moving nothing, 
     true,
     "Remove is enabled again",
   );
+});
+
+test("the add form offers the served tools in a select their names don't widen, saying each one's default", async (t) => {
+  const { page } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
+  await openRules(page);
+  assert.deepEqual(await form(page), {
+    tool: "search",
+    tools: TOOLS.map(({ name }) => name),
+    default: "Allowed when no rule decides",
+    effect: "allow",
+    tree: false,
+    target: null,
+    add: true,
+  });
+  const widths: number[] = await page.evaluate(`(() => {
+    const select = ${TOOL};
+    const options = [...select.options];
+    const widths = options.map((option) => {
+      select.value = option.value;
+      return select.getBoundingClientRect().width;
+    });
+    select.replaceChildren();
+    widths.push(select.getBoundingClientRect().width);
+    select.append(...options);
+    select.value = "search";
+    return widths;
+  })()`);
+  assert.equal(new Set(widths).size, 1, "the select keeps its width, with any tool or none");
+  await chooseTool(page, "start_subagent");
+  assert.equal((await form(page)).default, "Asks when no rule decides");
+});
+
+test("a keyed tool shows the target's tree, and Add rule waits for a target, named by its path", async (t) => {
+  const { page } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
+  await openRules(page);
+  await chooseTool(page, "start_subagent");
+  assert.deepEqual(await form(page), {
+    tool: "start_subagent",
+    tools: TOOLS.map(({ name }) => name),
+    default: "Asks when no rule decides",
+    effect: "allow",
+    tree: true,
+    target: "none chosen",
+    add: false,
+  });
+  await pickTarget(page, ["share", "intelligence"]);
+  const picked = await form(page);
+  assert.equal(picked.target, "share/intelligence");
+  assert.equal(picked.add, true, "Add rule takes the rule once it has a target");
+  await chooseTool(page, "read");
+  assert.deepEqual(
+    (({ tree, target, add }) => ({ tree, target, add }))(await form(page)),
+    { tree: false, target: null, add: true },
+    "any other tool's rule is on the whole tool",
+  );
+});
+
+test("Add rule adds the rule, which the dialog lists as it reads the rules again, the tool kept", async (t) => {
+  const { page, requests } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
+  await openRules(page);
+  const reads = () =>
+    requests.filter((url) =>
+      new URL(url).pathname.endsWith(`/contexts/${CONTEXTS.psyops.id}/rules`),
+    ).length;
+  await chooseTool(page, "history");
+  await chooseEffect(page, "deny");
+  await addRule(page, "deny history");
+  assert.equal(reads(), 3, "the opening read, the add, and the read again");
+  assert.deepEqual((({ tool, effect }) => ({ tool, effect }))(await form(page)), {
+    tool: "history",
+    effect: "deny",
+  });
+  await chooseTool(page, "start_subagent");
+  await chooseEffect(page, "ask");
+  await pickTarget(page, ["share", "intelligence"]);
+  await addRule(page, "ask start_subagent target share/intelligence");
+  const rules = await shown(page);
+  assert.deepEqual(
+    rules.own.map(({ words }) => words),
+    ["deny history", "ask start_subagent target share/intelligence"],
+  );
+  assert.equal(await page.evaluate(`${PROBLEM}.textContent`), "");
+  assert.equal((await form(page)).tool, "start_subagent");
+  await closeRules(page);
+  await openRules(page);
+  assert.equal((await shown(page)).own.length, 2, "the rules stay added");
+  assert.equal((await form(page)).tool, "search", "the form starts again as the dialog opens");
+});
+
+test("a refused add shows its problem in the alert, the form kept", async (t) => {
+  const { page } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
+  await openRules(page);
+  await chooseTool(page, "extract");
+  await chooseEffect(page, "ask");
+  assert.equal(
+    await page.evaluate(
+      `fetch(${JSON.stringify(`${API}contexts/${CONTEXTS.psyops.id}`)}, { method: "DELETE" })
+        .then((r) => r.status)`,
+    ),
+    204,
+    "deleted elsewhere",
+  );
+  await clickAt(page, ADD);
+  await until(page, `${PROBLEM}.textContent !== ""`);
+  assert.equal(await page.evaluate(`${PROBLEM}.textContent`), "Not Found");
+  assert.deepEqual((({ tool, effect, add }) => ({ tool, effect, add }))(await form(page)), {
+    tool: "extract",
+    effect: "ask",
+    add: true,
+  });
+  assert.equal(await page.evaluate(`${DIALOG}.open`), true);
+});
+
+const AGENTS = `document.querySelector("main > app-session select.session-agents")`;
+const THREAD = `document.querySelector("main > app-session sl-chat-thread")`;
+
+async function sendMessage(page: Page, text: string): Promise<void> {
+  const composer = `document.querySelector("main > app-session sl-composer")`;
+  await until(page, `${composer} && !${composer}.disabled && !${composer}.busy`);
+  await page.evaluate(`${composer}.updateComplete.then(() =>
+    ${composer}.shadowRoot.querySelector("textarea").focus())`);
+  await page.cdp("Input.insertText", { text });
+  await until(page, `${composer}.value === ${JSON.stringify(text)}`);
+  await clickAt(page, `${composer}.shadowRoot.querySelector("button.action")`);
+  await until(
+    page,
+    `document.querySelector("main > app-session .session-status").textContent ===
+      "The answer waits for your decisions."`,
+  );
+}
+
+const waitingCalls = (page: Page): Promise<string[]> =>
+  page.evaluate(`fetch(${JSON.stringify(`${API}contexts/${CONTEXTS.psyops.id}/sessions/${CHATS.quiet.session.id}`)})
+    .then((response) => response.json())
+    .then((read) => (read.pending ?? []).map(({ call_id }) => call_id))`);
+
+test("an allow added on the target from the dialog lets the next chat call start its sub-agent unasked", async (t) => {
+  const { page } = await open(`contexts/${CONTEXTS.psyops.id}/chat/${CHATS.quiet.session.id}`, t, {
+    tag: "app-session",
+  });
+  const [main, sub] = ASKING.asked;
+  const { signal } = ASKING_AGENTS;
+  await openRules(page);
+  await chooseTool(page, "start_subagent");
+  await pickTarget(page, ["share", "intelligence"]);
+  await addRule(page, "allow start_subagent target share/intelligence");
+  await closeRules(page);
+
+  await sendMessage(page, ASKING_MESSAGE);
+  await until(
+    page,
+    `[...(${AGENTS}?.options ?? [])].some((option) => option.value === ${JSON.stringify(signal.id)})`,
+  );
+  assert.deepEqual(await waitingCalls(page), [sub.call_id], "only the sub-agent's call waits");
+  assert.equal(
+    await page.evaluate(`document.querySelector("main > app-session sl-call-decisions").shadowRoot
+      .querySelector(${JSON.stringify(`li[data-call="${main.call_id}"]`)})`),
+    null,
+    "no decision is asked for the main agent's call",
+  );
+  assert.equal(
+    await page.evaluate(`${THREAD}.items.some((item) => item.type === "function_call_output" &&
+      item.call_id === ${JSON.stringify(main.call_id)} &&
+      JSON.parse(item.output).subagent_id === ${JSON.stringify(signal.id)})`),
+    true,
+    "the call ran, starting the sub-agent",
+  );
+});
+
+test("a deny added on an ancestor shows as inherited and denies the next chat call", async (t) => {
+  const { page, app } = await open(`contexts/${CONTEXTS.share.id}`, t);
+  const [main, sub] = ASKING.asked;
+  await openRules(page);
+  await chooseTool(page, "start_subagent");
+  await chooseEffect(page, "deny");
+  await pickTarget(page, ["share", "intelligence"]);
+  await addRule(page, "deny start_subagent target share/intelligence");
+  await closeRules(page);
+
+  await page.goto(
+    `${app.origin}${app.base}contexts/${CONTEXTS.psyops.id}/chat/${CHATS.quiet.session.id}`,
+  );
+  await mounted(page, "app-session");
+  await openRules(page);
+  const rules = await shown(page);
+  assert.equal(rules.subject, "share/psyops");
+  assert.deepEqual(
+    rules.groups.map(({ from, rules }) => [from, rules.map(({ words }) => words)]),
+    [["From share", ["deny start_subagent target share/intelligence"]]],
+  );
+  await closeRules(page);
+
+  await sendMessage(page, ASKING_MESSAGE);
+  await until(
+    page,
+    `${THREAD}.items.some((item) => item.type === "function_call_output" &&
+      item.call_id === ${JSON.stringify(main.call_id)})`,
+  );
+  assert.equal(
+    await page.evaluate(`${THREAD}.items.find((item) => item.type === "function_call_output" &&
+      item.call_id === ${JSON.stringify(main.call_id)}).output`),
+    policyDenied("start_subagent"),
+  );
+  assert.deepEqual(await waitingCalls(page), [sub.call_id], "the denied call waits on no one");
 });
 
 interface Layout {
@@ -617,5 +911,45 @@ for (const width of [390, 1280]) {
         `the line ${JSON.stringify(line)} holds whole names`,
       );
     }
+  });
+
+  test(`at ${width}px, with a keyed tool, the rule list and the target's tree share the body, each a region of its own, nothing sideways`, async (t) => {
+    const { page } = await open(`contexts/${DEEP_CONTEXTS.shift.id}`, t, {
+      width,
+      fixture: DEEP_FIXTURE,
+    });
+    await openRules(page);
+    await chooseTool(page, "start_subagent");
+    await pickTarget(page, ["tour", "exercise-quiet-harbor", "signals-collection-cell"]);
+    const shown = await layout(page);
+    const tree: { top: number; bottom: number; height: number; region: boolean } =
+      await page.evaluate(`(() => {
+        const tree = ${TARGET_TREE};
+        const { top, bottom, height } = tree.getBoundingClientRect();
+        return { top, bottom, height, region: getComputedStyle(tree).overflowY === "auto" };
+      })()`);
+    assert.deepEqual(shown.wide, [], "nothing in the dialog is wider than its box");
+    assert.ok(
+      shown.dialog.left >= 0 &&
+        shown.dialog.right <= shown.viewport.width &&
+        shown.dialog.top >= 0 &&
+        shown.dialog.bottom <= shown.viewport.height,
+      "the dialog lies inside the viewport",
+    );
+    assert.equal(shown.dialog.scrolls, false, "the dialog itself doesn't scroll");
+    assert.equal(tree.region, true, "the tree scrolls in its own region");
+    assert.equal(shown.body.overflows, false, "the body holds both frames");
+    assert.ok(shown.frame.overflows, "the rules overflow their frame");
+    assert.ok(shown.header.bottom <= shown.frame.top, "the header lies above the rules");
+    assert.ok(shown.frame.bottom <= tree.top, "the rules lie above the tree");
+    assert.ok(tree.bottom <= shown.actions.top, "the actions lie below the tree");
+    assert.ok(
+      Math.abs(tree.height - (shown.frame.bottom - shown.frame.top)) <= 2,
+      `the frames share the height: rules ${shown.frame.bottom - shown.frame.top}px, tree ${tree.height}px`,
+    );
+    assert.equal(
+      await page.evaluate(`${TARGET}.text`),
+      "tour/exercise-quiet-harbor/signals-collection-cell",
+    );
   });
 }
