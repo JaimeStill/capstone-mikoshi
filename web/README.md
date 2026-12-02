@@ -79,6 +79,13 @@ adds the routes and fixtures its views read.
     allow rule, keyed by `target` for `start_subagent`, at the session's context, or at the
     sub-agent's target for a sub-agent's call; the context's rules read
     (`GET /api/contexts/{id}/rules`) lists it.
+  - **Rules and tools.** The rules read lists a context's own rules, in the order added, and, as
+    `inherited`, its ancestors', nearest first. The tools read (`GET /api/tools`) answers the
+    service's nine tools, each with its default and, for `start_subagent`, its permission key. A
+    server may add contexts to the tree (`contexts`) and start contexts with rules (`rules`);
+    `DEEP_FIXTURE` adds a deep branch under `tour` whose `vlf-channel-shift` has thirty rules and
+    four ancestors with rules, its targets a context whose path runs past 120 characters and an
+    id no context has.
   - **Sub-agents.** The message `Have a sub-agent brief the ghost tapes.`, sent to the session in
     `share`, starts a sub-agent over `share/psyops`, named `psyops-brief.md` as the bound analyses'
     sub-agent is, and streams its tagged events: a `search` call, its result, and its first
@@ -152,7 +159,9 @@ with its analysis, a failed one's with its error, and a message redirected from 
 toggle's hint shown. The `search` page adds `-filters-390px` and `-filters-wide`, viewport
 captures of the Filters dialog open on its filter, and `-lexical-390px` and `-lexical-wide`,
 full-page captures of `share`'s search for "ghost", which the screenshot server's fixture answers
-lexical-only through `lexicalIn`. The captures go to `screenshots/`, which git ignores. The check
+lexical-only through `lexicalIn`. The `rules` page is `-390px` and `-wide`, viewport captures of
+`vlf-channel-shift`'s Tool rules dialog open over `DEEP_FIXTURE`, which the screenshot server's
+fixture adds. The captures go to `screenshots/`, which git ignores. The check
 never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
@@ -280,7 +289,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   through the contexts service, `src/domains/contexts.ts`, over web-app-sdk's client, which
   `src/api.ts` makes from the config's `apiBase`. The path shows in `sl-context-path`, a lit
   element in `src/components`: "root" for the root context, and the id for a context whose path
-  can't be read.
+  can't be read. A line breaks it only after a `/`: a hyphen and the letter after it share a
+  `nowrap` span, so a hyphenated name stays whole unless it alone outgrows the line.
 - Each placeholder, `src/placeholder.ts`, names its view or pane, the later client task that
   fills it, and the elements that task uses.
 - The side pane's context tree ([Client](../docs/client.md#the-context-tree)) is
@@ -299,6 +309,13 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   (`src/components/filter-editor.ts`), whose fields, each field's operators and values, and the
   conditions it refuses before sending are pure logic in `src/components/filter-conditions.ts`.
   Move picks the new parent in a second `sl-context-tree` over a `ContextTreeModel` of its own.
+- The side pane's Tool rules action opens the Tool rules dialog
+  ([Client](../docs/client.md#the-tool-rules-dialog)), `src/rules-dialog.ts`, which reads the
+  tools and the selected context's rules through the rules service, `src/domains/rules.ts`, each
+  time it opens, and the paths of the contexts their keys name through the contexts service. It
+  lists them in `sl-tool-rules` (`src/components/tool-rules.ts`), a lit element that fetches
+  nothing; the inherited rules' grouping by ancestor, the contexts the rules name, and a rule's
+  words are pure logic in `src/components/rule-lists.ts`, which the unit tier tests.
 - A context's view ([Client](../docs/client.md#the-context-view)) reads its items through the
   items service, `src/domains/items.ts`. The service's `documentItem`, a pure function the unit
   tier tests, maps each item to `sl-document-list`'s `DocumentItem`.

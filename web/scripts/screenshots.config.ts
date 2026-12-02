@@ -30,7 +30,14 @@
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
 import type { DescribedState, Description, Step } from "@standards-lab/web-tooling/screenshots.js";
 
-import { ASKING_AGENTS, CHATS, CONTEXTS, ITEMS } from "../test/browser/support/api.ts";
+import {
+  ASKING_AGENTS,
+  CHATS,
+  CONTEXTS,
+  DEEP_CONTEXTS,
+  DEEP_FIXTURE,
+  ITEMS,
+} from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 
 const REGISTERED_PROFILES = `(() => {
@@ -110,6 +117,18 @@ const noticesOpen: Step = async (page) => {
   await until(page, `!${button}.querySelector(".notices-count").hidden`);
   await page.evaluate(`${button}.click()`);
   await until(page, `document.querySelector("#notices").matches(":popover-open")`);
+  await page.evaluate(SETTLED);
+};
+
+const rulesOpen: Step = async (page) => {
+  await shown(page);
+  const button = `document.querySelector('sl-drawer [data-action="rules"]')`;
+  await until(page, `!${button}.disabled`);
+  await page.evaluate(`${button}.click()`);
+  await until(page, `document.getElementById("context-rules").open`);
+  const rules = `document.querySelector("#context-rules sl-tool-rules")`;
+  await until(page, `${rules}.rules !== undefined`);
+  await page.evaluate(`${rules}.updateComplete`);
   await page.evaluate(SETTLED);
 };
 
@@ -202,6 +221,23 @@ const noticesStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
+const rulesStates = (name: string, caption: string): DescribedState[] => [
+  {
+    name: `${name}-390px`,
+    caption: `${caption}, 390px`,
+    viewport: narrow,
+    full: false,
+    open: rulesOpen,
+  },
+  {
+    name: `${name}-wide`,
+    caption: `${caption}, 1280px`,
+    viewport: wide,
+    full: false,
+    open: rulesOpen,
+  },
+];
+
 const layoutStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
@@ -226,7 +262,7 @@ const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
-type Kind = "search" | "session" | "notices";
+type Kind = "search" | "session" | "notices" | "rules";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
@@ -263,6 +299,12 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["item", "a file seen from a context", `contexts/${CONTEXT}/items/${ITEM}`],
   ["analysis", "an analysis seen from a context", `contexts/${CONTEXT}/items/${ANALYSIS}`],
   ["signals", "the signal-flow view", "signals"],
+  [
+    "rules",
+    "a deep context's Tool rules dialog, its rules overflowing",
+    `contexts/${DEEP_CONTEXTS.shift.id}`,
+    "rules",
+  ],
 ];
 
 const description: Description = {
@@ -273,11 +315,13 @@ const description: Description = {
     states:
       kind === "notices"
         ? noticesStates(name, caption)
-        : [
-            ...layoutStates(name, caption),
-            ...(kind === "session" ? sessionStates(name, caption) : []),
-            ...(kind === "search" ? searchStates(name, caption) : []),
-          ],
+        : kind === "rules"
+          ? rulesStates(name, caption)
+          : [
+              ...layoutStates(name, caption),
+              ...(kind === "session" ? sessionStates(name, caption) : []),
+              ...(kind === "search" ? searchStates(name, caption) : []),
+            ],
   })),
   facets: [
     { flag: "palette", attribute: "data-palette", default: "zen" },
@@ -292,7 +336,7 @@ const description: Description = {
   profiles: (page) => page.evaluate(REGISTERED_PROFILES),
   server: async () => {
     const served = await serveBuild({
-      fixture: { lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" } },
+      fixture: { lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" }, ...DEEP_FIXTURE },
     });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };
   },

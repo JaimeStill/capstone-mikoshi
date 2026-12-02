@@ -133,6 +133,12 @@
  *                   shows, .context-problem, in the danger hook, var(--color-danger, var(--red)),
  *                   and the move's tree browser, .move-tree, a framed .scroll-frame at least six
  *                   lines tall, so the body scrolls before the tree shrinks past them.
+ *   .rules-dialog   the Tool rules dialog: its body's rows stacked --space-s apart, the context's
+ *                   path wrapping after a "/"; its rules, .rules-list, a framed .scroll-frame at
+ *                   least six lines tall, so the body scrolls before the list shrinks past them;
+ *                   its status line, .rules-status; and the refusal it shows, .rules-problem, in
+ *                   the danger hook, var(--color-danger, var(--red)), taking no room while it is
+ *                   empty.
  */
 
 @layer app {
@@ -713,6 +719,36 @@
 
     & strong {
       overflow-wrap: anywhere;
+    }
+  }
+
+  .rules-dialog {
+    & .dialog-body {
+      gap: var(--space-s);
+    }
+
+    & .dialog-body > * {
+      margin: 0;
+    }
+
+    & strong {
+      overflow-wrap: anywhere;
+    }
+
+    & .rules-list {
+      min-block-size: 6lh;
+      border: var(--line-s) solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--space-2xs);
+    }
+
+    & .rules-problem {
+      color: var(--color-danger, var(--red));
+      overflow-wrap: anywhere;
+    }
+
+    & .rules-problem:empty {
+      display: none;
     }
   }
 }

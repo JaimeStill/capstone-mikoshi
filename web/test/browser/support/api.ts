@@ -51,6 +51,8 @@
 // session; it streams a resumed answer: each main-agent call's tool_result, turn_committed of call
 // 0, each paused sub-agent resumed and finished, the closing text, and done. An `always` approval
 // adds an allow rule, at the session's context or a sub-agent's target, which the rules read lists.
+// The rules read lists a context's own rules, in the order added, and, as inherited, its
+// ancestors', nearest first, and the tools read answers TOOLS, the service's nine tools.
 // To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
 // then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
 // and its end, finished with the brief analysis saved, then, once resultHold settles, the main
@@ -1232,6 +1234,124 @@ export interface Rule {
   created_at: string;
 }
 
+/** A tool in the tools read's shape: `key`, its permission key, only on a tool that declares
+ * one. */
+export interface Tool {
+  name: string;
+  default: "allow" | "deny" | "ask";
+  key?: string;
+}
+
+/** The agent's tools, as the service's tools read lists them, in the order the agent is given
+ * them. */
+export const TOOLS: readonly Tool[] = [
+  { name: "search", default: "allow" },
+  { name: "list", default: "allow" },
+  { name: "read", default: "allow" },
+  { name: "history", default: "allow" },
+  { name: "extract", default: "allow" },
+  { name: "save_analysis", default: "allow" },
+  { name: "start_subagent", default: "ask", key: "target" },
+  { name: "relay_to_subagent", default: "allow" },
+  { name: "stop_subagent", default: "allow" },
+];
+
+const ruleId = (n: number): string =>
+  `7e1a${n.toString(16).padStart(4, "0")}-3b2c-4d5e-8f6a-7b8c9d0e1f${n.toString(16).padStart(2, "0")}`;
+
+const storedRule = (
+  n: number,
+  context: string,
+  tool: string,
+  effect: Rule["effect"],
+  values?: string[],
+): Rule => ({
+  id: ruleId(n),
+  context_id: context,
+  tool,
+  ...(values && { argument: "target", values }),
+  effect,
+  created_at: `2026-11-20T10:${(n % 60).toString().padStart(2, "0")}:00Z`,
+});
+
+/** A deep branch under tour, for the Tool rules dialog's overflow: `shift`, four ancestors above
+ * it, and `findings`, under it, whose path runs past 120 characters. */
+export const DEEP_CONTEXTS = {
+  harbor: explicit(
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+    CONTEXTS.tour.id,
+    "exercise-quiet-harbor",
+  ),
+  cell: explicit(
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+    "signals-collection-cell",
+  ),
+  shift: explicit(
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03",
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+    "vlf-channel-shift",
+  ),
+  relays: explicit(
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c04",
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03",
+    "northern-relay-stations-review",
+  ),
+  summary: explicit(
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c05",
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c04",
+    "after-action-findings-summary",
+  ),
+  findings: explicit(
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c06",
+    "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c05",
+    "recommendations-for-the-cell",
+  ),
+} satisfies Record<string, Context>;
+
+/** A start_subagent target no context has, whose path can't be read. */
+export const UNKNOWN_TARGET = "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3cff";
+
+const OWN_TOOLS = ["search", "list", "read", "history", "extract", "save_analysis"] as const;
+const EFFECTS = ["allow", "deny", "ask"] as const;
+
+/** Thirty rules on DEEP_CONTEXTS.shift, in the order added, among them start_subagent rules on
+ * DEEP_CONTEXTS.findings, on UNKNOWN_TARGET, and on share/psyops, and rules on each of its four
+ * ancestors, the root, tour, harbor, and cell. */
+export const DEEP_RULES: Readonly<Record<string, readonly Rule[]>> = {
+  [DEEP_CONTEXTS.shift.id]: Array.from({ length: 30 }, (_, n) => {
+    const at = DEEP_CONTEXTS.shift.id;
+    if (n === 1) return storedRule(n, at, "start_subagent", "allow", [DEEP_CONTEXTS.findings.id]);
+    if (n === 4) return storedRule(n, at, "start_subagent", "deny", [UNKNOWN_TARGET]);
+    if (n === 7) {
+      return storedRule(n, at, "start_subagent", "allow", [
+        CONTEXTS.psyops.id,
+        DEEP_CONTEXTS.relays.id,
+      ]);
+    }
+    return storedRule(n, at, OWN_TOOLS[n % OWN_TOOLS.length], EFFECTS[n % EFFECTS.length]);
+  }),
+  [DEEP_CONTEXTS.cell.id]: [
+    storedRule(40, DEEP_CONTEXTS.cell.id, "extract", "ask"),
+    storedRule(41, DEEP_CONTEXTS.cell.id, "start_subagent", "allow", [DEEP_CONTEXTS.findings.id]),
+  ],
+  [DEEP_CONTEXTS.harbor.id]: [storedRule(42, DEEP_CONTEXTS.harbor.id, "save_analysis", "deny")],
+  [CONTEXTS.tour.id]: [
+    storedRule(43, CONTEXTS.tour.id, "history", "ask"),
+    storedRule(44, CONTEXTS.tour.id, "relay_to_subagent", "allow"),
+  ],
+  [CONTEXTS.root.id]: [
+    storedRule(45, CONTEXTS.root.id, "stop_subagent", "allow"),
+    storedRule(46, CONTEXTS.root.id, "start_subagent", "ask", [UNKNOWN_TARGET]),
+  ],
+};
+
+/** The fixture's options that add DEEP_CONTEXTS to the tree with DEEP_RULES. */
+export const DEEP_FIXTURE = {
+  contexts: Object.values(DEEP_CONTEXTS),
+  rules: DEEP_RULES,
+} satisfies FixtureOptions;
+
 /** The decisions `value` makes on the calls `asked`, or the 400's detail when it doesn't decide
  * each of them exactly once with `approve` or `deny`, or puts `always` on a denial. */
 export function decisionsRefusal(value: unknown, asked: readonly Pending[]): Decided[] | string {
@@ -1519,13 +1639,16 @@ interface Upload {
  * DELEGATING answer waits on after its sub-agent finishes, none by default; and `lexicalOnly`,
  * the reason every search answers that its semantic ranking didn't run, none by default, when
  * each search's semantic ranking ran; and `lexicalIn`, by context id, the reason a search of that
- * context answers in place of `lexicalOnly`'s. */
+ * context answers in place of `lexicalOnly`'s; `contexts`, contexts added to the tree, none by
+ * default; and `rules`, by context id, the rules each context starts with, none by default. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
   resultHold?: Promise<unknown>;
   lexicalOnly?: SemanticReason;
   lexicalIn?: Readonly<Record<string, SemanticReason>>;
+  contexts?: readonly Context[];
+  rules?: Readonly<Record<string, readonly Rule[]>>;
 }
 
 /** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
@@ -1536,9 +1659,11 @@ export function fixtureRoutes({
   resultHold,
   lexicalOnly,
   lexicalIn = {},
+  contexts = [],
+  rules: seeded = {},
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
-    Object.values(CONTEXTS).map((c) => [c.id, structuredClone(c) as Context]),
+    [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
   );
 
   const childrenOf = (id: string): Context[] =>
@@ -1574,7 +1699,14 @@ export function fixtureRoutes({
 
   const queues = new Map<string, Queued[]>();
   const holding = new Set<string>();
-  const rules = new Map<string, Rule[]>();
+  const rules = new Map<string, Rule[]>(
+    Object.entries(seeded).map(([id, list]) => [id, structuredClone([...list])]),
+  );
+
+  const ancestorsOf = (context: Context): Context[] => {
+    const parent = context.parent_id === null ? undefined : byId.get(context.parent_id);
+    return parent ? [parent, ...ancestorsOf(parent)] : [];
+  };
 
   const undecidedOf = (chat: Chat): Pending[] =>
     (chat.pending ?? []).filter(({ decision }) => decision === undefined);
@@ -2461,8 +2593,18 @@ export function fixtureRoutes({
       answer: ({ id }) =>
         found(id, (context) => ({
           status: 200,
-          body: { rules: rules.get(context.id) ?? [], inherited: [] },
+          body: {
+            rules: rules.get(context.id) ?? [],
+            inherited: ancestorsOf(context).flatMap(
+              ({ id: ancestor }) => rules.get(ancestor) ?? [],
+            ),
+          },
         })),
+    },
+    {
+      method: "GET",
+      path: "tools",
+      answer: () => ({ status: 200, body: { tools: TOOLS } }),
     },
     {
       method: "POST",

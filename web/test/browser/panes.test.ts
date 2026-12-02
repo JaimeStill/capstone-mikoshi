@@ -247,6 +247,7 @@ describe("at 1280px", () => {
       "Rename",
       "Move",
       "Delete",
+      "Tool rules",
       "sl-context-tree",
     ]);
     assert.equal(side.tree, "Context tree");
@@ -330,7 +331,7 @@ describe("at 1280px", () => {
       })`);
     assert.deepEqual(
       actions,
-      ["New context", "Rename", "Move", "Delete"].map((name) => ({
+      ["New context", "Rename", "Move", "Delete", "Tool rules"].map((name) => ({
         name,
         hint: name,
         popover: "hint",

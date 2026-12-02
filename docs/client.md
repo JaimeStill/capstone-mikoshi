@@ -71,9 +71,9 @@ Each dialog is web-foundation's dialog column: a fixed header with its heading a
 a body that scrolls, and, in a dialog with actions, a fixed row of them. Each opens with focus on
 its first control that edits or chooses, such as a field, the checked radio, or a tree's current
 row, else on its heading, never on its Close button, whose hint would then show. The client has
-ten dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, a session's Citations and
-Answers, and a search's Filters, which opens on its first condition's field select, or on Add
-condition when it holds none.
+eleven dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a session's
+Citations and Answers, and a search's Filters, which opens on its first condition's field select,
+or on Add condition when it holds none.
 
 The client's accent is each palette's cyan, not web-foundation's default magenta:
 [`web/src/app.css`](../web/src/app.css) sets web-foundation's `--color-accent` hook, which marks
@@ -165,11 +165,12 @@ and a target picker can reuse it with nodes of their own.
 ## The context actions
 
 The side pane's head offers New context, Rename, Move, and Delete on the selected context,
-beside its path ([`web/src/context-actions.ts`](../web/src/context-actions.ts)). Each is a glyph
-button showing web-icons' plus, pencil, file-moved, or trash, named by its `aria-label`, which
-shows in a hint on hover and keyboard focus. Each opens a native modal dialog built as Help and
-Settings are, a `.dialog-header` with its Close button over a form whose body sits over an actions
-row with its submit button. New context and Rename open with focus on their Name field, Move on its
+beside its path ([`web/src/context-actions.ts`](../web/src/context-actions.ts)), then Tool rules
+([The Tool rules dialog](#the-tool-rules-dialog)). Each is a glyph button showing web-icons' plus,
+pencil, file-moved, trash, or shield, named by its `aria-label`, which shows in a hint on hover
+and keyboard focus. None binds a key. Each of the first four opens a native modal dialog built as
+Help and Settings are, a `.dialog-header` with its Close button over a form whose body sits over an
+actions row with its submit button. New context and Rename open with focus on their Name field, Move on its
 tree's current row, and Delete on its heading. The actions call the contexts service's create,
 rename, move, and delete ([Contexts](contexts.md#the-http-api)), and a refusal shows its problem in
 the dialog, which stays open.
@@ -196,6 +197,33 @@ move under a query context each show the server's 409. After each change, the tr
 places a context created, renamed, or moved by name among its parent's children read so far, or
 leaves it to a later page when its name sorts past them, and drops a deleted context with its
 subtree. The side pane and the view then read their paths again.
+
+## The Tool rules dialog
+
+The side pane's Tool rules action opens the Tool rules dialog
+([`web/src/rules-dialog.ts`](../web/src/rules-dialog.ts)) on the selected context, every context
+the root included, once its path is read. It lists the context's tool rules
+([Chat](chat.md#tool-rules)) in `sl-tool-rules`
+([`web/src/components/tool-rules.ts`](../web/src/components/tool-rules.ts)), a frame of its own
+under the context's path, between the dialog's header and its actions row, which stay in place
+while a long list scrolls. It opens on its heading.
+
+- **The reads.** Each time it opens, the dialog reads `GET /api/tools` and the context's
+  `GET /api/contexts/{id}/rules` afresh, then the path of each context a rule's permission key
+  names, once per context, and shows them together once all are read, a status line saying so
+  meanwhile. A refused read shows its problem. A rule an "always allow" approval wrote shows the
+  next time the dialog opens.
+- **Its own rules.** The context's own rules list in the order they were added, each its effect
+  and tool, and a rule with an argument its argument and values. A rule keyed by its tool's
+  permission key, `start_subagent`'s `target`, shows each target as its path, or as its id when
+  the path can't be read. Each has a Remove glyph button, not yet wired. With none, the dialog
+  says "No rules on this context."
+- **Inherited rules.** The ancestors' rules follow, read-only, under each ancestor's path, nearest
+  first, the paths the prefixes of the selected context's one path read. With none, the dialog
+  says so.
+
+A path in the dialog, as everywhere `sl-context-path` shows one, breaks only after a `/`, never at a
+hyphen inside a name, unless one name alone is longer than the line.
 
 ## The context view
 
@@ -679,7 +707,9 @@ in the main thread), `session-subagent-decisions` (the same session's paused sub
 call waiting as a decision there), `session-results` (a session's main thread with a finished and
 a failed sub-agent's result lines and a message redirected from the ended one), `notices` (the
 notices popover open, listing a decision waiting), `item` (a file's item view), `analysis` (a
-bound analysis's item view), and `signals`
+bound analysis's item view), `signals`, and `rules` (viewport captures at each width of a deep
+context's Tool rules dialog, thirty rules of its own, its four ancestors' rules, a target path
+past 120 characters, and a target whose path can't be read)
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The `session` page
 adds viewport captures at each width with the Citations dialog open, with the Answers dialog open,
 and with the save toggle's hint shown, which a full-page capture doesn't reach. The `search` page
