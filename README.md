@@ -20,11 +20,11 @@ mise run stack:up
 mise run serve
 ```
 
-The service needs its development stack: `stack:up` starts PostgreSQL, SeaweedFS, and NATS
-([Database](#database)), and startup fails, naming the node, when one can't be reached. `serve`
-builds the web client in [`web/`](web/README.md) first; the service embeds the build and serves its
-shell at `/`. The service logs `server ready` on `localhost:8080` (the `local` overlay binds
-loopback and runs debug logging). From a second shell:
+The service needs its development stack: `stack:up` starts PostgreSQL, SeaweedFS, NATS, and
+Bunrei ([Database](#database)), and startup fails, naming the node, when one can't be reached.
+`serve` builds the web client in [`web/`](web/README.md) first; the service embeds it and
+serves its shell at `/`. The service logs `server ready` on `localhost:8080` (the `local` overlay
+binds loopback and runs debug logging). From a second shell:
 
 ```sh
 curl localhost:8080/healthz   # 200 {"status":"ok"}

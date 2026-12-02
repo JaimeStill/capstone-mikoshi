@@ -167,7 +167,9 @@ while the queue's consumer exists.
 
 With no `base_url`, ingest is off: startup logs it, nothing is submitted, and every item reads
 `ingest: pending`. `/readyz` lists `ingest submitter`, `ingest followers`, and `ingest exhauster`
-either way; with ingest off they run nothing.
+either way; with ingest off they run nothing. The local overlay turns ingest on against the
+development stack's Bunrei: `base_url` `http://127.0.0.1:8082/api` and `nats.url`
+`nats://127.0.0.1:4228` ([Stack](stack.md#bunrei-in-the-development-stack)).
 
 ## Testing
 
@@ -179,9 +181,11 @@ space, Bunrei's failure and cancellation, a follower stopped mid-job, a service 
 with SIGKILL mid-job (Linux only), large-content upload, and ingest off.
 
 `TestIngest_LiveBunreiLandsTheStandardProfileInSpaceOne` runs against a running Bunrei only when
-`MIKOSHI_INTEGRATION_BUNREI` names its API's base URL, and skips otherwise; `mise run integration`
-leaves it unset. It then requires `MIKOSHI_INTEGRATION_BUNREI_NATS`, the NATS server Bunrei
-appends its job events to, and `MIKOSHI_INTEGRATION_EMBEDDING`, the embedding endpoint
+`MIKOSHI_INTEGRATION_BUNREI` names its API's base URL, such as the development stack's Bunrei,
+`http://127.0.0.1:8082/api` ([Stack](stack.md#bunrei-in-the-development-stack)), and skips
+otherwise; `mise run integration` leaves it unset. It then requires
+`MIKOSHI_INTEGRATION_BUNREI_NATS`, the NATS server Bunrei appends its job events to, the
+development stack's `nats://127.0.0.1:4228`, and `MIKOSHI_INTEGRATION_EMBEDDING`, the embedding endpoint
 ([Secrets](secrets.md#the-live-embedding-test)). It uploads a document, waits for its ingest to
 complete, and expects every chunk text embedded in space 1 and a semantic search hit on it. When
 `MIKOSHI_INTEGRATION_LOAD` names a directory, it also loads each file there as an item and waits

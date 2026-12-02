@@ -27,7 +27,43 @@ Mikoshi runs on one declared stack, with one provider per capability.
   through go-ai's client, which the chat's agent loop calls. The endpoint is optional and joins
   no readiness check ([Chat](chat.md#configuration)).
 - Document processing: Bunrei's API, through its `client` module, which ingest submits content
-  through. With no base URL, ingest is off ([Ingest](ingest.md#configuration)).
+  through. With no base URL, ingest is off ([Ingest](ingest.md#configuration)). Locally it is the
+  development stack's Bunrei ([Bunrei in the development stack](#bunrei-in-the-development-stack)),
+  which the local overlay names, `http://127.0.0.1:8082/api` with its job stream on the stack's
+  NATS, `nats://127.0.0.1:4228`.
+
+## Bunrei in the development stack
+
+`mise run stack:up` starts Bunrei beside PostgreSQL, SeaweedFS, and NATS, once those three are
+healthy, and waits until it is healthy too: until its `/readyz` answers 200. It runs
+capstone-bunrei's published image, `ghcr.io/jaimestill/capstone-bunrei`, at the tag the `FROM`
+of [`compose/bunrei/Dockerfile`](../compose/bunrei/Dockerfile) pins, which `mise run currency`
+reports and `mise run upgrade` raises; nothing is compiled. It listens on `127.0.0.1:8082`, which
+`BUNREI_PORT` moves; the local overlay names that port, so a moved port needs
+`MIKOSHI_BUNREI_BASE_URL` too.
+
+Bunrei runs on the stack's own servers:
+
+- NATS, where it owns its job stream, `BUNREI_JOBS`, and its work queue, `BUNREI_WORK`.
+- SeaweedFS, under the published development credentials, in the bucket `bunrei`, which Bunrei
+  creates at startup.
+- PostgreSQL, in the database `bunrei` as the role `bunrei`, password `bunrei`, not a superuser.
+  The development PostgreSQL creates both from
+  [`compose/postgres/bunrei.sql`](../compose/postgres/bunrei.sql), which its compose file mounts,
+  when it starts on an empty data volume; Mikoshi keeps `app`. The integration and image tiers'
+  PostgreSQL create neither, and those tiers never start Bunrei.
+
+Its work directory lives in its own named volume, `mikoshi-bunrei-work`, which `stack:down` keeps
+and `stack:reset` drops.
+
+`stack:up` is the one task granted `BUNREI_GATEWAY_TOKEN`, and the stack gives it to Bunrei as
+its `AI_GATEWAY_TOKEN`, the bearer token of its model calls through the model gateway
+([Secrets](secrets.md)). Without a key that decrypts it, Bunrei fails its startup and `stack:up`
+fails, printing the stack's logs.
+
+A development stack whose PostgreSQL volume predates Bunrei has no `bunrei` role or database,
+since the init script runs only on an empty volume. Run `mise run stack:reset` once, then
+`mise run stack:up`; the reset drops the stack's data.
 
 ## The `sdk/` boundary
 
