@@ -186,6 +186,8 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
 - rebind narrowed aa95d91. Brief 2 accepted: go-messaging #37 merged, nats/v0.10.1 released.
   Mikoshi on nats/v0.10.1 ff09b38 (survives MIKOSHI recreated; idle read ends across a
   reconnect: the v0.10.0 hang needed a live event and a reconnect, not stored-only).
+- standards 1967ca1. spec round 2: round-1 gaps closed; 2 seam gaps (content match and a
+  Bunrei type filter only in unit tests; proof's item not in its context) → implementer.
 - slice 8 decided: `ingest.follow_created` is stored to the microsecond and compared so (NATS
   reports ns); the first follow records it under the record's lock.
 - slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
