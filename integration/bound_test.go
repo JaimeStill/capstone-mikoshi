@@ -1194,6 +1194,7 @@ func TestChat_AMessageToARunningSubAgentReachesItsNextModelCallAndOneToAFinished
 	st := openStream(t, t.Context(), s, path, "summarize the harbor files")
 	events := until(t, st, func(e sse.Event) bool { return e.Type == chat.EventSubagentStarted })
 	childID := decodeData[chat.SubagentStarted](t, events[len(events)-1]).Agent
+	gate.Await(t, 1)
 	q := queueTo(t, c, path, chat.SendMessage{Text: relay, To: childID})
 	gate.Open()
 	rest, err := st.rest()
@@ -1372,10 +1373,14 @@ func TestChat_ARelayReachesARunningSubAgentAndResumesAFinishedOneWhoseNewAnalysi
 	var (
 		mu      sync.Mutex
 		childID string
+		parked  = make(chan struct{})
 	)
 	gate := new(aitest.Gate)
 	endpoint := gatedSubagentEndpoint(t, gate,
 		func(last string) aitest.Reply {
+			if strings.Contains(last, `"status":"running"`) {
+				<-parked
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -1403,6 +1408,8 @@ func TestChat_ARelayReachesARunningSubAgentAndResumesAFinishedOneWhoseNewAnalysi
 	published := integration.Subscribe(t, items.ItemCreated.Type())
 
 	st := openStream(t, t.Context(), s, path, "summarize the harbor files")
+	gate.Await(t, 1)
+	close(parked)
 	events := until(t, st, mainTurnCommitted(t, 2))
 	gate.Open()
 	rest, err := st.rest()

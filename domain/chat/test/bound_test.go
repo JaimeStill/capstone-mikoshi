@@ -128,7 +128,7 @@ func callTurn(seq int) sqltest.Response {
 }
 
 func childStarted(id string) []sqltest.Response {
-	return []sqltest.Response{callTurn(1), childRow(id), affected(1), queuedRows()}
+	return []sqltest.Response{callTurn(1), childRow(id)}
 }
 
 func childCommitted(id string, pending bool) []sqltest.Response {
@@ -266,6 +266,39 @@ func (g *agents) openAfter(calls map[int]string) func(chat.Event) {
 			if instruction, ok := calls[c.Call]; ok {
 				g.open(instruction)
 			}
+		}
+	}
+}
+
+func (g *agents) started(calls map[string]string) func(chat.Event) {
+	return func(e chat.Event) {
+		r, ok := e.Data.(chat.ToolResult)
+		if !ok || r.Agent != "" {
+			return
+		}
+		if instruction, ok := calls[r.CallID]; ok {
+			g.mu.Lock()
+			arrived := g.arrival(instruction)
+			g.mu.Unlock()
+			<-arrived
+		}
+	}
+}
+
+func drained(rec *sqltest.Recorder, call string, left int) func(chat.Event) {
+	return func(e chat.Event) {
+		if r, ok := e.Data.(chat.ToolResult); ok && r.Agent == "" && r.CallID == call {
+			for rec.Pending() > left {
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+}
+
+func every(on ...func(chat.Event)) func(chat.Event) {
+	return func(e chat.Event) {
+		for _, f := range on {
+			f(e)
 		}
 	}
 }
@@ -511,14 +544,14 @@ func TestAnswer_AnApprovalStartsTheChildAtOnceAndItsResultWakesTheParent(t *test
 		opened(pending),
 		read(turn),
 		[]sqltest.Response{contextOf(contexts.Root, "", "root", "explicit"), target(), pathRows()},
-		childStarted(childID),
+		childStarted(childID), waiting(),
 		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		claimed(), committed(),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
 		claimed(), delivering(), released(),
 	)...)
 	a := resumeAnswer(t, s, chat.Decision{CallID: "c1", Decision: chat.DecisionApprove})
-	events, err := answerWith(web.WithRequestID(t.Context(), requestID), a, g.openAfter(map[int]string{1: harborTask}))
+	events, err := answerWith(web.WithRequestID(t.Context(), requestID), a, every(g.started(map[string]string{"c1": harborTask}), g.openAfter(map[int]string{1: harborTask})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,8 +627,8 @@ func TestAnswer_SubAgentsRunAtOnceUpToTheLimitAndTheirResultsWakeTheParent(t *te
 	)
 	s, rec := serviceWith(t, g.policy(t, 6), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childB),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childB), waiting(),
 		[]sqltest.Response{target(), allowBound()},
 		committed(queued(ownID, question)),
 		claimed(), committed(),
@@ -604,7 +637,7 @@ func TestAnswer_SubAgentsRunAtOnceUpToTheLimitAndTheirResultsWakeTheParent(t *te
 		childCommitted(childB, false), analysisSaved("meadow.md"), childEnded(),
 		claimed(), delivering(), released(),
 	)...)
-	events, err := answerWith(t.Context(), beginAnswer(t, s), g.openAfter(map[int]string{2: harborTask, 3: meadowTask}))
+	events, err := answerWith(t.Context(), beginAnswer(t, s), every(g.started(map[string]string{"c1": harborTask, "c2": meadowTask}), g.openAfter(map[int]string{2: harborTask, 3: meadowTask})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -805,7 +838,7 @@ func TestAnswer_APlainMessageIsTakenAtOnceWhileTheMainAgentWaitsOnlyOnSubAgents(
 	)
 	s, rec := serviceWith(t, g.policy(t, 6), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		[]sqltest.Response{affected(1), affected(0), queuedRows(queued(queuedID, next))},
@@ -815,7 +848,7 @@ func TestAnswer_APlainMessageIsTakenAtOnceWhileTheMainAgentWaitsOnlyOnSubAgents(
 	)...)
 	send, sent := sendAfter(t, s, 2, chat.SendMessage{Text: next}, nil)
 	opens := g.openAfter(map[int]string{3: harborTask})
-	events, err := answerWith(t.Context(), beginAnswer(t, s), func(e chat.Event) { send(e); opens(e) })
+	events, err := answerWith(t.Context(), beginAnswer(t, s), every(g.started(map[string]string{"c1": harborTask}), send, opens))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -848,7 +881,7 @@ func TestAnswer_AMessageToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T
 	targeted := queued(queuedID, relay)
 	s, rec := serviceWith(t, g.policy(t, 6), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		[]sqltest.Response{affected(1), subagentStatus(chat.ChildRunning), queuedRows(targeted)},
@@ -859,7 +892,7 @@ func TestAnswer_AMessageToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T
 		claimed(), delivering(), released(),
 	)...)
 	send, sent := sendAfter(t, s, 2, chat.SendMessage{Text: relay, To: childID}, func() { g.open(harborTask) })
-	events, err := answerWith(t.Context(), beginAnswer(t, s), send)
+	events, err := answerWith(t.Context(), beginAnswer(t, s), every(g.started(map[string]string{"c1": harborTask}), send))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1043,7 +1076,7 @@ func TestAnswer_ARelayToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T) 
 	relayed := queued(queuedID, tides)
 	s, rec := serviceWith(t, g.policy(t, 6), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(),
 		[]sqltest.Response{pathRows(), childRun(chat.ChildRunning, "", false), affected(1), queuedRows(relayed)},
@@ -1055,7 +1088,7 @@ func TestAnswer_ARelayToARunningSubAgentIsTakenAtItsNextModelCall(t *testing.T) 
 		analysisSaved("harbor.md"), childEnded(),
 		claimed(), delivering(), released(),
 	)...)
-	events, err := answerWith(t.Context(), beginAnswer(t, s), g.openAfter(map[int]string{3: harborTask}))
+	events, err := answerWith(t.Context(), beginAnswer(t, s), every(g.started(map[string]string{"c1": harborTask}), g.openAfter(map[int]string{3: harborTask})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1102,7 +1135,7 @@ func TestAnswer_ARelayToAFinishedSubAgentResumesItFromItsTurnsAndSavesANewAnalys
 	)
 	s, rec := serviceWith(t, g.policy(t, 3), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{pathRows(), childRun(chat.ChildFinished, previousID, true)}, childTurns(t), []sqltest.Response{askStart, affected(1), affected(1), queuedRows()},
+		[]sqltest.Response{pathRows(), childRun(chat.ChildFinished, previousID, true)}, childTurns(t), []sqltest.Response{askStart, affected(1)}, waiting(),
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		childCommitted(childID, false),
@@ -1112,7 +1145,7 @@ func TestAnswer_ARelayToAFinishedSubAgentResumesItFromItsTurnsAndSavesANewAnalys
 		claimed(), delivering(), released(),
 	)...)
 	ctx := web.WithRequestID(t.Context(), requestID)
-	events, err := answerWith(ctx, beginAnswer(t, s), g.openAfter(map[int]string{2: harborTask}))
+	events, err := answerWith(ctx, beginAnswer(t, s), every(g.started(map[string]string{"r1": harborTask}), g.openAfter(map[int]string{2: harborTask})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1203,14 +1236,14 @@ func TestAnswer_AResumeOverTheLimitIsRefused(t *testing.T) {
 	opts.MaxSubagents = 1
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		[]sqltest.Response{pathRows(), childRun(chat.ChildFinished, previousID, false)},
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
 		claimed(), delivering(), released(),
 	)...)
-	events, err := answerWith(t.Context(), beginAnswer(t, s), g.openAfter(map[int]string{2: harborTask}))
+	events, err := answerWith(t.Context(), beginAnswer(t, s), every(g.started(map[string]string{"c1": harborTask}), g.openAfter(map[int]string{2: harborTask})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1260,12 +1293,12 @@ func TestAnswer_StopCancelsARunningSubAgentWhichSavesNothing(t *testing.T) {
 	)
 	s, rec := serviceWith(t, g.policy(t, 4), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(), []sqltest.Response{pathRows()}, childEnded(), committed(),
 		claimed(), delivering(), released(),
 	)...)
-	events, err := answer(t.Context(), beginAnswer(t, s))
+	events, err := answerWith(t.Context(), beginAnswer(t, s), g.started(map[string]string{"c1": harborTask}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1374,8 +1407,8 @@ func TestAnswer_AChildsAskPausesOnlyItWhileASiblingFinishesAndTheAnswerEndsListi
 	)
 	s, rec := serviceWith(t, g.policy(t, 4), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childB),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childB), waiting(),
 		committed(queued(ownID, question)),
 		claimed(), []sqltest.Response{askReadInContext()}, stopped(),
 		[]sqltest.Response{askRead()}, childCommitted(childID, true), []sqltest.Response{affected(1)},
@@ -1383,7 +1416,9 @@ func TestAnswer_AChildsAskPausesOnlyItWhileASiblingFinishesAndTheAnswerEndsListi
 		[]sqltest.Response{affected(1)},
 	)...)
 	opens := g.openAfter(map[int]string{2: harborTask})
+	starts := g.started(map[string]string{"c1": harborTask, "c2": meadowTask})
 	events, err := answerWith(t.Context(), beginAnswer(t, s), func(e chat.Event) {
+		starts(e)
 		opens(e)
 		if e.Name == chat.EventSubagentPaused {
 			g.open(meadowTask)
@@ -1646,14 +1681,16 @@ func TestAnswer_ACutOffAnswersRunningChildIsMarkedStoppedByTheNextAnswerWhichDel
 	)
 	s, rec := serviceWith(t, g.policy(t, 4), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		[]sqltest.Response{affected(1)},
 	)...)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	starts := g.started(map[string]string{"c1": harborTask})
 	_, err := answerWith(ctx, beginAnswer(t, s), func(e chat.Event) {
+		starts(e)
 		if c, ok := e.Data.(chat.TurnCommitted); ok && c.Agent == "" && c.Call == 2 {
 			cancel()
 		}
@@ -1714,7 +1751,7 @@ func TestAnswer_AResultThatEndedUndeliveredWhenTheAnswerWasCutOffReachesTheNextA
 	)
 	s, rec := serviceWith(t, g.policy(t, 4), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
@@ -1723,7 +1760,9 @@ func TestAnswer_AResultThatEndedUndeliveredWhenTheAnswerWasCutOffReachesTheNextA
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	opens := g.openAfter(map[int]string{2: harborTask})
+	starts := g.started(map[string]string{"c1": harborTask})
 	_, err := answerWith(ctx, beginAnswer(t, s), func(e chat.Event) {
+		starts(e)
 		opens(e)
 		if e.Name == chat.EventSubagentFinished {
 			cancel()
@@ -1776,6 +1815,54 @@ func TestAnswer_AResultThatEndedUndeliveredWhenTheAnswerWasCutOffReachesTheNextA
 	}
 }
 
+func TestAnswer_AFailedTakeAtASubAgentsFirstCallFailsItAndItsResultReachesTheMainAgent(t *testing.T) {
+	g := newAgents(
+		[]aitest.Reply{toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}), textReply(t, "It failed.")},
+		map[string][]aitest.Reply{harborTask: {textReply(t, findings)}},
+	)
+	failure := errors.New("the queue is unreachable")
+	after := script(
+		committed(queued(ownID, question)),
+		claimed(), delivering(), released(),
+	)
+	s, rec := serviceWith(t, g.policy(t, 4), script(
+		begun(), read(), claimed(queued(ownID, question)),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{{Err: failure}}, childEnded(),
+		after,
+	)...)
+	events, err := answerWith(t.Context(), beginAnswer(t, s), drained(rec, "c1", len(after)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := toolOutput(t, events); out != (startOutput{SubagentID: childID, Target: targetID, Name: "harbor.md", Status: "running"}) {
+		t.Errorf("output = %+v, want the child started and running", out)
+	}
+	want := []string{chat.EventSubagentStarted, chat.EventSubagentFinished}
+	if got := agentEvents(events, childID); !reflect.DeepEqual(got, want) {
+		t.Fatalf("child's events = %v, want %v", got, want)
+	}
+	for _, e := range events {
+		if d, ok := e.Data.(chat.SubagentFinished); ok && d != (chat.SubagentFinished{Agent: childID, Status: chat.ChildFailed}) {
+			t.Errorf("subagent_finished = %+v, want the child failed", d)
+		}
+	}
+	if child := g.requests(false); len(child) != 0 {
+		t.Errorf("child model calls = %d, want none: the failed take ends the sub-agent before its first call", len(child))
+	}
+	ended := callsTo(rec, "UPDATE chat_session SET status")
+	if len(ended) != 1 || ended[0].Args[0] != "failed" || ended[0].Args[2] != childID {
+		t.Fatalf("child ends = %+v, want the child failed", ended)
+	}
+	main := g.requests(true)
+	if len(main) != 2 {
+		t.Fatalf("main model calls = %d, want 2", len(main))
+	}
+	if got := results(main[1]); len(got) != 1 || got[0].SubagentID != childID || got[0].Status != "failed" || !strings.Contains(got[0].Error, failure.Error()) {
+		t.Errorf("results = %+v, want the child's failed result carrying the store's error", got)
+	}
+}
+
 func TestAnswer_AMessageQueuedForASubAgentBeforeItsFirstCallIsTakenAtThatCall(t *testing.T) {
 	const early = "Start with the lighthouse."
 	message := queued(queuedID, early)
@@ -1783,17 +1870,20 @@ func TestAnswer_AMessageQueuedForASubAgentBeforeItsFirstCallIsTakenAtThatCall(t 
 		[]aitest.Reply{toolReply(t, modelCall{ID: "c1", Name: "start_subagent", Args: boundCall(targetID)}), textReply(t, "Waiting."), textReply(t, "Done.")},
 		map[string][]aitest.Reply{harborTask: {textReply(t, findings)}},
 	)
-	s, rec := serviceWith(t, g.policy(t, 4), script(
-		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()},
-		[]sqltest.Response{callTurn(1), childRow(childID), affected(1), targetedRows(childID, chat.ChildRunning, message), affected(1)},
+	after := script(
 		committed(queued(ownID, question)),
 		claimed(), committed(),
 		[]sqltest.Response{affected(1), affected(1), childRow(childID), affected(1)},
 		analysisSaved("harbor.md"), childEnded(),
 		claimed(), delivering(), released(),
+	)
+	s, rec := serviceWith(t, g.policy(t, 4), script(
+		begun(), read(), claimed(queued(ownID, question)),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{affected(1), targetedRows(childID, chat.ChildRunning, message), affected(1)},
+		after,
 	)...)
-	events, err := answerWith(t.Context(), beginAnswer(t, s), g.openAfter(map[int]string{2: harborTask}))
+	events, err := answerWith(t.Context(), beginAnswer(t, s), every(drained(rec, "c1", len(after)), g.openAfter(map[int]string{2: harborTask})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1829,7 +1919,8 @@ func TestAnswer_TwoResultsOfOneSubAgentHeldAcrossAStopAreBothDeliveredByTheNextA
 		mu            sync.Mutex
 		mainN, childN int
 		mainSeen      []aitest.ChatRequest
-		waiting       = make(chan struct{})
+		idle          = make(chan struct{})
+		arrived       = []chan struct{}{make(chan struct{}), make(chan struct{})}
 		ended         = make(chan struct{})
 		second        = make(chan struct{})
 		endedOnce     sync.Once
@@ -1847,7 +1938,7 @@ func TestAnswer_TwoResultsOfOneSubAgentHeldAcrossAStopAreBothDeliveredByTheNextA
 			if n == 0 {
 				return start
 			}
-			close(waiting)
+			close(idle)
 			select {
 			case <-ended:
 			case <-ctx.Done():
@@ -1857,7 +1948,8 @@ func TestAnswer_TwoResultsOfOneSubAgentHeldAcrossAStopAreBothDeliveredByTheNextA
 		n := childN
 		childN++
 		mu.Unlock()
-		gate := waiting
+		close(arrived[n])
+		gate := idle
 		if n > 0 {
 			gate = second
 		}
@@ -1869,12 +1961,12 @@ func TestAnswer_TwoResultsOfOneSubAgentHeldAcrossAStopAreBothDeliveredByTheNextA
 	}
 	s, rec := serviceWith(t, endpointPolicy(t, 4, aitest.Serve(t, aitest.Routes{ChatCompletions: route})), script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
 		[]sqltest.Response{pathRows(), childRun(chat.ChildFinished, itemID, false)}, childTurns(t),
-		[]sqltest.Response{allowBound(), affected(1), affected(1), queuedRows()},
+		[]sqltest.Response{allowBound(), affected(1)}, waiting(),
 		[]sqltest.Response{askReadInContext()},
 		stopped(),
 		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
@@ -1882,6 +1974,13 @@ func TestAnswer_TwoResultsOfOneSubAgentHeldAcrossAStopAreBothDeliveredByTheNextA
 	)...)
 	events, err := answerWith(t.Context(), beginAnswer(t, s), func(e chat.Event) {
 		switch d := e.Data.(type) {
+		case chat.ToolResult:
+			if d.CallID == "c1" {
+				<-arrived[0]
+			}
+			if d.CallID == "r1" {
+				<-arrived[1]
+			}
 		case chat.SubagentFinished:
 			endedOnce.Do(func() { close(ended) })
 		case chat.TurnCommitted:
@@ -2035,11 +2134,11 @@ func TestAnswer_APausedSubAgentFreesItsSlotAndTheRefusalNamesOnlyTheRunningOnes(
 	opts.MaxSubagents = 1
 	s, rec := serviceWith(t, opts, script(
 		begun(), read(), claimed(queued(ownID, question)),
-		[]sqltest.Response{target(), allowBound()}, childStarted(childID),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(),
 		[]sqltest.Response{askRead()}, childCommitted(childID, true), []sqltest.Response{affected(1)},
-		[]sqltest.Response{target(), allowBound()}, childStarted(childB),
+		[]sqltest.Response{target(), allowBound()}, childStarted(childB), waiting(),
 		[]sqltest.Response{target(), allowBound()},
 		committed(),
 		claimed(), committed(),
@@ -2048,7 +2147,9 @@ func TestAnswer_APausedSubAgentFreesItsSlotAndTheRefusalNamesOnlyTheRunningOnes(
 		[]sqltest.Response{affected(1)},
 	)...)
 	opens := g.openAfter(map[int]string{3: meadowTask})
+	starts := g.started(map[string]string{"c1": harborTask, "c2": meadowTask})
 	events, err := answerWith(t.Context(), beginAnswer(t, s), func(e chat.Event) {
+		starts(e)
 		opens(e)
 		if e.Name == chat.EventSubagentPaused {
 			g.arrive("paused")
