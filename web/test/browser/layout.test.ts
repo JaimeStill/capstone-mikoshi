@@ -13,8 +13,9 @@
 // that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport, leaves the
 // page the viewport, its header at the top and its panes at the foot, whether the thread follows to
 // its end or is scrolled back to its start. The header holds the search field, at 390px a row of
-// its own under the title and the buttons, the header's width, at 1280px between the title and the
-// actions, taking the width they leave, its key hint inside its box; the page scrolls neither down
+// its own under the title and the buttons, the header's width, the first button starting where the
+// field starts, at 1280px between the title and the actions, taking the width they leave, the
+// actions ending at the header's end, its key hint inside its box; the page scrolls neither down
 // nor sideways, and a long placeholder moves nothing. A session's queued strip, given more messages
 // than it holds, stays at most a quarter of the view tall and scrolls on its own.
 
@@ -58,6 +59,7 @@ interface Header {
   toggle: Edges;
   title: Edges;
   actions: Edges;
+  first: Edges;
   form: Edges;
   field: Edges;
   hint: Edges;
@@ -395,6 +397,7 @@ for (const width of [390, 1280]) {
             toggle: edges(header.querySelector('[commandfor="contexts"]')),
             title: edges(header.querySelector("h1")),
             actions: edges(header.querySelector(".header-actions")),
+            first: edges(header.querySelector(".header-actions > button")),
             form: edges(form),
             field: edges(form.querySelector("input")),
             hint: edges(form.querySelector("kbd")),
@@ -416,6 +419,10 @@ for (const width of [390, 1280]) {
             Math.abs(shown.form[3] - shown.content[1]) <= 0.5,
           `the field ${shown.form} the header's width ${shown.content}`,
         );
+        assert.ok(
+          Math.abs(shown.first[2] - shown.field[2]) <= 0.5,
+          `the first action ${shown.first} starts where the field ${shown.field} starts`,
+        );
       } else {
         assert.ok(
           shown.form[0] < shown.title[1] && shown.form[1] > shown.title[0],
@@ -428,6 +435,10 @@ for (const width of [390, 1280]) {
         assert.ok(
           shown.form[3] <= shown.actions[2] && shown.actions[2] - shown.form[3] <= 32,
           `the field ${shown.form} just before the actions ${shown.actions}`,
+        );
+        assert.ok(
+          Math.abs(shown.actions[3] - shown.content[1]) <= 0.5,
+          `the actions ${shown.actions} end at the header's end ${shown.content}`,
         );
       }
       await page.evaluate(

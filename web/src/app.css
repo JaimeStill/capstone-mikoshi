@@ -33,6 +33,10 @@
  *                   the header's whole width; its field fills it, its placeholder cut with an
  *                   ellipsis, room held at its inline end for its key hint, a kbd laid over the
  *                   field's box, taking no room, hidden while the field is focused or holds text.
+ *                   Below 48rem the title takes the room its row leaves, so the header's actions,
+ *                   .header-actions, keep the inline end beside it, and on a line of their own
+ *                   over the search start at the inline start, where the field starts, and wrap
+ *                   from it.
  *   .notices-button the header's Notices button, its count, .notices-count, a small pill in the
  *                   accent hook over the glyph's corner, taking no room, so it shows and hides
  *                   moving nothing.
@@ -153,8 +157,14 @@
   }
 
   body.page-app > header h1 {
+    flex-grow: 1;
     margin: 0;
     font-size: var(--text-xl);
+  }
+
+  body.page-app > header > .header-actions {
+    justify-content: start;
+    margin-inline-start: 0;
   }
 
   .header-search {
@@ -183,6 +193,15 @@
   }
 
   @media (width >= 48rem) {
+    body.page-app > header h1 {
+      flex-grow: 0;
+    }
+
+    body.page-app > header > .header-actions {
+      justify-content: end;
+      margin-inline-start: auto;
+    }
+
     .header-search {
       order: 0;
       flex: 1 1 12rem;
