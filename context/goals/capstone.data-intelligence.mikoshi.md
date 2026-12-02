@@ -43,8 +43,7 @@
 35. [ ] standing-analyses
 36. [ ] lineage
 37. [ ] admin-overlay
-38. [ ] image
-39. [ ] foundation-notes
+38. [ ] foundation-notes
 
 ## Task brief · capstone.data-intelligence.mikoshi · search-client
 
