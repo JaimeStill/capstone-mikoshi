@@ -175,6 +175,8 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
   go-messaging v0.10.0 and nats/v0.10.0 on `event-relay-infer`; slices 5–9 follow on Mikoshi.
 - brief 1 accepted. SHIP: go-core #47 merged, v0.15.0 released; go-messaging #35 merged, v0.10.0
   released; #36 (`event-relay-infer`) merged, nats/v0.10.0 released. Slice 5 next on Mikoshi.
+- standards (Mikoshi) ✓ 8929377. spec round 1: 3 gaps (Bunrei half passed through unchecked;
+  integration lacks 5–10 cases; proof resume not from the last cursor) → implementer.
 - slice 8 decided: `ingest.follow_created` is stored to the microsecond and compared so (NATS
   reports ns); the first follow records it under the record's lock.
 - slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
