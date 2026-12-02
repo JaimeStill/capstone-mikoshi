@@ -58,14 +58,7 @@ func TestMessaging_ServiceKeepsWorkingOnARecreatedStream(t *testing.T) {
 	created.AwaitType(t, items.ItemCreated.Type(), after.ID)
 	submissionOf(t, f.submissions(t, 2), after)
 
-	f.s.Await(t, "readiness after the recreate", func() bool {
-		res, err := http.Get(f.s.URL() + web.ReadyPath)
-		if err != nil {
-			return false
-		}
-		defer func() { _ = res.Body.Close() }()
-		return res.StatusCode == http.StatusOK
-	})
+	f.s.Client().Get(t, web.ReadyPath).Expect(t, http.StatusOK)
 	if code := f.s.Stop(t); code != 0 {
 		t.Fatalf("exit code = %d, want 0 after the recreate:\n%s", code, f.s.Output())
 	}

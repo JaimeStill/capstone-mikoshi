@@ -234,7 +234,7 @@ func sequenceOf(got []relayed, subjects ...string) []string {
 	var seq []string
 	for _, r := range got {
 		if slices.Contains(subjects, r.e.Subject) {
-			seq = append(seq, r.e.Type+" "+r.e.Subject)
+			seq = append(seq, step(r.e.Type, r.e.Subject))
 		}
 	}
 	return seq
@@ -455,7 +455,7 @@ func TestRelay_AnUnreadBunreiHalfReadsMikoshisJobsFromTheOldest(t *testing.T) {
 	read := openRelay(t, f.s, mikoshiHalf(at)+":0:0", created, client.TypeQueued, client.TypeStarted)
 	for _, want := range []messaging.Entry{queued, started} {
 		id, e := read.next(t)
-		if e.ID != want.Event.ID || mikoshiHalf(id) != mikoshiHalf(at) || !strings.HasSuffix(id, ":"+strconv.FormatUint(want.Sequence, 10)) || strings.HasSuffix(id, ":0:0") {
+		if e.ID != want.Event.ID || mikoshiHalf(id) != mikoshiHalf(at) || !strings.HasSuffix(id, ":"+strconv.FormatUint(want.Sequence, 10)) {
 			t.Errorf("read from %s:0:0: %s %s at %s, want %s (%s) at BUNREI_JOBS sequence %d", mikoshiHalf(at), e.Type, e.ID, id, want.Event.Type, want.Event.ID, want.Sequence)
 		}
 	}
