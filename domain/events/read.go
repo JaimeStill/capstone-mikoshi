@@ -21,7 +21,6 @@ const (
 type Read struct {
 	mikoshi *lane
 	jobs    *lane
-	match   *matcher
 	at      position
 	slots   chan struct{}
 	once    sync.Once
@@ -47,11 +46,11 @@ func (r *Read) Run(ctx context.Context, send func(Event) error) error {
 	var m merge
 	if r.mikoshi != nil {
 		m.feeds[fromMikoshi] = make(chan item)
-		wg.Go(func() { r.mikoshi.feed(ctx, m.feeds[fromMikoshi], nil) })
+		wg.Go(func() { r.mikoshi.feed(ctx, m.feeds[fromMikoshi]) })
 	}
 	if r.jobs != nil {
 		m.feeds[fromJobs] = make(chan item)
-		wg.Go(func() { r.jobs.feed(ctx, m.feeds[fromJobs], r.match.keep) })
+		wg.Go(func() { r.jobs.feed(ctx, m.feeds[fromJobs]) })
 	}
 	for {
 		from, entry, err := m.next(ctx)
@@ -90,6 +89,7 @@ type lane struct {
 	after   uint64
 	last    uint64
 	created time.Time
+	keep    func(context.Context, event.Event) (bool, error)
 }
 
 type item struct {
@@ -98,7 +98,7 @@ type item struct {
 	live  bool
 }
 
-func (l *lane) feed(ctx context.Context, out chan<- item, keep func(context.Context, event.Event) (bool, error)) {
+func (l *lane) feed(ctx context.Context, out chan<- item) {
 	defer close(out)
 	put := func(it item) bool {
 		select {
@@ -115,8 +115,8 @@ func (l *lane) feed(ctx context.Context, out chan<- item, keep func(context.Cont
 			}
 			return false
 		}
-		if keep != nil {
-			ok, err := keep(ctx, entry.Event)
+		if l.keep != nil {
+			ok, err := l.keep(ctx, entry.Event)
 			if err != nil {
 				if ctx.Err() == nil {
 					put(item{err: err})

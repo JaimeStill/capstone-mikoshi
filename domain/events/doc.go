@@ -11,8 +11,9 @@
 // created>:<sequence>, each half a position the root cursor package
 // writes and reads: the stream's creation time in Unix nanoseconds, as
 // History.Info reports it, and a stream sequence. A read without a cursor
-// starts at each stream's oldest event, and one with a cursor after each
-// half's sequence, with no gap and no duplicate; a BUNREI_JOBS half of 0:0
+// starts at each stream's oldest event, or, from the end, after each
+// stream's last event as the read opens, and one with a cursor after each
+// half's sequence, from the end or not, with no gap and no duplicate; a BUNREI_JOBS half of 0:0
 // starts at that stream's oldest event. Each stream keeps its order, and
 // when both have an event ready the earlier time goes first, MIKOSHI's on
 // a tie. Each event's cursor carries both halves as they stand after it.
@@ -35,16 +36,23 @@
 // remembers the jobs it has matched, and the jobs whose queued it found
 // foreign.
 //
+// A read limited to an item carries only the events whose subject is the
+// item's id or its content's SHA-256, and the events of Mikoshi's jobs over
+// that content. It finds the content through [Items], which the
+// composition root wires to the items domain.
+//
 // The package's API:
 //
 //   - [Service], built by [New] over the database, the MIKOSHI stream's
-//     History, and [Options], which carries [Jobs], the job stream: the
-//     opening of a read.
+//     History, and [Options], which carries [Jobs], the job stream, and
+//     [Items], the item lookup: the opening of the read a [Request] asks
+//     for, from the end under [StartEnd].
 //   - [Read], one open read, which [Read.Run] follows and [Read.Close]
 //     releases, and [Event], one event it yields.
 //   - [Routes]: the HTTP read, GET /events.
 //   - [ProblemUnknownCursor]: the problem type of a refused cursor.
-//   - [ErrValidation]: a refused type; [ErrUnknownCursor]: a refused
-//     cursor; [ErrBusy]: a read past the most reads; [ErrNotReady]: a
+//   - [ErrValidation]: a refused type, item id, or start;
+//     [ErrItemNotFound]: an item that does not exist; [ErrUnknownCursor]: a
+//     refused cursor; [ErrBusy]: a read past the most reads; [ErrNotReady]: a
 //     stream that cannot be described.
 package events

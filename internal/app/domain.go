@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"math"
 
 	ai "github.com/standards-lab/go-ai"
@@ -102,11 +104,26 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 
 func (n *Nodes) newEvents(s *graph.Scope) (*events.Service, error) {
 	cfg := s.Use(n.Config)
-	opts := events.Options{Prefix: cfg.NATS.Prefix, MaxReads: *cfg.Events.MaxReads}
+	opts := events.Options{Prefix: cfg.NATS.Prefix, MaxReads: *cfg.Events.MaxReads, Items: itemContent{items: s.Use(n.Items)}}
 	if jobs := s.Use(n.BunreiJobs); jobs != nil {
 		opts.Jobs = &events.Jobs{Stream: jobs, Prefix: cfg.Bunrei.NATS.Prefix, Profile: cfg.Ingest.Profile}
 	}
 	return events.New(s.Use(n.SQL), s.Use(n.Broker), opts), nil
+}
+
+type itemContent struct {
+	items *items.Service
+}
+
+func (c itemContent) Content(ctx context.Context, id string) (string, bool, error) {
+	item, err := c.items.Find(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return item.SHA256, true, nil
 }
 
 type queryEmbedder struct {

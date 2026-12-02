@@ -25,6 +25,7 @@ import (
 
 	"github.com/JaimeStill/capstone-mikoshi/domain/contexts"
 	"github.com/JaimeStill/capstone-mikoshi/domain/events"
+	"github.com/JaimeStill/capstone-mikoshi/domain/ingest"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 	"github.com/JaimeStill/capstone-mikoshi/integration"
 )
@@ -36,14 +37,8 @@ type relayRead struct {
 	stop context.CancelFunc
 }
 
-func relayRequest(t *testing.T, svc *integration.Service, last string, types ...string) (*http.Response, context.Context, context.CancelFunc) {
+func relayQueryWithin(t *testing.T, svc *integration.Service, within time.Duration, q url.Values, last string) (*http.Response, context.Context, context.CancelFunc) {
 	t.Helper()
-	return relayRequestWithin(t, svc, processtest.Failsafe, last, types...)
-}
-
-func relayRequestWithin(t *testing.T, svc *integration.Service, within time.Duration, last string, types ...string) (*http.Response, context.Context, context.CancelFunc) {
-	t.Helper()
-	q := url.Values{"type": types}
 	ctx, cancel := context.WithTimeout(context.Background(), within)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, svc.URL()+"/api/events?"+q.Encode(), nil)
 	if err != nil {
@@ -68,7 +63,12 @@ func openRelay(t *testing.T, svc *integration.Service, last string, types ...str
 
 func openRelayWithin(t *testing.T, svc *integration.Service, within time.Duration, last string, types ...string) *relayRead {
 	t.Helper()
-	res, ctx, cancel := relayRequestWithin(t, svc, within, last, types...)
+	return openRelayQuery(t, svc, within, url.Values{"type": types}, last)
+}
+
+func openRelayQuery(t *testing.T, svc *integration.Service, within time.Duration, q url.Values, last string) *relayRead {
+	t.Helper()
+	res, ctx, cancel := relayQueryWithin(t, svc, within, q, last)
 	r := &relayRead{ctx: ctx, res: res, dec: sse.NewDecoder(res.Body), stop: cancel}
 	t.Cleanup(r.close)
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "text/event-stream" {
@@ -258,7 +258,12 @@ type relayProblem struct {
 
 func relayStatus(t *testing.T, svc *integration.Service, last string, types ...string) (int, relayProblem) {
 	t.Helper()
-	res, _, cancel := relayRequest(t, svc, last, types...)
+	return relayQueryStatus(t, svc, url.Values{"type": types}, last)
+}
+
+func relayQueryStatus(t *testing.T, svc *integration.Service, q url.Values, last string) (int, relayProblem) {
+	t.Helper()
+	res, _, cancel := relayQueryWithin(t, svc, processtest.Failsafe, q, last)
 	defer cancel()
 	defer func() { _ = res.Body.Close() }()
 	var p relayProblem
@@ -556,4 +561,94 @@ func TestRelay_AReadWhileTheBrokerIsUnreachableIs503(t *testing.T) {
 		code, _ := relayStatus(t, svc, "")
 		return code == http.StatusOK
 	})
+}
+
+func TestRelay_AnItemReadCarriesTheItemsItsContentsAndItsJobsEvents(t *testing.T) {
+	f := startIngesting(t, integration.Options{})
+	ended := integration.Subscribe(t, ingest.IngestEnded.Type())
+	mine := f.postRecord(t, "mine.json", `{"mine":"`+t.Name()+`"}`)
+	other := f.postRecord(t, "other.json", `{"other":"`+t.Name()+`"}`)
+	f.handled(t, mine)
+	f.handled(t, other)
+	subs := f.submissions(t, 2)
+	mineJob, otherJob := submissionOf(t, subs, mine).Job, submissionOf(t, subs, other).Job
+	for _, it := range []struct {
+		item items.Item
+		job  string
+	}{{other, otherJob}, {mine, mineJob}} {
+		f.bunrei.Append(t, it.job, client.TypeQueued, queuedOn(integration.BunreiProfile, it.item.Name, it.item.SHA256), nil)
+		f.bunrei.Started(t, it.job, 1, integration.StandardProfile())
+		f.bunrei.Cancelled(t, it.job)
+		ended.AwaitType(t, ingest.IngestEnded.Type(), it.item.SHA256)
+	}
+
+	read := openRelayQuery(t, f.s, processtest.Failsafe, url.Values{"item": {mine.ID}}, "")
+	got := read.until(t, func(e event.Event) bool { return e.Type == ingest.IngestEnded.Type() && e.Subject == mine.SHA256 })
+	want := []string{
+		step(items.ItemCreated.Type(), mine.ID),
+		step(client.TypeQueued, mineJob),
+		step(client.TypeStarted, mineJob),
+		step(client.TypeCancelled, mineJob),
+		step(ingest.IngestEnded.Type(), mine.SHA256),
+	}
+	if seq := sequenceOf(got, mine.ID, mine.SHA256, mineJob); !slices.Equal(seq, want) {
+		t.Errorf("a read of item %s sent %v, want %v", mine.ID, seq, want)
+	}
+	for _, r := range got {
+		if subject := r.e.Subject; subject == other.ID || subject == other.SHA256 || subject == otherJob {
+			t.Errorf("a read of item %s sent %s about %s, of the other item", mine.ID, r.e.Type, subject)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("a read of item %s sent %d events, want %d", mine.ID, len(got), len(want))
+	}
+	read.close()
+
+	narrowed := openRelayQuery(t, f.s, processtest.Failsafe, url.Values{"item": {mine.ID}, "type": {items.ItemCreated.Type(), client.TypeCancelled}}, "")
+	got = narrowed.until(t, jobEvent(mineJob, client.TypeCancelled))
+	want = []string{step(items.ItemCreated.Type(), mine.ID), step(client.TypeCancelled, mineJob)}
+	if seq := sequenceOf(got, mine.ID, mineJob); !slices.Equal(seq, want) || len(got) != len(want) {
+		t.Errorf("a read of item %s narrowed by type sent %v, want %v", mine.ID, seq, want)
+	}
+}
+
+func TestRelay_RefusesAnUnknownOrMalformedItem(t *testing.T) {
+	svc := integration.Start(t, integration.Options{})
+	if code, p := relayQueryStatus(t, svc, url.Values{"item": {"not-a-uuid"}}, ""); code != http.StatusBadRequest || p.Type == events.ProblemUnknownCursor {
+		t.Errorf("a malformed item: GET /api/events = %d %+v, want the plain 400", code, p)
+	}
+	if code, p := relayQueryStatus(t, svc, url.Values{"item": {uuid.NewV7().String()}}, ""); code != http.StatusNotFound || p.Detail != events.ErrItemNotFound.Error() {
+		t.Errorf("an unknown item: GET /api/events = %d %+v, want 404 %q", code, p, events.ErrItemNotFound.Error())
+	}
+}
+
+func TestRelay_StartAtTheEndReadsOnlyWhatIsStoredAfterTheReadOpens(t *testing.T) {
+	svc := integration.Start(t, integration.Options{})
+	c := svc.Client()
+	created := contexts.ContextCreated.Type()
+	atEnd := url.Values{"type": {created}, "start": {events.StartEnd}}
+
+	read := openRelay(t, svc, "", created)
+	a := createContext(t, c, explicit(contexts.Root, "before the end a"))
+	atA := read.await(t, a.ID)
+	b := createContext(t, c, explicit(contexts.Root, "before the end b"))
+	read.await(t, b.ID)
+	read.close()
+
+	live := openRelayQuery(t, svc, processtest.Failsafe, atEnd, "")
+	d := createContext(t, c, explicit(contexts.Root, "after the end"))
+	if _, e := live.next(t); e.Subject != d.ID {
+		t.Errorf("a read from the end sent %s about %s first, want the one about %s, created after it opened", e.Type, e.Subject, d.ID)
+	}
+
+	resumed := openRelayQuery(t, svc, processtest.Failsafe, atEnd, atA)
+	if _, e := resumed.next(t); e.Subject != b.ID {
+		t.Errorf("a read from the end resumed after %s sent %s about %s first, want the one about %s", atA, e.Type, e.Subject, b.ID)
+	}
+
+	for _, start := range []string{"begin", ""} {
+		if code, p := relayQueryStatus(t, svc, url.Values{"start": {start}}, ""); code != http.StatusBadRequest || p.Type == events.ProblemUnknownCursor {
+			t.Errorf("start %q: GET /api/events = %d %+v, want the plain 400", start, code, p)
+		}
+	}
 }

@@ -12,7 +12,9 @@ it is stored.
 | Request | What it carries |
 |---------|-----------------|
 | `type` query parameter | One per event type the read is limited to, such as `type=mikoshi.context.created`; none reads every type |
-| `Last-Event-ID` header | The cursor the read resumes after; none reads from each stream's oldest event |
+| `item` query parameter | The id of the item the read is limited to ([An item's read](#an-items-read)); none reads every item's |
+| `start` query parameter | `end` starts the read after each stream's last event as it opens ([Where a read starts](#where-a-read-starts)); none starts at each stream's oldest event |
+| `Last-Event-ID` header | The cursor the read resumes after, whatever the `start`; none reads from where `start` says |
 
 The read answers 200 with `text/event-stream`. Each event's `id:` is its cursor
 ([The cursor](#the-cursor)) and its `data:` the event's CloudEvents 1.0 JSON-format document
@@ -27,10 +29,38 @@ since that stream's subjects are its jobs. A type in neither names no event, so 
 types alone yields nothing. A read whose types name no `MIKOSHI` event doesn't follow
 `MIKOSHI`, and one whose types name none of Bunrei's doesn't follow `BUNREI_JOBS`.
 
+The parameters combine: a read of an item from the end, limited to some types, carries the item's
+events of those types stored after it opened.
+
 A read lasts until its request ends, the service drains, or a stream it follows is deleted or
 recreated under it. In each case the relay ends the response with nothing more written: no
 closing or `error` event. A read returns as soon as the drain begins, so a drain with live reads
 exits 0.
+
+## An item's read
+
+A read with `item` carries only the item's events: the `MIKOSHI` events whose subject is the
+item's id, such as `mikoshi.item.created`, or its content's SHA-256, such as
+`mikoshi.content.ingested`, and the `BUNREI_JOBS` events of Mikoshi's jobs over that content
+([Mikoshi's jobs](#mikoshis-jobs)): a job whose ingest record is of the content, or whose
+`bunrei.job.queued` names it. The relay keeps these subjects, and the job's content, in the read;
+`type` narrows them as it narrows any read, and such a read also remembers, as foreign, each job
+whose ingest record is of other content. The relay finds the item's content when the read opens,
+through the `Items` lookup the composition root wires to the `items` domain, and an event that
+names the item in its data alone, such as a `mikoshi.context.item.added` whose subject is the
+context, isn't the item's. The id is matched in its canonical form, so an uppercase id reads the
+same events.
+
+## Where a read starts
+
+A read without a cursor starts at each stream's oldest event, so it replays what the streams
+keep. With `start=end` it starts after each stream's last event as the read opens: each half of
+its first cursor is the stream's last sequence, as `History.Info` reports it, and it carries only
+the events stored after it opened. With ingest on, the `BUNREI_JOBS` half is that stream's last
+sequence even when the read's types don't follow it.
+
+A `Last-Event-ID` overrides `start`, so a reader that keeps `start=end` in its URL resumes from its
+cursor when it reconnects, with no gap, and starts at the end only when it has no cursor.
 
 ## The merge
 
@@ -85,6 +115,8 @@ Every refusal is a problem response, sent before the stream opens.
 |--------|--------------|------|
 | 400 | `urn:standards-lab:problem:unknown-cursor` | The cursor is malformed, or either half names a creation time that isn't its stream's or a sequence past its stream's last; with ingest off, only the `MIKOSHI` half is checked |
 | 400 | `about:blank` | A `type` isn't an event type go-messaging can filter on (`CheckType`) |
+| 400 | `about:blank` | `item` isn't a UUID, `start` is anything but `end`, even with a `Last-Event-ID`, or either is empty or given twice |
+| 404 | `about:blank` | No item has the `item` id |
 | 503 | `about:blank` | The replica already serves `max_reads` reads, or `History.Info` fails for `MIKOSHI` or, with ingest on, `BUNREI_JOBS`, because its broker isn't ready, whatever the read's types |
 
 A stream, `MIKOSHI` or `BUNREI_JOBS`, recreated or deleted under a live read ends the read with
