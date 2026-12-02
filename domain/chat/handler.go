@@ -159,6 +159,22 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 	return g
 }
 
+// ToolRoutes builds the layer's second route group, /tools, which the
+// composition root mounts beside the others: the read of the agent's
+// tools, a GET of the group's root answering 200 with the [ToolList], the
+// tools a rule names and their defaults and permission keys.
+func ToolRoutes(service *Service, logger *slog.Logger) *web.Group {
+	h := &handler{service: service, logger: logger}
+	g := web.NewGroup("/tools")
+	g.SetErrorWriter(web.NewErrorWriter(logger, status))
+	g.HandleErr("GET", "", h.tools)
+	return g
+}
+
+func (h *handler) tools(w http.ResponseWriter, _ *http.Request) error {
+	return web.WriteJSON(w, http.StatusOK, h.service.ToolList())
+}
+
 func (h *handler) saveAnswer(w http.ResponseWriter, r *http.Request) error {
 	contextID, id, err := sessionPath(r)
 	if err != nil {

@@ -16,21 +16,31 @@
 // `session-results` page is share/intelligence's reported session: its main thread's result lines,
 // a finished sub-agent's and a failed one's, and a message redirected from the ended one. The
 // `session` page adds viewport captures at each width of its Citations dialog open, its Answers
-// dialog open, and its toolbar with the save toggle's hint shown. Each capture waits for every
-// context path in the side pane and the main pane to show, for the side pane's context tree to
-// finish reading, expanded down to the selected context, for a context view's list of items to
-// finish reading its first page, for an item view's content to finish reading and its origin's
-// links to show their labels, for a search's matches to show, named, for a chat sessions view's
-// first page of sessions and a session view's turns to finish reading, its citations' links to show
-// their items' names, and its agent select to name each target. The facets are the foundation's,
-// palette, space, and type, at zen, regular, and mono by default; --all takes the four palettes,
-// compact space, and sans type. The bin's flags choose the profiles, pages, schemes, and output.
+// dialog open, and its toolbar with the save toggle's hint shown. The `rules` page is a deep
+// context's Tool rules dialog, its rules overflowing, and the same dialog adding a start_subagent
+// rule, its target's tree shown and a target picked, viewport captures at each width. Each capture
+// waits for every context path in the side pane and the main pane to show, for the side pane's
+// context tree to finish reading, expanded down to the selected context, for a context view's list
+// of items to finish reading its first page, for an item view's content to finish reading and its
+// origin's links to show their labels, for a search's matches to show, named, for a chat sessions
+// view's first page of sessions and a session view's turns to finish reading, its citations' links
+// to show their items' names, and its agent select to name each target. The facets are the
+// foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes the
+// four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
+// schemes, and output.
 // See README.md
 
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
 import type { DescribedState, Description, Step } from "@standards-lab/web-tooling/screenshots.js";
 
-import { ASKING_AGENTS, CHATS, CONTEXTS, ITEMS } from "../test/browser/support/api.ts";
+import {
+  ASKING_AGENTS,
+  CHATS,
+  CONTEXTS,
+  DEEP_CONTEXTS,
+  DEEP_FIXTURE,
+  ITEMS,
+} from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 
 const REGISTERED_PROFILES = `(() => {
@@ -110,6 +120,48 @@ const noticesOpen: Step = async (page) => {
   await until(page, `!${button}.querySelector(".notices-count").hidden`);
   await page.evaluate(`${button}.click()`);
   await until(page, `document.querySelector("#notices").matches(":popover-open")`);
+  await page.evaluate(SETTLED);
+};
+
+const rulesOpen: Step = async (page) => {
+  await shown(page);
+  const button = `document.querySelector('sl-drawer [data-action="rules"]')`;
+  await until(page, `!${button}.disabled`);
+  await page.evaluate(`${button}.click()`);
+  await until(page, `document.getElementById("context-rules").open`);
+  const rules = `document.querySelector("#context-rules sl-tool-rules")`;
+  await until(page, `${rules}.rules !== undefined`);
+  await page.evaluate(`${rules}.updateComplete`);
+  await page.evaluate(SETTLED);
+};
+
+const RULES_TARGET = ["tour", "exercise-quiet-harbor", "signals-collection-cell"];
+
+const rulesTarget: Step = async (page) => {
+  await rulesOpen(page);
+  const dialog = `document.getElementById("context-rules")`;
+  await page.evaluate(`(() => {
+    const select = ${dialog}.querySelector("select[name=tool]");
+    select.value = "start_subagent";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  const tree = `${dialog}.querySelector("sl-context-tree")`;
+  for (const [at, name] of RULES_TARGET.entries()) {
+    const row = `[...(${tree}.shadowRoot?.querySelectorAll('[role="treeitem"]') ?? [])].find((row) =>
+      row.querySelector(":scope > .row .name").textContent === ${JSON.stringify(name)})`;
+    await until(page, `${row} != null`);
+    const part = at === RULES_TARGET.length - 1 ? ".name" : ".toggle";
+    await page.evaluate(`(() => {
+      const part = ${row}.querySelector(":scope > .row ${part}");
+      part.closest(".row").scrollIntoView({ block: "center" });
+      part.click();
+    })()`);
+  }
+  await until(
+    page,
+    `${dialog}.querySelector(".rules-target sl-context-path").text === ${JSON.stringify(RULES_TARGET.join("/"))}`,
+  );
+  await page.evaluate(`${tree}.updateComplete`);
   await page.evaluate(SETTLED);
 };
 
@@ -202,6 +254,37 @@ const noticesStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
+const rulesStates = (name: string, caption: string): DescribedState[] => [
+  {
+    name: `${name}-390px`,
+    caption: `${caption}, 390px`,
+    viewport: narrow,
+    full: false,
+    open: rulesOpen,
+  },
+  {
+    name: `${name}-wide`,
+    caption: `${caption}, 1280px`,
+    viewport: wide,
+    full: false,
+    open: rulesOpen,
+  },
+  {
+    name: `${name}-target-390px`,
+    caption: `${caption}, adding a start_subagent rule, its target picked, 390px`,
+    viewport: narrow,
+    full: false,
+    open: rulesTarget,
+  },
+  {
+    name: `${name}-target-wide`,
+    caption: `${caption}, adding a start_subagent rule, its target picked, 1280px`,
+    viewport: wide,
+    full: false,
+    open: rulesTarget,
+  },
+];
+
 const layoutStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
@@ -226,7 +309,7 @@ const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
-type Kind = "search" | "session" | "notices";
+type Kind = "search" | "session" | "notices" | "rules";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
@@ -263,6 +346,12 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["item", "a file seen from a context", `contexts/${CONTEXT}/items/${ITEM}`],
   ["analysis", "an analysis seen from a context", `contexts/${CONTEXT}/items/${ANALYSIS}`],
   ["signals", "the signal-flow view", "signals"],
+  [
+    "rules",
+    "a deep context's Tool rules dialog, its rules overflowing",
+    `contexts/${DEEP_CONTEXTS.shift.id}`,
+    "rules",
+  ],
 ];
 
 const description: Description = {
@@ -273,11 +362,13 @@ const description: Description = {
     states:
       kind === "notices"
         ? noticesStates(name, caption)
-        : [
-            ...layoutStates(name, caption),
-            ...(kind === "session" ? sessionStates(name, caption) : []),
-            ...(kind === "search" ? searchStates(name, caption) : []),
-          ],
+        : kind === "rules"
+          ? rulesStates(name, caption)
+          : [
+              ...layoutStates(name, caption),
+              ...(kind === "session" ? sessionStates(name, caption) : []),
+              ...(kind === "search" ? searchStates(name, caption) : []),
+            ],
   })),
   facets: [
     { flag: "palette", attribute: "data-palette", default: "zen" },
@@ -292,7 +383,7 @@ const description: Description = {
   profiles: (page) => page.evaluate(REGISTERED_PROFILES),
   server: async () => {
     const served = await serveBuild({
-      fixture: { lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" } },
+      fixture: { lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" }, ...DEEP_FIXTURE },
     });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };
   },

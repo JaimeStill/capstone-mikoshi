@@ -78,7 +78,26 @@ adds the routes and fixtures its views read.
     and finished, its start call's result, closing text, and `done`. An `always` approval adds an
     allow rule, keyed by `target` for `start_subagent`, at the session's context, or at the
     sub-agent's target for a sub-agent's call; the context's rules read
-    (`GET /api/contexts/{id}/rules`) lists it.
+    (`GET /api/contexts/{id}/rules`) lists it. The rules on the session's context's path decide
+    `call-z` as the service decides a call: a matching deny on any context of the path wins;
+    otherwise the nearest context with a matching rule decides, preferring a rule on the target to
+    one on the whole tool and, at equal specificity, ask to allow; with no matching rule, it asks,
+    its tool's default. An allowed `call-z` starts and finishes the sub-agent Signal survey, and a
+    denied one's `tool_result` carries the service's error output; either way only
+    `call-x/call-y` waits.
+  - **Rules and tools.** The rules read lists a context's own rules, in the order added, and, as
+    `inherited`, its ancestors', nearest first. The rule POST (`POST /api/contexts/{id}/rules`)
+    adds a rule to the context and answers 201 with the rule and its `Location`. It answers the
+    service's 400, its detail naming the rule, for a tool the tools read doesn't list, an effect
+    other than `allow`, `deny`, or `ask`, values without an argument, an argument other than its
+    tool's permission key, or an argument with no values. The rule DELETE
+    (`DELETE /api/contexts/{id}/rules/{rule}`) removes the rule and answers 204, or 404 for a rule
+    the context doesn't hold, so a case makes a remove refuse by deleting the rule first. The
+    tools read (`GET /api/tools`) answers the service's nine tools, each with its default and, for
+    `start_subagent`, its permission key. A server's `contexts` option adds contexts to the tree,
+    and its `rules` option gives contexts rules from the start. `DEEP_FIXTURE` adds a deep branch
+    under `tour` whose `vlf-channel-shift` has thirty rules and four ancestors with rules, its
+    targets a context whose path runs past 120 characters and an id no context has.
   - **Sub-agents.** The message `Have a sub-agent brief the ghost tapes.`, sent to the session in
     `share`, starts a sub-agent over `share/psyops`, named `psyops-brief.md` as the bound analyses'
     sub-agent is, and streams its tagged events: a `search` call, its result, and its first
@@ -152,8 +171,11 @@ with its analysis, a failed one's with its error, and a message redirected from 
 toggle's hint shown. The `search` page adds `-filters-390px` and `-filters-wide`, viewport
 captures of the Filters dialog open on its filter, and `-lexical-390px` and `-lexical-wide`,
 full-page captures of `share`'s search for "ghost", which the screenshot server's fixture answers
-lexical-only through `lexicalIn`. The captures go to `screenshots/`, which git ignores. The check
-never runs the screenshots.
+lexical-only through `lexicalIn`. The `rules` page's captures are `-390px` and `-wide`, viewport
+captures of `vlf-channel-shift`'s Tool rules dialog open over `DEEP_FIXTURE`, which the screenshot
+server's fixture adds, and `-target-390px` and `-target-wide`, the same dialog adding a
+`start_subagent` rule with the target tree shown and a target picked. The captures go to
+`screenshots/`, which git ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -280,7 +302,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   through the contexts service, `src/domains/contexts.ts`, over web-app-sdk's client, which
   `src/api.ts` makes from the config's `apiBase`. The path shows in `sl-context-path`, a lit
   element in `src/components`: "root" for the root context, and the id for a context whose path
-  can't be read.
+  can't be read. A line breaks it only after a `/`: a hyphen and the letter after it share a
+  `nowrap` span, so a hyphenated name stays whole unless it alone outgrows the line.
 - Each placeholder, `src/placeholder.ts`, names its view or pane, the later client task that
   fills it, and the elements that task uses.
 - The side pane's context tree ([Client](../docs/client.md#the-context-tree)) is
@@ -299,6 +322,14 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   (`src/components/filter-editor.ts`), whose fields, each field's operators and values, and the
   conditions it refuses before sending are pure logic in `src/components/filter-conditions.ts`.
   Move picks the new parent in a second `sl-context-tree` over a `ContextTreeModel` of its own.
+- The side pane's Tool rules action opens the Tool rules dialog
+  ([Client](../docs/client.md#the-tool-rules-dialog)), `src/rules-dialog.ts`. Each time it opens
+  and after each Remove, the dialog reads the tools and the selected context's rules through the
+  rules service, `src/domains/rules.ts`, and the paths of the contexts the rules' keys name
+  through the contexts service. Remove deletes its rule through the rules service. The dialog
+  lists the rules in `sl-tool-rules` (`src/components/tool-rules.ts`), a lit element that fetches
+  nothing; the inherited rules' grouping by ancestor, the contexts the rules name, and a rule's
+  words are pure logic in `src/components/rule-lists.ts`, which the unit tier tests.
 - A context's view ([Client](../docs/client.md#the-context-view)) reads its items through the
   items service, `src/domains/items.ts`. The service's `documentItem`, a pure function the unit
   tier tests, maps each item to `sl-document-list`'s `DocumentItem`.

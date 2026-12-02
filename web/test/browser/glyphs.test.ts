@@ -1,8 +1,8 @@
 // The page's glyphs: the page module draws each from web-icons' module, the very svg it exports, so
 // the page shows sidebar-expand-16 on the Contexts button, upload-16 on Upload, question-16 on
-// Help, gear-16 on Settings, plus-16, pencil-16, file-moved-16, and trash-16 on the side pane's New
-// context, Rename, Move, and Delete, and x-16 on each dialog's Close, and writes no data-icon
-// marker.
+// Help, gear-16 on Settings, plus-16, pencil-16, file-moved-16, trash-16, and shield-16 on the side
+// pane's New context, Rename, Move, Delete, and Tool rules, and x-16 on each dialog's Close, and
+// writes no data-icon marker.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -12,6 +12,7 @@ import gear from "@standards-lab/web-icons/octicon/gear-16";
 import pencil from "@standards-lab/web-icons/octicon/pencil-16";
 import plus from "@standards-lab/web-icons/octicon/plus-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
+import shield from "@standards-lab/web-icons/octicon/shield-16";
 import sidebar from "@standards-lab/web-icons/octicon/sidebar-expand-16";
 import trash from "@standards-lab/web-icons/octicon/trash-16";
 import upload from "@standards-lab/web-icons/octicon/upload-16";
@@ -32,9 +33,11 @@ const GLYPHS: Record<string, string> = {
   '[data-action="rename"]': pencil,
   '[data-action="move"]': moved,
   '[data-action="delete"]': trash,
+  '[data-action="rules"]': shield,
   '#help [command="close"]': x,
   '#settings [command="close"]': x,
   '#upload [command="close"]': x,
+  '#context-rules [command="close"]': x,
 };
 
 let browser: Browser;

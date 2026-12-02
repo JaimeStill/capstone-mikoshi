@@ -11,10 +11,11 @@
 // and T collapse the side pane, the main pane taking its width, and show it again, and C does
 // nothing; the choice holds across a reload, and with a storage that throws the button still works
 // for the page's life. The button's aria-expanded says whether the side pane shows. The side pane's
-// head is the selected context's path beside the actions, glyph buttons each named and hinted, over
-// the context tree, and the root context's view at the base shows the path "root", read from the
-// fixture API, a tab row linking the root's context and chat views with the context link
-// current, then its heading and list, and no upload section.
+// head is the selected context's path over the actions, glyph buttons each named and hinted, over
+// the context tree; at 390px and 1280px a long path breaks only after a "/", never inside a name,
+// and the head reaches past no edge. The root context's view at the base shows the path "root",
+// read from the fixture API, a tab row linking the root's context and chat views with the context
+// link current, then its heading and list, and no upload section.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -22,8 +23,8 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { CONTEXTS } from "./support/api.ts";
-import { click, mounted, openWith, press, reload, shownPath } from "./support/app.ts";
+import { CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
+import { click, mounted, openWith, pathLines, press, reload, shownPath } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -50,6 +51,7 @@ after(async () => {
 });
 
 interface Opening {
+  served?: Served;
   height?: number;
   path?: string;
   script?: string;
@@ -58,7 +60,7 @@ interface Opening {
 async function open(
   width: number,
   t: { after(fn: () => Promise<void>): void },
-  { height = 720, path = "", script }: Opening = {},
+  { served = app, height = 720, path = "", script }: Opening = {},
 ): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -74,7 +76,7 @@ async function open(
     }
   });
   t.after(() => page.close());
-  await page.goto(`${app.origin}${app.base}${path}`);
+  await page.goto(`${served.origin}${served.base}${path}`);
   await settled(page);
   return page;
 }
@@ -217,7 +219,7 @@ describe("at 1280px", () => {
     );
   });
 
-  test("the side pane's head is the selected path beside the named actions, over the context tree", async (t) => {
+  test("the side pane's head is the selected path over the named actions, over the context tree", async (t) => {
     const page = await open(1280, t, { path: `contexts/${CONTEXTS.psyops.id}` });
     await until(page, `!document.querySelector('sl-drawer [data-action="rename"]').disabled`);
     const side: {
@@ -238,7 +240,7 @@ describe("at 1280px", () => {
         tree: drawer.querySelector("sl-context-tree").shadowRoot.querySelector('[role="tree"]')?.getAttribute("aria-label") ?? null,
         placeholder: drawer.querySelector(".placeholder") !== null,
         links: drawer.querySelectorAll("a").length,
-        row: actions.every((box) => box.top < path.bottom && box.bottom > path.top && box.bottom <= tree.top),
+        row: actions.every((box) => box.top >= path.bottom && box.top === actions[0].top && box.bottom <= tree.top),
       };
     })()`);
     assert.deepEqual(side.shown, [
@@ -247,12 +249,13 @@ describe("at 1280px", () => {
       "Rename",
       "Move",
       "Delete",
+      "Tool rules",
       "sl-context-tree",
     ]);
     assert.equal(side.tree, "Context tree");
     assert.equal(side.placeholder, false);
     assert.equal(side.links, 0, "no link to the root context");
-    assert.ok(side.row, "the actions sit on the path's row, above the tree");
+    assert.ok(side.row, "the actions sit on a row of their own under the path, above the tree");
     assert.equal(
       await shownPath(page, "sl-drawer .context-selected sl-context-path"),
       "share/psyops",
@@ -330,7 +333,7 @@ describe("at 1280px", () => {
       })`);
     assert.deepEqual(
       actions,
-      ["New context", "Rename", "Move", "Delete"].map((name) => ({
+      ["New context", "Rename", "Move", "Delete", "Tool rules"].map((name) => ({
         name,
         hint: name,
         popover: "hint",
@@ -514,6 +517,73 @@ describe("at 390px", () => {
     }
   });
 });
+
+const DEEP_NAMES = [
+  "tour",
+  "exercise-quiet-harbor",
+  "signals-collection-cell",
+  "vlf-channel-shift",
+];
+
+interface DeepHead {
+  under: boolean;
+  head: { scrollWidth: number; clientWidth: number; left: number; right: number };
+  pane: { left: number; right: number };
+  page: { scrollWidth: number; width: number };
+}
+
+const DEEP_HEAD = `(() => {
+  const head = document.querySelector("sl-drawer .side-head");
+  const selected = head.querySelector(".context-selected").getBoundingClientRect();
+  const pane = document.querySelector("sl-drawer .side-pane").getBoundingClientRect();
+  const box = head.getBoundingClientRect();
+  return {
+    under: [...head.querySelectorAll(".context-actions button")]
+      .every((button) => button.getBoundingClientRect().top >= selected.bottom),
+    head: { scrollWidth: head.scrollWidth, clientWidth: head.clientWidth, left: box.left, right: box.right },
+    pane: { left: pane.left, right: pane.right },
+    page: { scrollWidth: document.documentElement.scrollWidth, width: innerWidth },
+  };
+})()`;
+
+for (const width of [1280, 390]) {
+  test(`at ${width}px, the side pane's head breaks a long path only after a "/", the actions under it, nothing reaching past its edges`, async (t) => {
+    const served = await serveBuild({ fixture: DEEP_FIXTURE });
+    t.after(() => served.stop());
+    const page = await open(width, t, { served, path: `contexts/${DEEP_CONTEXTS.shift.id}` });
+    if (width === 390) {
+      await click(page, `body > header [commandfor="contexts"]`);
+      await until(
+        page,
+        `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,
+      );
+    }
+    assert.equal(
+      await shownPath(page, "sl-drawer .context-selected sl-context-path"),
+      DEEP_NAMES.join("/"),
+    );
+    const lines = await pathLines(
+      page,
+      `document.querySelector("sl-drawer .context-selected sl-context-path")`,
+    );
+    assert.equal(lines.join(""), DEEP_NAMES.join("/"));
+    assert.ok(lines.length > 1, "the path takes more than one line");
+    for (const line of lines) {
+      assert.ok(
+        line.split("/").every((name) => name === "" || DEEP_NAMES.includes(name)),
+        `the line ${JSON.stringify(line)} holds whole names`,
+      );
+    }
+    const head: DeepHead = await page.evaluate(DEEP_HEAD);
+    assert.ok(head.under, "the actions sit under the path");
+    assert.ok(head.head.scrollWidth <= head.head.clientWidth, "the head doesn't overflow sideways");
+    assert.ok(
+      head.head.left >= head.pane.left - 0.5 && head.head.right <= head.pane.right + 0.5,
+      "the head stays inside the side pane",
+    );
+    assert.ok(head.page.scrollWidth <= head.page.width, "the page doesn't scroll sideways");
+  });
+}
 
 interface Scrolled {
   page: { height: number; scrollHeight: number; width: number; scrollWidth: number; y: number };

@@ -26,6 +26,8 @@
 // selected context once its path is read: a context created takes its place in the tree and its
 // view opens; one renamed or moved takes its new place, and the side pane's and the view's paths
 // are read again; and once one is deleted, its subtree leaves the tree and its parent's view opens.
+// The side pane's Tool rules dialog (rules-dialog.ts) opens on the selected context once its path
+// is read.
 // The header's Upload dialog (upload-dialog.ts) opens on the selected context once its path is read
 // and it is explicit, else on the root. The header's search (header-search.ts) names the selected
 // context once its path is read, and Enter in it searches the selected context: on the search view
@@ -56,6 +58,8 @@ import { queryParam, setQuery, useQuery } from "./route-query.ts";
 import { ContextActions } from "./context-actions.ts";
 import { ContextTreeModel } from "./context-tree.ts";
 import { contexts } from "./domains/contexts.ts";
+import { rules } from "./domains/rules.ts";
+import { RulesDialog } from "./rules-dialog.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
 import { answerToggle } from "./side-pane.ts";
 import { UploadDialog } from "./upload-dialog.ts";
@@ -111,6 +115,7 @@ const actions = new ContextActions(side, service, {
     void router.navigate(contextHref(context.parent_id ?? ROOT, "context"));
   },
 });
+const toolRules = new RulesDialog(side, service, rules(api()));
 const upload = new UploadDialog(service);
 const SEARCH = "/contexts/:context/search";
 const search = new HeaderSearch((query) => {
@@ -120,10 +125,12 @@ const search = new HeaderSearch((query) => {
 const name = () => {
   tree.selected = selection.context;
   actions.select(undefined);
+  toolRules.select(undefined);
   upload.select(undefined);
   search.name(undefined);
   void showContextPath(selected, selection.context).then((path) => {
     actions.select(path);
+    toolRules.select(path);
     upload.select(path);
     search.name(path);
     if (path) void model.reveal(path);

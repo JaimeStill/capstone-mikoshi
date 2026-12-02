@@ -379,9 +379,11 @@
 // inherits from its ancestors, each naming its context; a POST with a
 // [CreateRule] body adds a rule, answering 201 with the [Rule] and its
 // Location; and a DELETE of /api/contexts/{id}/rules/{rule} removes one,
-// answering 204. A rule is never updated, and is deleted with its context
-// by cascade. Each add and removal emits [ChatRuleAdded],
-// mikoshi.chat.rule.added, or [ChatRuleRemoved],
+// answering 204. A GET of /api/tools answers [ToolList], the tools a rule
+// may name, each a [ToolInfo] with its default and its permission key, in
+// the order the agent is given them. A rule is never updated, and is
+// deleted with its context by cascade. Each add and removal emits
+// [ChatRuleAdded], mikoshi.chat.rule.added, or [ChatRuleRemoved],
 // mikoshi.chat.rule.removed, in its transaction, its subject the context's
 // id and its data the rule, [RuleData]. [Service.Policy] decides each call
 // of an answer by one walk of the session's context's path to the root:
@@ -396,8 +398,9 @@
 //     services, a [Recorder], and go-messaging's History under
 //     [Options]: the layer's operations, one per endpoint, the
 //     agent.Store's Items and Append,
-//     [Service.Tools], [Service.Policy], [Service.Begin],
-//     [Service.Resume], [Service.SaveAnswer], and [Service.Extract].
+//     [Service.Tools], [Service.ToolList], [Service.Policy],
+//     [Service.Begin], [Service.Resume], [Service.SaveAnswer], and
+//     [Service.Extract].
 //   - [Answer], from [Service.Begin] or [Service.Resume]: one answer to a
 //     message or to a response, its [Answer.Run] and [Answer.Release].
 //   - [SendMessage]: the message route's input.
@@ -406,7 +409,8 @@
 //     pending a decision.
 //   - [SaveAnswer]: the save route's input.
 //   - [CreateRule]: the rules route's input; [Rule] and [ContextRules]:
-//     a rule and a context's rules as the read presents them.
+//     a rule and a context's rules as the read presents them; [ToolList]
+//     and [ToolInfo]: the agent's tools as the tools read presents them.
 //   - [Extract] and [Extraction]: an extraction's input and result.
 //   - [Event], the stream's events, named by EventMessageStarted,
 //     EventTextDelta, EventToolCall, EventToolResult, EventTurnCommitted,
@@ -428,7 +432,8 @@
 //   - [ChatInteractionDecided]: the event a response emits, with its
 //     data, [InteractionDecidedData], and its [DecidedCall] list.
 //   - [Recorder]: the recorder the layer emits its events through.
-//   - [Routes]: the route group the composition root mounts.
+//   - [Routes] and [ToolRoutes]: the route groups the composition root
+//     mounts.
 //   - [Session], [Turn], [QueuedMessage], [Child], and [Transcript]: the
 //     read shapes, a session, one of its turns, a message queued to it, a
 //     child session with its [ChildStatus], one of ChildRunning,

@@ -181,3 +181,33 @@ func TestChat_PolicyComposesTheStoredRulesOnThePath(t *testing.T) {
 		}
 	}
 }
+
+func TestChat_ToolsRouteListsTheToolsWithTheirDefaultsAndKeys(t *testing.T) {
+	c := integration.Start(t, integration.Options{}).Client()
+	read := webtest.Decode[struct {
+		Tools []map[string]jsontext.Value `json:"tools"`
+	}](t, c.Get(t, "/api/tools"), http.StatusOK)
+	want := []string{"search", "list", "read", "history", "extract", "save_analysis", "start_subagent", "relay_to_subagent", "stop_subagent"}
+	var names []string
+	for _, tool := range read.Tools {
+		var name string
+		if err := json.Unmarshal(tool["name"], &name); err != nil {
+			t.Fatalf("tool name %s: %v", tool["name"], err)
+		}
+		names = append(names, name)
+		def, key := string(tool["default"]), tool["key"]
+		switch name {
+		case "start_subagent":
+			if def != `"ask"` || string(key) != `"target"` {
+				t.Errorf("start_subagent default %s, key %s, want ask and target", def, key)
+			}
+		default:
+			if _, has := tool["key"]; def != `"allow"` || has {
+				t.Errorf("%s default %s, key %s, want allow and no key field", name, def, key)
+			}
+		}
+	}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Errorf("tools = %v, want %v", names, want)
+	}
+}

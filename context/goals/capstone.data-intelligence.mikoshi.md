@@ -31,7 +31,7 @@
 23. [x] scroll-regions
 24. [x] search-client
 25. [x] bunrei-dev
-26. [ ] rules-client
+26. [x] rules-client
 27. [ ] relay-race
 28. [ ] event-relay
 29. [ ] signal-flow
@@ -45,135 +45,92 @@
 37. [ ] admin-overlay
 38. [ ] foundation-notes
 
-## Task brief · capstone.data-intelligence.mikoshi · bunrei-dev
+## Task brief · capstone.data-intelligence.mikoshi · rules-client
 
 **Problem**
 
-Mikoshi's dev stack runs PostgreSQL, SeaweedFS, and NATS but no Bunrei. A `mise run serve` Mikoshi
-therefore ingests nothing unless Bunrei runs from another repository's stack, and every item reads
-`ingest: pending`. Bunrei now publishes an image, so the dev stack can run it with no source build.
-Mikoshi's container tasks are still named `db:`, though the stack now runs more than a database.
-Nothing scripts the proof: confirming that ingest works takes a hand-made item and polling.
-Mikoshi's dev stack also can't stage the demo dataset. Its context tree is built by
-capstone-data-intelligence's `dataset` commands, whose default Mikoshi is moving to the root
-stack's, so a developer has to point them at `serve` by hand.
+Mikoshi stores tool rules per context and applies them down the context's subtree, but a person
+can see or change them only through the API. Rules written by an "always allow" are invisible in
+the client, and nothing in the client shows which inherited rule decides a chat's calls. The
+client also can't offer a rule form, because no route tells it which tools exist, what each does
+by default, or which argument a rule can be keyed on.
 
 **Behaviors**
 
-1. Mikoshi's container tasks form the `stack:` group: `stack:up`, `stack:down`, and `stack:reset`
-   replace `db:up`, `db:down`, and `db:reset`. No `db:` task or alias remains, and every document
-   in the repository uses the new names.
-2. `stack:up` builds and starts PostgreSQL, SeaweedFS, NATS, and Bunrei, and waits until all four
-   are healthy.
-   - Bunrei comes from `ghcr.io/jaimestill/capstone-bunrei` and compiles nothing. Its build's
-     `FROM` pins tag `0.1.0`, the only place that pin lives.
-   - Bunrei starts once the other three are healthy. It reports healthy while `/readyz` answers 200.
-   - It is published on `127.0.0.1:${BUNREI_PORT:-8082}`.
-3. Bunrei runs on Mikoshi's own servers:
-   - NATS, for its job stream and work queue;
-   - SeaweedFS, under the published development credentials, in its bucket `bunrei`, which Bunrei
-     creates;
-   - PostgreSQL, in database `bunrei` as role `bunrei` (password `bunrei`, not a superuser).
-
-   Its work directory lives on its own named volume. `stack:down` keeps that volume, and
-   `stack:reset` drops it.
-4. On an empty data volume, the dev stack's PostgreSQL creates role and database `bunrei`. Mikoshi
-   keeps `app`. The PostgreSQL that the integration and image tiers start creates neither. A dev
-   stack with existing volumes takes one `stack:reset`, and the stack doc says so.
-5. The key:
-   - Mikoshi's encrypted secrets hold `BUNREI_GATEWAY_TOKEN`: the bulk Torii key issued to
-     consumer `mikoshi-bunrei`, with a description in the convention's form.
-   - Only `stack:up` is granted it, and the stack hands it to Bunrei as `AI_GATEWAY_TOKEN`.
-   - Mikoshi's own `AI_GATEWAY_TOKEN` and the tasks it is granted to are unchanged.
-   - Without a key that decrypts, Bunrei fails its startup and `stack:up` reports the failure. The
-     secrets doc says how to supply a key of your own.
-6. Under the local overlay, ingest is on: Bunrei's base URL is `http://127.0.0.1:8082/api` and its
-   job stream is on `nats://127.0.0.1:4228`.
-7. The integration tier's local-overlay lifecycle case passes with ingest on, against the
-   harness's fake Bunrei. An empty `MIKOSHI_BUNREI_BASE_URL` doesn't clear the overlay's URL. The
-   integration and image tiers never start Bunrei.
-8. `mise run currency` reports Bunrei's pin against GHCR's tags, and `mise run upgrade` moves it,
-   with no change to the currency script.
-9. After `stack:reset` and then `stack:up`, an item created on a `mise run serve` Mikoshi ends its
-   ingest `completed`.
-10. The docs follow:
-    - The stack doc describes Bunrei in the stack: its port, its database, the key, and the
-      one-time reset.
-    - The ingest doc's live test names the dev stack's Bunrei (`http://127.0.0.1:8082/api`, NATS
-      `nats://127.0.0.1:4228`).
-    - The live-test helpers' comment gives the dev stack's NATS as its example.
-    - The secrets doc gains `BUNREI_GATEWAY_TOKEN`'s row.
-11. `mise run ingest:live` proves ingest against the running dev stack and `serve`, starting
-    neither. It fails naming `mise run stack:up` unless Bunrei's `/readyz` at `BUNREI_URL`
-    (`http://127.0.0.1:8082`) answers 200, and naming `mise run serve` unless Mikoshi's at
-    `MIKOSHI_URL` (`http://127.0.0.1:8080`) answers. It creates a record unique to the run, polls
-    every `INGEST_POLL` (5) seconds for up to `INGEST_TIMEOUT` (300) until the ingest leaves
-    `pending` and `running`, prints each change, passes only on `completed` ("ingest-live:
-    passed, item <id> ingested through <BUNREI_URL>"), else fails naming the state or the
-    timeout, and deletes the item either way. The check never runs it; the ingest doc describes
-    it.
-12. `mise run dataset -- <group> <verb> [args...]` runs the root's dataset command in the
-    capstone-data-intelligence checkout beside this repository (or at `CAPSTONE_ROOT`), under its
-    mise tools, against `MIKOSHI_URL` (`http://127.0.0.1:8080` unless set). With no checkout it
-    fails naming the path and `CAPSTONE_ROOT`; with no arguments it lists the commands. After
-    `stack:up` and `serve`, `tree load` creates the contexts, a second creates none, `tree reset`
-    removes the three top-level contexts, and `source fetch` fills the cache the web live tier
-    reads.
-13. `mise run dataset:live` runs the root's `dataset:live` with behavior 12's defaults, passes
-    against `stack:up` and `serve`, and leaves the tree loaded. The check never runs it.
-14. The stack doc describes staging the dataset (checkout, `CAPSTONE_ROOT`, `MIKOSHI_URL`,
-    `source fetch`, `dataset:live`'s reset of `tour`, `share`, and `views`, items arriving with
-    `.showcase` `demo-load`); the web README's live-tier recipe runs `mise run dataset -- tree
-    load`.
+1. `GET /api/tools` answers 200 with `{"tools": [{"name", "default", "key"}]}`. It lists the
+   agent's nine tools in the chat service's order. `default` is the effect when no rule decides.
+   `key` is the permission key, absent when the tool has none. Rule adds are checked against the
+   same list.
+2. The side pane's head has a fifth glyph button, Tool rules, after Delete. It has a hint and no
+   key, and like the other actions it stays disabled until the selected context's path is read.
+   It opens the Tool rules dialog by `show-modal`. The dialog has a fixed header, a scrolling body,
+   and a fixed action row holding Add rule. It opens on its Tool select.
+3. The dialog names the selected context by its path and lists its own rules in the order they
+   were added. Each rule shows its tool and effect; a keyed rule also shows its argument and the
+   target's path. Each has a Remove (trash) button. With no own rules, it says "No rules on this
+   context."
+4. Below the own rules, the inherited rules are listed read-only, grouped under each ancestor's
+   path, nearest first. With none, the dialog says so.
+5. A `start_subagent` rule's target shows as its path, read once per distinct id. A target whose
+   path can't be read shows its id.
+6. A rule written by an "always allow" in a session's decisions appears among the context's own
+   rules the next time the dialog opens. It sits on the session's context for the main agent's
+   call, or on the sub-agent's target for a sub-agent's call.
+7. Remove deletes the rule at once, with no confirm step, and the dialog reads its rules again. A
+   refusal shows its problem in the dialog's alert.
+8. The add form takes a tool from a select of the served tools, shows that tool's default effect,
+   and takes an effect from allow, ask, or deny radios. For a tool with a permission key, the form
+   shows a target picker: the dialog's own `sl-context-tree`, with the picked context named by its
+   path once read. The rule names that one target's id. Add rule is refused until a keyed tool has
+   a target. Rules for any other tool apply to the whole tool.
+9. Add rule posts the rule, and the dialog reads its rules again and keeps the chosen tool. A
+   refusal shows the server's problem in the alert, and the form keeps what was entered.
+10. A rule added from the dialog decides the next chat call. In the browser tier, an allow on a
+    target lets the scripted `start_subagent` call to that target run without asking. A deny on an
+    ancestor denies the call and shows in the inherited list.
+11. At 390px and 1280px, with text at 100%, in every profile, light and dark, nothing in the
+    dialog scrolls sideways, and a path breaks only between its segments. A long rule list
+    scrolls inside the body while the header and Add rule stay in place.
 
 **Test seams**
 
-- The compose stack through `stack:up`, and Bunrei's `/readyz`.
-- The integration tier's lifecycle case, with the fake Bunrei.
-- An item's ingest state through Mikoshi's items API (the live proof).
-- The check's secrets lint, and `mise run currency`.
-- `mise run ingest:live` against the running dev stack and `serve`.
-- `mise run dataset` and `mise run dataset:live` against the running dev stack and `serve`.
+- The tools route through the service's HTTP API, at the integration tier.
+- The client through the browser tier, against the fixture API, which gains: the tools read; rule
+  add and remove; the rules read with its ancestor walk; and a scripted `start_subagent` call
+  decided by the stored rules. A matching deny anywhere on the path wins; otherwise the nearest
+  context with a matching rule decides; otherwise the call asks.
+- The client's pure functions, such as the inherited grouping and a rule's label, at the unit
+  tier.
 
 **Slices**
 
-1. The rename: `db:*` becomes `stack:*` in the tasks and in every document that names them. The
-   check passes, and `stack:up`, `stack:down`, and `stack:reset` run the stack as `db:*` did.
-2. The key:
-   - BUILD escalates to the architect, who issues `mikoshi-bunrei` (bulk) with `hosting key issue`
-     into a scratch copy of Mikoshi's encrypted secrets file, which carries the same recipients.
-     The architect then commits ai-hosting's key list and renders the gateway on gb10-2.
-   - The implementer moves the ciphertext into Mikoshi's secrets as `BUNREI_GATEWAY_TOKEN`, with
-     its description, and adds the secrets doc's row.
-
-   The check passes, and a model listing with the key answers 200.
-3. Bunrei in the stack:
-   - the init script on the dev PostgreSQL only;
-   - Bunrei's service, its build pinning the image, its settings, health check, port, volume, and
-     key grant;
-   - the local overlay turning ingest on;
-   - the lifecycle case against the fake Bunrei;
-   - the stack, ingest, and live-test docs.
-
-   The check and `mise run integration` pass. After `stack:reset` and `stack:up`, behavior 9 holds.
-4. `ingest:live` and the ingest doc (behavior 11). Done when it passes against `stack:up` and
-   `serve`, fails naming `mise run serve` without one, and leaves no item behind.
-5. `dataset` and `dataset:live`, the stack doc, and the web README (behaviors 12–14). Done when
-   `tree load` reports 18 created then 18 exist, `dataset:live` passes, and a missing
-   `CAPSTONE_ROOT` path fails naming it.
+1. **The tools read.** `GET /api/tools` served from the chat service's tool list, with its
+   integration case. The chat docs' API table and tool-rules section document it.
+2. **The dialog reads.** The side pane's Tool rules button, and the dialog listing own and
+   inherited rules with target paths and fallback ids. The fixture gains the tools read and the
+   ancestor walk. A `rules` screenshot page shows the dialog open at both widths over an
+   overflowing fixture: thirty own rules, four ancestors with inherited rules, a target path over
+   120 characters, and an unreadable target id. Its captures are checked against `stable-layout`
+   and `scroll-regions`. The client docs gain the dialog's section and an eleventh dialog.
+   Proves 2–6 and 11.
+3. **Removing a rule.** Remove, the fixture's DELETE, and a refusal shown in the alert. Proves 7.
+4. **Adding a rule.** The add form with the tool's default, the effect, and the target tree; the
+   fixture's POST; and the fixture's asking answer deciding by the stored rules. The roadmap's
+   proof test lives here: add a rule from the dialog, send the next message, and the call runs
+   or is denied by that rule; an ancestor's deny shows as inherited. The screenshot page gains
+   captures of the form with a target chosen. The client docs' views table and the context
+   README's capability map are updated. Proves 8–10.
 
 **Out of scope**
 
-- The root stack, and its notes and tasks (Pending edits).
-- Mikoshi's interactive key, and an ai-hosting option for naming the secret a key is written under.
-- Running Mikoshi itself in its dev stack.
-- arm64, and Bunrei's own dev stack.
-- Loading the dataset's files, records, and references (`.showcase` `demo-load`); a copy of the
-  root's dataset tooling in Mikoshi; a Mikoshi-side file cache.
+Rule arguments other than a tool's permission key; several targets in one rule; editing a rule;
+marking a rule that came from "always allow", or removing duplicate rules; removing rules whose
+target context was deleted; a live-tier rules step; a key for the dialog; tool descriptions in the
+tools read.
 
 **Door**
 
-Two-way. The `mikoshi-bunrei` key-list entry can be revoked, and no tag is pushed.
+Two-way: an additive read-only route and client code, with no release and no schema change.
 
 ## Decisions
 
@@ -212,8 +169,6 @@ Two-way. The `mikoshi-bunrei` key-list entry can be revoked, and no tag is pushe
 - hybrid-search: the `search` block's tuning is startup configuration, never admin-edited.
 - hybrid-search: space-switch's activation command sets `embedding_space.active`. Rejected: the
   active space as configuration.
-- hybrid-search: the service maps each `nearest_space_<id>` statement to its space by file name,
-  and startup fails without one, so a new space's migration ships with its statement.
 - hybrid-search: the service always embeds the query, with the space row's `query_prefix` and
   go-ai's `InputNone`; a caller passes no vector. Rejected: a go-ai `EmbeddingProfile` in
   configuration.
@@ -313,6 +268,10 @@ Two-way. The `mikoshi-bunrei` key-list entry can be revoked, and no tag is pushe
 - bunrei-dev: Mikoshi's `dataset` and `dataset:live` run the root checkout's tasks with
   `MIKOSHI_URL` defaulting to `serve`; items wait for `.showcase` `demo-load`. Rejected: copying
   the root's tooling, a doc-only recipe, and dropping `ingest:live`.
+- rules-client: a dialog rule keys only on a tool's permission key, one target per rule. Rejected:
+  free-text values for other arguments, and several targets per rule.
+- rules-client: rejected a key for the Tool rules dialog, a confirm on Remove, and a live-tier
+  rules step.
 
 ## Pending edits
 
@@ -343,7 +302,13 @@ Two-way. The `mikoshi-bunrei` key-list entry can be revoked, and no tag is pushe
     `OnReset` step could clear them.
   - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
   - An ingest retry route (fresh idempotency ID).
-- coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path`,
+  - Repeated "always allow" approvals of the same call each add a rule, so a context can hold
+    duplicates; nothing refuses or merges them.
+  - A `start_subagent` rule keeps a deleted target's id in its values (no foreign key), and the
+    Tool rules dialog shows it as that id; nothing removes it.
+- coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path` (a line breaks
+  it only after a `/`, a hyphen and its next letter sharing a `nowrap` span), `sl-tool-rules` (with
+  `rule-lists.ts`),
   `sl-filter-editor`, `sl-analysis-origin` and `sl-citations` (with `origin-fields.ts`),
   `sl-call-decisions` (with `pending-calls.ts`), `sl-answer-saves` (with `plain-text.ts`), and
   the notices and session stream services, upload queue, and stored flag (web-app-sdk). Gaps:

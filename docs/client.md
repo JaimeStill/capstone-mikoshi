@@ -71,9 +71,9 @@ Each dialog is web-foundation's dialog column: a fixed header with its heading a
 a body that scrolls, and, in a dialog with actions, a fixed row of them. Each opens with focus on
 its first control that edits or chooses, such as a field, the checked radio, or a tree's current
 row, else on its heading, never on its Close button, whose hint would then show. The client has
-ten dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, a session's Citations and
-Answers, and a search's Filters, which opens on its first condition's field select, or on Add
-condition when it holds none.
+eleven dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a session's
+Citations and Answers, and a search's Filters, which opens on its first condition's field select,
+or on Add condition when it holds none.
 
 The client's accent is each palette's cyan, not web-foundation's default magenta:
 [`web/src/app.css`](../web/src/app.css) sets web-foundation's `--color-accent` hook, which marks
@@ -164,15 +164,16 @@ and a target picker can reuse it with nodes of their own.
 
 ## The context actions
 
-The side pane's head offers New context, Rename, Move, and Delete on the selected context,
-beside its path ([`web/src/context-actions.ts`](../web/src/context-actions.ts)). Each is a glyph
-button showing web-icons' plus, pencil, file-moved, or trash, named by its `aria-label`, which
-shows in a hint on hover and keyboard focus. Each opens a native modal dialog built as Help and
-Settings are, a `.dialog-header` with its Close button over a form whose body sits over an actions
-row with its submit button. New context and Rename open with focus on their Name field, Move on its
-tree's current row, and Delete on its heading. The actions call the contexts service's create,
-rename, move, and delete ([Contexts](contexts.md#the-http-api)), and a refusal shows its problem in
-the dialog, which stays open.
+The side pane's head offers New context, Rename, Move, and Delete on the selected context, under
+its path ([`web/src/context-actions.ts`](../web/src/context-actions.ts)), then Tool rules
+([The Tool rules dialog](#the-tool-rules-dialog)). Each is a glyph button showing web-icons' plus,
+pencil, file-moved, trash, or shield, named by its `aria-label`, which shows in a hint on hover
+and keyboard focus. None binds a key. Each of the first four opens a native modal dialog built as
+Help and Settings are, a `.dialog-header` with its Close button over a form whose body sits over
+an actions row with its submit button. New context and Rename open with focus on their Name field,
+Move on its tree's current row, and Delete on its heading. The actions call the contexts
+service's create, rename, move, and delete ([Contexts](contexts.md#the-http-api)), and a refusal
+shows its problem in the dialog, which stays open.
 
 - **New context** creates an explicit or a query context under the selected explicit context. A
   query context's filter is written in `sl-filter-editor`
@@ -196,6 +197,51 @@ move under a query context each show the server's 409. After each change, the tr
 places a context created, renamed, or moved by name among its parent's children read so far, or
 leaves it to a later page when its name sorts past them, and drops a deleted context with its
 subtree. The side pane and the view then read their paths again.
+
+## The Tool rules dialog
+
+The side pane's Tool rules action, offered on every context including the root, opens the Tool
+rules dialog ([`web/src/rules-dialog.ts`](../web/src/rules-dialog.ts)) on the selected context
+once its path is read. Under the context's path, the dialog's body holds `sl-tool-rules`
+([`web/src/components/tool-rules.ts`](../web/src/components/tool-rules.ts)), a frame of its own
+that lists the context's tool rules ([Chat](chat.md#tool-rules)), over the form that adds a rule.
+The dialog's header and actions row stay in place while a long list scrolls. The dialog opens on
+the form's Tool select.
+
+- **The reads.** Each time it opens, the dialog reads `GET /api/tools` and the context's
+  `GET /api/contexts/{id}/rules`, then the path of each context a rule's permission key names,
+  once per context. It shows them together once all are read; until then a status line says
+  "Reading the rules…". A refused read shows its problem. A rule an "always allow" approval wrote
+  shows the next time the dialog opens.
+- **Its own rules.** The context's own rules list in the order they were added. Each shows its
+  effect and tool, and, for a rule with an argument, the argument and its values. A rule keyed by
+  its tool's permission key, `start_subagent`'s `target`, shows each target as its path, or as its
+  id when the path can't be read. Each rule has a Remove glyph button. With none, the dialog says
+  "No rules on this context."
+- **Remove.** Remove deletes its rule at once, with no confirm step, through
+  `DELETE /api/contexts/{id}/rules/{rule}`, and the dialog reads the rules again. The list stays in
+  place during the read, and every Remove is disabled until it is done. A refused remove shows its
+  problem in the dialog's alert, which shares one reserved line with the status line, never shown
+  with it, so that its arrival moves nothing, and the rule stays listed. When focus was on the
+  removed rule's button, it moves to the Tool select.
+- **Adding a rule.** The form takes a tool from a select of the tools `GET /api/tools` serves,
+  24ch wide whatever its options say. Beside the select, a line says what the tool does with a
+  call no rule decides, such as "Asks when no rule decides". The Allow, Ask, and Deny radios take
+  the effect. For a tool with a permission key, `start_subagent`, the form shows the dialog's own
+  tree browser, `sl-context-tree`, in a frame that shares the body's height with the rules, and
+  names the target picked in it by its path once that is read. The rule names that one target:
+  `argument` is the key and `values` the target's id. Add rule stays disabled until a target is
+  picked. A rule for any other tool applies to the whole tool. Add rule, in the actions row, posts
+  the rule to `POST /api/contexts/{id}/rules` and reads the rules again, and the form keeps what it
+  holds; a refused add shows the server's problem in the alert and keeps the form. The form resets
+  each time the dialog opens. A rule added here decides the agent's next tool call
+  ([Chat](chat.md#tool-rules)).
+- **Inherited rules.** The ancestors' rules follow, read-only, nearest first, each ancestor's
+  under its path. Those paths are the prefixes of the selected context's path, which the dialog
+  reads once. With none, the dialog says so.
+
+A path in the dialog, as everywhere `sl-context-path` shows one, breaks only after a `/`, never at
+a hyphen inside a name, unless one name alone is longer than the line.
 
 ## The context view
 
@@ -615,7 +661,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context from the header's search field, on Enter, each query and each Apply a history entry; one match per hit and item; the filters edited in the Filters dialog ([The search view](#the-search-view)). `lineage` adds a match's walk to the source bytes | `sl-search-results`, `sl-filter-editor`. New: the lineage walk | Three, two for `mikoshi-web-graduation` ([Gaps in the search view](#gaps-in-the-search-view)) |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions, newest first, a page at a time, a saved one marked; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
 | A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; saving the session, and its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the answer saves, `sl-answer-saves`; the lineage walk | Nine, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
-| The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool, effect, and, where the tool declares one, an argument and its values, `start_subagent`'s target picked from the context tree. An "always allow" decided in `chat-client` shows as a rule | The context-tree browser, opened as `sl-settings` opens Settings | |
+| The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool and effect, with a keyed tool's one target (`start_subagent`'s) picked in the dialog's own context tree ([The Tool rules dialog](#the-tool-rules-dialog)). An "always allow" decided in `chat-client` shows as a rule | The context-tree browser. New: the tool rules, `sl-tool-rules` | |
 | The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | Each event crossing its layer live, the per-layer latency waterfall, and queue and retry pressure | `sl-event-log`, `sl-stage-timeline`. New: the latency waterfall | Its captures need live data ([The screenshot review](#the-screenshot-review)) |
 | The admin overlay, opened from the header | `admin-overlay` | Bunrei's prompt overrides per profile and stage; Mikoshi's agent prompt override (`agent-prompt`), each with its default and active override; the embedding spaces' status, activation, and rollback (`space-switch`) | Opened as `sl-settings` is, in the Settings and Help pattern | |
 | Not found | `client-design` | Says nothing lives at the path and links the root context | | |
@@ -679,7 +725,10 @@ in the main thread), `session-subagent-decisions` (the same session's paused sub
 call waiting as a decision there), `session-results` (a session's main thread with a finished and
 a failed sub-agent's result lines and a message redirected from the ended one), `notices` (the
 notices popover open, listing a decision waiting), `item` (a file's item view), `analysis` (a
-bound analysis's item view), and `signals`
+bound analysis's item view), `signals`, and `rules` (viewport captures at each width of a deep
+context's Tool rules dialog, which holds thirty rules of its own, its four ancestors' rules, a
+target whose path runs past 120 characters, and a target whose path can't be read; and of the
+same dialog adding a `start_subagent` rule, with the target tree shown and a target picked)
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The `session` page
 adds viewport captures at each width with the Citations dialog open, with the Answers dialog open,
 and with the save toggle's hint shown, which a full-page capture doesn't reach. The `search` page
