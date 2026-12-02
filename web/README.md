@@ -218,7 +218,7 @@ A run needs a freshly loaded tree. When a step has already run, the walk refuses
 names what is already there. To run it:
 
 ```sh
-mise run stack:up                    # in the service's root: PostgreSQL, SeaweedFS, and NATS
+mise run stack:up                    # in the service's root: PostgreSQL, SeaweedFS, NATS, and Bunrei
 mise run serve                       # in the service's root, with AI_GATEWAY_TOKEN from fnox
 mise run dataset -- tree load        # in capstone-data-intelligence, MIKOSHI_URL as below
 MIKOSHI_URL=http://localhost:8080 mise -C web run live
