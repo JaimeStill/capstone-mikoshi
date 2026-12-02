@@ -235,6 +235,20 @@ Over the tree `dataset tree load` leaves, it:
    naming a `base_url` ([Ingest](../docs/ingest.md#configuration)). The walk then saves the last
    answer turn from the Answers dialog as the analysis `live-answer.md`, follows the link to its
    item view, and checks its origin: a saved answer, its context, session, and turn.
+4. Kills Bunrei mid-job and watches the ingest recover. On `share`'s view, F opens the signal-flow
+   view, and the header's Upload dialog uploads a Markdown file the walk writes, its text new on
+   each run so its ingest submits a job of its own, long enough that the job still runs when the
+   kill lands. A second page opens the file's item view; once its Stages show Processing active at
+   attempt 1, the walk runs `docker compose kill bunrei`, then `docker compose start bunrei`, with
+   the service's `compose.yml`, which names the compose project
+   ([`test/live/support/stack.ts`](test/live/support/stack.ts)). Bunrei redelivers the job after its
+   `ack_wait`, so Processing re-enters at attempt 2 and the ingest ends Ingested. The signal-flow
+   view, open throughout, then lists `attempt 2 on <replica>` among the retries, and the job's
+   waterfall has a bar in its upload, queue, batch commit, and relay to browser lanes, and in
+   docproc or docinfer. The step needs docker on this host and the service's development stack,
+   `mise run stack:up`, its Bunrei running. It skips when the Mikoshi's `/readyz` lists no
+   `ingest submitter`, ingest being off, or when docker compose can't be reached or the stack's
+   Bunrei isn't running.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:

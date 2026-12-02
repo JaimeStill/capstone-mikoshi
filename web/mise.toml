@@ -40,5 +40,5 @@ raw = true
 run = "scripts/screenshots.sh"
 
 [tasks.live]
-description = "Run the live tier, the demo walk in test/live/, in the pinned chrome-headless-shell against the Mikoshi MIKOSHI_URL names (http://localhost:8080 when set but empty) over a freshly loaded dataset tree: the live steps in the side pane, both live files uploaded, the Ghost Tape resumed after a reload, and a chat answer streamed and saved in the session view, its origin in its item view; skips when MIKOSHI_URL is unset, and the check never runs it"
+description = "Run the live tier, the demo walk in test/live/, in the pinned chrome-headless-shell against the Mikoshi MIKOSHI_URL names (http://localhost:8080 when set but empty) over a freshly loaded dataset tree: the live steps in the side pane, both live files uploaded, the Ghost Tape resumed after a reload, a chat answer streamed and saved in the session view, its origin in its item view, and, with ingest on and the service's development stack up, a job's Bunrei killed and the retry seen in the item's Stages and the signal-flow view; skips when MIKOSHI_URL is unset, and the check never runs it"
 run = "scripts/live.sh"

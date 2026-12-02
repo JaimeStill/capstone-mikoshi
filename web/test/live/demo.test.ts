@@ -17,10 +17,20 @@
 // so the walk checks structure: at least one answer turn offered to save, and each citation, when
 // there are any, an item the context covers linked under it. It saves the last answer turn from the
 // Answers dialog under a name it gives, follows its link to the analysis's item view, and checks
-// the heading is that name and the origin a saved answer of that session and turn.
+// the heading is that name and the origin a saved answer of that session and turn. Last, against a
+// Mikoshi with ingest on and Mikoshi's development stack's Bunrei running (support/stack.ts), F on
+// `share`'s view opens the signal-flow view, and from there the Upload dialog uploads a Markdown
+// file written for the run, its content new so its ingest submits a job; a second page opens its
+// item view, whose Stages show Processing active at attempt 1, and the stack's Bunrei is killed and
+// started again, so Processing re-enters at attempt 2 once Bunrei redelivers the job and the ingest
+// ends Ingested. The signal-flow view, open through the run, shows that attempt 2 on its replica
+// among the retries, and the job's waterfall a bar in its upload, queue, batch commit, and relay
+// lanes, and in docproc or docinfer. The step skips when ingest is off or the stack's Bunrei can't
+// be reached.
 
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -34,6 +44,10 @@ import { afterSteps, cachePath, definitionPath, readDataset } from "./support/da
 import type { DatasetFile, LiveStep } from "./support/dataset.ts";
 import { contextAt, covered, resolve, target } from "./support/mikoshi.ts";
 import type { Item } from "./support/mikoshi.ts";
+import { bunreiUnready, ingestOff, killBunrei } from "./support/stack.ts";
+
+import { STAGES } from "../../src/domains/stages.ts";
+import { LANES } from "../../src/domains/signals.ts";
 
 const CHUNK = 1024 * 1024;
 
@@ -67,6 +81,38 @@ const SESSION_COMPOSER = `${SESSION_VIEW}?.querySelector("sl-composer")`;
 const THREAD = `${SESSION_VIEW}?.querySelector("sl-chat-thread")`;
 const SAVES = `${SESSION_VIEW}?.querySelector("sl-answer-saves")`;
 const CITATIONS = `${SESSION_VIEW}?.querySelector("sl-citations")`;
+const SIGNALS_VIEW = `document.querySelector("main > app-signals")`;
+const JOBS = `${SIGNALS_VIEW}?.querySelector(".signals-jobs")`;
+const RETRIES = `${SIGNALS_VIEW}?.querySelector(".signals-retries")`;
+const WATERFALL = `${SIGNALS_VIEW}?.querySelector("sl-waterfall")`;
+const PROCESSING = `document.querySelector("main > app-item .item-stages sl-stage-timeline")?.stages
+  .find((stage) => stage.name === ${JSON.stringify(STAGES.processing)})`;
+const INGESTED = `document.querySelector("main > app-item .item-stages sl-stage-timeline")?.stages
+  .find((stage) => stage.name === ${JSON.stringify(STAGES.ingested)})`;
+
+const RETRY_CONTEXT = "share";
+const RETRY_PARAGRAPHS = 4000;
+const WORDS = (
+  "harbor signal relay channel convoy beacon ledger survey station frequency transit outpost manifest " +
+  "bearing cipher lantern meridian picket quarry runway sentry tideway vector watch yardarm zenith"
+).split(" ");
+
+function retryFile(nonce: string): string {
+  let seed = createHash("sha256").update(nonce).digest().readUInt32BE(0);
+  const word = () => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return WORDS[seed % WORDS.length];
+  };
+  const paragraphs = [`# Retry run ${nonce}`];
+  for (let n = 0; n < RETRY_PARAGRAPHS; n++) {
+    const sentences = Array.from({ length: 4 }, () => {
+      const words = Array.from({ length: 12 }, word).join(" ");
+      return `${words[0].toUpperCase()}${words.slice(1)}.`;
+    });
+    paragraphs.push(`## Entry ${n + 1}\n\n${sentences.join(" ")}`);
+  }
+  return `${paragraphs.join("\n\n")}\n`;
+}
 
 function configScript(chunk: number): string {
   return `document.addEventListener("readystatechange", () => {
@@ -460,6 +506,77 @@ function walk(url: string): void {
       assert.equal(fields.session, session);
       assert.equal(fields.turn, String(seq));
       assert.equal(await text(`${ITEM_VIEW}.querySelector("h2.item-name")`), "live-answer.md");
+    });
+
+    test("an upload's ingest outlives its Bunrei replica's kill, its retry shown in the signal-flow view", async (t) => {
+      const off = await ingestOff(url);
+      if (off) return t.skip(off);
+      const unready = await bunreiUnready();
+      if (unready) return t.skip(unready);
+
+      const nonce = randomUUID();
+      const name = `retry-${nonce}.md`;
+      const content = retryFile(nonce);
+      const sha256 = createHash("sha256").update(content).digest("hex");
+      const path = join(files, name);
+      await writeFile(path, content);
+
+      const context = await view(RETRY_CONTEXT);
+      await press(page, "f");
+      await mounted(page, "app-signals");
+      await openUpload(RETRY_CONTEXT);
+      await pick(path);
+      await until(page, `${upload(name)}?.state === "done"`, 120_000);
+      const item = (await covered(url, context)).find(
+        (item) => item.sha256 === sha256 && item.name === name,
+      );
+      assert.ok(item, `${RETRY_CONTEXT} covers the uploaded ${name}`);
+      await press(page, "Escape");
+      await until(page, `!${UPLOAD}.open`);
+
+      const stages = await browser.open("about:blank");
+      t.after(() => stages.close());
+      await stages.goto(`${url}/contexts/${context}/items/${item.id}`);
+      await mounted(stages, "app-item");
+      await until(
+        stages,
+        `${PROCESSING}?.state === "active" && ${PROCESSING}?.attempt === 1`,
+        600_000,
+      );
+      await killBunrei();
+      await until(stages, `${PROCESSING}?.attempt === 2`, 300_000);
+      const replica: string = await stages.evaluate(`${PROCESSING}.note`);
+      await until(stages, `${INGESTED}?.state !== "pending"`, 900_000);
+      assert.equal(
+        await stages.evaluate(`${INGESTED}.state`),
+        "complete",
+        "the ingest ends Ingested",
+      );
+      assert.equal(await stages.evaluate(`${PROCESSING}.state`), "complete");
+
+      const retry = `attempt 2 on ${replica}`;
+      await until(page, `${RETRIES}?.textContent.includes(${JSON.stringify(retry)})`, 30_000);
+      await page.evaluate(`(() => {
+        const select = ${JOBS};
+        const option = [...select.options].find((option) => option.text.startsWith(${JSON.stringify(`${name} · `)}));
+        select.value = option.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+      await until(
+        page,
+        `${JOBS}.selectedOptions[0]?.text.startsWith(${JSON.stringify(`${name} · `)})`,
+      );
+      await page.evaluate(`${WATERFALL}.updateComplete`);
+      const bars: Record<string, number> = await page.evaluate(
+        `Object.fromEntries(${WATERFALL}.lanes.map((lane) => [lane.key, lane.spans?.length ?? 0]))`,
+      );
+      for (const lane of [LANES.upload, LANES.queue, LANES.batch, LANES.relay]) {
+        assert.ok(bars[lane] > 0, `the ${lane} lane has a bar: ${JSON.stringify(bars)}`);
+      }
+      assert.ok(
+        bars[LANES.docproc] > 0 || bars[LANES.docinfer] > 0,
+        `the docproc or docinfer lane has a bar: ${JSON.stringify(bars)}`,
+      );
     });
   });
 }

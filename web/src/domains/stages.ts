@@ -5,9 +5,9 @@
 // the content's `mikoshi.content.batch.committed`, active while the job runs and complete at the
 // ingest's end; and Ingested, complete at `mikoshi.content.ingested`, failed with the reason a
 // `mikoshi.content.ingest.ended` carries. The job is the one the latest `queued` read names, else
-// the first job an event names. A stage that a later stage's event shows passed is complete, with no
-// time when its own event wasn't read. Processing and Batches committed always carry a note, so a
-// note that fills in moves nothing.
+// the first job an event names. A stage that a later stage's event shows passed is complete, with
+// no time when its own event wasn't read. Processing and Batches committed always carry a note, so
+// a note that fills in moves nothing.
 // See ../../../docs/ingest.md
 // See ../../../docs/events.md
 

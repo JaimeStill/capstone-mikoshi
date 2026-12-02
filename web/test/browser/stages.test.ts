@@ -64,7 +64,7 @@ async function open(app: Served, path: string, t: Context): Promise<Page> {
 
 const VIEW = `document.querySelector("main > app-item")`;
 const DISCLOSURE = `${VIEW}.querySelector(".item-stages")`;
-const TIMELINE = `${DISCLOSURE}.querySelector("sl-stage-timeline")`;
+const TIMELINE = `${DISCLOSURE}?.querySelector("sl-stage-timeline")`;
 
 const stateOf = (name: string) =>
   `${TIMELINE}?.stages.find((stage) => stage.name === ${JSON.stringify(name)})?.state`;
