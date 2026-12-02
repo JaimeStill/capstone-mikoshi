@@ -134,7 +134,7 @@ Two-way: an additive read-only route and client code, with no release and no sch
 
 ## Progress
 
-slices 4/4 committed · standards — · spec — · editor —
+slices 4/4 committed · standards ✓ · spec ✓ (no gaps) · editor ✓
 
 ## Decisions
 
@@ -173,8 +173,6 @@ slices 4/4 committed · standards — · spec — · editor —
 - hybrid-search: the `search` block's tuning is startup configuration, never admin-edited.
 - hybrid-search: space-switch's activation command sets `embedding_space.active`. Rejected: the
   active space as configuration.
-- hybrid-search: the service maps each `nearest_space_<id>` statement to its space by file name,
-  and startup fails without one, so a new space's migration ships with its statement.
 - hybrid-search: the service always embeds the query, with the space row's `query_prefix` and
   go-ai's `InputNone`; a caller passes no vector. Rejected: a go-ai `EmbeddingProfile` in
   configuration.
@@ -274,7 +272,6 @@ slices 4/4 committed · standards — · spec — · editor —
 - bunrei-dev: Mikoshi's `dataset` and `dataset:live` run the root checkout's tasks with
   `MIKOSHI_URL` defaulting to `serve`; items wait for `.showcase` `demo-load`. Rejected: copying
   the root's tooling, a doc-only recipe, and dropping `ingest:live`.
-- rules-client: the client reads the tools from `GET /api/tools`. Rejected: a client-side table.
 - rules-client: a dialog rule keys only on a tool's permission key, one target per rule. Rejected:
   free-text values for other arguments, and several targets per rule.
 - rules-client: rejected a key for the Tool rules dialog, a confirm on Remove, and a live-tier
@@ -309,7 +306,13 @@ slices 4/4 committed · standards — · spec — · editor —
     `OnReset` step could clear them.
   - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
   - An ingest retry route (fresh idempotency ID).
-- coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path`,
+  - Repeated "always allow" approvals of the same call each add a rule, so a context can hold
+    duplicates; nothing refuses or merges them.
+  - A `start_subagent` rule keeps a deleted target's id in its values (no foreign key), and the
+    Tool rules dialog shows it as that id; nothing removes it.
+- coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path` (a line breaks
+  it only after a `/`, a hyphen and its next letter sharing a `nowrap` span), `sl-tool-rules` (with
+  `rule-lists.ts`),
   `sl-filter-editor`, `sl-analysis-origin` and `sl-citations` (with `origin-fields.ts`),
   `sl-call-decisions` (with `pending-calls.ts`), `sl-answer-saves` (with `plain-text.ts`), and
   the notices and session stream services, upload queue, and stored flag (web-app-sdk). Gaps:

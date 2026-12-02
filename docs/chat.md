@@ -424,11 +424,11 @@ A tool's permission key is the argument an `always` approval allows by ([The dec
 `start_subagent`'s is `target`, and the others declare none. `start_subagent` resolves its
 target to the context's id before the check, so rules on it name context ids.
 
-`GET /api/tools` lists the tools a rule may name, from the same list the add checks against, in
-the order the agent is given them: `{"tools": [{"name", "default", "key"}]}`, `default` the
-effect a call no rule decides takes, and `key` the tool's permission key, absent when it declares
-none. A client learns the tools, their defaults, and their permission keys from it rather than
-keeping its own list.
+`GET /api/tools` lists the tools a rule may name, `{"tools": [{"name", "default", "key"}]}`, in
+the order the agent is given them; the add checks a rule's tool against the same list. `default`
+is the effect of a call no rule decides, and `key` is the tool's permission key, absent when the
+tool declares none. A client reads the tools, their defaults, and their permission keys from this
+route rather than keeping its own list.
 
 `GET /api/contexts/{id}/rules` reads the same walk: `{"rules", "inherited"}`, the context's own
 rules in the order they were added, and, read-only, those of its ancestors, nearest first, each
