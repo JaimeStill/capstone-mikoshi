@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
-- **Task:** event-relay
-- **Branch:** event-relay
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -33,7 +33,7 @@
 25. [x] bunrei-dev
 26. [x] rules-client
 27. [x] relay-race
-28. [ ] event-relay
+28. [x] event-relay
 29. [ ] signal-flow
 30. [ ] chat-usage
 31. [ ] narrow-layout
@@ -166,45 +166,6 @@ After `stack:reset`, three things go wrong:
 - go-core `v0.15.0`
 - go-messaging `v0.10.0`
 - go-messaging `nats/v0.10.0`
-
-## Progress
-
-slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (libs) · brief 1 accepted, released (1: go-core 81f3f18, go-messaging 0c36025; 2: go-core 0e02696; 3: go-messaging 6c0bbef; 4: go-messaging afb76d6; 5: 5282eae, 4e0b481; 6: eebcc17; 7: 7743660; 8: 7474d11; 9 in the editor pass)
-- plan: rounds 1–3; round 3 folded the backlog notes in, and moved the JSON format to go-core.
-- brief 1 covers slices 1–4 (go-core, go-messaging); SHIP releases go-core v0.15.0, then
-  go-messaging v0.10.0 and nats/v0.10.0 on `event-relay-infer`; slices 5–9 follow on Mikoshi.
-- brief 1 accepted. SHIP: go-core #47 merged, v0.15.0 released; go-messaging #35 merged, v0.10.0
-  released; #36 (`event-relay-infer`) merged, nats/v0.10.0 released. Slice 5 next on Mikoshi.
-- standards (Mikoshi) ✓ 8929377. spec round 1: 3 gaps (Bunrei half passed through unchecked;
-  integration lacks 5–10 cases; proof resume not from the last cursor) → implementer.
-- spec gaps closed 68cbf30. Escalation: an idle nats follow misses a recreated stream; fix as
-  nats/v0.10.1? yes. Mikoshi exits 1 when MIKOSHI is recreated (ingest reactor's durable
-  consumer deleted): fix in this task (architect: yes, not backlog).
-- go-messaging `event-relay-fix`: db090d7, cce66c6 (Release nats/v0.10.1), 18d1906 standards;
-  spec ✓. Escalation: a consumer deleted with its stream unchanged rebinds? no — rebind only on
-  a recreated stream (architect).
-- rebind narrowed aa95d91. Brief 2 accepted: go-messaging #37 merged, nats/v0.10.1 released.
-  Mikoshi on nats/v0.10.1 ff09b38 (survives MIKOSHI recreated; idle read ends across a
-  reconnect: the v0.10.0 hang needed a live event and a reconnect, not stored-only).
-- standards 1967ca1. spec round 2: round-1 gaps closed; 2 seam gaps (content match and a
-  Bunrei type filter only in unit tests; proof's item not in its context) → implementer.
-- seam gaps closed 1179f2f, spec ✓; editor 2c12321; check ✓, integration ✓. Brief 3 ready.
-- slice 8 decided: `ingest.follow_created` is stored to the microsecond and compared so (NATS
-  reports ns); the first follow records it under the record's lock.
-- slice 7 decided: job id is the event's `correlationid`; held content is an `item` with the
-  sha256; events owns its two statements; a read without Bunrei types never checks that half
-  (reversed at spec round 1: with ingest on, every read checks it);
-  foreign events don't advance the Bunrei half; a match's database error ends the read.
-- slice 6 decided: `domain/events`; a malformed cursor is refused before `Info`; types outside
-  `mikoshi.` drop from MIKOSHI's filter; a replaced stream ends the read unlogged.
-- slice 5 decided: root package `cursor` (`Position`, `Parse`) holds `<created ns>:<seq>`, shared
-  by the history tool and the relay.
-- slice 2 decided: JSON data not byte-exact under `data` goes to `data_base64`; null is absent;
-  non-JSON data in `data` kept as text; bool and int extensions decode as text.
-- slice 3 decided: nats `Info` on a deleted stream wraps `jetstream.ErrStreamNotFound`, no new sentinel.
-- slice 4 decided: nats follows run their own pull consumer (the ordered consumer silently
-  rebinds to a recreated stream); `RunHistory` requires `Recreate()` (breaking for conformance
-  tests); memory has no delete state; its consumers restart at the recreated log's start.
 
 ## Decisions
 
@@ -412,8 +373,6 @@ slices 8/10 committed · standards ✓ (libs) · spec ✓ (libs) · editor ✓ (
   implementers import go-web-sdk).
 - architecture · principles/rolling-currency.md: cover a specification revision a library
   implements (pinned in its source, read from its registry such as datatracker), naming go-web-sdk's `DraftRevision` and web-app-sdk's `DRAFT_REVISION`.
-- capstone-data-intelligence · context/events.md (at SHIP, else sync): the relay serves
-  Mikoshi's Bunrei jobs at `/api/events`, refusing a recreated stream's cursor.
 - coordinator · roadmap: event-relay's `repos` and proof; signal-flow adds
   `/api/events` scopes, tunes `events.max_reads`.
 - capstone-data-intelligence · dataset/dataset.json: OPORD v2's (`opord-26-03-v2.docx`)
