@@ -1,0 +1,24 @@
+# Bunrei, built from compose/bunrei/Dockerfile, in the development stack alone: it keeps its work
+# directory in a named volume and takes BUNREI_GATEWAY_TOKEN as its AI_GATEWAY_TOKEN.
+# See docs/stack.md
+# See architecture/principles/development-secrets.md
+services:
+  bunrei:
+    build:
+      context: bunrei
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      AI_GATEWAY_TOKEN: ${BUNREI_GATEWAY_TOKEN:-}
+    ports:
+      - "127.0.0.1:${BUNREI_PORT:-8082}:8080"
+    volumes:
+      - mikoshi-bunrei-work:/var/lib/bunrei/work
+
+volumes:
+  mikoshi-bunrei-work:

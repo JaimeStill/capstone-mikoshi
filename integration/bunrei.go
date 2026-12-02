@@ -45,7 +45,7 @@ const (
 )
 
 // BunreiEnv names the environment variable that holds the base URL of a
-// running Bunrei's API, such as http://127.0.0.1:8090/api; the live ingest
+// running Bunrei's API, such as http://127.0.0.1:8082/api; the live ingest
 // test runs a service process that submits its content there, follows
 // the jobs on the NATS server [BunreiNATSEnv] names, and embeds its
 // queries at the endpoint [EmbeddingEnv] names, with
@@ -55,7 +55,7 @@ const BunreiEnv = "MIKOSHI_INTEGRATION_BUNREI"
 
 // BunreiNATSEnv names the environment variable that holds the URL of the
 // NATS server a running Bunrei appends its jobs' events to, such as the
-// capstone stack's nats://127.0.0.1:4226; the live ingest test requires
+// development stack's nats://127.0.0.1:4228; the live ingest test requires
 // it when [BunreiEnv] is set.
 const BunreiNATSEnv = "MIKOSHI_INTEGRATION_BUNREI_NATS"
 

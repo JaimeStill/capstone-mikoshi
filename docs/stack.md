@@ -27,7 +27,73 @@ Mikoshi runs on one declared stack, with one provider per capability.
   through go-ai's client, which the chat's agent loop calls. The endpoint is optional and joins
   no readiness check ([Chat](chat.md#configuration)).
 - Document processing: Bunrei's API, through its `client` module, which ingest submits content
-  through. With no base URL, ingest is off ([Ingest](ingest.md#configuration)).
+  through. With no base URL, ingest is off ([Ingest](ingest.md#configuration)). Locally it is the
+  development stack's Bunrei ([Bunrei in the development stack](#bunrei-in-the-development-stack)):
+  the local overlay sets its API's base URL, `http://127.0.0.1:8082/api`, and its job stream's
+  NATS server, the stack's `nats://127.0.0.1:4228`.
+
+## Bunrei in the development stack
+
+`mise run stack:up` starts Bunrei once PostgreSQL, SeaweedFS, and NATS are healthy, and waits
+until Bunrei's `/readyz` answers 200. It runs capstone-bunrei's published image,
+`ghcr.io/jaimestill/capstone-bunrei`, at the tag the `FROM` of
+[`compose/bunrei/Dockerfile`](../compose/bunrei/Dockerfile) pins, which `mise run currency`
+reports and `mise run upgrade` raises; nothing is compiled. It listens on `127.0.0.1:8082`, which
+`BUNREI_PORT` moves; the local overlay names that port, so a moved port needs
+`MIKOSHI_BUNREI_BASE_URL` too.
+
+Bunrei runs on the stack's own servers:
+
+- NATS, where it owns its job stream, `BUNREI_JOBS`, and its work queue, `BUNREI_WORK`.
+- SeaweedFS, under the published development credentials, in the bucket `bunrei`, which Bunrei
+  creates at startup.
+- PostgreSQL, in the database `bunrei` as the role `bunrei`, password `bunrei`, not a superuser.
+  The development PostgreSQL creates both from
+  [`compose/postgres/bunrei.sql`](../compose/postgres/bunrei.sql), which its compose file mounts,
+  when it starts on an empty data volume; Mikoshi's own database stays `app`. The integration
+  and image tiers' PostgreSQL create neither, and those tiers never start Bunrei.
+
+Its work directory lives in its own named volume, `mikoshi-bunrei-work`, which `stack:down` keeps
+and `stack:reset` drops.
+
+`stack:up` is the one task granted `BUNREI_GATEWAY_TOKEN`, which the stack gives Bunrei as its
+`AI_GATEWAY_TOKEN` for its model calls through the model gateway ([Secrets](secrets.md)). Without
+a key that decrypts it, Bunrei fails its startup and `stack:up` fails, printing the stack's logs.
+
+A development stack whose PostgreSQL volume predates Bunrei has no `bunrei` role or database,
+since the init script runs only on an empty volume. Run `mise run stack:reset` once, then
+`mise run stack:up`; the reset drops the stack's data.
+
+## Staging the demo dataset
+
+The demo dataset is capstone-data-intelligence's, and its tooling stages it.
+`mise run dataset -- <group> <verb> [args...]` runs that repository's dataset command of the
+same name in its checkout, under the checkout's own tools; with no arguments it lists the
+commands. The checkout is `../capstone-data-intelligence`, beside this repository, unless
+`CAPSTONE_ROOT` names another; with none there, the task fails naming the path it looked for.
+The command runs in the checkout, so a relative path among its arguments resolves against the
+checkout, not against this repository.
+
+Each command talks to the Mikoshi at `MIKOSHI_URL`, `http://127.0.0.1:8080` unless set, the
+address `mise run serve` listens on, whatever the checkout's own default is. Against
+`mise run stack:up` and `mise run serve`:
+
+- `mise run dataset -- source fetch` fills the checkout's file cache, `dataset/.cache/`, which the
+  web client's live tier reads ([`web/README.md`](../web/README.md#the-live-tier)).
+- `mise run dataset -- tree load` creates the definition's contexts that Mikoshi lacks, and a
+  second load creates none.
+- `mise run dataset -- tree reset` deletes the definition's three top-level contexts, `tour`,
+  `share`, and `views`, with their subtrees.
+
+`mise run dataset:live` runs the checkout's `dataset:live` against the same Mikoshi, with the same
+`CAPSTONE_ROOT` and `MIKOSHI_URL`: a tree load, a second load that creates nothing, a reset, and a
+last load, asserting each step's counts, which leaves the tree loaded. Its reset deletes whatever
+sits under `tour`, `share`, and `views`: every context there, and every item's placement in them,
+though not the items ([Contexts](contexts.md)). `mise run check` never runs it.
+
+The checkout's tooling builds only the context tree. The items arrive with `.showcase`'s
+`demo-load`, which is planned to load the files, the authored records, and their references into
+that tree.
 
 ## The `sdk/` boundary
 

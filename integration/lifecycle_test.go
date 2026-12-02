@@ -214,7 +214,8 @@ func TestLifecycle_TwoInstances(t *testing.T) {
 }
 
 func TestLifecycle_LocalOverlayLoads(t *testing.T) {
-	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_ENV=local"}})
+	b := integration.FakeBunrei(t)
+	s := integration.Start(t, integration.Options{Env: []string{"MIKOSHI_ENV=local", b.Env()}})
 	if code := s.Stop(t); code != 0 {
 		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())
 	}

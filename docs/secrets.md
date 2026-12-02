@@ -12,6 +12,7 @@ the secrets with their descriptions, with no key.
 | Secret | Granted to | Use |
 |--------|------------|-----|
 | `AI_GATEWAY_TOKEN` | `serve`, `dev`, `integration` | The model gateway key issued to consumer `mikoshi`, class `interactive`, by ai-hosting's [key procedure](https://github.com/standards-lab/ai-hosting/blob/main/docs/gateway.md#keys) |
+| `BUNREI_GATEWAY_TOKEN` | `stack:up` | The model gateway key issued to consumer `mikoshi-bunrei`, class `bulk`, by ai-hosting's [key procedure](https://github.com/standards-lab/ai-hosting/blob/main/docs/gateway.md#keys) |
 
 Each granted task copies `AI_GATEWAY_TOKEN` into `MIKOSHI_EMBEDDING_TOKEN` and
 `MIKOSHI_AGENT_TOKEN`, each when it is unset, so the service, and the integration tier's live
@@ -22,10 +23,18 @@ token in `secrets.json`. The key admits requests to Torii, ai-hosting's model ga
 once gb10-2 has rendered the key list that holds its hash.
 
 The file encrypts to two recipients, `laptop` and `backup`. Without a key that decrypts it, fnox
-warns and leaves the variable unset, and the tasks run as they would without it: the service
-sends no token, and an endpoint that requires one answers each search's embedding request with
-an error, so the search ranks lexically only, and each model call with an error, so each answer
-ends with `model_error`.
+warns and leaves each secret's variable unset. `serve`, `dev`, and `integration` then run as they
+would without `AI_GATEWAY_TOKEN`: the service sends no token, and an endpoint that requires one
+answers each search's embedding request with an error, so the search ranks lexically only, and
+each model call with an error, so each answer ends with `model_error`.
+
+`mise run stack:up` gives `BUNREI_GATEWAY_TOKEN` to the development stack's Bunrei as its
+`AI_GATEWAY_TOKEN`, the bearer token of its model calls through Torii. Unlike the tasks above,
+`stack:up` needs it: without a key that decrypts it, Bunrei fails its startup and `stack:up`
+reports it ([Stack](stack.md#bunrei-in-the-development-stack)). To use your own, get a bulk key
+issued by ai-hosting's [key procedure](https://github.com/standards-lab/ai-hosting/blob/main/docs/gateway.md#keys),
+or use any key the endpoint accepts, and set it as `BUNREI_GATEWAY_TOKEN` in `fnox.local.toml` or
+export it.
 
 ## The check's lint
 
