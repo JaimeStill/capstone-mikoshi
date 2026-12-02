@@ -232,9 +232,10 @@ type Loop struct {
 // its stream breaks, or its response is failed or incomplete; ErrMaxCalls also when the model
 // answers with no tool calls at its last call while tasks run. A cancelled ctx stops the call, the
 // tool, or the wait running and ends the answer with ctx's error, wrapped, even when a task ends or
-// a wake comes as ctx ends; the model call it stopped is reported to no OnTurn. When the answer stops at an ask or a suspended call, it waits
-// for its running tasks to end and returns their undelivered items in the Result's Ended; when it
-// ends with an error, it cancels its running tasks. It returns only once every task has ended.
+// a wake comes as ctx ends; the model call it stopped is reported to no OnTurn. When the answer
+// stops at an ask or a suspended call, it waits for its running tasks to end and returns their
+// undelivered items in the Result's Ended; when it ends with an error, it cancels its running
+// tasks. It returns only once every task has ended.
 func (l Loop) Run(ctx context.Context, items []protocol.Item) (Result, error) {
 	tools, specs := l.prepare()
 	if p := Unanswered(items); len(p) > 0 {
