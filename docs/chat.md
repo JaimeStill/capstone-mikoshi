@@ -129,6 +129,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `GET` | `/api/contexts/{id}/rules` | The context's tool rules, `{"rules", "inherited"}` ([Tool rules](#tool-rules)) |
 | `POST` | `/api/contexts/{id}/rules` | Add a rule, `{"tool", "argument", "values", "effect"}`; 201 with the rule and its `Location` |
 | `DELETE` | `/api/contexts/{id}/rules/{rule}` | Remove the rule; 204 |
+| `GET` | `/api/tools` | The agent's tools, `{"tools": [{"name", "default", "key"}]}`, in the order the agent is given them ([Tool rules](#tool-rules)) |
 
 A session reads as `{"id", "context_id", "saved", "created_at", "active_at"}`; the read of one
 session adds `turns`, each `{"seq", "items", "created_at", "citations"}`, whose citations are
@@ -422,6 +423,12 @@ call, so a rule added or removed mid-answer applies to the next call:
 A tool's permission key is the argument an `always` approval allows by ([The decisions](#the-decisions)):
 `start_subagent`'s is `target`, and the others declare none. `start_subagent` resolves its
 target to the context's id before the check, so rules on it name context ids.
+
+`GET /api/tools` lists the tools a rule may name, from the same list the add checks against, in
+the order the agent is given them: `{"tools": [{"name", "default", "key"}]}`, `default` the
+effect a call no rule decides takes, and `key` the tool's permission key, absent when it declares
+none. A client learns the tools, their defaults, and their permission keys from it rather than
+keeping its own list.
 
 `GET /api/contexts/{id}/rules` reads the same walk: `{"rules", "inherited"}`, the context's own
 rules in the order they were added, and, read-only, those of its ancestors, nearest first, each

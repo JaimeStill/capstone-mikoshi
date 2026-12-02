@@ -165,6 +165,22 @@ type Rule struct {
 	CreatedAt time.Time    `json:"created_at"`
 }
 
+// ToolInfo is one of the agent's tools as the tools read presents it:
+// its name; its default, the effect of a call no rule decides; and its
+// permission key, the argument an always approval allows by, absent when
+// the tool declares none.
+type ToolInfo struct {
+	Name    string       `json:"name"`
+	Default agent.Effect `json:"default"`
+	Key     string       `json:"key,omitempty"`
+}
+
+// ToolList is the read of the agent's tools: Tools, each tool in the order
+// the agent is given them.
+type ToolList struct {
+	Tools []ToolInfo `json:"tools"`
+}
+
 // ContextRules is the read of a context's rules: Rules, the rules attached
 // to the context, in the order they were added; and Inherited, read-only,
 // the rules attached to its ancestors, each naming its context, nearest

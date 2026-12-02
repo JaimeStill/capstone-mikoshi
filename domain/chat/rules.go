@@ -153,6 +153,22 @@ func (p pathRule) rule() (Rule, bool) {
 	return r, true
 }
 
+// ToolList returns the agent's tools, the tools [Service.Tools] binds and
+// a rule's add is checked against, in their order, each with its default,
+// allow when the tool sets none, and its permission key.
+func (s *Service) ToolList() ToolList {
+	tools := s.Tools("", "", nil)
+	list := ToolList{Tools: make([]ToolInfo, 0, len(tools))}
+	for _, t := range tools {
+		effect := t.Default
+		if effect == "" {
+			effect = agent.Allow
+		}
+		list.Tools = append(list.Tools, ToolInfo{Name: t.Name, Default: effect, Key: t.Key})
+	}
+	return list
+}
+
 func (s *Service) validRule(in CreateRule) error {
 	tools := map[string]agent.Tool{}
 	for _, t := range s.Tools("", "", nil) {
