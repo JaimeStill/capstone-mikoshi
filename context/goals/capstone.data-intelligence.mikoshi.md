@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
-- **Task:** upload-types
-- **Branch:** upload-types
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -34,7 +34,7 @@
 26. [x] rules-client
 27. [x] relay-race
 28. [x] event-relay
-29. [ ] upload-types
+29. [x] upload-types
 30. [ ] signal-flow
 31. [ ] chat-usage
 32. [ ] narrow-layout
@@ -169,12 +169,6 @@ No screen's layout changes, so no slice names checks of overflowing captures.
 **Release**
 
 - docproc `v0.14.0`
-
-## Progress
-
-slices 6/6 committed (docproc 60c692f, 592fffa, 1fda2bb; mikoshi 57204eb, 3d5ea7e, 7a532f5) · standards ✓ (b486613) · spec ✓ (1 gap closed: 8cee7f7, 999550f) · editor ✓ (f9eadde) · docproc checkpoint: brief 1 of 2 accepted; PR #54 merged (2a287f7), v0.14.0 tagged and released
-- checkpoint: docproc ships as session brief 1 of 2, as event-relay's libraries did. Accepted.
-- escalation, behavior 8: web/ has no upgrade task to call; narrow it to currency? yes.
 
 ## Decisions
 
