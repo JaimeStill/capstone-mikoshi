@@ -226,7 +226,7 @@ class AppSignals extends HTMLElement {
         : counted(events.length);
     this.#status.title = this.#status.textContent;
     this.#showPressure();
-    if (this.#dialog?.open) this.#showLog();
+    if (this.#dialog?.open) this.#showLog(jobs);
   }
 
   #resolve(contents: readonly string[]): void {
@@ -237,8 +237,11 @@ class AppSignals extends HTMLElement {
       void items(api())
         .ofContent(sha256, { size: 1 }, signal)
         .then((result) => {
-          if (signal?.aborted) this.#asked.delete(sha256);
-          if (signal?.aborted || !result.ok) return;
+          if (signal?.aborted) {
+            this.#asked.delete(sha256);
+            return;
+          }
+          if (!result.ok) return;
           const item = result.data.items[0];
           if (item === undefined) return;
           this.#names.set(sha256, item.name);
@@ -286,10 +289,10 @@ class AppSignals extends HTMLElement {
     }
   }
 
-  #showLog(): void {
+  #showLog(read?: readonly Job[]): void {
     const events = this.#feed?.events ?? [];
     if (this.#log) {
-      const jobs = jobsOf(events, uploads().starts(), this.#names);
+      const jobs = read ?? jobsOf(events, uploads().starts(), this.#names);
       this.#log.events = events.map((received) => {
         const event = received.event as LogEvent;
         const file = eventFile(received, events, jobs, this.#names);
