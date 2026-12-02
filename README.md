@@ -16,11 +16,11 @@ repository's working context is [`context/README.md`](context/README.md).
 mise trust && mise install
 mise -C web install && mise -C web run install
 cp secrets.example.json secrets.json
-mise run db:up
+mise run stack:up
 mise run serve
 ```
 
-The service needs its development stack: `db:up` starts PostgreSQL, SeaweedFS, and NATS
+The service needs its development stack: `stack:up` starts PostgreSQL, SeaweedFS, and NATS
 ([Database](#database)), and startup fails, naming the node, when one can't be reached. `serve`
 builds the web client in [`web/`](web/README.md) first; the service embeds the build and serves its
 shell at `/`. The service logs `server ready` on `localhost:8080` (the `local` overlay binds
@@ -48,9 +48,9 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has
 | `mise run image:build` | `docker buildx build --load -t capstone-mikoshi:local .` | Build the [service image](docs/image.md) |
 | `mise run serve` | `go run ./cmd/server` | Run the service locally, after `client:build`, with the gateway key ([Secrets](#secrets)) |
 | `mise run integration` | `docker compose up -d --wait --build postgres-integration seaweedfs-integration nats-integration`, `go test -race -count=1 -tags integration ./integration/` | Start the integration stack, run the integration tier against the built service, and tear the stack down, after `client:build` |
-| `mise run db:up` | `docker compose up -d --wait --build` | Build and start the development stack and wait until it is healthy |
-| `mise run db:down` | `docker compose down` | Stop the development stack, keeping its volumes |
-| `mise run db:reset` | `docker compose down -v` | Stop the development stack and drop its volumes |
+| `mise run stack:up` | `docker compose up -d --wait --build` | Build and start the development stack and wait until it is healthy |
+| `mise run stack:down` | `docker compose down` | Stop the development stack, keeping its volumes |
+| `mise run stack:reset` | `docker compose down -v` | Stop the development stack and drop its volumes |
 | `mise run client:build` | `mise -C web run build` | Build the web client into `web/dist/`, which the service embeds |
 | `mise run client:check` | `mise -C web run check` | Run the web client's own check ([`web/`](web/README.md)) |
 | `mise run dev` | `air` | Rebuild the client, then the service, and restart it on each change (`.air.toml`) |
@@ -93,7 +93,8 @@ Mikoshi runs on PostgreSQL 19 with pgvector, built from
 [`compose/postgres/Dockerfile`](compose/postgres/Dockerfile). The development stack in
 [`compose.yml`](compose.yml) runs it on `127.0.0.1:5440`, beside SeaweedFS's S3 gateway on
 `127.0.0.1:8336` and NATS on `127.0.0.1:4228` ([Stack](docs/stack.md)), each with its data in a
-named volume. `db:up` starts the stack, `db:down` stops it, and `db:reset` also drops the volumes.
+named volume. `stack:up` starts the stack, `stack:down` stops it, and `stack:reset` also drops the
+volumes.
 
 `POSTGRES_PORT` moves the port. The local overlay points the service at `127.0.0.1:5440`, so a
 moved port needs `MIKOSHI_DATABASE_PORT` too.

@@ -39,7 +39,7 @@ The tables are `upload` and `upload_chunk`
 foreign key that does not cascade, so a blob an item names is never deleted.
 [`0036_item_file`](../data/migrations/0036_item_file.up.sql) makes each content and name unique
 among the file items. It fails on a development database that already holds two file items with
-one content and name; Mikoshi isn't deployed, so such a database is reset with `mise run db:reset`
+one content and name; Mikoshi isn't deployed, so such a database is reset with `mise run stack:reset`
 rather than repaired.
 
 ## Uploads and files
