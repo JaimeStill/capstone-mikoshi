@@ -677,6 +677,7 @@ func TestItems_CompletionTypesTheUploadWithDocproc(t *testing.T) {
 	}{
 		{"onenote with no type", "notes.one", "", "application/onenote", oneSection},
 		{"outlook message with no type", "mail.msg", "", "application/vnd.ms-outlook", ole2},
+		{"heic with no type", "burst.heic", "", "image/heic", heicOf("heix")},
 		{"heic created as heif", "photo.heic", "image/heif", "image/heic", heicOf("heic")},
 		{"markdown created as octet-stream", "readme.md", "application/octet-stream", "text/markdown", []byte("# Notes\n\nSome *markdown*.\n")},
 		{"content docproc can't type", "module.wasm", "application/wasm", "application/wasm", untyped},
