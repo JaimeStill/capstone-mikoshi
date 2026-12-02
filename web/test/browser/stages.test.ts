@@ -5,10 +5,10 @@
 // counting each commit, and Ingested complete at the end, when the disclosure closes. A pending
 // file whose run fails shows Processing and Ingested failed with the run's reason, then closes. A
 // person who toggles the disclosure during the run keeps it as they left it. A record and an
-// analysis show no Stages. A reload partway through the run shows the stages already passed, the
-// disclosure still open, and a reload after the run's end shows every stage complete, the
-// disclosure closed, as the item's read now says its ingest completed. The placeholder no longer
-// names signal-flow.
+// analysis show no Stages. A reload partway through the run, held once its second attempt starts,
+// shows the stages already passed, the disclosure still open, and a reload after the run's end
+// shows every stage complete, the disclosure closed, as the item's read now says its ingest
+// completed. The placeholder no longer names signal-flow.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -17,7 +17,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { CONTEXTS, ITEMS } from "./support/api.ts";
-import type { Placed } from "./support/api.ts";
+import type { FixtureOptions, Placed } from "./support/api.ts";
 import { click, mounted, openWith, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -38,8 +38,8 @@ after(async () => {
   await browser?.close();
 });
 
-async function serve(t: Context): Promise<Served> {
-  const app = await serveBuild();
+async function serve(t: Context, fixture: FixtureOptions = {}): Promise<Served> {
+  const app = await serveBuild({ fixture });
   t.after(() => app.stop());
   return app;
 }
@@ -180,13 +180,15 @@ test("a pending file whose run fails shows Failed with its reason, then closes",
 });
 
 test("a person who toggles the Stages during the run keeps them as they left them", async (t) => {
-  const app = await serve(t);
+  const hold = Promise.withResolvers<void>();
+  const app = await serve(t, { ingestHold: hold.promise });
   const page = await open(app, itemPath(SHARE, ITEMS.opord), t);
   await until(page, `${DISCLOSURE} !== null`);
   await click(page, ".item-stages > summary");
   await until(page, `!${DISCLOSURE}.open`);
   await click(page, ".item-stages > summary");
   await until(page, `${DISCLOSURE}.open`);
+  hold.resolve();
   await until(page, ended, 10000);
   await page.evaluate(
     `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`,
@@ -211,7 +213,8 @@ test("a record and an analysis show no Stages, and the placeholder names no sign
 });
 
 test("a reload shows the stages already passed, partway through the run and after its end", async (t) => {
-  const app = await serve(t);
+  const hold = Promise.withResolvers<void>();
+  const app = await serve(t, { ingestHold: hold.promise });
   const page = await open(app, itemPath(SHARE, ITEMS.opord), t);
   await until(
     page,
@@ -230,6 +233,7 @@ test("a reload shows the stages already passed, partway through the run and afte
   assert.equal(stageIn(passed, STAGES.queued).state, "complete");
   assert.notEqual(stageIn(passed, STAGES.batches).note, "No batches committed");
 
+  hold.resolve();
   await until(page, ended, 10000);
   await reload(page);
   await mounted(page, "app-item");

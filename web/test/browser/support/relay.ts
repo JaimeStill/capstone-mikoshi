@@ -20,7 +20,8 @@
 // creates appends its own `mikoshi.item.created` as the upload completes, and then its job's run.
 // An ingesting item's run, which api.ts asks for as the item's first read opens, appends its
 // history at once, its `mikoshi.item.created` at its creation, its job queued a second later, and,
-// for a running item, its first attempt started, then plays the rest, an event every ITEM_STEP ms.
+// for a running item, its first attempt started, then plays the rest, an event every ITEM_STEP ms,
+// waiting once its last attempt has started until the relay's hold, if any, settles.
 // A run that completes commits a batch on each attempt, INGEST.attempts of them, each on the next
 // of INGEST.replicas, then completes and is ingested; one that fails fails its first attempt and
 // its second, each with INGEST.reason, then fails the job and ends the ingest `failed` with it. A
@@ -300,7 +301,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 /** The relay's log over `contentOf`, which finds an item's content's SHA-256 by its id; `busy`
- * runs BUSY's jobs after each scripted run, and `long` plays INGEST.long's ingesting runs. */
+ * runs BUSY's jobs after each scripted run, `long` plays INGEST.long's ingesting runs, and each
+ * ingesting run, once its last attempt has started, waits on `hold` before it goes on. */
 export class Relay {
   readonly #log: RelayEvent[] = [];
   readonly #waiting = new Set<() => void>();
@@ -309,13 +311,20 @@ export class Relay {
   readonly #contentOf: (item: string) => string | undefined;
   readonly #busy: boolean;
   readonly #long: boolean;
+  readonly #hold: Promise<unknown> | undefined;
   readonly #ingesting = new Set<string>();
   #running = false;
 
-  constructor(contentOf: (item: string) => string | undefined, busy = false, long = false) {
+  constructor(
+    contentOf: (item: string) => string | undefined,
+    busy = false,
+    long = false,
+    hold?: Promise<unknown>,
+  ) {
     this.#contentOf = contentOf;
     this.#busy = busy;
     this.#long = long;
+    this.#hold = hold;
     const at = Date.now() - 60_000;
     [
       queued(earlier, "text/plain"),
@@ -385,7 +394,10 @@ export class Relay {
         await this.#play([first], ITEM_STEP);
         changed("running");
       }
-      await this.#play(rest, ITEM_STEP);
+      const held = rest.findLastIndex((draft) => draft.type === first.type) + 1;
+      await this.#play(rest.slice(0, held), ITEM_STEP);
+      await this.#hold;
+      await this.#play(rest.slice(held), ITEM_STEP);
       changed(outcome);
     })();
   }

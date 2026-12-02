@@ -1,9 +1,9 @@
 // The latency waterfall, mounted on its own in the built app's page, which loads it with the
-// signal-flow view: nothing moves as an open span grows, a lane gains a span, or a summary grows;
-// below 36rem each lane's label and summary sit above its track; at 390px long labels and summaries
-// stay whole and nothing scrolls sideways; no lanes shows the empty line in a lane's height; the
-// lanes read as a labelled list with nothing focusable; and the one-second timer runs only while a
-// lane holds an open span and the element is connected.
+// signal-flow view, the view then removed: nothing moves as an open span grows, a lane gains a
+// span, or a summary grows; below 36rem each lane's label and summary sit above its track; at 390px
+// long labels and summaries stay whole and nothing scrolls sideways; no lanes shows the empty line
+// in a lane's height; the lanes read as a labelled list with nothing focusable; and the one-second
+// timer runs only while a lane holds an open span and the element is connected.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -64,6 +64,7 @@ async function open(
   await page.goto(`${app.origin}${app.base}signals`);
   await mounted(page, "app-signals");
   await page.evaluate(`(() => {
+    document.querySelector("main > app-signals").remove();
     const intervals = new Set();
     const set = window.setInterval.bind(window);
     const clear = window.clearInterval.bind(window);

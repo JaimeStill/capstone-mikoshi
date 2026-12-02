@@ -1674,8 +1674,9 @@ interface Upload {
  * context answers in place of `lexicalOnly`'s; `contexts`, contexts added to the tree, none by
  * default; `rules`, by context id, the rules each context starts with, none by default; and
  * `busyRelay`, whether the event relay's scripted run goes on with BUSY's jobs (relay.ts), false by
- * default; and `longIngest`, whether the ingesting items' runs take INGEST.long's replicas,
- * attempts, and reason (relay.ts), false by default. */
+ * default; `longIngest`, whether the ingesting items' runs take INGEST.long's replicas,
+ * attempts, and reason (relay.ts), false by default; and `ingestHold`, which each ingesting item's
+ * run waits on once its last attempt has started, none by default. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
@@ -1686,6 +1687,7 @@ export interface FixtureOptions {
   rules?: Readonly<Record<string, readonly Rule[]>>;
   busyRelay?: boolean;
   longIngest?: boolean;
+  ingestHold?: Promise<unknown>;
 }
 
 /** The items whose ingest a read of their events plays, by id, and how each run ends: the running
@@ -1707,6 +1709,7 @@ export function fixtureRoutes({
   rules: seeded = {},
   busyRelay = false,
   longIngest = false,
+  ingestHold,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -1736,6 +1739,7 @@ export function fixtureRoutes({
     (id) => placed.find(({ item }) => item.id === id)?.item.sha256,
     busyRelay,
     longIngest,
+    ingestHold,
   );
 
   const chats: Chat[] = Object.values(CHATS).map((chat) => structuredClone(chat));
