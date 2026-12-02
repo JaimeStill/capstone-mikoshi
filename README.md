@@ -42,9 +42,10 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has
 | Task | Command | What it does |
 |------|---------|--------------|
 | `mise run check` | `mise -C web run build`, `mise -C web run check`, then build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `go tool sqlint`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The check, as CI runs it, through the step scripts in `scripts/check/`; it writes only the client's build, `web/dist/` |
-| `mise run currency` | `bash scripts/currency.sh report` | Report the tools, Go version, requirements, action pins, the PostgreSQL image tag, and the pgvector pin behind their latest; the client's report is `mise -C web run currency` |
-| `mise run upgrade` | `bash scripts/currency.sh upgrade` | Move every trailing pin `currency` reports, rewriting `mise.toml`, `go.mod`, `go.sum`, the workflows, and the compose files |
+| `mise run currency` | `bash scripts/currency.sh report` | Report the tools, Go version, requirements, action pins, image tags, and Dockerfile pins behind their latest; the client's report is `mise -C web run currency` |
+| `mise run upgrade` | `bash scripts/currency.sh upgrade` | Move every trailing pin `currency` reports |
 | `mise run build` | `go build -o bin/ ./...` | Build the commands into the git-ignored `bin/` |
+| `mise run image:build` | `docker buildx build --load -t capstone-mikoshi:local .` | Build the [service image](docs/image.md) |
 | `mise run serve` | `go run ./cmd/server` | Run the service locally, after `client:build`, with the gateway key ([Secrets](#secrets)) |
 | `mise run integration` | `docker compose up -d --wait --build postgres-integration seaweedfs-integration nats-integration`, `go test -race -count=1 -tags integration ./integration/` | Start the integration stack, run the integration tier against the built service, and tear the stack down, after `client:build` |
 | `mise run db:up` | `docker compose up -d --wait --build` | Build and start the development stack and wait until it is healthy |
