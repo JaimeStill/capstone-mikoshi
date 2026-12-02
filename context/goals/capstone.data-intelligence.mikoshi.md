@@ -32,7 +32,7 @@
 24. [x] search-client
 25. [x] bunrei-dev
 26. [x] rules-client
-27. [ ] relay-race
+27. [x] relay-race
 28. [ ] event-relay
 29. [ ] signal-flow
 30. [ ] chat-usage
@@ -45,92 +45,72 @@
 37. [ ] admin-overlay
 38. [ ] foundation-notes
 
-## Task brief · capstone.data-intelligence.mikoshi · rules-client
+## Task brief · capstone.data-intelligence.mikoshi · relay-race
 
 **Problem**
 
-Mikoshi stores tool rules per context and applies them down the context's subtree, but a person
-can see or change them only through the API. Rules written by an "always allow" are invisible in
-the client, and nothing in the client shows which inherited rule decides a chat's calls. The
-client also can't offer a rule form, because no route tells it which tools exist, what each does
-by default, or which argument a rule can be keyed on.
+Two races make the check flaky. A sub-agent takes the messages queued to it at launch, and its
+first model call reuses that take instead of reading the queue, so a message sent after launch but
+before call 1 reads its input skips call 1, against the documented "its first included"; the relay
+integration test sends right after `subagent_started` and fails by timing. And when an answer's
+context ends while the loop waits on background tasks, a cancelled task's end signal can win the
+select, so `Run` returns nil instead of the context's error, as main's CI saw at `7655a71`.
 
 **Behaviors**
 
-1. `GET /api/tools` answers 200 with `{"tools": [{"name", "default", "key"}]}`. It lists the
-   agent's nine tools in the chat service's order. `default` is the effect when no rule decides.
-   `key` is the permission key, absent when the tool has none. Rule adds are checked against the
-   same list.
-2. The side pane's head has a fifth glyph button, Tool rules, after Delete. It has a hint and no
-   key, and like the other actions it stays disabled until the selected context's path is read.
-   It opens the Tool rules dialog by `show-modal`. The dialog has a fixed header, a scrolling body,
-   and a fixed action row holding Add rule. It opens on its Tool select.
-3. The dialog names the selected context by its path and lists its own rules in the order they
-   were added. Each rule shows its tool and effect; a keyed rule also shows its argument and the
-   target's path. Each has a Remove (trash) button. With no own rules, it says "No rules on this
-   context."
-4. Below the own rules, the inherited rules are listed read-only, grouped under each ancestor's
-   path, nearest first. With none, the dialog says so.
-5. A `start_subagent` rule's target shows as its path, read once per distinct id. A target whose
-   path can't be read shows its id.
-6. A rule written by an "always allow" in a session's decisions appears among the context's own
-   rules the next time the dialog opens. It sits on the session's context for the main agent's
-   call, or on the sub-agent's target for a sub-agent's call.
-7. Remove deletes the rule at once, with no confirm step, and the dialog reads its rules again. A
-   refusal shows its problem in the dialog's alert.
-8. The add form takes a tool from a select of the served tools, shows that tool's default effect,
-   and takes an effect from allow, ask, or deny radios. For a tool with a permission key, the form
-   shows a target picker: the dialog's own `sl-context-tree`, with the picked context named by its
-   path once read. The rule names that one target's id. Add rule is refused until a keyed tool has
-   a target. Rules for any other tool apply to the whole tool.
-9. Add rule posts the rule, and the dialog reads its rules again and keeps the chosen tool. A
-   refusal shows the server's problem in the alert, and the form keeps what was entered.
-10. A rule added from the dialog decides the next chat call. In the browser tier, an allow on a
-    target lets the scripted `start_subagent` call to that target run without asking. A deny on an
-    ancestor denies the call and shows in the inherited list.
-11. At 390px and 1280px, with text at 100%, in every profile, light and dark, nothing in the
-    dialog scrolls sideways, and a path breaks only between its segments. A long rule list
-    scrolls inside the body while the header and Add rule stay in place.
+1. A sub-agent's first model call takes every message queued to it at the moment that call reads
+   its input; they follow its instruction, each announced by a `message_started` carrying the
+   sub-agent's id. A message queued before that moment joins call 1.
+2. A message queued to a running sub-agent after one of its calls has read its input is taken by
+   its next model call, never later, and never by the main agent.
+3. A taken message is dequeued in the transaction that commits that call's turn, as now; a call
+   that doesn't commit leaves it queued.
+4. A sub-agent resumed by `relay_to_subagent` or by decisions follows the same rule on each of its
+   calls.
+5. A store error on a sub-agent's take fails that sub-agent; the main agent learns of it through
+   the sub-agent's failed result.
+6. When the context of `Run`, `Resume`, or `Await` ends while the loop waits on background tasks,
+   the answer ends with that context's error, wrapped (`errors.Is(err, context.Canceled)`), even
+   when a task's end signal, its items, or a wake arrive at the same moment; neither `Before` nor
+   the model is called after the context ends.
+7. Those methods still return only once every task has ended, and a wait that ends without
+   cancellation behaves as now.
 
 **Test seams**
 
-- The tools route through the service's HTTP API, at the integration tier.
-- The client through the browser tier, against the fixture API, which gains: the tools read; rule
-  add and remove; the rules read with its ancestor walk; and a scripted `start_subagent` call
-  decided by the stored rules. A matching deny anywhere on the path wins; otherwise the nearest
-  context with a matching rule decides; otherwise the call asks.
-- The client's pure functions, such as the inherited grouping and a rule's label, at the unit
-  tier.
+- `sdk/agent`'s `Loop` (`Run`, `Await`) with go-ai's aitest endpoint: a regression test forces the
+  cancellation and the task-end signals to be ready together, failing on main's code; a second
+  case covers a wake and ready items arriving with the cancellation.
+- `domain/chat`'s `Service` answer with scripted SQL: the first call's take scripted on the
+  sub-agent's first call; a message queued before call 1 reads its input joins call 1; one queued
+  after reaches call 2; a failed take fails the sub-agent.
+- The integration suite through HTTP and the SSE stream: the relay test and the relay-resume test
+  wait for the sub-agent's first request to be parked at the aitest gate before queuing, so the
+  relay deterministically reaches call 2.
+- Proof: the relay integration test and `TestCancellingTheRunCancelsEveryTask` each pass 20
+  consecutive runs, the integration run against the dev stack's Postgres.
 
 **Slices**
 
-1. **The tools read.** `GET /api/tools` served from the chat service's tool list, with its
-   integration case. The chat docs' API table and tool-rules section document it.
-2. **The dialog reads.** The side pane's Tool rules button, and the dialog listing own and
-   inherited rules with target paths and fallback ids. The fixture gains the tools read and the
-   ancestor walk. A `rules` screenshot page shows the dialog open at both widths over an
-   overflowing fixture: thirty own rules, four ancestors with inherited rules, a target path over
-   120 characters, and an unreadable target id. Its captures are checked against `stable-layout`
-   and `scroll-regions`. The client docs gain the dialog's section and an eleventh dialog.
-   Proves 2–6 and 11.
-3. **Removing a rule.** Remove, the fixture's DELETE, and a refusal shown in the alert. Proves 7.
-4. **Adding a rule.** The add form with the tool's default, the effect, and the target tree; the
-   fixture's POST; and the fixture's asking answer deciding by the stored rules. The roadmap's
-   proof test lives here: add a rule from the dialog, send the next message, and the call runs
-   or is denied by that rule; an ancestor's deny shows as inherited. The screenshot page gains
-   captures of the form with a target chosen. The client docs' views table and the context
-   README's capability map are updated. Proves 8–10.
+1. **The loop ends with its context's error.** The wait checks the context after any select case
+   fires; `Run`, `Resume`, and `Await` inherit it; the forced-interleaving regression test and the
+   wake/items case. Proves 6–7.
+2. **A sub-agent's first call takes its queue when it reads its input.** The launch take dropped;
+   the domain scripts moved; queuing tests gated on the parked first request; the new domain cases.
+   Proves 1–5.
+3. **Prose.** `Run`'s and `Await`'s doc comments and the chat docs' sub-agent message sections say
+   the context's end wins over a task's end and the first call takes the queue when it reads its
+   input.
 
 **Out of scope**
 
-Rule arguments other than a tool's permission key; several targets in one rule; editing a rule;
-marking a rule that came from "always allow", or removing duplicate rules; removing rules whose
-target context was deleted; a live-tier rules step; a key for the dialog; tool descriptions in the
-tools read.
+When `subagent_started` is emitted or how `message_started` is shaped; queuing rules for paused,
+finished, stopped, or failed sub-agents; the rules browser test's CI flake (a backlog note); other
+timing-dependent tests.
 
 **Door**
 
-Two-way: an additive read-only route and client code, with no release and no schema change.
+Two-way: internal ordering, tests, and prose; no release, migration, or wire-format change.
 
 ## Decisions
 
@@ -306,6 +286,8 @@ Two-way: an additive read-only route and client code, with no release and no sch
     duplicates; nothing refuses or merges them.
   - A `start_subagent` rule keeps a deleted target's id in its values (no foreign key), and the
     Tool rules dialog shows it as that id; nothing removes it.
+  - The browser test `web/test/browser/rules.test.ts:927` ("the body holds both frames") failed
+    on rules-client's PR CI (run 46809393260); a flake to settle.
 - coordinator · roadmap/mikoshi-web-graduation.toml: graduate `sl-context-path` (a line breaks
   it only after a `/`, a hyphen and its next letter sharing a `nowrap` span), `sl-tool-rules` (with
   `rule-lists.ts`),
@@ -351,6 +333,8 @@ Two-way: an additive read-only route and client code, with no release and no sch
   ("consumer already exists"); the outbox can't enqueue on a work queue, so `ingest` enqueues
   inside its transaction before commit.
 - web-app-sdk · next-minor list: `Client.stream` drops a non-SSE 2xx body, such as a queued 202.
+- sqlate · next-minor list: `sqltest.Recorder` gains a way to wait for its pending responses,
+  which Mikoshi's chat domain tests poll.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: bunrei-dev's summary names
   consumer `mikoshi-bunrei`, secret `BUNREI_GATEWAY_TOKEN`, `stack:reset`; proof "After
   `stack:up`, …".
