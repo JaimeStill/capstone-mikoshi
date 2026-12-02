@@ -186,7 +186,9 @@ Verify.
 
 ## Progress
 
-slices 0/11 committed · standards — · spec — · editor —
+slices 3/11 committed · standards — · spec — · editor —
+- checkpoint: web-components #13 merged (92d7656); v0.5.0 released on pack commit 7e62659.
+- web-components standards review: e26bbd0 (consistency); a7a27d2 (components doc).
 
 ## Decisions
 
