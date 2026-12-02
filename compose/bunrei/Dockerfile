@@ -1,7 +1,7 @@
 # Bunrei, from capstone-bunrei's published image, on the development stack's PostgreSQL, SeaweedFS,
 # and NATS, with their published development credentials.
 # See architecture/principles/development-secrets.md
-FROM ghcr.io/jaimestill/capstone-bunrei:0.1.0
+FROM ghcr.io/jaimestill/capstone-bunrei:0.1.1
 
 ENV BUNREI_DATABASE_HOST=postgres \
     BUNREI_DATABASE_NAME=bunrei \

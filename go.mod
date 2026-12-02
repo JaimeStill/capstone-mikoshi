@@ -8,9 +8,9 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	github.com/nats-io/nats.go v1.56.0
-	github.com/standards-lab/docinfer v0.7.0
-	github.com/standards-lab/docproc v0.12.0
-	github.com/standards-lab/go-ai v0.6.0
+	github.com/standards-lab/docinfer v0.8.0
+	github.com/standards-lab/docproc v0.14.0
+	github.com/standards-lab/go-ai v0.7.0
 	github.com/standards-lab/go-core v0.15.0
 	github.com/standards-lab/go-database v0.13.0
 	github.com/standards-lab/go-database/postgres v0.7.0
@@ -19,7 +19,7 @@ require (
 	github.com/standards-lab/go-messaging/postgres v0.7.0
 	github.com/standards-lab/go-storage v0.8.0
 	github.com/standards-lab/go-storage/s3 v0.3.0
-	github.com/standards-lab/go-web-sdk v0.20.0
+	github.com/standards-lab/go-web-sdk v0.21.0
 	github.com/standards-lab/sqlate v0.8.0
 	github.com/standards-lab/sqlate/postgres v0.9.0
 	github.com/standards-lab/sqlate/postgres/pgvector v0.1.0
