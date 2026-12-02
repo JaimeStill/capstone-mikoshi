@@ -1,7 +1,7 @@
 // A context's tool rules, Lit with a shadow root: its own rules, in the order they were added, each
 // with a Remove button, then, read-only, the rules it inherits, under each ancestor's path, nearest
 // first. It fetches nothing; the host sets the rules, the tools, and the paths of the contexts the
-// rules' keys name.
+// rules' keys name, and removes the rule a Remove's event names.
 // See ../../../docs/chat.md
 
 import { css, html, LitElement, nothing, type PropertyDeclarations } from "lit";
@@ -13,7 +13,7 @@ import elements from "@standards-lab/web-foundation/baseline/elements.css" with 
 import reset from "@standards-lab/web-foundation/baseline/reset.css" with { type: "css" };
 import glyph from "@standards-lab/web-foundation/glyph-button.css" with { type: "css" };
 import utilities from "@standards-lab/web-foundation/utilities.css" with { type: "css" };
-import { define } from "@standards-lab/web-foundation/dom.js";
+import { define, emit } from "@standards-lab/web-foundation/dom.js";
 
 import "./context-path.ts";
 import { ROOT_LABEL } from "./context-path.ts";
@@ -24,6 +24,11 @@ export type { Effect, Rule, RuleGroup, Tool } from "./rule-lists.ts";
 
 /** The tag the element defines. */
 export const tagName = "sl-tool-rules";
+
+/** `remove`'s detail: the id of the rule to remove. */
+export interface RemoveDetail {
+  rule: string;
+}
 
 /** What the element says when the context has no rule of its own. */
 export const NO_RULES = "No rules on this context.";
@@ -36,11 +41,12 @@ export const NO_INHERITED = "No rules are inherited from its ancestors.";
  * `rules`, in the order given, each entry's `data-rule` its id: the rule's effect and tool, and on
  * a rule with an argument, the argument and its values, a value of a rule keyed by its tool's
  * permission key, as `tools` declares it, shown as the path `targets` names for it, else as the
- * context's id; then a Remove glyph button, disabled, named by the rule's words. With none, it
- * says NO_RULES. Then the inherited rules, `groups`, each under its ancestor's path, or the
- * ancestor's id when the group has no names, its entries as the own rules' but without Remove;
- * with none, it says NO_INHERITED. A path breaks only after a "/", unless one name alone is longer
- * than the line.
+ * context's id; then a Remove glyph button, named by the rule's words, which fires a bubbling,
+ * composed `remove` CustomEvent whose detail, a RemoveDetail, names the rule. While `busy`, no
+ * rule can be removed. With none, it says NO_RULES. Then the inherited rules, `groups`, each
+ * under its ancestor's path, or the ancestor's id when the group has no names, its entries as the
+ * own rules' but without Remove; with none, it says NO_INHERITED. A path breaks only after a "/",
+ * unless one name alone is longer than the line.
  */
 export class ToolRules extends LitElement {
   static styles = [
@@ -127,6 +133,7 @@ export class ToolRules extends LitElement {
     groups: { attribute: false },
     tools: { attribute: false },
     targets: { attribute: false },
+    busy: { type: Boolean },
   } satisfies PropertyDeclarations;
 
   /** The context's own rules, in the order they were added; undefined until read. */
@@ -138,6 +145,8 @@ export class ToolRules extends LitElement {
   /** The path of names below the root of each context a keyed rule names, by its id; a context
    * missing shows as its id. */
   declare targets: Readonly<Record<string, readonly string[]>>;
+  /** Whether a removal is under way, which disables every Remove. */
+  declare busy: boolean;
 
   constructor() {
     super();
@@ -145,6 +154,7 @@ export class ToolRules extends LitElement {
     this.groups = [];
     this.tools = [];
     this.targets = {};
+    this.busy = false;
   }
 
   #shown = (value: string): string => {
@@ -182,7 +192,8 @@ export class ToolRules extends LitElement {
               aria-label=${`Remove ${label}`}
               aria-description=""
               interestfor=${hint}
-              disabled
+              ?disabled=${this.busy}
+              @click=${() => emit<RemoveDetail>(this, "remove", { rule: rule.id })}
             >
               ${unsafeHTML(trash)}
             </button>
@@ -231,5 +242,8 @@ define(tagName, ToolRules);
 declare global {
   interface HTMLElementTagNameMap {
     "sl-tool-rules": ToolRules;
+  }
+  interface HTMLElementEventMap {
+    remove: CustomEvent<RemoveDetail>;
   }
 }

@@ -3,10 +3,12 @@
 // the selected context's path is read, and opens the dialog by the show-modal command, filling the
 // cap, its header, body, and empty actions row in place. The dialog names the selected context by
 // its path and lists its own rules in the order added, each its effect and tool, a keyed rule its
-// argument and its targets' paths, and a disabled Remove; then the inherited rules under each
-// ancestor's path, nearest first; and says so when there are none of either. Each distinct target
-// is read once, and one whose path can't be read shows as its id. A rule an "always" approval
-// writes shows the next time the dialog opens, as it reads the rules afresh. At 390px and 1280px,
+// argument and its targets' paths, and a Remove; then the inherited rules under each ancestor's
+// path, nearest first; and says so when there are none of either. Each distinct target is read
+// once, and one whose path can't be read shows as its id. A rule an "always" approval writes shows
+// the next time the dialog opens, as it reads the rules afresh. Remove deletes its rule with no
+// confirm step and the dialog reads the rules again; a refused remove shows its problem in the
+// dialog's reserved alert, moving nothing, and keeps the rule listed. At 390px and 1280px,
 // a long rule list scrolls inside its frame while the header and actions stay, nothing scrolls
 // sideways, and a long target path breaks only after a "/".
 
@@ -17,6 +19,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import {
+  API,
   ASKING_AGENTS,
   CHATS,
   CONTEXTS,
@@ -293,33 +296,33 @@ test("the dialog lists the own rules in the order added, the inherited under eac
     {
       id: own[0].id,
       words: "allow search",
-      remove: { label: "Remove allow search", disabled: true, hint: "Remove" },
+      remove: { label: "Remove allow search", disabled: false, hint: "Remove" },
     },
     {
       id: own[1].id,
       words: `allow start_subagent target ${FINDINGS_PATH}`,
       remove: {
         label: `Remove allow start_subagent when target is ${FINDINGS_PATH}`,
-        disabled: true,
+        disabled: false,
         hint: "Remove",
       },
     },
     {
       id: own[2].id,
       words: "ask read",
-      remove: { label: "Remove ask read", disabled: true, hint: "Remove" },
+      remove: { label: "Remove ask read", disabled: false, hint: "Remove" },
     },
     {
       id: own[3].id,
       words: "allow history",
-      remove: { label: "Remove allow history", disabled: true, hint: "Remove" },
+      remove: { label: "Remove allow history", disabled: false, hint: "Remove" },
     },
     {
       id: own[4].id,
       words: `deny start_subagent target ${UNKNOWN_TARGET}`,
       remove: {
         label: `Remove deny start_subagent when target is ${UNKNOWN_TARGET}`,
-        disabled: true,
+        disabled: false,
         hint: "Remove",
       },
     },
@@ -420,6 +423,98 @@ test("a rule an always approval writes shows the next time the dialog opens", as
   assert.deepEqual(
     rules.own.map(({ words }) => words),
     ["allow history"],
+  );
+});
+
+const removeOf = (rule: string) =>
+  `${RULES}.shadowRoot.querySelector(${JSON.stringify(`li[data-rule="${rule}"] button.remove`)})`;
+
+async function remove(page: Page, rule: string): Promise<void> {
+  await page.evaluate(`(${removeOf(rule)}).scrollIntoView({ block: "center" })`);
+  await clickAt(page, removeOf(rule));
+}
+
+const boxes = (page: Page): Promise<Record<string, { top: number; bottom: number }>> =>
+  page.evaluate(`Object.fromEntries(
+    ["sl-tool-rules", ".rules-status", ".rules-problem", ".dialog-actions"].map((selector) => {
+      const { top, bottom } = ${DIALOG}.querySelector(selector).getBoundingClientRect();
+      return [selector, { top, bottom }];
+    }))`);
+
+test("Remove deletes the rule at once and the dialog reads the rules again, the others and the inherited kept", async (t) => {
+  const { page, requests } = await open(`contexts/${DEEP_CONTEXTS.shift.id}`, t, {
+    fixture: DEEP_FIXTURE,
+  });
+  await openRules(page);
+  const before = await shown(page);
+  const own = DEEP_RULES[DEEP_CONTEXTS.shift.id];
+  const reads = () =>
+    requests.filter((url) =>
+      new URL(url).pathname.endsWith(`/contexts/${DEEP_CONTEXTS.shift.id}/rules`),
+    ).length;
+  assert.equal(reads(), 1);
+  await remove(page, own[1].id);
+  await until(
+    page,
+    `${RULES}.shadowRoot.querySelector(${JSON.stringify(`li[data-rule="${own[1].id}"]`)}) === null`,
+  );
+  const after = await shown(page);
+  assert.equal(reads(), 2, "the rules are read again");
+  assert.deepEqual(
+    after.own.map(({ id }) => id),
+    own.filter(({ id }) => id !== own[1].id).map(({ id }) => id),
+    "the others stay, in the order added",
+  );
+  assert.deepEqual(after.groups, before.groups, "the inherited rules stay");
+  assert.deepEqual(
+    await page.evaluate(`({
+      modal: [...document.querySelectorAll("dialog")].filter((d) => d.matches(":modal"))
+        .map((d) => d.id),
+      problem: ${DIALOG}.querySelector(".rules-problem").textContent,
+      removes: [...${RULES}.shadowRoot.querySelectorAll("button.remove")].every((b) => !b.disabled),
+    })`),
+    { modal: ["context-rules"], problem: "", removes: true },
+    "no confirm step, no problem, and every Remove enabled again",
+  );
+  await closeRules(page);
+  await openRules(page);
+  assert.equal(
+    (await shown(page)).own.some(({ id }) => id === own[1].id),
+    false,
+    "the rule stays removed",
+  );
+});
+
+test("a refused remove shows its problem in the dialog's alert, moving nothing, and keeps the rule listed", async (t) => {
+  const { page } = await open(`contexts/${DEEP_CONTEXTS.shift.id}`, t, {
+    fixture: DEEP_FIXTURE,
+  });
+  await openRules(page);
+  const own = DEEP_RULES[DEEP_CONTEXTS.shift.id];
+  const gone = `${API}contexts/${DEEP_CONTEXTS.shift.id}/rules/${own[2].id}`;
+  assert.equal(
+    await page.evaluate(
+      `fetch(${JSON.stringify(gone)}, { method: "DELETE" }).then((r) => r.status)`,
+    ),
+    204,
+    "removed elsewhere",
+  );
+  const before = await boxes(page);
+  await remove(page, own[2].id);
+  const alert = `${DIALOG}.querySelector('.rules-problem[role="alert"]')`;
+  await until(page, `${alert}.textContent !== ""`);
+  assert.equal(await page.evaluate(`${alert}.textContent`), "Not Found: the rule does not exist");
+  assert.deepEqual(await boxes(page), before, "the alert's arrival moves nothing");
+  const rules = await shown(page);
+  assert.deepEqual(
+    rules.own.map(({ id }) => id),
+    own.map(({ id }) => id),
+    "the rule stays listed",
+  );
+  assert.equal(
+    rules.own.every(({ remove }) => remove?.disabled === false),
+    true,
+    "Remove is enabled again",
   );
 });
 

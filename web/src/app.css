@@ -138,8 +138,8 @@
  *                   path wrapping after a "/"; its rules, .rules-list, a framed .scroll-frame at
  *                   least six lines tall, so the body scrolls before the list shrinks past them;
  *                   its status line, .rules-status; and the refusal it shows, .rules-problem, in
- *                   the danger hook, var(--color-danger, var(--red)), taking no room while it is
- *                   empty.
+ *                   the danger hook, var(--color-danger, var(--red)), a line tall while it is
+ *                   empty, so a refusal of a line arriving moves nothing.
  */
 
 @layer app {
@@ -745,12 +745,9 @@
     }
 
     & .rules-problem {
+      min-block-size: 1lh;
       color: var(--color-danger, var(--red));
       overflow-wrap: anywhere;
-    }
-
-    & .rules-problem:empty {
-      display: none;
     }
   }
 }

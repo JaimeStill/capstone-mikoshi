@@ -4,7 +4,8 @@
 // it reads the tools and the context's rules, then the path of each context a keyed rule names,
 // once per context, and shows them together, so nothing moves as they arrive; the inherited rules
 // group under the ancestors the selected context's path names. A status line says the rules are
-// being read, and a refused read shows its problem.
+// being read, and a refused read shows its problem. Remove deletes its rule at once, then reads the
+// rules again in place; a refused remove shows its problem in the dialog's alert.
 // See ../../docs/client.md
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
@@ -40,6 +41,7 @@ export class RulesDialog {
   #status: HTMLElement;
   #problem: HTMLElement;
   #path: Context[] | undefined;
+  #shown: Context[] | undefined;
   #reading = 0;
 
   constructor(
@@ -63,6 +65,7 @@ export class RulesDialog {
       }
       void this.#open(this.#path);
     });
+    this.#list.addEventListener("remove", (event) => void this.#remove(event.detail.rule));
     dialog.addEventListener("close", () => {
       this.#reading += 1;
     });
@@ -77,12 +80,30 @@ export class RulesDialog {
 
   async #open(path: Context[]): Promise<void> {
     const reading = ++this.#reading;
-    const context = path[path.length - 1];
+    this.#shown = path;
     this.#subject.names = pathNames(path);
     this.#list.rules = undefined;
     this.#list.groups = [];
+    this.#list.busy = false;
     this.#problem.textContent = "";
     this.#status.textContent = READING;
+    await this.#read(path, reading);
+  }
+
+  async #remove(rule: string): Promise<void> {
+    const path = this.#shown;
+    if (!path) return;
+    const reading = ++this.#reading;
+    this.#list.busy = true;
+    this.#problem.textContent = "";
+    const removed = await this.#service.remove(path[path.length - 1].id, rule);
+    if (reading !== this.#reading) return;
+    if (!removed.ok) return this.#refused(removed.problem);
+    await this.#read(path, reading);
+  }
+
+  async #read(path: Context[], reading: number): Promise<void> {
+    const context = path[path.length - 1];
     const [tools, read] = await Promise.all([
       this.#service.tools(),
       this.#service.read(context.id),
@@ -103,10 +124,12 @@ export class RulesDialog {
     this.#list.targets = Object.fromEntries(named.flat());
     this.#list.groups = ruleGroups(path, inherited);
     this.#list.rules = own;
+    this.#list.busy = false;
     this.#status.textContent = "";
   }
 
   #refused(problem: Problem): void {
+    this.#list.busy = false;
     this.#status.textContent = "";
     this.#problem.textContent = problemText(problem);
   }

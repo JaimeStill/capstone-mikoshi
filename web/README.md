@@ -80,7 +80,9 @@ adds the routes and fixtures its views read.
     sub-agent's target for a sub-agent's call; the context's rules read
     (`GET /api/contexts/{id}/rules`) lists it.
   - **Rules and tools.** The rules read lists a context's own rules, in the order added, and, as
-    `inherited`, its ancestors', nearest first. The tools read (`GET /api/tools`) answers the
+    `inherited`, its ancestors', nearest first. A rule's DELETE
+    (`DELETE /api/contexts/{id}/rules/{rule}`) removes it, 204, and refuses with 404 a rule the
+    context doesn't hold, so a case makes a remove refuse by deleting the rule first. The tools read (`GET /api/tools`) answers the
     service's nine tools, each with its default and, for `start_subagent`, its permission key. A
     server may add contexts to the tree (`contexts`) and start contexts with rules (`rules`);
     `DEEP_FIXTURE` adds a deep branch under `tour` whose `vlf-channel-shift` has thirty rules and
@@ -312,7 +314,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - The side pane's Tool rules action opens the Tool rules dialog
   ([Client](../docs/client.md#the-tool-rules-dialog)), `src/rules-dialog.ts`, which reads the
   tools and the selected context's rules through the rules service, `src/domains/rules.ts`, each
-  time it opens, and the paths of the contexts their keys name through the contexts service. It
+  time it opens and after each Remove, which deletes the rule through the same service, and the
+  paths of the contexts their keys name through the contexts service. It
   lists them in `sl-tool-rules` (`src/components/tool-rules.ts`), a lit element that fetches
   nothing; the inherited rules' grouping by ancestor, the contexts the rules name, and a rule's
   words are pure logic in `src/components/rule-lists.ts`, which the unit tier tests.

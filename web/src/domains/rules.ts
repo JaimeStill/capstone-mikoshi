@@ -22,11 +22,16 @@ export interface Tools {
   tools: Tool[];
 }
 
+const at = (context: string): string => `contexts/${encodeURIComponent(context)}`;
+
 /** The rules service over `client`: `tools`, the tools a rule may name, each with its default and
- * its permission key; and `read`, a context's rules and those it inherits. */
+ * its permission key; `read`, a context's rules and those it inherits; and `remove`, the delete of
+ * one of a context's own rules. */
 export const rules = (client: Client) =>
   ({
     tools: (signal?: AbortSignal) => client.get<Tools>("tools", { signal }),
     read: (context: string, signal?: AbortSignal) =>
-      client.get<Rules>(`contexts/${encodeURIComponent(context)}/rules`, { signal }),
+      client.get<Rules>(`${at(context)}/rules`, { signal }),
+    remove: (context: string, rule: string, signal?: AbortSignal) =>
+      client.delete<undefined>(`${at(context)}/rules/${encodeURIComponent(rule)}`, { signal }),
   }) satisfies Service;

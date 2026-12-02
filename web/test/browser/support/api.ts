@@ -52,7 +52,9 @@
 // 0, each paused sub-agent resumed and finished, the closing text, and done. An `always` approval
 // adds an allow rule, at the session's context or a sub-agent's target, which the rules read lists.
 // The rules read lists a context's own rules, in the order added, and, as inherited, its
-// ancestors', nearest first, and the tools read answers TOOLS, the service's nine tools.
+// ancestors', nearest first; a rule's DELETE removes it, 204, refusing with 404 a rule the context
+// doesn't hold, such as one already removed; and the tools read answers TOOLS, the service's nine
+// tools.
 // To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
 // then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
 // and its end, finished with the brief analysis saved, then, once resultHold settles, the main
@@ -2600,6 +2602,18 @@ export function fixtureRoutes({
             ),
           },
         })),
+    },
+    {
+      method: "DELETE",
+      path: "contexts/:id/rules/:rule",
+      answer: ({ id, rule }) =>
+        found(id, (context) => {
+          const own = rules.get(context.id) ?? [];
+          const at = own.findIndex(({ id: held }) => held === rule);
+          if (at === -1) return problem(404, "the rule does not exist");
+          own.splice(at, 1);
+          return { status: 204 };
+        }),
     },
     {
       method: "GET",

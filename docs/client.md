@@ -216,8 +216,13 @@ while a long list scrolls. It opens on its heading.
 - **Its own rules.** The context's own rules list in the order they were added, each its effect
   and tool, and a rule with an argument its argument and values. A rule keyed by its tool's
   permission key, `start_subagent`'s `target`, shows each target as its path, or as its id when
-  the path can't be read. Each has a Remove glyph button, not yet wired. With none, the dialog
-  says "No rules on this context."
+  the path can't be read. Each has a Remove glyph button. With none, the dialog says "No rules on
+  this context."
+- **Remove.** Remove deletes its rule at once, with no confirm step, through
+  `DELETE /api/contexts/{id}/rules/{rule}`, and the dialog reads the rules again, keeping the list
+  in place while it does; every Remove is disabled until the read is done. A refused remove shows
+  its problem in the dialog's alert, a line held under the status line so its arrival moves
+  nothing, and the rule stays listed.
 - **Inherited rules.** The ancestors' rules follow, read-only, under each ancestor's path, nearest
   first, the paths the prefixes of the selected context's one path read. With none, the dialog
   says so.
