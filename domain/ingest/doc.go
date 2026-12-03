@@ -57,10 +57,11 @@
 // workers, under [Exhauster], hand it to [Service.Exhausted]: a follow
 // whose deliveries ran out with no error after its record's cursor moved
 // past the cursor it started from is enqueued again, to resume from the
-// cursor, and any other ends the ingest failed. An ingest that ends other than completed raises
-// [IngestEnded]. Each event the follow raises has the content's SHA-256 as
-// its subject and the job event that caused it as its causationid, or, for
-// an exhausted follow, the follow job's event.
+// cursor, and any other ends the ingest failed; a repeated dead letter of
+// one follow job changes nothing more. An ingest that ends other than
+// completed raises [IngestEnded]. Each event the follow raises has the
+// content's SHA-256 as its subject and the job event that caused it as its
+// causationid, or, for an exhausted follow, the follow job's event.
 //
 // An ingest record is one row per content and profile: its [State], the
 // Bunrei job, the refusal of a submission Bunrei refused or the reason an
@@ -71,10 +72,11 @@
 // in doubt, the upload it kept, deleted when the record is written or the
 // content's blob goes. A job's record starts pending; a refused
 // submission's is failed. A record leaves a terminal state only by a
-// retry. Content with no record reads as pending. The items domain reads each item's state from the records, gives
-// an item created over completed content its record's duration, and its
-// orphaned blobs' reclaimer deletes a content's records, and their batch
-// headers, with its chunks.
+// retry. Content with no record reads as pending. The items domain reads
+// each item's state from the records, gives an item created over
+// completed content its record's duration, and its orphaned blobs'
+// reclaimer deletes a content's records, and their batch headers, with
+// its chunks.
 //
 // The layer's route group, built by [Routes], serves the retry of an
 // item's ingest, which [Service.Retry] runs in one transaction: it holds

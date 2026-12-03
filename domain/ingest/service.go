@@ -60,7 +60,9 @@ type Dependencies struct {
 	// as an event of Source.
 	Queue  messaging.Queue
 	Source string
-	// Inbox claims each job event a follow handles, under [Follower].
+	// Inbox claims each job event a follow handles, under [Follower], and
+	// each follow job a dead letter hands [Service.Exhausted], under
+	// [Exhauster].
 	Inbox *inbox.Inbox
 	// Events is the recorder the follow emits its events through.
 	Events *Recorder
@@ -121,10 +123,10 @@ func SubmissionID(sha256, profile string, n int) string {
 // the queue stores a resubmission's follow once; a follow that starts
 // before the commit waits on the blob row's hold. A submission Bunrei
 // refuses as invalid, too large, conflicting, or of an unknown profile is
-// recorded failed with the refusal. Any other error
-// rolls everything back but a kept upload, the claim included, for the
-// event's redelivery to submit again. Created data whose SHA-256 is not
-// 64 lowercase hex digits is refused with event.Permanent.
+// recorded failed with the refusal. Any other error rolls everything back
+// but a kept upload, the claim included, for the event's redelivery to
+// submit again. Created data whose SHA-256 is not 64 lowercase hex digits
+// is refused with event.Permanent.
 func (s *Service) Submit(ctx context.Context, c Created, claim Claim) error {
 	if !hexSHA256.MatchString(c.SHA256) {
 		return event.Permanent(fmt.Errorf("ingest: item %s: sha256 %q is not 64 lowercase hex digits", c.ID, c.SHA256))

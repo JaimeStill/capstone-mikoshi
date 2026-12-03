@@ -77,8 +77,10 @@ replica runs `ingest.followers` workers, each running one follow at a time.
 A follow reads the job's events in order on the job's subject, `bunrei.job.<job>`, in Bunrei's
 `BUNREI_JOBS` stream, starting after the record's cursor, the stream sequence of the last event
 it handled. Each event it acts on commits in its own transaction, which holds the content's blob
-row and the quiesce gate, claims the event in the inbox, locks the record, and moves the cursor.
-A redelivered event moves only the cursor, and an event at or behind the cursor is skipped. While a
+row and the quiesce gate, locks the record, claims the event in the inbox, and moves the cursor.
+A record that has ended since the follow began, or that names another job, ends the follow before
+it claims anything, so a stale follow leaves the event to the follow a retry enqueues. A
+redelivered event moves only the cursor, and an event at or behind the cursor is skipped. While a
 follow runs, its worker extends the delivery. When a replica dies or drains mid-job, the queue
 redelivers the follow once `ack_wait` passes with no extension, and another follower resumes from
 the cursor, committing the rows and events an uninterrupted run would.
@@ -113,10 +115,11 @@ with no error, which still spends one of its `max_deliver` deliveries, so a long
 of deliveries while it progresses. A dead letter whose last attempt returned no error, and whose
 record's cursor has moved past its `from`, is handed off: the follow is enqueued again under the
 event id `<job>@<cursor>`, with `from` the cursor, and resumes from it while the ingest stays
-`running`. The deterministic id lets the queue store a repeated dead letter's handoff once. Any
-other dead letter, one whose last attempt errored or whose follow made no progress, ends the
-ingest `failed`, so a follow that crashes without progress still ends. A follow job enqueued
-before `from` existed is taken to have made no progress.
+`running`. The worker claims each dead letter in the inbox under `ingest-exhausted`, keyed on the
+follow job's id, so a dead letter redelivered after it was handled, however late, enqueues no
+second follow and ends nothing. Any other dead letter, one whose last attempt errored or whose
+follow made no progress, ends the ingest `failed`, so a follow that crashes without progress still
+ends. A follow job enqueued before `from` existed is taken to have made no progress.
 
 ## Committing a batch
 
