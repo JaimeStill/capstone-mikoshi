@@ -2,17 +2,19 @@
 // web-app-sdk's uploader under the API's uploads route, then, once the completing response names
 // its file item, the one it created or the existing one of the same content and name, placed in the
 // context through the items service, unless the reference's read finds the item placed there
-// already: that row is done, and its note says so, for the view to show beside the dropzone.
-// One Uploads lives as long as the page, so an upload goes on while another view shows. Each
-// unfinished upload is kept in the stored queue (sdk/upload-queue.ts) over sessionStorage from its
-// creation until it is placed: its location, its file's name and size, its context, and, once
-// completed, its item. On a context's view mounting, `attach` lists each of its stored uploads not
-// running as waiting for its file and places each completed one. A file given again with the name
-// and size of one waiting in the same context resumes it with the uploader's `open`, from the
-// server's offset; the server fails the completion of a different file with its problem. A cancel
-// aborts the upload's request and deletes it on the server. A refusal the server answers with a 4xx
-// ends the upload and drops it from the queue; a failure with no response or a 5xx keeps it, so the
-// file given again resumes it. The uploader's chunk size is the config's uploadChunkSize.
+// already: that row is done, and its note says so, for the view to show beside the dropzone. One
+// Uploads lives as long as the page, so an upload goes on while another view shows. Each unfinished
+// upload is kept in the stored queue (sdk/upload-queue.ts) over sessionStorage from its creation
+// until it is placed: its location, its file's name and size, its context, and, once completed, its
+// item. On a context's view mounting, `attach` lists each of its stored uploads not running as
+// waiting for its file and places each completed one. A file given again with the name and size of
+// one waiting in the same context resumes it with the uploader's `open`, from the server's offset;
+// the server fails the completion of a different file with its problem. A cancel aborts the
+// upload's request and deletes it on the server. A refusal the server answers with a 4xx ends the
+// upload and drops it from the queue; a failure with no response or a 5xx keeps it, so the file
+// given again resumes it. The uploader's chunk size is the config's uploadChunkSize. Each upload
+// started or resumed in this page is remembered with when it started and, once it completes, its
+// item and content, so the signal-flow view can time the upload ahead of its item's creation.
 // See ../../docs/items.md
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
@@ -24,6 +26,7 @@ import { api, apiBase, problemText } from "./api.ts";
 import { appConfig } from "./config.ts";
 import { items } from "./domains/items.ts";
 import type { Item } from "./domains/items.ts";
+import type { UploadStart } from "./domains/signals.ts";
 import { UploadQueue } from "./sdk/upload-queue.ts";
 import type { PendingUpload } from "./sdk/upload-queue.ts";
 
@@ -48,6 +51,8 @@ export interface PlacedDetail {
 interface Run {
   row: UploadItem;
   context: string;
+  started?: number;
+  item?: Item;
   note?: string;
   abort?: AbortController;
   upload?: Upload;
@@ -69,6 +74,16 @@ export class Uploads extends EventTarget {
     super();
     this.#uploader = uploader;
     this.#queue = queue;
+  }
+
+  /** Each upload started or resumed in this page, in the order each was first listed: when it
+   * started and its file's name, and, once it completed, its item's id and content's SHA-256. */
+  starts(): UploadStart[] {
+    return [...this.#runs.values()].flatMap(({ started, row, item }) =>
+      started === undefined
+        ? []
+        : [{ started, name: row.name, ...(item && { item: item.id, sha256: item.sha256 }) }],
+    );
   }
 
   /** Context `context`'s uploads, in the order each was first listed. */
@@ -148,6 +163,7 @@ export class Uploads extends EventTarget {
     const run: Run = {
       context,
       abort,
+      started: Date.now(),
       row: { id, name: file.name, size: file.size, sent: 0, state: "uploading" },
     };
     this.#runs.set(id, run);
@@ -175,6 +191,7 @@ export class Uploads extends EventTarget {
     const run: Run = {
       context: stored.context,
       abort,
+      started: Date.now(),
       row: { id: stored.id, name: file.name, size: file.size, sent: 0, state: "uploading" },
     };
     this.#runs.set(stored.id, run);
@@ -194,6 +211,7 @@ export class Uploads extends EventTarget {
     });
     if (signal?.aborted) return;
     if (!sent.ok) return this.#fail(run, sent.problem);
+    run.item = sent.data;
     const completed = { ...stored, item: sent.data.id };
     this.#queue.put(completed);
     await this.#place(run, completed, sent.data.id);

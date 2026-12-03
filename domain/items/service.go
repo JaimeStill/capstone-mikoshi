@@ -102,6 +102,23 @@ func (s *Service) List(ctx context.Context, q web.Query) ([]Item, web.Paging, er
 	return s.ingestedPage(ctx, list, p, err)
 }
 
+// ListContent returns one page of the items over the content whose
+// SHA-256 is sha256, in the order of their ids, each with its content's
+// ingest state, and the read's paging, honoring the parsed query's page or
+// cursor and size; content no item holds reads an empty page. A sha256 that
+// is not 64 lowercase hex digits, or a sort or filter, is ErrValidation. A
+// cursor that did not come from this read unwraps to query.ErrDirectives.
+func (s *Service) ListContent(ctx context.Context, sha256 string, q web.Query) ([]Item, web.Paging, error) {
+	if !hexSHA256.MatchString(sha256) {
+		return nil, web.Paging{}, fmt.Errorf("%w: sha256 must be 64 lowercase hex digits", ErrValidation)
+	}
+	if len(q.Sort) > 0 || len(q.Filters) > 0 {
+		return nil, web.Paging{}, fmt.Errorf("%w: items are read in creation order and take no sort or filter", ErrValidation)
+	}
+	list, p, err := s.store.pageContent(ctx, sha256, q)
+	return s.ingestedPage(ctx, list, p, err)
+}
+
 // Covered returns one page of the items the context with the given id
 // covers, in the order of their ids, each with its content's ingest state,
 // and the read's paging, honoring the parsed query's page or cursor and

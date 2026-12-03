@@ -83,7 +83,7 @@
     "max_size": 100
   },
   "events": {
-    "max_reads": 64
+    "max_reads": 128
   },
   "embedding": {
     "base_url": "",

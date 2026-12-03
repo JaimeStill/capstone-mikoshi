@@ -12,6 +12,7 @@ import (
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-messaging"
+	"github.com/standards-lab/go-messaging/inbox"
 	"github.com/standards-lab/go-messaging/memory"
 	"github.com/standards-lab/go-messaging/outbox"
 	msgpg "github.com/standards-lab/go-messaging/postgres"
@@ -54,12 +55,17 @@ func newFixture(t *testing.T, jobs *memory.Broker, responses ...sqltest.Response
 		t.Fatal(err)
 	}
 	events := outboxtest.Stamped(ob.Sink())
+	in, err := inbox.New(msgpg.Inbox())
+	if err != nil {
+		t.Fatal(err)
+	}
 	svc := ingest.New(db, ingest.Dependencies{
 		Items:      items.New(db, nil, nil, events, profile),
 		Profile:    profile,
 		Jobs:       jobs,
 		JobsPrefix: "bunrei.job",
 		Source:     outboxtest.Source,
+		Inbox:      in,
 		Events:     events,
 	})
 	return fixture{service: svc, rec: rec, jobs: jobs}
@@ -199,7 +205,7 @@ func TestExhausted_AFollowEndedByARecreatedJobStreamFailsItsIngestWithTheError(t
 	cause := ended(t, start(t.Context(), followed))
 	replaced(t, cause)
 
-	f := newFixture(t, jobs, held(), running(7, stored), affected(1), affected(1))
+	f := newFixture(t, jobs, held(), affected(1), running(7, stored), affected(1), affected(1))
 	ctx := messaging.WithDeadLetter(t.Context(), messaging.DeadLetter{Attempts: 1, Errored: true, Err: cause.Error()})
 	if err := f.service.Exhausted(ctx, follow); err != nil {
 		t.Fatalf("exhausted = %v", err)
@@ -232,5 +238,21 @@ func TestExhausted_AFollowEndedByARecreatedJobStreamFailsItsIngestWithTheError(t
 	}
 	if data.Outcome != ingest.StateFailed || !strings.Contains(data.Error, cause.Error()) {
 		t.Errorf("ingest ended = %+v, want failed with %q", data, cause)
+	}
+}
+
+func TestExhausted_ARepeatedDeadLetterChangesNothing(t *testing.T) {
+	f := newFixture(t, memory.New(), held(), affected(0))
+	ctx := messaging.WithDeadLetter(t.Context(), messaging.DeadLetter{Attempts: 1, Errored: true, Err: "the follow failed"})
+	if err := f.service.Exhausted(ctx, follow); err != nil {
+		t.Fatalf("exhausted = %v", err)
+	}
+	for _, c := range f.rec.Calls() {
+		if strings.Contains(c.SQL, "FOR UPDATE") || strings.Contains(c.SQL, "SET state =") {
+			t.Errorf("call %s %q, want no record read or ended after a repeated claim", c.Op, c.SQL)
+		}
+	}
+	if events := outboxtest.Committed(t, f.rec); len(events) != 0 {
+		t.Errorf("committed events = %v, want none", events)
 	}
 }

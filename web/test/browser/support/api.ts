@@ -14,55 +14,57 @@
 // the count. The covered-items read answers from ITEMS, placed by reference in explicit contexts
 // and selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a
 // page by default, by page number or by the cursor each page with more after it returns. Every item
-// read carries the item's contexts, the explicit contexts it is placed in. Each item has content of
-// its own, its size and SHA-256 that content's: a short Opus recording for the audio
-// (ghost-tape.ogg), an empty zip for the Word document, a one-page PDF, and text for the Markdown
-// and the JSON. The item read answers an item with an analysis's origin, which the paged reads
-// leave out, and the content read its bytes, under the headers go-web-sdk's WriteObject writes. The
-// analyses cover the origin's three kinds: a saved answer, an extraction, and two bound analyses of
-// one sub-agent, the second continuing the first, approved by a person and allowed by a rule. The
-// uploads are draft-16 resumable uploads as go-web-sdk's upload handler serves them, enough of the
-// protocol for web-app-sdk's uploader: a creation, its Repr-Digest required, answers 201 with the
-// upload's Location, offset 0, and an Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an
-// append at the offset, its Content-Digest checked, moves it, after the routes' appendDelay, and
-// one at another offset is the mismatching-offset 409; a DELETE cancels; and the completing append
-// checks the whole file against the creation's Repr-Digest, a mismatch the handler's 400 that fails
-// the upload, and otherwise answers 201 with the new file item, in no context, and its Location, or
-// 200 with the file item of the same SHA-256 and name and its Location when one exists. A reference
-// places an item in an explicit context, a query context refusing it with a 409, and its read
-// answers 204 when the item is placed in the context and 404 when it is not. The sessions read
-// answers a context's sessions from CHATS, newest first, SESSIONS_PAGE a page by default, continued
-// by the cursor each page with more after it returns; a create answers 201 with a new session and
-// its Location; and a session's read answers it with its turns and its queued messages. A message
-// to a session answers 200 with a text/event-stream of a scripted answer, ANSWER, which takes the
-// session's queued messages ahead of its own, commits its two turns to the session as it streams,
-// the second citing ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR.
-// While an answer holds the session, a message is queued and answers 202 with the queued message:
-// the answer takes the interrupting ones, announced with message_started, into its second turn, and
-// once it settles, each later message starts a run of QUEUED_ANSWER on the same stream. A client
-// that disconnects ends the answer: it commits nothing more, and the messages it took that no
-// committed turn holds go back to the head of the queue, as an answer that fails leaves them. To
-// ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call, the answer
-// held there until the routes' answerHold settles, and a main-agent call, listed by
-// interaction_required and by the session read's pending, the sub-agent in its children;
-// CHATS.asking waits on a main-agent call and a held sub-agent's call, HELD_CALL, and holds another
-// sub-agent's call decided already. The decisions route takes each undecided call decided exactly
-// once, refusing otherwise with 400, and with 409 while nothing is pending or an answer holds the
-// session; it streams a resumed answer: each main-agent call's tool_result, turn_committed of call
-// 0, each paused sub-agent resumed and finished, the closing text, and done. The asking answer's
-// main-agent start_subagent call is decided by the rules on the session's context's path, as the
-// service decides a call: a matching deny on any context of the path wins; otherwise the nearest
-// context with a matching rule decides, a rule on the target over one on the whole tool and, among
-// them, ask over allow; otherwise the call asks, its tool's default. An allowed call starts and
-// finishes ASKING_AGENTS.signal, and a denied one's output is policyDenied's, neither waiting on a
-// decision. An `always` approval adds an allow rule, at the session's context or a sub-agent's
-// target, which the rules read lists. The rules read lists a context's own rules, in the order
-// added, and, as inherited, its ancestors', nearest first; a rule's POST adds one to the context,
-// 201 with the rule and its Location, refusing with the service's 400 a rule naming a tool TOOLS
-// doesn't hold, an effect other than allow, deny, or ask, values without an argument, an argument
-// other than its tool's permission key, or an argument with no values; a rule's DELETE removes it,
-// 204, refusing with 404 a rule the context doesn't hold, such as one already removed; and the
-// tools read answers TOOLS, the service's nine tools.
+// read carries the item's contexts, the explicit contexts it is placed in. The items read answers
+// every item, or, with `sha256`, the items over that content, the event relay's own among them, a
+// page of `size`, continued by cursor. Each item has content of its own, its size and SHA-256 that
+// content's: a short Opus recording for the audio (ghost-tape.ogg), an empty zip for the Word
+// document, a one-page PDF, and text for the Markdown and the JSON. The item read answers an item
+// with an analysis's origin, which the paged reads leave out, and the content read its bytes, under
+// the headers go-web-sdk's WriteObject writes. The analyses cover the origin's three kinds: a saved
+// answer, an extraction, and two bound analyses of one sub-agent, the second continuing the first,
+// approved by a person and allowed by a rule. The uploads are draft-16 resumable uploads as
+// go-web-sdk's upload handler serves them, enough of the protocol for web-app-sdk's uploader: a
+// creation, its Repr-Digest required, answers 201 with the upload's Location, offset 0, and an
+// Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an append at the offset, its
+// Content-Digest checked, moves it, after the routes' appendDelay, and one at another offset is the
+// mismatching-offset 409; a DELETE cancels; and the completing append checks the whole file against
+// the creation's Repr-Digest, a mismatch the handler's 400 that fails the upload, and otherwise
+// answers 201 with the new file item, in no context, and its Location, or 200 with the file item of
+// the same SHA-256 and name and its Location when one exists. A reference places an item in an
+// explicit context, a query context refusing it with a 409, and its read answers 204 when the item
+// is placed in the context and 404 when it is not. The sessions read answers a context's sessions
+// from CHATS, newest first, SESSIONS_PAGE a page by default, continued by the cursor each page with
+// more after it returns; a create answers 201 with a new session and its Location; and a session's
+// read answers it with its turns and its queued messages. A message to a session answers 200 with a
+// text/event-stream of a scripted answer, ANSWER, which takes the session's queued messages ahead
+// of its own, commits its two turns to the session as it streams, the second citing
+// ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR. While an answer
+// holds the session, a message is queued and answers 202 with the queued message: the answer takes
+// the interrupting ones, announced with message_started, into its second turn, and once it settles,
+// each later message starts a run of QUEUED_ANSWER on the same stream. A client that disconnects
+// ends the answer: it commits nothing more, and the messages it took that no committed turn holds
+// go back to the head of the queue, as an answer that fails leaves them. To ASKING_MESSAGE the
+// answer stops for decisions, ASKING: a sub-agent paused at a call, the answer held there until the
+// routes' answerHold settles, and a main-agent call, listed by interaction_required and by the
+// session read's pending, the sub-agent in its children; CHATS.asking waits on a main-agent call
+// and a held sub-agent's call, HELD_CALL, and holds another sub-agent's call decided already. The
+// decisions route takes each undecided call decided exactly once, refusing otherwise with 400, and
+// with 409 while nothing is pending or an answer holds the session; it streams a resumed answer:
+// each main-agent call's tool_result, turn_committed of call 0, each paused sub-agent resumed and
+// finished, the closing text, and done. The asking answer's main-agent start_subagent call is
+// decided by the rules on the session's context's path, as the service decides a call: a matching
+// deny on any context of the path wins; otherwise the nearest context with a matching rule decides,
+// a rule on the target over one on the whole tool and, among them, ask over allow; otherwise the
+// call asks, its tool's default. An allowed call starts and finishes ASKING_AGENTS.signal, and a
+// denied one's output is policyDenied's, neither waiting on a decision. An `always` approval adds
+// an allow rule, at the session's context or a sub-agent's target, which the rules read lists. The
+// rules read lists a context's own rules, in the order added, and, as inherited, its ancestors',
+// nearest first; a rule's POST adds one to the context, 201 with the rule and its Location,
+// refusing with the service's 400 a rule naming a tool TOOLS doesn't hold, an effect other than
+// allow, deny, or ask, values without an argument, an argument other than its tool's permission
+// key, or an argument with no values; a rule's DELETE removes it, 204, refusing with 404 a rule the
+// context doesn't hold, such as one already removed; and the tools read answers TOOLS, the
+// service's nine tools.
 // To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
 // then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
 // and its end, finished with the brief analysis saved, then, once resultHold settles, the main
@@ -86,8 +88,19 @@
 // semantic status says the ranking ran, or that it didn't, for the context's lexicalIn reason or
 // else the routes' lexicalOnly reason. It refuses with the search's 400 a blank or repeated `q`, a
 // page, cursor, or sort, a size out of range, a filter with no operator, one naming a field the
-// search doesn't take, an operator it doesn't know, or a value its field doesn't read. Each later
-// client task adds the routes and fixtures its views read.
+// search doesn't take, an operator it doesn't know, or a value its field doesn't read. The events
+// read is the event relay's (relay.ts), refusing with the relay's 400 a `start` other than `end`,
+// an `item` that isn't one UUID, and a Last-Event-ID the log never gave out, as an unknown cursor,
+// and with 404 an item no route holds; each file item an upload creates is announced on it. The
+// first read of an item INGESTING names plays that item's ingesting run (relay.ts), ending as
+// INGESTING says, and the item's reads then show its ingest's state as the run moves it. An ingest
+// retry, once the routes' retryHold settles, answers 202 with the retry's data for an item whose
+// ingest is failed, cancelled, or incomplete, and the relay plays its retry run (relay.ts), ending
+// as the routes' retryOutcome says, or following the item's job again with retryFollows, the
+// item's reads showing its state as the run moves it; it refuses any other state, and an item
+// retryConflict names, with the service's 409, and an unknown item with 404. An item's DELETE
+// removes it and its references, 204, refusing with 404 an item the routes don't hold, such as one
+// already deleted. Each later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -98,6 +111,8 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { Citation, Origin } from "../../../src/components/origin-fields.ts";
+import { Relay } from "./relay.ts";
+import type { IngestOutcome } from "./relay.ts";
 
 /** The base the fixture API answers under unless a case names its own: the config's apiBase. */
 export const API = "/api/";
@@ -595,6 +610,43 @@ export type SemanticReason =
   | "endpoint_unreachable"
   | "endpoint_error"
   | "dimension_mismatch";
+
+/** A file in no context whose ingest failed, its name past 120 characters, which the fixture's
+ * `items` option adds. */
+export const LONG_NAMED = item(
+  28,
+  {
+    type: "file",
+    name: `${"signals-collection-cell-overnight-intercept-transcript-".repeat(3)}annex-b.md`,
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "failed",
+  },
+  [],
+  "# Annex B\n\nThe overnight intercepts, transcribed.\n",
+);
+
+/** A file placed in each of the fixture tree's five explicit contexts below the root, its ingest
+ * completed, which the fixture's `items` option adds. */
+export const WIDELY_PLACED = item(
+  29,
+  {
+    type: "file",
+    name: "collection-plan-annex-c.md",
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "completed",
+  },
+  [CONTEXTS.tour, CONTEXTS.share, CONTEXTS.intelligence, CONTEXTS.psyops, CONTEXTS.views],
+  "# Annex C\n\nThe collection plan, shared with every team.\n",
+);
+
+/** When the relay's items, those its runs created, read as created. */
+const RELAY_CREATED = "2026-12-02T09:00:00Z";
 
 /** How many items a page of the covered-items read holds unless the read names a size. */
 export const ITEMS_PAGE = 3;
@@ -1218,9 +1270,11 @@ export function selects(filter: NonNullable<Context["filter"]>, item: Item): boo
   });
 }
 
-/** One event of a text/event-stream answer: its type, and its data, sent as JSON. */
+/** One event of a text/event-stream answer: its id and its type, each sent when given, and its
+ * data, sent as JSON. */
 export interface Streamed {
-  event: string;
+  id?: string;
+  event?: string;
   data: unknown;
 }
 
@@ -1591,6 +1645,8 @@ function searchFilterError({ field, op, values }: SearchFilter, index: number): 
 const SEARCH_DEFAULT_SIZE = 20;
 const SEARCH_MAX_SIZE = 100;
 
+const UNKNOWN_CURSOR = "urn:standards-lab:problem:unknown-cursor";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function readJSON(request: IncomingMessage): Promise<Record<string, unknown> | undefined> {
@@ -1661,7 +1717,17 @@ interface Upload {
  * the reason every search answers that its semantic ranking didn't run, none by default, when
  * each search's semantic ranking ran; and `lexicalIn`, by context id, the reason a search of that
  * context answers in place of `lexicalOnly`'s; `contexts`, contexts added to the tree, none by
- * default; and `rules`, by context id, the rules each context starts with, none by default. */
+ * default; `rules`, by context id, the rules each context starts with, none by default; and
+ * `busyRelay`, whether the event relay's scripted run goes on with BUSY's jobs (relay.ts), false by
+ * default; `longIngest`, whether the ingesting items' runs take INGEST.long's replicas,
+ * attempts, and reason (relay.ts), false by default; `ingestHold`, which each ingesting item's
+ * run waits on once its last attempt has started, none by default; `retryHold`, which each ingest
+ * retry waits on before it answers, none by default; `retryOutcome`, how each retry run ends,
+ * completed by default; `retryFollows`, whether each retry run follows the item's job again,
+ * with no queueing or start, as a retry of a running job does, false by default;
+ * `retryConflict`, the ids of items whose retry the route refuses with the service's 409 whatever
+ * their state, as though their ingest had moved on, none by default; and `items`, items added to
+ * ITEMS, none by default. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
@@ -1670,7 +1736,24 @@ export interface FixtureOptions {
   lexicalIn?: Readonly<Record<string, SemanticReason>>;
   contexts?: readonly Context[];
   rules?: Readonly<Record<string, readonly Rule[]>>;
+  busyRelay?: boolean;
+  longIngest?: boolean;
+  ingestHold?: Promise<unknown>;
+  retryHold?: Promise<unknown>;
+  retryOutcome?: IngestOutcome;
+  retryFollows?: boolean;
+  retryConflict?: readonly string[];
+  items?: readonly Placed[];
 }
+
+const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
+
+/** The items whose ingest a read of their events plays, by id, and how each run ends: the running
+ * Word document's completes, and the pending Markdown notes' fails. */
+export const INGESTING: Readonly<Record<string, IngestOutcome>> = {
+  [ITEMS.opord.item.id]: "completed",
+  [ITEMS.notes.item.id]: "failed",
+};
 
 /** The fixture API's routes over a copy of CONTEXTS and ITEMS of their own, which their writes
  * change, and uploads of their own. */
@@ -1682,6 +1765,14 @@ export function fixtureRoutes({
   lexicalIn = {},
   contexts = [],
   rules: seeded = {},
+  busyRelay = false,
+  longIngest = false,
+  ingestHold,
+  retryHold,
+  retryOutcome = "completed",
+  retryFollows = false,
+  retryConflict = [],
+  items: added = [],
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -1703,9 +1794,20 @@ export function fixtureRoutes({
   const taken = (parent: string, name: string, self?: string) =>
     childrenOf(parent).some((sibling) => sibling.name === name && sibling.id !== self);
 
-  const placed: Placed[] = Object.values(ITEMS).map((entry) => structuredClone(entry));
+  const placed: Placed[] = [...Object.values(ITEMS), ...added].map((entry) =>
+    structuredClone(entry),
+  );
+
+  const retries = new Map<string, number>();
 
   const uploads = new Map<string, Upload>();
+
+  const relay = new Relay(
+    (id) => placed.find(({ item }) => item.id === id)?.item.sha256,
+    busyRelay,
+    longIngest,
+    ingestHold,
+  );
 
   const chats: Chat[] = Object.values(CHATS).map((chat) => structuredClone(chat));
 
@@ -2255,6 +2357,45 @@ export function fixtureRoutes({
   return [
     {
       method: "GET",
+      path: "events",
+      answer: (_params, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const starts = query.getAll("start");
+        const items = query.getAll("item");
+        if (starts.length > 1 || (starts.length === 1 && starts[0] !== "end")) {
+          return problem(400, `start: must be "end", not ${JSON.stringify(starts)}`);
+        }
+        if (items.length > 1 || (items.length === 1 && !UUID.test(items[0]))) {
+          return problem(400, `item: must be one UUID, not ${JSON.stringify(items)}`);
+        }
+        const [item] = items;
+        if (item !== undefined && relay.contentOf(item) === undefined) return problem(404);
+        const ingesting = placed.find((entry) => entry.item.id === item)?.item;
+        const outcome = item === undefined ? undefined : INGESTING[item];
+        if (ingesting && outcome) {
+          const { ingest, ...created } = ingesting;
+          relay.ingest(created, ingest === "running", outcome, (state) => {
+            ingesting.ingest = state as Item["ingest"];
+          });
+        }
+        const cursor = request.headers["last-event-id"];
+        let from = 0;
+        if (typeof cursor === "string" && cursor !== "") {
+          if (!/^\d+$/.test(cursor) || Number(cursor) > relay.size) {
+            return problem(400, `cursor ${JSON.stringify(cursor)}: unknown`, {
+              type: UNKNOWN_CURSOR,
+            });
+          }
+          from = Number(cursor);
+        } else if (starts[0] === "end") {
+          from = relay.size;
+          relay.run();
+        }
+        return { status: 200, events: relay.read(from, request, item, query.getAll("type")) };
+      },
+    },
+    {
+      method: "GET",
       path: "contexts/:id/path",
       answer: ({ id }) =>
         found(id, (context) => {
@@ -2464,6 +2605,49 @@ export function fixtureRoutes({
     },
     {
       method: "GET",
+      path: "items",
+      answer: (_params, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const sha256 = query.get("sha256");
+        if (sha256 !== null && !/^[0-9a-f]{64}$/.test(sha256)) {
+          return problem(400, "invalid item request: sha256 must be 64 lowercase hex digits");
+        }
+        const size = Number(query.get("size") ?? ITEMS_PAGE);
+        if (!Number.isInteger(size) || size < 1 || size > ITEMS_MAX) {
+          return problem(400, `query size=${JSON.stringify(query.get("size"))}: out of range`);
+        }
+        const own = placed.filter(({ item }) => sha256 === null || item.sha256 === sha256);
+        const relayed = sha256 === null ? [] : relay.itemsOver(sha256);
+        const all = [
+          ...own.map(read),
+          ...relayed
+            .filter(({ id }) => !own.some(({ item }) => item.id === id))
+            .map((item) => ({
+              ...item,
+              created_at: RELAY_CREATED,
+              contexts: [],
+              ingest: "completed",
+            })),
+        ];
+        const cursor = query.get("cursor");
+        const from = cursor === null ? 0 : all.findIndex(({ id }) => `after:${id}` === cursor) + 1;
+        if (cursor !== null && from === 0) return problem(400, "cursor: not one the read issued");
+        const items = all.slice(from, from + size);
+        const more = from + size < all.length;
+        return {
+          status: 200,
+          body: {
+            items,
+            ...(cursor === null && { page: 1, total: all.length }),
+            size,
+            more,
+            ...(more && { next: `after:${items.at(-1)?.id}` }),
+          },
+        };
+      },
+    },
+    {
+      method: "GET",
       path: "items/:id",
       answer: ({ id }) => {
         const entry = placed.find((entry) => entry.item.id === id);
@@ -2472,6 +2656,44 @@ export function fixtureRoutes({
           status: 200,
           body: { ...read(entry), ...(entry.origin && { origin: entry.origin }) },
         };
+      },
+    },
+    {
+      method: "DELETE",
+      path: "items/:id",
+      answer: ({ id }) => {
+        const at = placed.findIndex((entry) => entry.item.id === id);
+        if (at === -1) return problem(404, "the item does not exist");
+        placed.splice(at, 1);
+        return { status: 204 };
+      },
+    },
+    {
+      method: "POST",
+      path: "items/:id/ingest/retry",
+      answer: async ({ id }) => {
+        const entry = placed.find((entry) => entry.item.id === id);
+        if (!entry) return problem(404, "the item does not exist");
+        await retryHold;
+        const { item } = entry;
+        if (!RETRYABLE.has(item.ingest) || retryConflict.includes(id)) {
+          return problem(409, "only a failed, cancelled, or incomplete ingest is retried");
+        }
+        const n = (retries.get(id) ?? 0) + 1;
+        retries.set(id, n);
+        item.ingest = "pending";
+        const { type, name, media_type, sha256, size, route, kind, duration } = item;
+        const created = { id, type, name, media_type, sha256, size, route, kind, duration };
+        const data = relay.retry(
+          created,
+          n,
+          retryOutcome,
+          (state) => {
+            item.ingest = state as Item["ingest"];
+          },
+          retryFollows,
+        );
+        return { status: 202, body: data };
       },
     },
     {
@@ -2916,6 +3138,17 @@ export function fixtureRoutes({
         };
         const entry: Placed = { item: created, contexts: [], content: whole };
         placed.push(entry);
+        relay.uploaded({
+          id: created.id,
+          type: created.type,
+          name: created.name,
+          media_type: created.media_type,
+          sha256: created.sha256,
+          size: created.size,
+          route: created.route,
+          kind: created.kind,
+          duration: created.duration,
+        });
         return {
           status: 201,
           body: read(entry),
@@ -3072,9 +3305,14 @@ export function answerAPI(
         ...headers,
       });
       response.flushHeaders();
-      for await (const { event, data } of events) {
+      for await (const { id, event, data } of events) {
         if (response.destroyed) break;
-        response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        const fields = [
+          ...(id === undefined ? [] : [`id: ${id}`]),
+          ...(event === undefined ? [] : [`event: ${event}`]),
+          `data: ${JSON.stringify(data)}`,
+        ];
+        response.write(`${fields.join("\n")}\n\n`);
       }
       response.end();
       return;

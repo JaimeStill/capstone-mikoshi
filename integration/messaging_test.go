@@ -12,6 +12,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/standards-lab/go-core/event"
+	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
 
@@ -58,7 +59,9 @@ func TestMessaging_ServiceKeepsWorkingOnARecreatedStream(t *testing.T) {
 	created.AwaitType(t, items.ItemCreated.Type(), after.ID)
 	submissionOf(t, f.submissions(t, 2), after)
 
-	f.s.Client().Get(t, web.ReadyPath).Expect(t, http.StatusOK)
+	processtest.WaitFor(t, "every consumer bound again and ready", func() bool {
+		return f.s.Client().Get(t, web.ReadyPath).Status == http.StatusOK
+	})
 	if code := f.s.Stop(t); code != 0 {
 		t.Fatalf("exit code = %d, want 0 after the recreate:\n%s", code, f.s.Output())
 	}

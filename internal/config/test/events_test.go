@@ -13,8 +13,8 @@ func TestEvents_FinalizeDefaults(t *testing.T) {
 	if err := cfg.Finalize(""); err != nil {
 		t.Fatalf("Finalize: %v", err)
 	}
-	if got := *cfg.Events.MaxReads; got != 64 {
-		t.Errorf("Events.MaxReads = %d, want 64", got)
+	if got := *cfg.Events.MaxReads; got != 128 {
+		t.Errorf("Events.MaxReads = %d, want 128", got)
 	}
 	if cfg.Events.Env != (config.EventsEnv{}) {
 		t.Errorf("Events.Env = %+v, want empty under the empty prefix", cfg.Events.Env)
@@ -37,13 +37,13 @@ func TestEvents_MergeOverlaysSetFields(t *testing.T) {
 }
 
 func TestEvents_FinalizeEnvOverride(t *testing.T) {
-	t.Setenv("MIKOSHI_EVENTS_MAX_READS", "128")
+	t.Setenv("MIKOSHI_EVENTS_MAX_READS", "256")
 	cfg := configtest.Minimal()
 	if err := cfg.Finalize("mikoshi"); err != nil {
 		t.Fatalf("Finalize: %v", err)
 	}
-	if got := *cfg.Events.MaxReads; got != 128 {
-		t.Errorf("Events.MaxReads = %d, want 128", got)
+	if got := *cfg.Events.MaxReads; got != 256 {
+		t.Errorf("Events.MaxReads = %d, want 256", got)
 	}
 	if want := (config.EventsEnv{MaxReads: "MIKOSHI_EVENTS_MAX_READS"}); cfg.Events.Env != want {
 		t.Errorf("Events.Env = %+v, want %+v", cfg.Events.Env, want)

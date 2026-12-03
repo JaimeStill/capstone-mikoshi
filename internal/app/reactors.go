@@ -31,6 +31,7 @@ const layer = "mikoshi"
 
 const (
 	ingestConsumer   = "ingest"
+	retryConsumer    = "ingest-retry"
 	ingestAckWait    = 10 * time.Minute
 	ingestRetryDelay = 30 * time.Second
 	exhaustedSuffix  = ".exhausted"
@@ -131,7 +132,12 @@ func (n *Nodes) newIngestSubmitter(s *graph.Scope) (Members, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Members{submitter}, nil
+	sub.Name, sub.Types = retryConsumer, []string{ingest.Retried.Type()}
+	resubmitter, err := s.Use(n.Runtime).Consume[ingest.RetriedData](sub, svc.Resubmit)
+	if err != nil {
+		return nil, err
+	}
+	return Members{submitter, resubmitter}, nil
 }
 
 func (n *Nodes) newFollowRuntime(s *graph.Scope) (*messaging.Runtime, error) {

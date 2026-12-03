@@ -8,8 +8,13 @@ const ProblemUnknownCursor = "urn:standards-lab:problem:unknown-cursor"
 
 var (
 	// ErrValidation classifies a refused read: a type that is not an event
-	// type go-messaging can filter on.
+	// type go-messaging can filter on, an item id that is not a UUID, or a
+	// start other than end.
 	ErrValidation = errors.New("invalid event read")
+
+	// ErrItemNotFound reports a read limited to an item that does not
+	// exist.
+	ErrItemNotFound = errors.New("the item does not exist")
 
 	// ErrUnknownCursor classifies a read whose cursor the relay does not
 	// know: one that is not a relay cursor, or one whose half of a stream

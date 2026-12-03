@@ -44,5 +44,5 @@
 // [NATSEnv] names, the integration stack the integration task starts. The
 // live embedding test also needs the endpoint [EmbeddingEnv] names, and
 // the live agent test the endpoint [AgentEnv] names; each skips without
-// its endpoint.
+// its endpoint. The relay measurement runs only when [RelayEnv] is set.
 package integration

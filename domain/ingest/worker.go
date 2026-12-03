@@ -22,11 +22,14 @@ import (
 // claims each job event a follow handles under.
 const Follower = "ingest-follow"
 
-// Exhauster is the follow queue's dead-letter worker group, which ends the
-// ingest of each follow that failed its final attempt.
+// Exhauster is the follow queue's dead-letter worker group, which hands
+// off or ends the ingest of each follow that failed its final attempt.
 const Exhauster = "ingest-exhausted"
 
-const reasonDeleted = "the content was deleted while its job ran"
+const (
+	reasonDeleted      = "the content was deleted while its job ran"
+	reasonRetryDeleted = "the content was deleted before its retry was submitted"
+)
 
 const (
 	inputPart     = "/"
@@ -60,11 +63,15 @@ const (
 // with it.
 //
 // Each event it acts on is handled in a transaction of its own, which
-// holds the content's blob row, claims the event under [Follower] in the
-// inbox, and locks the record: a redelivered event changes nothing but the
-// cursor, one at or behind the cursor is skipped, and content whose blob
-// is gone ends the ingest cancelled, raising [IngestEnded], and cancels
-// the job. Otherwise:
+// holds the content's blob row and locks the record. A record that has
+// ended since the follow began, as another follow of the job or its dead
+// letter leaves it, or that names another job, as a retry's resubmission
+// leaves it, ends the follow and claims nothing, so the follow a retry
+// enqueues handles the event. Otherwise the transaction claims the event
+// under [Follower] in the inbox: a redelivered event changes nothing but
+// the cursor, one at or behind the cursor is skipped, and content whose
+// blob is gone ends the ingest cancelled, raising [IngestEnded], and
+// cancels the job. Otherwise:
 //
 //   - bunrei.job.started resolves the embedding space, the registered
 //     space whose capability, served model, settings, and dimensions are
@@ -93,8 +100,8 @@ const (
 // gives no duration. Each transaction moves the record's cursor to its
 // event, so a follower that resumes the job reads on after it. Data that
 // does not decode is refused with event.Permanent. A follow that fails its
-// final attempt is dead-lettered, and [Service.Exhausted] ends its ingest.
-// When ctx ends, Follow returns its error.
+// final attempt is dead-lettered, and [Service.Exhausted] hands it off or
+// ends its ingest. When ctx ends, Follow returns its error.
 func (s *Service) Follow(ctx context.Context, f Follow) error {
 	b, err := s.begin(ctx, f)
 	if err != nil || !b.ok {
@@ -194,11 +201,14 @@ func (s *Service) step(ctx context.Context, f Follow, entry messaging.Entry, fn 
 		if err != nil {
 			return false, err
 		}
-		first, err := s.deps.Inbox.Claim(ctx, tx, Follower, entry.Event)
-		if err != nil {
-			return false, err
-		}
 		r, found, err := s.store.lock(ctx, tx, f)
+		switch {
+		case err != nil:
+			return false, err
+		case found && (r.State.Ended() || r.JobID == nil || *r.JobID != f.Job):
+			return true, nil
+		}
+		first, err := s.deps.Inbox.Claim(ctx, tx, Follower, entry.Event)
 		switch {
 		case err != nil:
 			return false, err
@@ -208,7 +218,7 @@ func (s *Service) step(ctx context.Context, f Follow, entry messaging.Entry, fn 
 			return false, nil
 		case !held:
 			return true, s.cancel(ctx, tx, q, f, entry, StateCancelled, reasonDeleted)
-		case !found || r.State.Ended():
+		case !found:
 			return true, nil
 		case entry.Sequence <= r.Cursor:
 			return false, nil
@@ -349,22 +359,31 @@ func (s *Service) cancelled(ctx context.Context, tx *sqlate.Tx, q *event.Queue, 
 	return true, s.end(ctx, tx, q, f, entry, StateCancelled, "")
 }
 
-// Exhausted ends the ingest of the follow job f failed, the handler
-// go-messaging's Runtime.Work hands each dead letter of the follow queue
-// under [Exhauster]: the follow failed its final attempt, max_deliver
-// reached, or the queue refused it. It returns the outcome as
-// [Service.Follow] does.
+// Exhausted ends the ingest of the follow job f failed, or hands the
+// follow off, the handler go-messaging's Runtime.Work hands each dead
+// letter of the follow queue under [Exhauster]: the follow failed its
+// final attempt, max_deliver reached, or the queue refused it. It returns
+// the outcome as [Service.Follow] does.
 //
 // In one transaction, it holds the content's blob row, as
-// [Service.Follow] does, and locks the content's ingest record. A record
-// that is gone, has ended, or names another job is left as it is, so a
-// repeated dead letter ends nothing more. Otherwise the record ends
-// failed, its cursor where it stood, with the reason the dead letter's
-// last error gives, and raises [IngestEnded], caused by the follow job's
-// event. When ctx ends, Exhausted returns its error.
+// [Service.Follow] does, claims the follow job's event under [Exhauster]
+// in the inbox, and locks the content's ingest record. A repeated dead
+// letter of one follow job, whenever it comes, changes nothing more. A
+// record that is gone, has ended, or names another job is left as it is.
+// A dead letter whose last attempt returned no error, as when each of its
+// deliveries ended with a draining replica, and whose record's cursor has
+// moved past f.From is handed off: the follow is enqueued again, From the
+// record's cursor, under the event ID <job>@<cursor>, or
+// <job>@<cursor>/<retry> for a follow a retry enqueued, and the ingest
+// runs on. Any other dead letter, one that errored or one whose follow
+// made no progress, f.From nil included, ends the record failed, its
+// cursor where it stood, with the reason the dead letter's last error
+// gives, and raises [IngestEnded], caused by the follow job's event. When
+// ctx ends, Exhausted returns its error.
 func (s *Service) Exhausted(ctx context.Context, f Follow) error {
 	reason := "the follow failed its final attempt"
-	if d, ok := messaging.DeadLetterOf(ctx); ok && d.Errored {
+	d, dead := messaging.DeadLetterOf(ctx)
+	if dead && d.Errored {
 		reason = fmt.Sprintf("the follow failed its final attempt, %d: %s", d.Attempts, d.Err)
 	}
 	cause, err := followJob(s.deps.Source, f, time.Now())
@@ -375,9 +394,16 @@ func (s *Service) Exhausted(ctx context.Context, f Follow) error {
 		if _, err := s.deps.Items.Hold(ctx, tx, f.SHA256); err != nil {
 			return false, err
 		}
+		first, err := s.deps.Inbox.Claim(ctx, tx, Exhauster, cause)
+		if err != nil || !first {
+			return false, err
+		}
 		r, found, err := s.store.lock(ctx, tx, f)
 		if err != nil || !found || r.State.Ended() || r.JobID == nil || *r.JobID != f.Job {
 			return false, err
+		}
+		if dead && !d.Errored && f.From != nil && r.Cursor > *f.From {
+			return false, s.enqueue(ctx, Follow{SHA256: f.SHA256, Profile: f.Profile, Job: f.Job, From: new(r.Cursor), Retry: f.Retry})
 		}
 		return true, s.end(ctx, tx, q, f, messaging.Entry{Event: cause, Sequence: r.Cursor}, StateFailed, reason)
 	})

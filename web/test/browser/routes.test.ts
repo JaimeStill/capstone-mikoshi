@@ -4,7 +4,8 @@
 // with the context's path of names, read from the fixture API, and its tab row of two, Context and
 // Chat, the current view's link aria-current="page": context on a context's view, chat on its
 // sessions and on one session, and none on its search or an item's; the signal-flow view has no tab
-// row. Each view's placeholder, where it has one, names its view, its tasks, and their elements.
+// row and no placeholder, its region the latency waterfall. Each view's placeholder, where it has
+// one, names its view, its tasks, and their elements.
 // The side pane shows the selected context's path of names: "root" at the base and when the first
 // view has no context, the route's context's at a context-scoped view, and the last one's at the
 // signal-flow view. A nested explicit context and a query context show their paths of names, and a
@@ -178,11 +179,9 @@ const routes: {
     attributes: { context: CONTEXT, item: ITEM },
     current: null,
     says: [
-      "the item view's versions, stages, and lineage, a placeholder",
+      "the item view's versions and lineage, a placeholder",
       "standing-analyses task fills it",
       "the analysis's versions",
-      "signal-flow task adds to it",
-      "sl-stage-timeline",
       "lineage task adds to it",
       `the lineage walk, ${NEW}`,
     ],
@@ -226,15 +225,14 @@ test("the signal-flow view mounts by a deep link and after a reload, with no tab
     assert.deepEqual(view.attributes, {}, attempt);
     assert.equal(view.tabs, false, `${attempt}: no path`);
     assert.deepEqual(view.links, [], `${attempt}: no tab row`);
-    for (const text of [
-      "the signal-flow view, over event-relay's stream, a placeholder",
-      "signal-flow task fills it",
-      "sl-event-log",
-      "sl-stage-timeline",
-      `the latency waterfall, ${NEW}`,
-    ]) {
-      assert.ok(view.placeholder.includes(text), `${attempt}: the placeholder says ${text}`);
-    }
+    assert.equal(view.placeholder, "", `${attempt}: no placeholder`);
+    assert.equal(
+      await page.evaluate(
+        `document.querySelector("main > app-signals .view-region > sl-waterfall") !== null`,
+      ),
+      true,
+      `${attempt}: its region holds the waterfall`,
+    );
   }
 });
 

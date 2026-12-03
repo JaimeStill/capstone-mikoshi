@@ -567,6 +567,45 @@ func TestItems_ReadAndPage(t *testing.T) {
 	}
 }
 
+func TestItems_ReadByContent(t *testing.T) {
+	s := integration.Start(t, integration.Options{})
+	c := s.Client()
+	content := []byte("one content, " + t.Name() + "\n")
+	first := uploadFile(t, s, nil, 0, "first.txt", "text/plain", content)
+	second := uploadFile(t, s, nil, 0, "second.txt", "text/plain", content)
+	other := uploadFile(t, s, nil, 0, "other.txt", "text/plain", []byte("another content, "+t.Name()+"\n"))
+
+	path := "/api/items?sha256=" + first.SHA256
+	page := webtest.Decode[web.Page[items.Item]](t, c.Get(t, path+"&size=1"), http.StatusOK)
+	if got := itemIDs(page.Items); !slices.Equal(got, []string{first.ID}) || !page.More || page.Next == "" {
+		t.Fatalf("first page = %v more=%v next=%q, want the first item over the content and a further page", got, page.More, page.Next)
+	}
+	if page.Items[0].Name != "first.txt" || page.Items[0].Ingest == "" {
+		t.Errorf("item = %+v, want the first file as the read presents it", page.Items[0])
+	}
+	next := webtest.Decode[web.Page[items.Item]](t, c.Get(t, path+"&size=1&cursor="+page.Next), http.StatusOK)
+	if got := itemIDs(next.Items); !slices.Equal(got, []string{second.ID}) || next.More {
+		t.Errorf("continued page = %v more=%v, want the second item and no further page", got, next.More)
+	}
+	if got := itemIDs(webtest.Decode[web.Page[items.Item]](t, c.Get(t, "/api/items?sha256="+other.SHA256), http.StatusOK).Items); !slices.Equal(got, []string{other.ID}) {
+		t.Errorf("other content's items = %v, want its one item", got)
+	}
+	absent := hexDigest([]byte("no item holds this, " + t.Name()))
+	if none := webtest.Decode[web.Page[items.Item]](t, c.Get(t, "/api/items?sha256="+absent), http.StatusOK); len(none.Items) != 0 || none.More {
+		t.Errorf("content no item holds = %+v, want an empty page", none)
+	}
+	for _, refused := range []string{
+		"/api/items?sha256=abc",
+		"/api/items?sha256=" + strings.ToUpper(first.SHA256),
+		"/api/items?sha256=" + first.SHA256 + "&sort=name",
+		"/api/items?sha256=" + first.SHA256 + "&route=text",
+	} {
+		if p := c.Get(t, refused).Problem(t, http.StatusBadRequest); p.Instance != "/api/items" {
+			t.Errorf("%s: instance %q, want the request's path", refused, p.Instance)
+		}
+	}
+}
+
 func itemIDs(list []items.Item) []string {
 	out := make([]string, len(list))
 	for i, item := range list {

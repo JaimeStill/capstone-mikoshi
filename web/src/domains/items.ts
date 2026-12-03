@@ -1,11 +1,12 @@
-// The items domain's service over the API's items reads, content, and references, as web-app-sdk's
-// domain-service pattern writes one: each route a method returning the call's Result, holding no
-// state. It also maps an item to the document list's item: the app reads the API's shape and hands
-// the component its own, renaming nothing in the API. An item covered from below the context a list
-// shows is marked with its placement's path, which the list's item carries after its content type,
-// on the entry's quiet meta line. An analysis's origin is in the shape the analysis origin element
-// takes, which is the API's. A set of items' names is read each once, an id naming an item whose
-// read fails.
+// The items domain's service over the API's items reads, content, references, ingest retry, and
+// delete, as web-app-sdk's domain-service pattern writes one: each route a method returning the
+// call's Result, holding no state. It also maps an item to the document list's item: the app reads
+// the API's shape and hands the component its own, renaming nothing in the API. An item covered
+// from below the context a list shows is marked with its placement's path, which the list's item
+// carries after its content type, on the entry's quiet meta line. An analysis's origin is in the
+// shape the analysis origin element takes, which is the API's. A set of items' names is read each
+// once, an id naming an item whose read fails. Which ingest states a retry takes is the service's
+// rule, kept here.
 // See ../../../docs/items.md
 
 import type { Client, Page, Result } from "@standards-lab/web-app-sdk/api.js";
@@ -23,9 +24,22 @@ export type { Origin } from "../components/origin-fields.ts";
 /** An item's type: a file from an upload, a record from posted JSON, or an analysis. */
 export type ItemType = "file" | "record" | "analysis";
 
+/** The ingest states, in the order a record moves through them, the terminal ones last. */
+export const INGEST_STATES = [
+  "pending",
+  "running",
+  "completed",
+  "incomplete",
+  "failed",
+  "cancelled",
+] as const;
+
 /** The content's ingest state under the configured profile. */
-export type IngestState =
-  "pending" | "running" | "completed" | "incomplete" | "failed" | "cancelled";
+export type IngestState = (typeof INGEST_STATES)[number];
+
+/** Whether `value` is an ingest state. */
+export const isIngestState = (value: unknown): value is IngestState =>
+  (INGEST_STATES as readonly unknown[]).includes(value);
 
 /** An item as the paged reads give it: `kind` null when no signature names one, `duration` in
  * seconds, null until ingest fills it, `created_at` an RFC 3339 string, and `contexts` the ids of
@@ -51,6 +65,20 @@ export interface FoundItem extends Item {
   origin?: Origin;
 }
 
+/** The ingest state a retry answers with: the content's SHA-256 and processing profile, and the
+ * record's state and retries after the retry. */
+export interface Retried {
+  sha256: string;
+  profile: string;
+  state: IngestState;
+  retries: number;
+}
+
+const RETRYABLE = new Set<string>(["failed", "cancelled", "incomplete"]);
+
+/** Whether an ingest in `state` may be retried: failed, cancelled, or incomplete. */
+export const retryable = (state: string): boolean => RETRYABLE.has(state);
+
 /** Which page a paged read asks for: its number, from 1, and its size, the service's default size
  * when absent. */
 export interface PageQuery {
@@ -60,11 +88,15 @@ export interface PageQuery {
 
 /** The items service over `client`: `find`, the item with id `id`, an analysis with its origin;
  * `content`, its content's bytes, as text when `as` is `text` and as a Blob when it is `blob`, as
- * the artifact viewer's `viewOf` asks for the item's media type; `covered`, one page of the items
+ * the artifact viewer's `viewOf` asks for the item's media type; `ofContent`, one page of the items
+ * over the content whose SHA-256 is `sha256`, in creation order; `covered`, one page of the items
  * the context with id `id` covers, in creation order; `placed`, the read of the reference of item
  * `item` in the context with id `id`, which answers no content when the item is placed there and
- * a 404 when it is not; and `place`, the reference that places item `item` in the explicit context
- * with id `id`, which a query context refuses with a 409. */
+ * a 404 when it is not; `place`, the reference that places item `item` in the explicit context
+ * with id `id`, which a query context refuses with a 409; and `retry`, the retry of the ingest of
+ * item `id`'s content, which answers 202 with the ingest state it leaves and refuses with a 409 an
+ * ingest that is pending, running, or completed; and `remove`, the delete of item `id` and its
+ * references, which answers no content. */
 export const items = (client: Client) =>
   ({
     find: (id: string, signal?: AbortSignal) =>
@@ -79,6 +111,8 @@ export const items = (client: Client) =>
         ? client.get(path, { as: "text", signal })
         : client.get<Blob>(path, { signal });
     },
+    ofContent: (sha256: string, { page, size }: PageQuery = {}, signal?: AbortSignal) =>
+      client.get<Page<Item>>("items", { query: { sha256, page, size }, signal }),
     covered: (id: string, { page, size }: PageQuery = {}, signal?: AbortSignal) =>
       client.get<Page<Item>>(`contexts/${encodeURIComponent(id)}/items`, {
         query: { page, size },
@@ -95,6 +129,10 @@ export const items = (client: Client) =>
         undefined,
         { signal },
       ),
+    retry: (id: string, signal?: AbortSignal) =>
+      client.post<Retried>(`items/${encodeURIComponent(id)}/ingest/retry`, undefined, { signal }),
+    remove: (id: string, signal?: AbortSignal) =>
+      client.delete<undefined>(`items/${encodeURIComponent(id)}`, { signal }),
   }) satisfies Service;
 
 const TONES: Record<IngestState, StatusTone | null> = {

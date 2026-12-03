@@ -54,11 +54,14 @@
 // failed, with Bunrei's error, and cancelled; and content whose blob is
 // gone ends the ingest cancelled and cancels the job. A follow that fails
 // its final attempt is dead-lettered, and the follow queue's dead-letter
-// workers, under [Exhauster], hand it to [Service.Exhausted], which ends
-// the ingest failed. An ingest that ends other than completed raises
-// [IngestEnded]. Each event the follow raises has the content's SHA-256 as
-// its subject and the job event that caused it as its causationid, or, for
-// an exhausted follow, the follow job's event.
+// workers, under [Exhauster], hand it to [Service.Exhausted]: a follow
+// whose deliveries ran out with no error after its record's cursor moved
+// past the cursor it started from is enqueued again, to resume from the
+// cursor, and any other ends the ingest failed; a repeated dead letter of
+// one follow job changes nothing more. An ingest that ends other than
+// completed raises [IngestEnded]. Each event the follow raises has the
+// content's SHA-256 as its subject and the job event that caused it as its
+// causationid, or, for an exhausted follow, the follow job's event.
 //
 // An ingest record is one row per content and profile: its [State], the
 // Bunrei job, the refusal of a submission Bunrei refused or the reason an
@@ -68,21 +71,45 @@
 // header per committed batch; and, while a large content's submission is
 // in doubt, the upload it kept, deleted when the record is written or the
 // content's blob goes. A job's record starts pending; a refused
-// submission's is failed, and a failed ingest is never resubmitted. A
-// record never leaves a terminal state. Content with no record reads as
-// pending. The items domain reads each item's state from the records, gives
-// an item created over completed content its record's duration, and its
-// orphaned blobs' reclaimer deletes a content's records, and their batch
-// headers, with its chunks.
+// submission's is failed. A record leaves a terminal state only by a
+// retry. Content with no record reads as pending. The items domain reads
+// each item's state from the records, gives an item created over
+// completed content its record's duration, and its orphaned blobs'
+// reclaimer deletes a content's records, and their batch headers, with
+// its chunks.
+//
+// The layer's route group, built by [Routes], serves the retry of an
+// item's ingest, which [Service.Retry] runs in one transaction: it holds
+// the content's blob row, as a submission does, locks the ingest record,
+// resets a failed, cancelled, or incomplete record to pending, clearing
+// its reason and adding one to its retries, and raises [Retried], with
+// the content's SHA-256 as its subject. A second durable consumer, of
+// mikoshi.content.ingest.retried, hands each retry to
+// [Service.Resubmit], which runs under the same claim, blob hold, and
+// record lock as a submission and acts on a pending record with a retry.
+// A job Bunrei still has queued, running, or completed, on the job stream
+// the record's cursor belongs to, is followed again from the cursor,
+// under the follow ID <job>@<cursor>/<retries>, which no earlier follow
+// of the job took; a completed job only while its completed event lies
+// past the cursor. Any other record is submitted again, under
+// [SubmissionID] with the record's retries or as a new upload, takes the
+// new job with its cursor and stream reset, and keeps its committed rows,
+// which the new job's replayed batches add none to but their headers.
 //
 // The package's API:
 //
 //   - [JobStream]: Bunrei's job stream as a follow reads it.
 //   - [Service], built by [New] over its [Dependencies]:
-//     [Service.Submit], the consumer's handler, [Service.Follow], the
-//     follow queue's, and [Service.Exhausted], its dead letters'.
+//     [Service.Submit], the item.created consumer's handler,
+//     [Service.Resubmit], the retried consumer's, [Service.Follow], the
+//     follow queue's, [Service.Exhausted], its dead letters', and
+//     [Service.Retry], the retry route's.
+//   - [Routes]: the layer's route group, the retry route.
+//   - [Retried] and [RetriedData]: the event a retry raises, and the
+//     ingest state the route answers with; [ErrNoRecord],
+//     [ErrNotRetryable], and [StateError]: a retry's refusals.
 //   - [Created]: what the submission reads of mikoshi.item.created's data.
-//   - [Claim]: the inbox claim the consumer hands the submission.
+//   - [Claim]: the inbox claim each consumer hands its submission.
 //   - [Follow] and [TypeFollow]: a follow job and its event's type;
 //     [Follower]: the follow queue's worker group and inbox consumer;
 //     [Exhauster]: its dead-letter worker group.
@@ -92,7 +119,9 @@
 //   - [Record] and [State], with [StatePending], [StateRunning],
 //     [StateCompleted], [StateIncomplete], [StateFailed], and
 //     [StateCancelled]: an ingest record and where it stands;
-//     [State.Ended] reports a terminal state.
-//   - [SubmissionID]: the idempotency ID of a content's submission.
+//     [State.Ended] reports a terminal state, and [State.Retryable] one a
+//     retry takes.
+//   - [SubmissionID]: the idempotency ID of a content's submission, and
+//     of each retry's resubmission.
 //   - [SubmitLimit]: the most content one Submit carries.
 package ingest

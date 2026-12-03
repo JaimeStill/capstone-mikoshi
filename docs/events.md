@@ -12,7 +12,9 @@ it is stored.
 | Request | What it carries |
 |---------|-----------------|
 | `type` query parameter | One per event type the read is limited to, such as `type=mikoshi.context.created`; none reads every type |
-| `Last-Event-ID` header | The cursor the read resumes after; none reads from each stream's oldest event |
+| `item` query parameter | The id of the item the read is limited to ([An item's read](#an-items-read)); none reads every item's |
+| `start` query parameter | `end` starts the read after each stream's last event as it opens ([Where a read starts](#where-a-read-starts)); none starts at each stream's oldest event |
+| `Last-Event-ID` header | The cursor the read resumes after, whatever the `start`; none reads from where `start` says |
 
 The read answers 200 with `text/event-stream`. Each event's `id:` is its cursor
 ([The cursor](#the-cursor)) and its `data:` the event's CloudEvents 1.0 JSON-format document
@@ -27,10 +29,38 @@ since that stream's subjects are its jobs. A type in neither names no event, so 
 types alone yields nothing. A read whose types name no `MIKOSHI` event doesn't follow
 `MIKOSHI`, and one whose types name none of Bunrei's doesn't follow `BUNREI_JOBS`.
 
+The parameters combine: a read of an item from the end, limited to some types, carries the item's
+events of those types stored after it opened.
+
 A read lasts until its request ends, the service drains, or a stream it follows is deleted or
 recreated under it. In each case the relay ends the response with nothing more written: no
 closing or `error` event. A read returns as soon as the drain begins, so a drain with live reads
 exits 0.
+
+## An item's read
+
+A read with `item` carries only the item's events: the `MIKOSHI` events whose subject is the
+item's id, such as `mikoshi.item.created`, or its content's SHA-256, such as
+`mikoshi.content.ingested`, and the `BUNREI_JOBS` events of Mikoshi's jobs over that content
+([Mikoshi's jobs](#mikoshis-jobs)): a job whose ingest record is of the content, or whose
+`bunrei.job.queued` names it. The read carries only those events, and `type` narrows them as it
+narrows any read. Such a read also remembers, as foreign, each job
+whose ingest record is of other content. The relay finds the item's content when the read opens,
+through the `Items` lookup the composition root wires to the `items` domain. An event that names
+the item only in its data, such as a `mikoshi.context.item.added` whose subject is the context,
+isn't the item's. The id is matched in its canonical form, so an uppercase id reads the
+same events.
+
+## Where a read starts
+
+A read without a cursor starts at each stream's oldest event, so it replays what the streams
+keep. With `start=end` it starts after each stream's last event as the read opens: each half of
+its first cursor is the stream's last sequence, as `History.Info` reports it, and it carries only
+the events stored after it opened. With ingest on, the `BUNREI_JOBS` half is that stream's last
+sequence even when the read's types don't follow it.
+
+A `Last-Event-ID` overrides `start`, so a reader that keeps `start=end` in its URL resumes from its
+cursor when it reconnects, with no gap, and starts at the end only when it has no cursor.
 
 ## The merge
 
@@ -85,6 +115,8 @@ Every refusal is a problem response, sent before the stream opens.
 |--------|--------------|------|
 | 400 | `urn:standards-lab:problem:unknown-cursor` | The cursor is malformed, or either half names a creation time that isn't its stream's or a sequence past its stream's last; with ingest off, only the `MIKOSHI` half is checked |
 | 400 | `about:blank` | A `type` isn't an event type go-messaging can filter on (`CheckType`) |
+| 400 | `about:blank` | `item` isn't a UUID, `start` is anything but `end`, even with a `Last-Event-ID`, or either is empty or given twice |
+| 404 | `about:blank` | No item has the `item` id |
 | 503 | `about:blank` | The replica already serves `max_reads` reads, or `History.Info` fails for `MIKOSHI` or, with ingest on, `BUNREI_JOBS`, because its broker isn't ready, whatever the read's types |
 
 A stream, `MIKOSHI` or `BUNREI_JOBS`, recreated or deleted under a live read ends the read with
@@ -108,7 +140,47 @@ The `events` block is the relay's policy, fixed at startup. Its field has a
 
 | Field | Default | Meaning |
 |-------|---------|---------|
-| `max_reads` | 64 | The most reads of `GET /api/events` one replica serves at once; the next read gets a 503 |
+| `max_reads` | 128 | The most reads of `GET /api/events` one replica serves at once; the next read gets a 503 |
 
-Startup refuses a `max_reads` that isn't positive. The default is provisional: the planned
-`signal-flow` task tunes it from its latency measure.
+Startup refuses a `max_reads` that isn't positive. The default is set from the relay's latency
+([The relay's latency](#the-relays-latency)).
+
+## The relay's latency
+
+The relay is the browser's one transport for events, so its extra hop is measured: the time from
+an event's publish onto `MIKOSHI` to its receipt by each open read. The integration tier's
+`TestRelay_MeasuresLatencyFromPublishToReceiptByConcurrency` runs only when
+`MIKOSHI_INTEGRATION_RELAY` is set. For each of 1, 16, 64, and 128 concurrent reads it starts its
+own service process, opens that many reads of `GET /api/events?type=mikoshi.relay.measured&start=end`,
+publishes 100 events of that type onto `MIKOSHI` through go-messaging's NATS broker, 20 ms apart,
+and logs the p50, p95, and p99 of every read's latency from just before each publish to the event's
+decoded receipt, with the count of reads refused. A service process takes `max_reads` from its
+environment, so the measurement raises `MIKOSHI_EVENTS_MAX_READS` for all 128 reads to open:
+
+```sh
+COMPOSE_PROJECT_NAME=mikoshi-integration COMPOSE_PROFILES=integration \
+  docker compose up -d --wait --build postgres-integration seaweedfs-integration nats-integration
+MIKOSHI_INTEGRATION_RELAY=1 MIKOSHI_EVENTS_MAX_READS=256 \
+  go test -count=1 -tags integration -run TestRelay_MeasuresLatency -v ./integration/
+```
+
+Measured on 2026-12-02 at `90e5e65` with this measurement added, on an Intel Core Ultra 9 185H
+(22 threads, 30 GiB) under Linux 7.2, against the integration stack's compose services in Docker
+29.9 (NATS 2.15.3 with JetStream on tmpfs, PostgreSQL, SeaweedFS), the service built by the tier
+with the race detector, on Go 1.27.4. Every read received every event, and none was refused. The
+table is the first of three runs; the other two stayed within 0.1 ms at p50 and p95 and 0.8 ms at
+p99.
+
+| Concurrent reads | p50 | p95 | p99 |
+|------------------|-----|-----|-----|
+| 1 | 0.68 ms | 1.08 ms | 1.18 ms |
+| 16 | 0.94 ms | 1.42 ms | 2.44 ms |
+| 64 | 1.27 ms | 1.95 ms | 3.14 ms |
+| 128 | 1.84 ms | 2.78 ms | 3.79 ms |
+
+`max_reads` is 128, the highest concurrency measured. A live view stays live while an event
+reaches it within about 250 ms, the delay past which a change on screen reads as lagging its
+cause, and the p95 at 128 reads is about a hundredth of that. With `max_reads` at 64, the 128
+level opens 64 reads and refuses 64. The p95 grows by about 1 ms from 1 read to 128, so the
+relay's hop doesn't set the limit: `max_reads` bounds the reads one replica holds open, and a
+higher one waits on a measurement past 128.

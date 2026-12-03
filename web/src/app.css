@@ -76,9 +76,36 @@
  *                   says, cut with an ellipsis.
  *   .search-results a search view's sl-search-results, the view's region: it takes the height the
  *                   fixed rows leave it, its matches scrolling inside, a space below it.
+ *   .signals-head   the signal-flow view's head, a wrapping row: its heading at its inline start
+ *                   and the Events button at its inline end.
+ *   .signals-choice the signal-flow view's job row, a wrapping row: the Job select's label, the
+ *                   select, .signals-jobs, 48ch wide whatever its options say, so they change
+ *                   without moving the row, and narrower where the row must be, then the read's
+ *                   status line, .signals-status, taking the width left, one line cut with an
+ *                   ellipsis, then, on a line of its own, the chosen job's file, .signals-file, one
+ *                   line of the strong weight cut with an ellipsis, a line tall while empty.
+ *   .signals-pressure
+ *                   the signal-flow view's pressure row: the queue's line, .signals-queue, and the
+ *                   retries' line, .signals-retries, each one line of the small type cut with an
+ *                   ellipsis, so a line that grows moves nothing.
+ *   .signals-dialog the Events dialog: its header's heading with none of the main pane's heading
+ *                   space; its body's one frame, .signals-log, holding the event log to its own
+ *                   height, so the log's frame scrolls inside it and the dialog holds its height
+ *                   as events arrive; and its actions row, the count read,
+ *                   .signals-events-count, in the muted text color, at the inline start.
+ *   .item-head      an item view's heading row: its heading, .item-name, its name, taking the
+ *                   width the row leaves it and wrapping anywhere, then Delete, .item-delete, a
+ *                   glyph button at the row's top end, so a name of any length moves it nowhere.
  *   .item-name      an item view's heading, its name, which wraps anywhere.
  *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
  *                   muted text color over its value.
+ *   .item-ingest    an item view's Ingest value, a wrapping row: the state, .item-ingest-state, as
+ *                   wide as its widest state, then Retry, .item-retry, its room held while hidden,
+ *                   so its coming and going moves nothing, below the state where the row runs out.
+ *   .item-ingest-problem
+ *                   an item view's alert under its metadata, a retry's refusal, in the danger hook,
+ *                   var(--color-danger, var(--red)), taking no room while it is empty.
+ *   .item-stages    an item view's Stages disclosure, a space below it.
  *   .item-content   an item view's sl-artifact-viewer, a space below it.
  *   .item-origin    an item view's section of an analysis's origin, a space above it.
  *   .session-list   a chat sessions view's list of sessions, unmarked, each entry a wrapping row:
@@ -130,7 +157,8 @@
  *                   so the body scrolls before the tree shrinks past them; the status line under
  *                   the dropzone, .upload-status; and why the dropzone takes no files,
  *                   .upload-note, in the muted text color.
- *   .context-dialog an action's dialog: its body's fields stacked --space-s apart, the refusal it
+ *   .context-dialog an action's dialog, and the item view's Delete dialog: its body's fields
+ *                   stacked --space-s apart, its strong subject wrapping anywhere, the refusal it
  *                   shows, .context-problem, in the danger hook, var(--color-danger, var(--red)),
  *                   and the move's tree browser, .move-tree, a framed .scroll-frame at least six
  *                   lines tall, so the body scrolls before the tree shrinks past them.
@@ -288,7 +316,13 @@
 
   body.page-app
     > main
-    :where(.context-tabs + h2, .view-region > h2:first-child, .search-toolbar > h2) {
+    :where(
+      .context-tabs + h2,
+      .view-region > h2:first-child,
+      .item-head > h2,
+      .search-toolbar > h2,
+      .signals-head > h2
+    ) {
     margin-block-start: 0;
   }
 
@@ -423,6 +457,75 @@
     position: relative;
   }
 
+  .signals-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2xs) var(--space-s);
+    margin-block-end: var(--space-2xs);
+
+    & > h2 {
+      margin-block-end: 0;
+    }
+  }
+
+  .signals-choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2xs) var(--space-s);
+    margin-block-end: var(--space-2xs);
+  }
+
+  .signals-jobs {
+    flex: 0 1 48ch;
+    min-inline-size: 0;
+    text-overflow: ellipsis;
+  }
+
+  .signals-status {
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .signals-file {
+    flex: 1 0 100%;
+    min-block-size: 1lh;
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .signals-pressure {
+    margin-block-end: var(--space-2xs);
+    font-size: var(--text-s);
+
+    & > p {
+      margin: 0;
+    }
+  }
+
+  .signals-dialog {
+    & > .dialog-header > h2 {
+      margin-block: 0;
+    }
+
+    & .signals-log {
+      grid-template-rows: minmax(0, 1fr);
+    }
+
+    & .signals-events-count {
+      margin: 0;
+      margin-inline-end: auto;
+      align-self: center;
+      color: var(--fg-2);
+    }
+  }
+
   .search-summary {
     min-block-size: 1lh;
     margin: 0;
@@ -463,8 +566,53 @@
     }
   }
 
+  .item-ingest {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-3xs) var(--space-xs);
+  }
+
+  .item-ingest-state {
+    white-space: nowrap;
+  }
+
+  .item-retry[hidden] {
+    display: inline-block;
+    visibility: hidden;
+  }
+
+  .item-ingest-problem {
+    margin-block: 0 var(--space-s);
+    color: var(--color-danger, var(--red));
+    overflow-wrap: anywhere;
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  .item-head {
+    display: flex;
+    align-items: start;
+    gap: var(--space-s);
+
+    & > .item-name {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+    }
+
+    & > .item-delete {
+      flex: none;
+    }
+  }
+
   .item-name {
     overflow-wrap: anywhere;
+  }
+
+  .item-stages {
+    margin-block: 0 var(--space-s);
   }
 
   .item-content {

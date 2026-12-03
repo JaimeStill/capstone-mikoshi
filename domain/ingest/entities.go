@@ -18,8 +18,7 @@ const (
 	// batches that do not add up to its manifest.
 	StateIncomplete State = "incomplete"
 	// StateFailed is content whose submission Bunrei refused, whose job
-	// failed, or whose follow failed its final attempt. A failed ingest is
-	// never resubmitted.
+	// failed, or whose follow failed its final attempt.
 	StateFailed State = "failed"
 	// StateCancelled is content whose job was cancelled.
 	StateCancelled State = "cancelled"
@@ -36,9 +35,16 @@ type Created struct {
 }
 
 // Ended reports whether s is terminal: completed, incomplete, failed, or
-// cancelled. A record never leaves a terminal state.
+// cancelled. A record leaves a terminal state only by a retry, which
+// [State.Retryable] permits.
 func (s State) Ended() bool {
 	return s == StateCompleted || s == StateIncomplete || s == StateFailed || s == StateCancelled
+}
+
+// Retryable reports whether a record in s may be retried: failed,
+// cancelled, or incomplete.
+func (s State) Retryable() bool {
+	return s == StateFailed || s == StateCancelled || s == StateIncomplete
 }
 
 // Record is one content's ingest record under one processing profile, as
@@ -52,7 +58,8 @@ func (s State) Ended() bool {
 // chunker the job's latest attempt resolved to, nil until one starts.
 // Duration is the content's duration in seconds, as docproc's media
 // metadata of the input part gives it, nil for content with none or
-// before the follow handles it.
+// before the follow handles it. Retries is the count of the record's
+// retries.
 type Record struct {
 	SHA256   string     `json:"sha256"`
 	Profile  string     `json:"profile"`
@@ -64,15 +71,25 @@ type Record struct {
 	Space    *int       `json:"space"`
 	Chunker  *int       `json:"chunker"`
 	Duration *float64   `json:"duration"`
+	Retries  int        `json:"retries"`
 }
 
 // Follow is the data of a follow job on the follow queue, [TypeFollow]:
 // the content's SHA-256, the processing profile it was submitted under,
-// and the Bunrei job whose events the follow reads.
+// the Bunrei job whose events the follow reads, and From, the record's
+// cursor when the follow job was enqueued: 0 for a submission's follow,
+// the cursor a handoff resumes from for a follow [Service.Exhausted]
+// hands off, and the cursor a retry follows the job again from. Retry is
+// the record's retries when a retry followed the same job again, 0 for a
+// submission's follow, and a handoff keeps its follow's. A follow job
+// enqueued before From existed decodes with it nil, and is taken to have
+// made no progress.
 type Follow struct {
-	SHA256  string `json:"sha256"`
-	Profile string `json:"profile"`
-	Job     string `json:"job"`
+	SHA256  string  `json:"sha256"`
+	Profile string  `json:"profile"`
+	Job     string  `json:"job"`
+	From    *uint64 `json:"from,omitempty"`
+	Retry   int     `json:"retry,omitempty"`
 }
 
 // BatchCommittedData is the data of [BatchCommitted]: the content's
@@ -97,13 +114,24 @@ type IngestedData struct {
 	Duration *float64 `json:"duration,omitempty"`
 }
 
+// RetriedData is the data of [Retried], and the ingest state a retry
+// answers with: the content's SHA-256 and processing profile, and the
+// record's state and retries after the retry.
+type RetriedData struct {
+	SHA256  string `json:"sha256"`
+	Profile string `json:"profile"`
+	State   State  `json:"state"`
+	Retries int    `json:"retries"`
+}
+
 // IngestEndedData is the data of [IngestEnded]: the content's SHA-256 and
-// processing profile, the Bunrei job, the outcome the ingest ended with,
-// a terminal [State] other than completed, and the reason it ended there.
+// processing profile, the Bunrei job, empty when no job was created, the
+// outcome the ingest ended with, a terminal [State] other than completed,
+// and the reason it ended there.
 type IngestEndedData struct {
 	SHA256  string `json:"sha256"`
 	Profile string `json:"profile"`
-	Job     string `json:"job"`
+	Job     string `json:"job,omitempty"`
 	Outcome State  `json:"outcome"`
 	Error   string `json:"error,omitempty"`
 }

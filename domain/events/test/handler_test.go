@@ -50,7 +50,7 @@ func relay(t *testing.T, h messaging.History, jobs messaging.History, maxReads i
 	}
 	pool, rec := sqltest.Open(t, responses...)
 	db := data.New(sqlate.Wrap(pool, sqltest.Dialect{}), query.MustCatalog(query.Patterns()))
-	opts := events.Options{Prefix: "mikoshi", MaxReads: maxReads}
+	opts := events.Options{Prefix: "mikoshi", MaxReads: maxReads, Items: catalog}
 	if jobs != nil {
 		opts.Jobs = &events.Jobs{Stream: jobs, Prefix: "bunrei.job", Profile: profile}
 	}
@@ -58,6 +58,13 @@ func relay(t *testing.T, h messaging.History, jobs messaging.History, maxReads i
 	svc := events.New(db, h, opts)
 	r.Mount(web.NewModule(events.Routes(svc, cfg.EventStream(web.EventStreamOptions{}), slog.New(slog.DiscardHandler))))
 	return r, rec
+}
+
+type contents map[string]string
+
+func (c contents) Content(_ context.Context, id string) (string, bool, error) {
+	sha, ok := c[id]
+	return sha, ok, nil
 }
 
 type stream struct {

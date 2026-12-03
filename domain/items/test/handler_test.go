@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -327,5 +329,60 @@ func TestRoutes_ListAnswersAnAnalysisWithoutItsOrigin(t *testing.T) {
 	}
 	if _, ok := got.Items[0]["origin"]; ok {
 		t.Errorf("item = %v, want no origin in a paged read", got.Items[0])
+	}
+}
+
+func TestRoutes_ListBySHA256AnswersThePageOfItemsOverThatContent(t *testing.T) {
+	h, f := routes(t, sqltest.WithTotal(page(itemID), 1))
+	res := serve(h, http.MethodGet, "/items?sha256="+digest(pdf)+"&size=1")
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
+	}
+	var got web.Page[items.Item]
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 1 || got.Items[0].ID != itemID || got.Items[0].SHA256 != digest(pdf) {
+		t.Errorf("page = %+v, want the one item over the content", got)
+	}
+	read := f.rec.Calls()[0]
+	if !strings.Contains(read.SQL, "WHERE sha256 = CAST($1 AS text)") || !slices.Contains(read.Args, any(digest(pdf))) {
+		t.Errorf("read = %s %v, want the items whose sha256 is the content's", read.SQL, read.Args)
+	}
+}
+
+func TestRoutes_ListBySHA256OfContentNoItemHoldsAnswersAnEmptyPage(t *testing.T) {
+	h, _ := routes(t, sqltest.WithTotal(page(), 0))
+	res := serve(h, http.MethodGet, "/items?sha256="+digest([]byte("no item's")))
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
+	}
+	var got web.Page[items.Item]
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 0 {
+		t.Errorf("page = %+v, want no items", got)
+	}
+}
+
+func TestRoutes_ListBySHA256Refusals(t *testing.T) {
+	for name, path := range map[string]string{
+		"an empty sha256":        "/items?sha256=",
+		"a short sha256":         "/items?sha256=abc",
+		"an uppercase sha256":    "/items?sha256=" + strings.ToUpper(digest(pdf)),
+		"a sha256 with a sort":   "/items?sha256=" + digest(pdf) + "&sort=name",
+		"a sha256 with a filter": "/items?sha256=" + digest(pdf) + "&route[eq]=text",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, f := routes(t)
+			res := serve(h, http.MethodGet, path)
+			if res.Code != http.StatusBadRequest || res.Header().Get("Content-Type") != "application/problem+json" {
+				t.Fatalf("status = %d (%s), want a 400 problem", res.Code, res.Header().Get("Content-Type"))
+			}
+			if calls := f.rec.Calls(); len(calls) != 0 {
+				t.Errorf("calls = %+v, want none", calls)
+			}
+		})
 	}
 }

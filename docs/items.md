@@ -25,8 +25,7 @@ upload session ──completes──▶ blob ◀── item ◀── reference 
   (temporary)                 sha256/<hex>
 ```
 
-The tables are `upload` and `upload_chunk`
-([`0009_upload`](../data/migrations/0009_upload.up.sql),
+The tables are `upload` and `upload_chunk` ([`0009_upload`](../data/migrations/0009_upload.up.sql),
 [`0010_upload_chunk`](../data/migrations/0010_upload_chunk.up.sql)), `blob`
 ([`0011_blob`](../data/migrations/0011_blob.up.sql)), `item`
 ([`0012_item`](../data/migrations/0012_item.up.sql)), `context_item`
@@ -35,11 +34,11 @@ The tables are `upload` and `upload_chunk`
 [`0025_analysis_bound`](../data/migrations/0025_analysis_bound.up.sql) and
 [`0029_analysis_subagent`](../data/migrations/0029_analysis_subagent.up.sql)).
 [`0018_item_analysis`](../data/migrations/0018_item_analysis.up.sql) widens the item types to
-`analysis`, and its down is refused while analysis items exist. An item names its blob by a
-foreign key that does not cascade, so a blob an item names is never deleted.
+`analysis`, and its down is refused while analysis items exist. An item names its blob by a foreign
+key that does not cascade, so a blob an item names is never deleted.
 [`0036_item_file`](../data/migrations/0036_item_file.up.sql) makes each content and name unique
-among the file items. It fails on a development database that already holds two file items with
-one content and name; Mikoshi isn't deployed, so such a database is reset with `mise run stack:reset`
+among the file items. It fails on a development database that already holds two file items with one
+content and name; Mikoshi isn't deployed, so such a database is reset with `mise run stack:reset`
 rather than repaired.
 
 ## Uploads and files
@@ -143,18 +142,23 @@ the items read. A context deleted before the placing refuses the create.
 ## Reads, references, and covered items
 
 An item reads as its `id`, `type`, `name`, `media_type`, `sha256`, `size`, `route`, `kind` (null
-when no signature names one), `duration` (in seconds, null until the content's ingest completes with one;
-[Ingest](ingest.md#duration)), `created_at`, and `ingest`, the content's ingest state under the
+when no signature names one), `duration` (in seconds, null until the content's ingest completes with
+one; [Ingest](ingest.md#duration)), `created_at`, and `ingest`, the content's ingest state under the
 configured profile: `pending`, `running`, `completed`, `incomplete`, `failed`, or `cancelled`
 ([Ingest](ingest.md#the-ingest-record)), and `contexts`, the ids of the explicit contexts the item
-is placed in by reference. `contexts` lists the earliest reference first, orders references made
-at the same time by context id, and is `[]` for an item placed in none; each read aggregates it
-from `context_item` in the item's own query. The creates' responses carry `ingest` and `contexts`
-too. Content with no ingest record, or a service with ingest off, reads `pending`. A created
-item's `contexts` is empty, except an analysis's, which names the context the create placed it in.
-`GET /api/items/{id}` adds an analysis's `origin`; the paged reads leave it out. The paged reads,
-of every item and of the items a context covers, return items in creation order, take `page` and
-`size` or the `cursor` the previous page returned, and refuse `sort` and `filter`.
+is placed in by reference. `contexts` lists the earliest reference first, orders references made at
+the same time by context id, and is `[]` for an item placed in none; each read aggregates it from
+`context_item` in the item's own query. The creates' responses carry `ingest` and `contexts` too.
+Content with no ingest record, or a service with ingest off, reads `pending`. A created item's
+`contexts` is empty, except an analysis's, which names the context the create placed it in.
+`GET /api/items/{id}` adds an analysis's `origin`; the paged reads leave it out. The paged reads, of
+every item and of the items a context covers, return items in creation order, take `page` and `size`
+or the `cursor` the previous page returned, and refuse `sort` and `filter`.
+`GET /api/items?sha256=<hex>` narrows the read of every item to the items over one content, by its
+SHA-256 in 64 lowercase hex digits, through the item table's index on it
+([`content.sql`](../domain/items/statements/content.sql)), and answers an empty page for content no
+item holds; the signal-flow view names a job's file by it
+([Client](client.md#the-signal-flow-view)).
 
 `GET /api/items/{id}/content` serves the bytes of the item's blob, for a file, a record, or an
 analysis alike, through go-web-sdk's `WriteObject`. The response carries the item's media type,
@@ -165,14 +169,14 @@ its size as `Content-Length`, its SHA-256 as a strong `ETag`,
 The server sets the connection's write deadline from its `transfer_rate` and the content's size.
 
 `PUT /api/contexts/{id}/items/{item}` places an item in an explicit context, and `DELETE` on the
-same path withdraws it. Both answer 204 whether or not the reference was in place before. `GET`
-on the same path reads the reference: 204 when the item is placed in the context by reference,
-and 404 when it is not, including when the context or the item is unknown. An item a query
-context selects is not placed in it, so the read answers 404 for it. A query context's contents are what its filter selects, so a reference to one is refused with a
-409. A reference reads its context before it writes, writes in a transaction of its own so its
-event commits with it ([Events](#events)), and takes no tree lock: a context's kind
-never changes, a context deleted between the read and the write fails the reference's foreign
-key, and one deleted after takes its references with it by cascade.
+same path withdraws it. Both answer 204 whether or not the reference was in place before. `GET` on
+the same path reads the reference: 204 when the item is placed in the context by reference, and 404
+when it is not, including when the context or the item is unknown. An item a query context selects
+is not placed in it, so the read answers 404 for it. A query context's contents are what its filter
+selects, so a reference to one is refused with a 409. A reference reads its context before it
+writes, writes in a transaction of its own so its event commits with it ([Events](#events)), and
+takes no tree lock: a context's kind never changes, a context deleted between the read and the write
+fails the reference's foreign key, and one deleted after takes its references with it by cascade.
 
 `GET /api/contexts/{id}/items` pages the items a context covers: the items referenced in every
 explicit context of its subtree, the context included, and the items each query context of the
@@ -183,10 +187,11 @@ naming any other field when the context is created ([Contexts](contexts.md#filte
 
 ## Deleting an item
 
-`DELETE /api/items/{id}` deletes the item and its references in one transaction and answers
-204. The transaction first moves its blob's `updated_at` to now, then deletes the
-`context_item` rows and the item. The blob and its object stay; the orphaned blobs' reclaimer
-removes them once no item has named them for its stale age.
+`DELETE /api/items/{id}` deletes the item and its references in one transaction and answers 204. The
+transaction first moves its blob's `updated_at` to now, then deletes the `context_item` rows and the
+item. The blob and its object stay; the orphaned blobs' reclaimer removes them once no item has
+named them for its stale age. An ingest in flight runs on, since the blob stays. The client deletes
+an item from its item view, through the `item-delete` dialog ([Client](client.md#the-item-view)).
 
 ## The blob protocol
 
@@ -256,20 +261,19 @@ content events are on the content, not the item ([Ingest](ingest.md#events)).
 | `mikoshi.context.item.added` | The context's id | Place a reference, or an analysis create that places the analysis | `{"context_id", "item_id"}` |
 | `mikoshi.context.item.removed` | The context's id | Withdraw a reference | `{"context_id", "item_id"}` |
 
-A created item's data is the item as the read presents it, without `created_at` and `ingest`, its `type`
-`file`, `record`, or `analysis`. Only an analysis's data has `origin`: `{"context_id",
+A created item's data is the item as the read presents it, without `created_at` and `ingest`, its
+`type` `file`, `record`, or `analysis`. Only an analysis's data has `origin`: `{"context_id",
 "target_context_id", "session_id", "turn_seq", "model", "citations", "approval",
 "subagent_session_id", "continues"}`. `turn_seq` is absent for an extraction and a bound analysis;
-`target_context_id`, `subagent_session_id`, `continues`, and `approval` are present only for a
-bound analysis, `continues` only for a resumed sub-agent's answer that follows an earlier one,
-and `approval` only when a person approved it. The origin never carries
-the system prompt, the messages, the instruction, or the schema. An analysis create that places
-its analysis emits `mikoshi.context.item.added` after it, in the same transaction. A
-file's event is written by the transaction that creates the item: the first transaction when the
-blob is already `available`, otherwise the second, which marks the blob
-([The blob protocol](#the-blob-protocol)). A delete emits one event, on the item; the
-references it removes with the item emit none. Every event carries the attributes and extensions
-[Stack](stack.md#messaging) lists.
+`target_context_id`, `subagent_session_id`, `continues`, and `approval` are present only for a bound
+analysis, `continues` only for a resumed sub-agent's answer that follows an earlier one, and
+`approval` only when a person approved it. The origin never carries the system prompt, the messages,
+the instruction, or the schema. An analysis create that places its analysis emits
+`mikoshi.context.item.added` after it, in the same transaction. A file's event is written by the
+transaction that creates the item: the first transaction when the blob is already `available`,
+otherwise the second, which marks the blob ([The blob protocol](#the-blob-protocol)). A delete emits
+one event, on the item; the references it removes with the item emit none. Every event carries the
+attributes and extensions [Stack](stack.md#messaging) lists.
 
 ## The HTTP API
 
@@ -280,10 +284,11 @@ The routes mount under `/api`. Every refusal is a problem response.
 | `POST` | `/api/uploads` | Create a resumable upload (draft-16); the completing request answers 201 with the file item, or 200 with the file item of the same content and name |
 | `HEAD`, `PATCH`, `DELETE` | `/api/uploads/{id}` | Read an upload's offset, append to it, or cancel it |
 | `POST` | `/api/items` | Create a record from a JSON body named by `Content-Disposition`; 201 with the item and its `Location` |
-| `GET` | `/api/items` | One page of every item, in creation order |
+| `GET` | `/api/items` | One page of every item, in creation order; with `sha256`, of the items over that content |
 | `GET` | `/api/items/{id}` | The item, an analysis with its `origin` |
 | `GET`, `HEAD` | `/api/items/{id}/content` | The item's content as a download, with its SHA-256 as `ETag`; 304 on a matching `If-None-Match` |
 | `DELETE` | `/api/items/{id}` | Delete the item and its references; 204 |
+| `POST` | `/api/items/{id}/ingest/retry` | Retry the ingest of the item's content when it is `failed`, `cancelled`, or `incomplete`; 202 with the ingest state ([Ingest](ingest.md#retry)) |
 | `GET` | `/api/contexts/{id}/items` | One page of the items the context covers, in creation order |
 | `GET` | `/api/contexts/{id}/items/{item}` | 204 when the item is placed in the context, 404 when it is not |
 | `PUT` | `/api/contexts/{id}/items/{item}` | Place the item in the explicit context; 204 |
@@ -291,8 +296,8 @@ The routes mount under `/api`. Every refusal is a problem response.
 
 The items and reference routes refuse with:
 
-- 400: a malformed id; a `sort` or `filter` on a read; a cursor the read did not issue; a record
-  with no name or a body that is not JSON.
+- 400: a malformed id or `sha256`; a `sort` or `filter` on a read; a cursor the read did not
+  issue; a record with no name or a body that is not JSON.
 - 404: an unknown item, or a reference's unknown context or item; a reference's read of an item
   not placed in the context.
 - 408: a record body slower than the transfer rate.
