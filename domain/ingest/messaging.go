@@ -33,6 +33,12 @@ var (
 	IngestEnded = event.Define[IngestEndedData]("mikoshi.content.ingest.ended")
 )
 
+// Retried is the event a retry emits, committed in the retry's
+// transaction with the record as the retry leaves it, the content's
+// SHA-256 as its subject, and the request's correlation id. Its type and
+// its data are public API.
+var Retried = event.Define[RetriedData]("mikoshi.content.ingest.retried")
+
 // Recorder is the recorder the layer emits its events through, in the
 // follow's own transaction: go-messaging's Runtime.Recorder, which the
 // composition root injects.

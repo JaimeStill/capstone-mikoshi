@@ -288,6 +288,7 @@ The routes mount under `/api`. Every refusal is a problem response.
 | `GET` | `/api/items/{id}` | The item, an analysis with its `origin` |
 | `GET`, `HEAD` | `/api/items/{id}/content` | The item's content as a download, with its SHA-256 as `ETag`; 304 on a matching `If-None-Match` |
 | `DELETE` | `/api/items/{id}` | Delete the item and its references; 204 |
+| `POST` | `/api/items/{id}/ingest/retry` | Retry the ingest of the item's content when it is `failed`, `cancelled`, or `incomplete`; 202 with the ingest state ([Ingest](ingest.md#retry)) |
 | `GET` | `/api/contexts/{id}/items` | One page of the items the context covers, in creation order |
 | `GET` | `/api/contexts/{id}/items/{item}` | 204 when the item is placed in the context, 404 when it is not |
 | `PUT` | `/api/contexts/{id}/items/{item}` | Place the item in the explicit context; 204 |

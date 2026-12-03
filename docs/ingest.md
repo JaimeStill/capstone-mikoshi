@@ -3,8 +3,9 @@
 Ingest turns the content Mikoshi stores into the chunks and embeddings that search and the chat's
 tools read. The ingest domain, [`domain/ingest`](../domain/ingest), submits each new content to
 Bunrei, the document-processing service, follows the job Bunrei runs for it, and commits the job's
-result batches into the chunks contract's tables. It serves no route: each item read carries its
-content's ingest state ([Items](items.md#reads-references-and-covered-items)).
+result batches into the chunks contract's tables. Its one route retries an ended ingest
+([Retry](#retry)), and each item read carries its content's ingest state
+([Items](items.md#reads-references-and-covered-items)).
 
 The unit of ingest is content, a blob's SHA-256, under the one processing profile the `ingest`
 block names. Items over the same content share one ingest, so a second item over content that is
@@ -15,11 +16,12 @@ ingested, in flight, or failed submits nothing.
 Each content has one ingest record per profile, a row of `ingest`
 ([`0031_ingest`](../data/migrations/0031_ingest.up.sql), widened by
 [`0032_ingest_follow`](../data/migrations/0032_ingest_follow.up.sql),
-[`0034_ingest_duration`](../data/migrations/0034_ingest_duration.up.sql), and
-[`0038_ingest_follow_created`](../data/migrations/0038_ingest_follow_created.up.sql)). It holds
-the state, the Bunrei job, the refusal or the reason the ingest ended, the follow's cursor and
-the creation time of the job stream the cursor belongs to, the embedding space and chunker the
-job's latest attempt resolved to, and the content's duration.
+[`0034_ingest_duration`](../data/migrations/0034_ingest_duration.up.sql),
+[`0038_ingest_follow_created`](../data/migrations/0038_ingest_follow_created.up.sql), and
+[`0039_ingest_retries`](../data/migrations/0039_ingest_retries.up.sql)). It holds the state, the
+Bunrei job, the refusal or the reason the ingest ended, the follow's cursor and the creation time
+of the job stream the cursor belongs to, the embedding space and chunker the job's latest attempt
+resolved to, the content's duration, and the count of its retries.
 [`0037_ingest_job`](../data/migrations/0037_ingest_job.up.sql) indexes its jobs for the event
 relay, which finds Mikoshi's jobs by them ([Events](events.md#mikoshis-jobs)). Beside it,
 `ingest_batch` ([`0033_ingest_batch`](../data/migrations/0033_ingest_batch.up.sql)) keeps one
@@ -36,8 +38,8 @@ content whose submission is in doubt ([Submission](#submission)).
 | `failed` | Bunrei refused the submission, the job failed, no registered space matches the job's profile, the job stream was deleted or recreated under the follow, or the follow failed its final attempt |
 | `cancelled` | The job was cancelled, or the content's blob was deleted while the job ran |
 
-The last four states are terminal: a record never leaves them, and a failed ingest is never
-resubmitted.
+The last four states are terminal: a record leaves one only by a retry, which takes `failed`,
+`cancelled`, and `incomplete` back to `pending` ([Retry](#retry)).
 
 ## Submission
 
@@ -143,7 +145,8 @@ creation, in its read and in its `mikoshi.item.created`.
 Each event of a follow commits in the transaction of the job event that caused it, with the
 content's SHA-256 as its subject. Its `causationid` is the id of that Bunrei event, and its
 `correlationid` is the Bunrei event's own, the job's id. An exhausted follow's event is caused by
-the follow job's event instead. Every event also carries the attributes and extensions
+the follow job's event instead. A retry's event commits in the retry's transaction, with the
+content's SHA-256 as its subject and the request's id as its `correlationid`. Every event also carries the attributes and extensions
 [Stack](stack.md#messaging) lists.
 
 | Type | When | Data |
@@ -151,9 +154,29 @@ the follow job's event instead. Every event also carries the attributes and exte
 | `mikoshi.content.batch.committed` | A batch commits | `{"sha256", "profile", "job", "sequence", "digest", "chunks"}` |
 | `mikoshi.content.ingested` | The ingest ends `completed` | `{"sha256", "profile", "job", "duration"}`, `duration` absent for content with none |
 | `mikoshi.content.ingest.ended` | The ingest ends in any other terminal state | `{"sha256", "profile", "job", "outcome", "error"}`, `outcome` the terminal state, `error` absent when there is no reason |
+| `mikoshi.content.ingest.retried` | A retry resets the record to `pending` | `{"sha256", "profile", "state", "retries"}`, the record after the retry |
 
 A consumer resolves a content event to the items whose SHA-256 is its subject, as the chat's
 history tool does ([Chat](chat.md#the-history-tool)).
+
+## Retry
+
+`POST /api/items/{id}/ingest/retry` retries the ingest of the item's content under the profile.
+In one transaction it holds the content's blob row, as a submission does, so the orphaned blobs'
+reclaimer waits for it; locks the ingest record; resets a `failed`, `cancelled`, or `incomplete`
+record to `pending`, clearing its reason and adding one to its `retries`; and emits
+`mikoshi.content.ingest.retried`. The job, the cursor and its stream, the space, the chunker,
+the duration, and the committed batches stay. A retried refusal is `pending` with no job. The
+route answers 202 with the ingest state, the event's data:
+
+```json
+{"sha256": "<sha256>", "profile": "standard@v1", "state": "pending", "retries": 1}
+```
+
+It refuses with a problem: 400 for a malformed id, 404 for an unknown item or one whose content
+has no ingest record, 409 for an ingest that is `pending`, `running`, or `completed`, and 503
+when the database is unreachable. The route is mounted only while ingest is on. A retried
+record stays `pending` until its submission is made again.
 
 ## Reset and reclamation
 
@@ -203,7 +226,7 @@ while the harness appends Bunrei-shaped events to a `BUNREI_JOBS` stream it owns
 redelivery, replayed attempts, a manifest mismatch, content deleted mid-job, an unregistered
 space, Bunrei's failure and cancellation, a follower stopped mid-job, a service process killed
 with SIGKILL mid-job (Linux only), a follow's handoff after its deliveries run out, large-content
-upload, and ingest off.
+upload, ingest off, and the retry route's states.
 
 `TestIngest_LiveBunreiLandsTheStandardProfileInSpaceOne` runs only when
 `MIKOSHI_INTEGRATION_BUNREI` names a running Bunrei's API base URL, such as the development

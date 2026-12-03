@@ -17,6 +17,7 @@ import (
 	"github.com/standards-lab/go-messaging/inbox"
 	"github.com/standards-lab/sqlate"
 
+	"github.com/JaimeStill/capstone-mikoshi/correlation"
 	"github.com/JaimeStill/capstone-mikoshi/data"
 	"github.com/JaimeStill/capstone-mikoshi/domain/items"
 )
@@ -110,7 +111,7 @@ func SubmissionID(sha256, profile string) string {
 // the queue stores a resubmission's follow once; a follow that starts
 // before the commit waits on the blob row's hold. A submission Bunrei
 // refuses as invalid, too large, conflicting, or of an unknown profile is
-// recorded failed with the refusal, and never resubmitted. Any other error
+// recorded failed with the refusal. Any other error
 // rolls everything back but a kept upload, the claim included, for the
 // event's redelivery to submit again. Created data whose SHA-256 is not
 // 64 lowercase hex digits is refused with event.Permanent.
@@ -141,6 +142,44 @@ func (s *Service) Submit(ctx context.Context, c Created, claim Claim) error {
 		return struct{}{}, s.enqueue(ctx, Follow{SHA256: r.SHA256, Profile: r.Profile, Job: *r.JobID, From: new(uint64(0))})
 	}, nil)
 	return err
+}
+
+// Retry retries the ingest of the content of the item id names, under
+// the service's profile, in one transaction: it holds the content's blob
+// row, as [Service.Submit] does, so the orphaned blobs' reclaimer waits
+// for it, locks the content's ingest record, resets a failed, cancelled,
+// or incomplete record to pending, clearing its reason and adding one to
+// its retries, and emits [Retried], whose data it returns. An unknown item
+// is sql.ErrNoRows, and a malformed id items.ErrValidation. Content with
+// no record under the profile, or whose blob is gone, is [ErrNoRecord],
+// and a record in any other state [ErrNotRetryable].
+func (s *Service) Retry(ctx context.Context, id string) (RetriedData, error) {
+	item, err := s.deps.Items.Find(ctx, id)
+	if err != nil {
+		return RetriedData{}, err
+	}
+	f := Follow{SHA256: item.SHA256, Profile: s.deps.Profile}
+	return s.store.db.Transact(ctx, s.deps.Events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (RetriedData, error) {
+		held, err := s.deps.Items.Hold(ctx, tx, f.SHA256)
+		if err != nil {
+			return RetriedData{}, err
+		}
+		r, found, err := s.store.lock(ctx, tx, f)
+		switch {
+		case err != nil:
+			return RetriedData{}, err
+		case !held || !found:
+			return RetriedData{}, ErrNoRecord
+		case !r.State.Retryable():
+			return RetriedData{}, fmt.Errorf("%w: the ingest is %s", ErrNotRetryable, r.State)
+		}
+		if err := s.store.retry(ctx, tx, f); err != nil {
+			return RetriedData{}, err
+		}
+		d := RetriedData{SHA256: f.SHA256, Profile: f.Profile, State: StatePending, Retries: r.Retries + 1}
+		Retried.Raise(q, f.SHA256, d, correlation.RaiseOptions(ctx))
+		return d, nil
+	}), nil)
 }
 
 func (s *Service) enqueue(ctx context.Context, f Follow) error {

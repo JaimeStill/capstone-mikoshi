@@ -47,6 +47,7 @@ type store struct {
 	recordHeader  query.Statement
 	measured      query.Statement
 	recordCreated query.Statement
+	retryRecord   query.Statement
 }
 
 type headerRow struct {
@@ -87,6 +88,7 @@ func newStore(db *data.Database) *store {
 		recordHeader:  stmts.Statement("record_batch"),
 		measured:      stmts.Statement("measure"),
 		recordCreated: stmts.Statement("record_stream"),
+		retryRecord:   stmts.Statement("retry"),
 	}
 	db.Register("ingest", stmts, s)
 	return s
@@ -187,6 +189,11 @@ func (s *store) started(ctx context.Context, tx *sqlate.Tx, f Follow, space, chu
 
 func (s *store) recordStream(ctx context.Context, tx *sqlate.Tx, f Follow, created time.Time) error {
 	_, err := s.recordCreated.Exec(ctx, tx, f.args().With("created", created))
+	return err
+}
+
+func (s *store) retry(ctx context.Context, tx *sqlate.Tx, f Follow) error {
+	_, err := s.retryRecord.Exec(ctx, tx, f.args())
 	return err
 }
 

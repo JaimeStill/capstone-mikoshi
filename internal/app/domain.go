@@ -158,6 +158,9 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	api.Mount(contexts.Routes(s.Use(n.Contexts), reads, logger))
 	api.Mount(items.Routes(itemService, reads, transfer, cfg.Server.Transfer(math.MaxInt64), logger))
 	api.Mount(items.ReferenceRoutes(itemService, reads, logger))
+	if ingestService := s.Use(n.Ingest); ingestService != nil {
+		api.Mount(ingest.Routes(ingestService, logger))
+	}
 	api.Mount(search.Routes(s.Use(n.Search), logger))
 	api.Mount(chat.Routes(s.Use(n.Chat), reads, cfg.Server.EventStream(web.EventStreamOptions{}), itemsPath, logger))
 	api.Mount(chat.ToolRoutes(s.Use(n.Chat), logger))
