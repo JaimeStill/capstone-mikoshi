@@ -132,9 +132,8 @@ func TestRetry_AnIngestInFlightOrCompletedIsRefused(t *testing.T) {
 	f := startRetrying(t)
 	for _, state := range []string{"pending", "running", "completed"} {
 		f.setState(t, state)
-		want := ingest.ErrNotRetryable.Error() + ": the ingest is " + state
-		if p := f.retry(t).Problem(t, http.StatusConflict); p.Detail != want {
-			t.Errorf("a %s ingest's retry detail = %q, want %q", state, p.Detail, want)
+		if p := f.retry(t).Problem(t, http.StatusConflict); p.Detail != ingest.ErrNotRetryable.Error() || p.Extras["state"] != state {
+			t.Errorf("a %s ingest's retry = %q, extras %v, want %q with the state", state, p.Detail, p.Extras, ingest.ErrNotRetryable.Error())
 		}
 		if n := f.retries(t, state, 0); n != 1 {
 			t.Errorf("after refusing a %s ingest's retry, %s records with no retry = %d, want 1", state, state, n)

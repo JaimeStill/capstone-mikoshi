@@ -24,7 +24,8 @@ type handler struct {
 // records the cause of every 5xx the group's error writer sends. Every
 // refusal is a problem response: a malformed id a 400, an unknown item or
 // one whose content has no ingest record a 404, an ingest that is
-// pending, running, or completed a 409, and an unreachable database a 503.
+// pending, running, or completed a 409 whose state member names the
+// state, and an unreachable database a 503.
 func Routes(service *Service, logger *slog.Logger) *web.Group {
 	h := &handler{service: service}
 	g := web.NewGroup("/items")
@@ -46,13 +47,14 @@ func (h *handler) retry(w http.ResponseWriter, r *http.Request) error {
 }
 
 func status(err error) (web.Problem, bool) {
+	if e, ok := errors.AsType[*StateError](err); ok {
+		return web.Problem{Status: http.StatusConflict, Detail: ErrNotRetryable.Error(), Extras: map[string]any{"state": e.State}}, true
+	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return web.Problem{Status: http.StatusNotFound, Detail: items.ErrItemNotFound.Error()}, true
 	case errors.Is(err, ErrNoRecord):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrNoRecord.Error()}, true
-	case errors.Is(err, ErrNotRetryable):
-		return web.Problem{Status: http.StatusConflict, Detail: err.Error()}, true
 	case errors.Is(err, database.ErrNotReady), errors.Is(err, sqlate.ErrConnectionFailed):
 		return web.Problem{Status: http.StatusServiceUnavailable}, true
 	}

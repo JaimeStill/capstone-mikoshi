@@ -104,8 +104,8 @@
 //     [Service.Retry], the retry route's.
 //   - [Routes]: the layer's route group, the retry route.
 //   - [Retried] and [RetriedData]: the event a retry raises, and the
-//     ingest state the route answers with; [ErrNoRecord] and
-//     [ErrNotRetryable]: a retry's refusals.
+//     ingest state the route answers with; [ErrNoRecord],
+//     [ErrNotRetryable], and [StateError]: a retry's refusals.
 //   - [Created]: what the submission reads of mikoshi.item.created's data.
 //   - [Claim]: the inbox claim each consumer hands its submission.
 //   - [Follow] and [TypeFollow]: a follow job and its event's type;

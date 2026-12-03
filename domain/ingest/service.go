@@ -162,7 +162,7 @@ func (s *Service) Submit(ctx context.Context, c Created, claim Claim) error {
 // its retries, and emits [Retried], whose data it returns. An unknown item
 // is sql.ErrNoRows, and a malformed id items.ErrValidation. Content with
 // no record under the profile, or whose blob is gone, is [ErrNoRecord],
-// and a record in any other state [ErrNotRetryable].
+// and a record in any other state a [StateError].
 func (s *Service) Retry(ctx context.Context, id string) (RetriedData, error) {
 	item, err := s.deps.Items.Find(ctx, id)
 	if err != nil {
@@ -181,7 +181,7 @@ func (s *Service) Retry(ctx context.Context, id string) (RetriedData, error) {
 		case !held || !found:
 			return RetriedData{}, ErrNoRecord
 		case !r.State.Retryable():
-			return RetriedData{}, fmt.Errorf("%w: the ingest is %s", ErrNotRetryable, r.State)
+			return RetriedData{}, &StateError{State: r.State}
 		}
 		if err := s.store.retry(ctx, tx, f); err != nil {
 			return RetriedData{}, err

@@ -177,8 +177,9 @@ route answers 202 with the ingest state, the event's data:
 ```
 
 It refuses with a problem: 400 for a malformed id, 404 for an unknown item or one whose content
-has no ingest record, 409 for an ingest that is `pending`, `running`, or `completed`, and 503
-when the database is unreachable. The route is mounted only while ingest is on.
+has no ingest record, 409 for an ingest that is `pending`, `running`, or `completed`, its `state`
+member naming which, and 503 when the database is unreachable. The route is mounted only while
+ingest is on.
 
 The `ingest-retry` consumer, a durable consumer of `mikoshi.content.ingest.retried` on the
 `MIKOSHI` stream beside `ingest`, hands each retry to `Service.Resubmit`. It runs in one
