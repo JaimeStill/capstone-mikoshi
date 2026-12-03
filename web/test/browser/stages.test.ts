@@ -95,7 +95,7 @@ test("a running file's Stages open after its details and advance through the run
       summary: ${DISCLOSURE}.querySelector("summary").textContent,
       open: ${DISCLOSURE}.open,
     })`),
-    { after: "item-meta", summary: "Stages", open: true },
+    { after: "item-ingest-problem", summary: "Stages", open: true },
   );
   const seen = await runSeen(page);
   assert.ok(

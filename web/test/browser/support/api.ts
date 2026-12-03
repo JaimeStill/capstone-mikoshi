@@ -93,8 +93,12 @@
 // an `item` that isn't one UUID, and a Last-Event-ID the log never gave out, as an unknown cursor,
 // and with 404 an item no route holds; each file item an upload creates is announced on it. The
 // first read of an item INGESTING names plays that item's ingesting run (relay.ts), ending as
-// INGESTING says, and the item's reads then show its ingest's state as the run moves it. Each later
-// client task adds the routes and fixtures its views read.
+// INGESTING says, and the item's reads then show its ingest's state as the run moves it. An ingest
+// retry, once the routes' retryHold settles, answers 202 with the retry's data for an item whose
+// ingest is failed, cancelled, or incomplete, and the relay plays its retry run (relay.ts), ending
+// as the routes' retryOutcome says, the item's reads showing its state as the run moves it; it
+// refuses any other state, and an item retryConflict names, with the service's 409, and an unknown
+// item with 404. Each later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -604,6 +608,23 @@ export type SemanticReason =
   | "endpoint_unreachable"
   | "endpoint_error"
   | "dimension_mismatch";
+
+/** A file in no context whose ingest failed, its name past 120 characters, which the fixture's
+ * `items` option adds. */
+export const LONG_NAMED = item(
+  28,
+  {
+    type: "file",
+    name: `${"signals-collection-cell-overnight-intercept-transcript-".repeat(3)}annex-b.md`,
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "failed",
+  },
+  [],
+  "# Annex B\n\nThe overnight intercepts, transcribed.\n",
+);
 
 /** When the relay's items, those its runs created, read as created. */
 const RELAY_CREATED = "2026-12-02T09:00:00Z";
@@ -1680,8 +1701,12 @@ interface Upload {
  * default; `rules`, by context id, the rules each context starts with, none by default; and
  * `busyRelay`, whether the event relay's scripted run goes on with BUSY's jobs (relay.ts), false by
  * default; `longIngest`, whether the ingesting items' runs take INGEST.long's replicas,
- * attempts, and reason (relay.ts), false by default; and `ingestHold`, which each ingesting item's
- * run waits on once its last attempt has started, none by default. */
+ * attempts, and reason (relay.ts), false by default; `ingestHold`, which each ingesting item's
+ * run waits on once its last attempt has started, none by default; `retryHold`, which each ingest
+ * retry waits on before it answers, none by default; `retryOutcome`, how each retry run ends,
+ * completed by default; `retryConflict`, the ids of items whose retry the route refuses with the
+ * service's 409 whatever their state, as though their ingest had moved on, none by default; and
+ * `items`, items added to ITEMS, none by default. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
@@ -1693,7 +1718,13 @@ export interface FixtureOptions {
   busyRelay?: boolean;
   longIngest?: boolean;
   ingestHold?: Promise<unknown>;
+  retryHold?: Promise<unknown>;
+  retryOutcome?: IngestOutcome;
+  retryConflict?: readonly string[];
+  items?: readonly Placed[];
 }
+
+const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
 /** The items whose ingest a read of their events plays, by id, and how each run ends: the running
  * Word document's completes, and the pending Markdown notes' fails. */
@@ -1715,6 +1746,10 @@ export function fixtureRoutes({
   busyRelay = false,
   longIngest = false,
   ingestHold,
+  retryHold,
+  retryOutcome = "completed",
+  retryConflict = [],
+  items: added = [],
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -1736,7 +1771,11 @@ export function fixtureRoutes({
   const taken = (parent: string, name: string, self?: string) =>
     childrenOf(parent).some((sibling) => sibling.name === name && sibling.id !== self);
 
-  const placed: Placed[] = Object.values(ITEMS).map((entry) => structuredClone(entry));
+  const placed: Placed[] = [...Object.values(ITEMS), ...added].map((entry) =>
+    structuredClone(entry),
+  );
+
+  const retries = new Map<string, number>();
 
   const uploads = new Map<string, Upload>();
 
@@ -2594,6 +2633,28 @@ export function fixtureRoutes({
           status: 200,
           body: { ...read(entry), ...(entry.origin && { origin: entry.origin }) },
         };
+      },
+    },
+    {
+      method: "POST",
+      path: "items/:id/ingest/retry",
+      answer: async ({ id }) => {
+        const entry = placed.find((entry) => entry.item.id === id);
+        if (!entry) return problem(404, "the item does not exist");
+        await retryHold;
+        const { item } = entry;
+        if (!RETRYABLE.has(item.ingest) || retryConflict.includes(id)) {
+          return problem(409, "only a failed, cancelled, or incomplete ingest is retried");
+        }
+        const n = (retries.get(id) ?? 0) + 1;
+        retries.set(id, n);
+        item.ingest = "pending";
+        const { type, name, media_type, sha256, size, route, kind, duration } = item;
+        const created = { id, type, name, media_type, sha256, size, route, kind, duration };
+        const data = relay.retry(created, n, retryOutcome, (state) => {
+          item.ingest = state as Item["ingest"];
+        });
+        return { status: 202, body: data };
       },
     },
     {

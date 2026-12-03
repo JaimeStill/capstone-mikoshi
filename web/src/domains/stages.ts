@@ -4,15 +4,22 @@
 // end, failed with Bunrei's error when the job fails or is cancelled; Batches committed, counting
 // the content's `mikoshi.content.batch.committed`, active while the job runs and complete at the
 // ingest's end; and Ingested, complete at `mikoshi.content.ingested`, failed with the reason a
-// `mikoshi.content.ingest.ended` carries. The job is the one the latest `queued` read names, else
-// the first job an event names. A stage that a later stage's event shows passed is complete, with
-// no time when its own event wasn't read. Processing and Batches committed always carry a note, so
-// a note that fills in moves nothing.
+// `mikoshi.content.ingest.ended` carries. A `mikoshi.content.ingest.retried` restarts them: every
+// stage but Uploaded reads only the events after the latest retry, so Batches committed counts from
+// it. The job is the one the latest `queued` after the latest retry names, else, as when a retry
+// follows the same job again, the one the events before it name: their latest `queued`'s, else the
+// first job an event names, before the retry, then after it; a retry names no job. A stage that a
+// later stage's event shows passed is complete, with no time when its own event wasn't read.
+// Processing and Batches committed always carry a note, so a note that fills in moves nothing. The
+// same events give the ingest's state: the outcome of its latest end, `pending` after a retry, and
+// `running` once an attempt starts after either.
 // See ../../../docs/ingest.md
 // See ../../../docs/events.md
 
 import type { TimelineStage } from "@standards-lab/web-components/stage-timeline.js";
 
+import { isIngestState } from "./items.ts";
+import type { IngestState } from "./items.ts";
 import { jobOf } from "./signals.ts";
 import type { Received } from "./signals.ts";
 
@@ -43,6 +50,7 @@ const CANCELLED = "bunrei.job.cancelled";
 const COMMITTED = "mikoshi.content.batch.committed";
 const INGESTED = "mikoshi.content.ingested";
 const ENDED = "mikoshi.content.ingest.ended";
+const RETRIED = "mikoshi.content.ingest.retried";
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -67,10 +75,22 @@ function jobIn(events: readonly Received[]): string | undefined {
   const latest = events.findLast(({ event }) => event.type === QUEUED);
   if (latest !== undefined) return jobOf(latest);
   for (const received of events) {
+    if (received.event.type === RETRIED) continue;
     const job = jobOf(received);
     if (job !== undefined) return job;
   }
   return undefined;
+}
+
+function sinceRetry(events: readonly Received[]): {
+  after: readonly Received[];
+  job: string | undefined;
+} {
+  const at = events.findLastIndex(({ event }) => event.type === RETRIED);
+  if (at === -1) return { after: events, job: jobIn(events) };
+  const after = events.slice(at + 1);
+  const queued = after.findLast(({ event }) => event.type === QUEUED);
+  return { after, job: queued ? jobOf(queued) : (jobIn(events.slice(0, at)) ?? jobIn(after)) };
 }
 
 function endReason(ended: Received): string {
@@ -125,12 +145,13 @@ function processing(
 
 /**
  * The stages of item `item`'s ingest over `events`, its item's read: its creation, its job's
- * queueing, the job's latest attempt, the batches committed, and the ingest's end, and whether the
- * ingest has ended, by a `mikoshi.content.ingested` or a `mikoshi.content.ingest.ended` of its job.
+ * queueing, the job's latest attempt, the batches committed, and the ingest's end, each but the
+ * creation since the latest retry, and whether the ingest has ended since it, by a
+ * `mikoshi.content.ingested` or a `mikoshi.content.ingest.ended` of its job.
  */
 export function stagesOf(events: readonly Received[], item: string): ItemStages {
-  const job = jobIn(events);
-  const own = events.filter((received) => job !== undefined && jobOf(received) === job);
+  const { after, job } = sinceRetry(events);
+  const own = after.filter((received) => job !== undefined && jobOf(received) === job);
   const first = (type: string) => own.find(({ event }) => event.type === type);
   const created = events.find(({ event }) => event.type === ITEM_CREATED && event.subject === item);
   const queued = first(QUEUED);
@@ -184,4 +205,29 @@ export function stagesOf(events: readonly Received[], item: string): ItemStages 
         : { name: STAGES.ingested, position: 5, state: "pending" },
   ];
   return { stages, ended: end !== undefined };
+}
+
+/**
+ * The ingest state `events`, an item's read, show, else `state`, the item's read's: the outcome
+ * of a `mikoshi.content.ingest.ended`, `completed` at a `mikoshi.content.ingested`, the state a
+ * `mikoshi.content.ingest.retried` carries, `pending`, and `running` at an attempt's `started`,
+ * whichever of these is latest.
+ */
+export function ingestOf(events: readonly Received[], state: IngestState): IngestState {
+  const latest = events.findLast(({ event }) =>
+    [ENDED, INGESTED, RETRIED, STARTED].includes(event.type),
+  );
+  if (latest === undefined) return state;
+  const shown = (value: unknown, otherwise: IngestState): IngestState =>
+    isIngestState(value) ? value : otherwise;
+  switch (latest.event.type) {
+    case ENDED:
+      return shown(dataOf(latest).outcome, "failed");
+    case INGESTED:
+      return "completed";
+    case RETRIED:
+      return shown(dataOf(latest).state, "pending");
+    default:
+      return "running";
+  }
 }

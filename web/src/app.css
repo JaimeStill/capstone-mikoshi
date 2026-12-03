@@ -96,6 +96,12 @@
  *   .item-name      an item view's heading, its name, which wraps anywhere.
  *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
  *                   muted text color over its value.
+ *   .item-ingest    an item view's Ingest value, a wrapping row: the state, .item-ingest-state, as
+ *                   wide as its widest state, then Retry, .item-retry, its room held while hidden,
+ *                   so its coming and going moves nothing, below the state where the row runs out.
+ *   .item-ingest-problem
+ *                   an item view's alert under its metadata, a retry's refusal, in the danger hook,
+ *                   var(--color-danger, var(--red)), taking no room while it is empty.
  *   .item-stages    an item view's Stages disclosure, a space below it.
  *   .item-content   an item view's sl-artifact-viewer, a space below it.
  *   .item-origin    an item view's section of an analysis's origin, a space above it.
@@ -552,6 +558,32 @@
     & dd {
       margin: 0;
       overflow-wrap: anywhere;
+    }
+  }
+
+  .item-ingest {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-3xs) var(--space-xs);
+  }
+
+  .item-ingest-state {
+    white-space: nowrap;
+  }
+
+  .item-retry[hidden] {
+    display: inline-block;
+    visibility: hidden;
+  }
+
+  .item-ingest-problem {
+    margin-block: 0 var(--space-s);
+    color: var(--color-danger, var(--red));
+    overflow-wrap: anywhere;
+
+    &:empty {
+      display: none;
     }
   }
 

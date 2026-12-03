@@ -26,10 +26,14 @@
 // its first attempt started, then plays the rest, an event every ITEM_STEP ms, waiting once its
 // last attempt has started until the relay's hold, if any, settles. A run that completes commits a
 // batch on each attempt, INGEST.attempts of them, each on the next of INGEST.replicas, then
-// completes and is ingested; one that fails fails its first attempt and its second, each with
-// INGEST.reason, then fails the job and ends the ingest `failed` with it. A long relay's runs take
-// INGEST.long's replicas, named past 80 characters, its attempts, three, and its reason, past 300
-// characters.
+// completes and is ingested; one that fails commits a batch on its first attempt, fails it and its
+// second, each with INGEST.reason, then fails the job and ends the ingest `failed` with it. A retry
+// of an item's ingest appends its `mikoshi.content.ingest.retried` at once, then plays its retry
+// run under a job of its own, an event every ITEM_STEP ms, from its queueing: a run that completes
+// commits a batch on its one attempt, completes, and is ingested; one that fails commits a batch on
+// its first attempt and fails each of INGEST.attempts with INGEST.reason, then fails the job and
+// ends the ingest `failed`. A long relay's runs take INGEST.long's replicas, named past 80
+// characters, its attempts, three, and its reason, past 300 characters.
 // See ../../../../docs/events.md
 // See ../../../../docs/ingest.md
 
@@ -117,7 +121,17 @@ export interface CreatedItem {
 
 type Draft = Record<string, unknown> & { type: string; source: string };
 
-const PROFILE = "mikoshi-ingest-v3";
+/** The processing profile the relay's ingests run under. */
+export const PROFILE = "mikoshi-ingest-v3";
+
+/** A retry's data, as its `mikoshi.content.ingest.retried` carries it and the retry route answers
+ * it. */
+export interface RetriedData {
+  sha256: string;
+  profile: string;
+  state: "pending";
+  retries: number;
+}
 
 const mikoshi = (type: string, subject: string, data: unknown, job?: string): Draft => ({
   type,
@@ -213,6 +227,9 @@ const ingested = ({ job, sha256 }: Content) =>
     { sha256, profile: PROFILE, job, duration: 312 },
     job,
   );
+
+const retried = (data: RetriedData) =>
+  mikoshi("mikoshi.content.ingest.retried", data.sha256, data, randomUUID());
 
 const itemCreated = (item: CreatedItem) => mikoshi("mikoshi.item.created", item.id, item);
 
@@ -408,6 +425,8 @@ export class Relay {
           ]
         : [
             part(content, 0),
+            batch(content, 4),
+            committed(content, 4),
             attemptFailed(content, 1, reason),
             started(content, 2, replicas[1 % replicas.length]),
             attemptFailed(content, 2, reason),
@@ -425,6 +444,51 @@ export class Relay {
       await this.#play(rest.slice(held), ITEM_STEP);
       changed(outcome);
     })();
+  }
+
+  /** Appends the `retries`-th retry of `item`'s ingest now, then plays its retry run, ending as
+   * `outcome` says, and answers the retry's data. `changed` hears each state the item's ingest
+   * moves to. */
+  retry(
+    item: CreatedItem,
+    retries: number,
+    outcome: IngestOutcome,
+    changed: (state: string) => void,
+  ): RetriedData {
+    if (!this.#created.some(({ id }) => id === item.id)) this.#created.push(item);
+    const data: RetriedData = { sha256: item.sha256, profile: PROFILE, state: "pending", retries };
+    this.#append(retried(data));
+    const { replicas, attempts, reason } = this.#long ? INGEST.long : INGEST;
+    const content: Content = { job: randomUUID(), name: item.name, sha256: item.sha256 };
+    const first = started(content, 1, replicas[0]);
+    const run: Draft[] =
+      outcome === "completed"
+        ? [
+            first,
+            part(content, 0),
+            inference(content, 14),
+            batch(content, 4),
+            committed(content, 4),
+            completed(content, 1),
+            ingested(content),
+          ]
+        : [
+            ...Array.from({ length: attempts }, (_, n) => [
+              n === 0 ? first : started(content, n + 1, replicas[n % replicas.length]),
+              part(content, n),
+              ...(n === 0 ? [batch(content, 4), committed(content, 4)] : []),
+              attemptFailed(content, n + 1, reason),
+            ]).flat(),
+            failed(content, attempts, reason),
+            ended(content, reason),
+          ];
+    void (async () => {
+      await this.#play([queued(content, item.media_type), first], ITEM_STEP);
+      changed("running");
+      await this.#play(run.slice(1), ITEM_STEP);
+      changed(outcome);
+    })();
+    return data;
   }
 
   /** Starts the scripted run unless one is going. */

@@ -14,7 +14,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { APPROVAL, CONTEXTS, ITEMS, SESSIONS } from "./support/api.ts";
+import { APPROVAL, CONTEXTS, INGESTING, ITEMS, SESSIONS } from "./support/api.ts";
 import type { Placed } from "./support/api.ts";
 import { clickAt, mounted, openWith, route } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
@@ -135,11 +135,11 @@ describe("each item's content shows in the viewer", () => {
       const head: { heading: string; meta: Record<string, string> } = await page.evaluate(`({
         heading: ${VIEW}.querySelector("h2.item-name").textContent,
         meta: Object.fromEntries([...${VIEW}.querySelectorAll(".item-meta > div")].map((row) =>
-          [row.dataset.field, row.querySelector("dd").textContent])),
+          [row.dataset.field, (row.querySelector(".item-ingest-state") ?? row.querySelector("dd")).innerText])),
       })`);
       assert.equal(head.heading, item.name);
       assert.equal(head.meta["media-type"], item.media_type);
-      assert.equal(head.meta.ingest, item.ingest);
+      if (!Object.hasOwn(INGESTING, item.id)) assert.equal(head.meta.ingest, item.ingest);
       assert.equal(head.meta.type, item.type[0].toUpperCase() + item.type.slice(1));
       assert.deepEqual(Object.keys(head.meta), ["type", "media-type", "size", "created", "ingest"]);
     });

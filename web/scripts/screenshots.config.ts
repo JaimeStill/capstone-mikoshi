@@ -25,7 +25,12 @@
 // `stages` and `stages-failed` pages are a file's item view over the server's long ingesting runs,
 // viewport captures at each width once the run has ended, the Stages opened and scrolled to the
 // top: the Word document's completed on attempt 3, its replicas named past 80 characters, and the
-// Markdown notes' failed, its reason past 300 characters. Each
+// Markdown notes' failed, its reason past 300 characters. The `retry` page is the item view of a
+// file in no context whose ingest failed, its name past 120 characters, Retry shown after its
+// state, and the `stages-retried` page the Markdown notes' item view once Retry was pressed after
+// its run failed and the retry run failed too, at attempt 3, its reason past 300 characters, Retry
+// shown again, the Stages opened and the metadata scrolled to the top; viewport captures at each
+// width. Each
 // capture waits for every context path in the side pane and the main pane to show, for the side
 // pane's context tree to finish reading, expanded down to the selected context, for a context
 // view's list of items to finish reading its first page, for an item view's content to finish
@@ -47,6 +52,7 @@ import {
   DEEP_CONTEXTS,
   DEEP_FIXTURE,
   ITEMS,
+  LONG_NAMED,
 } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "../test/browser/support/relay.ts";
@@ -181,6 +187,34 @@ const stagesShown: Step = async (page) => {
     const disclosure = ${disclosure};
     disclosure.open = true;
     disclosure.scrollIntoView({ block: "start" });
+  })()`);
+  await page.evaluate(`${timeline}.updateComplete`);
+  await page.evaluate(SETTLED);
+};
+
+const RETRY = `document.querySelector("main .item-retry")`;
+const INGEST_STATE = `document.querySelector("main .item-ingest-state")`;
+
+const retryShown: Step = async (page) => {
+  await shown(page);
+  await until(page, `${RETRY} && !${RETRY}.hidden`, 15000);
+  await page.evaluate(SETTLED);
+};
+
+const retriedShown: Step = async (page) => {
+  await retryShown(page);
+  await page.evaluate(`${RETRY}.click()`);
+  await until(page, `${INGEST_STATE}.dataset.state === "pending"`);
+  const timeline = `document.querySelector("main .item-stages sl-stage-timeline")`;
+  const processing = `${timeline}.stages.find((stage) => stage.name === "Processing")`;
+  await until(
+    page,
+    `!${RETRY}.hidden && ${processing}.attempt === 3 && ${processing}.state === "failed"`,
+    15000,
+  );
+  await page.evaluate(`(() => {
+    document.querySelector("main .item-stages").open = true;
+    document.querySelector("main .item-meta").scrollIntoView({ block: "start" });
   })()`);
   await page.evaluate(`${timeline}.updateComplete`);
   await page.evaluate(SETTLED);
@@ -377,6 +411,23 @@ const stagesStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
+const viewportStates = (name: string, caption: string, open: Step): DescribedState[] => [
+  {
+    name: `${name}-390px`,
+    caption: `${caption}, 390px`,
+    viewport: narrow,
+    full: false,
+    open,
+  },
+  {
+    name: `${name}-wide`,
+    caption: `${caption}, 1280px`,
+    viewport: wide,
+    full: false,
+    open,
+  },
+];
+
 const layoutStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
@@ -401,7 +452,7 @@ const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
-type Kind = "search" | "session" | "notices" | "rules" | "signals" | "stages";
+type Kind = "search" | "session" | "notices" | "rules" | "signals" | "stages" | "retry" | "retried";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
@@ -450,6 +501,18 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
     "stages",
   ],
   [
+    "retry",
+    "a file's item view, its name past 120 characters, its ingest failed, Retry shown",
+    `contexts/${CONTEXTS.share.id}/items/${LONG_NAMED.item.id}`,
+    "retry",
+  ],
+  [
+    "stages-retried",
+    "a file's Stages once its retried ingest failed at attempt 3, its reason past 300 characters",
+    `contexts/${CONTEXTS.intelligence.id}/items/${ITEMS.notes.item.id}`,
+    "retried",
+  ],
+  [
     "signals",
     "the signal-flow view over a busy relay: forty jobs, the latest named past 120 characters and retried many times",
     "signals",
@@ -477,11 +540,15 @@ const description: Description = {
             ? signalsStates(name, caption)
             : kind === "stages"
               ? stagesStates(name, caption)
-              : [
-                  ...layoutStates(name, caption),
-                  ...(kind === "session" ? sessionStates(name, caption) : []),
-                  ...(kind === "search" ? searchStates(name, caption) : []),
-                ],
+              : kind === "retry"
+                ? viewportStates(name, caption, retryShown)
+                : kind === "retried"
+                  ? viewportStates(name, caption, retriedShown)
+                  : [
+                      ...layoutStates(name, caption),
+                      ...(kind === "session" ? sessionStates(name, caption) : []),
+                      ...(kind === "search" ? searchStates(name, caption) : []),
+                    ],
   })),
   facets: [
     { flag: "palette", attribute: "data-palette", default: "zen" },
@@ -501,6 +568,8 @@ const description: Description = {
         ...DEEP_FIXTURE,
         busyRelay: true,
         longIngest: true,
+        retryOutcome: "failed",
+        items: [LONG_NAMED],
       },
     });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };
