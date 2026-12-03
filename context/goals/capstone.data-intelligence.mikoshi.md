@@ -190,7 +190,7 @@ them in Verify.
 
 ## Progress
 
-slices 14/17 committed · standards ✓ · spec ✓ · editor ✓
+slices 15/17 committed · standards ✓ · spec ✓ · editor ✓
 - redirect, brief 1: `/signals` is hard to tie to a file (ids tell nothing), as is the Events
   log, and the Events log can't scroll; Stages solid. Treated as gaps in behavior 8.
   Closed in c971b4a, 46e1b2e: jobs named by file via `GET /api/items?sha256=`; the log scrolls.
@@ -202,6 +202,7 @@ slices 14/17 committed · standards ✓ · spec ✓ · editor ✓
 - slice 13: f742ecf (retry route, migration 0039; `cc_ingest_job` lets a jobless record be pending).
 - slice 14: 931343c (resubmit; own durable `ingest-retry`; follow id carries the retry). Review:
   a stale follow can claim a completed event after its record ended.
+- slice 15: bc28482 (Retry in the Ingest row; field follows events for every item type).
 - checkpoint: web-components #13 merged (92d7656); v0.5.0 released on pack commit 7e62659.
 - web-components standards review: e26bbd0 (consistency); a7a27d2 (components doc).
 - Mikoshi standards review: 2e05225 (test races), d2e31e4, 0f90a03; spec gaps closed in b94fa9b.
