@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** building
+- **State:** brief ready
 - **Task:** signal-flow
 - **Branch:** signal-flow
 
@@ -197,18 +197,22 @@ slices 17/17 committed · standards ✓ · spec ✓ · editor ✓
 - redirect, brief 2: add to this task the ingest follow's fix (ar-25-50 failed by the follow 1 s
   before Bunrei completed), an ingest retry, and deleting items in the client. Round 3 settled
   (1–16 ok); behaviors 11–15, slices 12–17.
-- slice 12: 90779b4 (handoff). A dead letter redelivered past the 2 min dedupe window can hand
-  off twice; safe (claims, record lock), left for standards review.
-- slice 13: f742ecf (retry route, migration 0039; `cc_ingest_job` lets a jobless record be pending).
-- slice 14: 931343c (resubmit; own durable `ingest-retry`; follow id carries the retry). Review:
-  a stale follow can claim a completed event after its record ended.
-- slice 15: bc28482 (Retry in the Ingest row; field follows events for every item type).
-- slice 16: 529216d (item-delete dialog; history replaced on delete; region gains `scroll-y`).
-- slice 17: 1e80dff (live delete; live cancel-then-retry via Bunrei's cancel route; docs). Live
-  run waits for the architect's `dataset:live` to finish.
-- checkpoint: web-components #13 merged (92d7656); v0.5.0 released on pack commit 7e62659.
-- web-components standards review: e26bbd0 (consistency); a7a27d2 (components doc).
-- Mikoshi standards review: 2e05225 (test races), d2e31e4, 0f90a03; spec gaps closed in b94fa9b.
+- slices 1–11: web-components #13 merged (92d7656), v0.5.0 released on pack commit 7e62659;
+  standards e26bbd0, a7a27d2 (web-components), 2e05225, d2e31e4, 0f90a03 (Mikoshi); spec gaps
+  closed in b94fa9b; editor 7d98c2c.
+- slices 12–14, Mikoshi: 90779b4 (handoff), f742ecf (retry route, migration 0039), 931343c
+  (follow again or resubmit).
+- slices 15–17, client and docs: bc28482 (Retry), 529216d (item delete), 1e80dff (live delete and
+  cancel-then-retry steps; docs). Live 9/9.
+- redirect 2 reviews: standards 4c9b416 (the 409's `state` member), 59c1983 (claim guard;
+  dead letters claimed under `ingest-exhausted`), a3eb6e3 (capability map), 2cbfea8 (stale-follow
+  test); spec 2e17a0f (Ingest field `running` on a running job's events; a jobless
+  `ingest.ended` omits `job`), 5dbb2e6, 779c0c2 (test fixes).
+- decided without the architect: a second durable, `ingest-retry`; the follow ID
+  `<job>@<cursor>/<retries>`, past the queue's dedupe window; a follow claims an event only while
+  it is its record's current follow, and a dead letter is claimed once; a completed job is
+  followed again only while an event past the cursor remains; the retry 409's `state` member;
+  `cc_ingest_job` lets a jobless record be `pending`; item delete replaces the history entry.
 
 ## Decisions
 
@@ -346,13 +350,15 @@ slices 17/17 committed · standards ✓ · spec ✓ · editor ✓
 - signal-flow: rejected Observable Plot, Chart.js, and ECharts for the waterfall; percentiles
   per layer; a queue-depth route; replaying from the oldest event; three regions on `/signals`;
   a timeline step per attempt; a structured batch count on the timeline.
-- signal-flow: a follow dead-lettered with no handler error after its cursor moved is handed off
-  as `<job>@<cursor>`. Rejected: go-messaging not counting a draining worker's delivery (needs an
-  attempt header and a release); raising `max_deliver` (refuses startup; leaves the cause).
-- signal-flow: retry is `POST /api/items/{id}/ingest/retry`; its consumer follows Bunrei's queued,
-  running, or completed job again before resubmitting under `mikoshi/<profile>/<sha256>/<n>` and
-  keeps committed batches. Rejected: a content-addressed route; always resubmitting (two jobs);
-  a random ID (a rolled-back submission queues a second job); deleting batches first.
+- signal-flow: the follow handoff ([Ingest](../../docs/ingest.md#following-a-job)) rejected
+  go-messaging not counting a draining worker's delivery (needs an attempt header and a release),
+  and raising `max_deliver` (refuses startup; leaves the cause).
+- signal-flow: the retry ([Ingest](../../docs/ingest.md#retry)) rejected a content-addressed
+  route; always resubmitting (two jobs); a random submission ID (a rolled-back submission queues a
+  second job); deleting batches first.
+- signal-flow: retries reach `Service.Resubmit` through a second durable, `ingest-retry`, since
+  go-messaging's `CreateConsumer` refuses an existing durable whose filter changed, so widening
+  `ingest`'s filter would refuse startup on an existing stack.
 - signal-flow: rejected a Retry confirm, keys for Retry and item Delete, delete in the item list
   (no row actions in `sl-document-list`), and cancelling a job when its last item is deleted.
 
@@ -392,12 +398,14 @@ slices 17/17 committed · standards ✓ · spec ✓ · editor ✓
     - A cap on one history call's scan (the live tier measured 2,475 entries in 46 ms).
     - Tool rules: a repeated "always allow" of one call adds a duplicate, and a `start_subagent`
       rule keeps a deleted target's id, which the dialog shows bare.
-    - The flake `web/test/browser/rules.test.ts:927` ("the body holds both frames"), failed on
-      rules-client's PR CI (run 46809393260).
+    - The flake `web/test/browser/rules.test.ts:927` ("the body holds both frames"; rules-client's
+      PR CI run 46809393260).
     - capstone-bunrei's next image takes go-messaging/nats v0.10.1: on v0.10.0 its durables end
       on a recreated stream, and idle follows lag ~30s.
     - Mikoshi: an item view's Stages show no message when the events read fails; `/signals`'
-      Job select hides a job's start time behind a long file name.
+      Job select hides a start time behind a long file name.
+    - The integration tier covers no follow-again of a queued job, no resubmit after a stream
+      change, no resubmit of an incomplete record, and no large-content resubmit.
   - roadmap/mikoshi-web-graduation.toml:
     - Into web-components: `sl-waterfall` (with `waterfall-axis.ts`), `sl-context-path` (a line
       breaks it only after a `/`, a hyphen and its next letter sharing a `nowrap` span),
@@ -423,7 +431,8 @@ slices 17/17 committed · standards ✓ · spec ✓ · editor ✓
     - `order` gains `context-activity` after `agent-prompt`, taking signal-flow's context
       activity log, the log's design, and the relay's `context` scope.
     - signal-flow: `repos = ["web-components", "capstone-mikoshi"]`; its summary names its seven
-      lanes (upload, queue, docproc, docinfer, model calls, batch commit, relay to browser).
+      lanes (upload, queue, docproc, docinfer, model calls, batch commit, relay to browser), the
+      handoff, retry, and item delete.
     - event-relay: `repos = ["go-core", "go-messaging", "capstone-mikoshi"]`; proof from its brief
       (this record at `87dbaf8`).
     - upload-types' `repos` gains docproc.
@@ -440,8 +449,8 @@ slices 17/17 committed · standards ✓ · spec ✓ · editor ✓
     stack of several services, beside the `db:` example.
 - capstone-data-intelligence:
   - context/events.md, "The browser's transport": replace "`signal-flow` measures its extra hop"
-    with Mikoshi's docs/events.md, "The relay's latency": publish to receipt, p50/p95/p99
-    0.68/1.08/1.18 ms at 1 read and 1.84/2.78/3.79 ms at 128 reads, so `max_reads` is 128.
+    with Mikoshi's docs/events.md, "The relay's latency" (p50, p95, and p99 at 1–128 reads;
+    `max_reads` 128).
   - context/stack.md: the host-run Mikoshi recipe adds
     `MIKOSHI_BUNREI_NATS_URL=nats://127.0.0.1:4226`; drop "the overlay already reads Bunrei's job
     stream on 4226" and "when `MIKOSHI_BUNREI_BASE_URL` is unset, ingest is off".
@@ -449,7 +458,7 @@ slices 17/17 committed · standards ✓ · spec ✓ · editor ✓
     `MIKOSHI_BUNREI_BASE_URL`.
   - dataset/dataset.json: OPORD v2's `contexts` names
     `share/operations-planning/exercise-quiet-harbor`, which `.showcase` `demo-load` can't resolve
-    once the live move relocates it under `share`; name the moved path, or settle placement first.
+    after the live move to `share`; name the moved path, or settle placement first.
   - dataset loader: docproc v0.14.0.
   - showcase goal record: `demo-load`'s item load and reset stay on `MIKOSHI_URL`, tied to no
     stack port, as Mikoshi's dev stack runs them against `serve`.

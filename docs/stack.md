@@ -195,7 +195,8 @@ creates it again under a running Mikoshi, each durable consumer on it (the inges
 `ingest` and `ingest-retry`) binds again to the new stream with the same configuration and
 receives from its first event. The outbox relay publishes to the new stream, and `/readyz` stays
 ready. A consumer deleted on an unchanged stream, or a stream deleted and not created again within
-two seconds, still fails its reactor and stops the service. A reset of `MIKOSHI` leaves `MIKOSHI_WORK` alone.
+two seconds, still fails its reactor and stops the service. A reset of `MIKOSHI` leaves
+`MIKOSHI_WORK` alone.
 
 Every event carries `source` `mikoshi`. The recorder stamps the `layer` extension `mikoshi` on
 every event, and each raise sets the `correlationid` extension through the

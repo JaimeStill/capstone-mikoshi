@@ -115,11 +115,12 @@ with no error, which still spends one of its `max_deliver` deliveries, so a long
 of deliveries while it progresses. A dead letter whose last attempt returned no error, and whose
 record's cursor has moved past its `from`, is handed off: the follow is enqueued again under the
 event id `<job>@<cursor>`, with `from` the cursor, and resumes from it while the ingest stays
-`running`. The worker claims each dead letter in the inbox under `ingest-exhausted`, keyed on the
-follow job's id, so a dead letter redelivered after it was handled, however late, enqueues no
-second follow and ends nothing. Any other dead letter, one whose last attempt errored or whose
-follow made no progress, ends the ingest `failed`, so a follow that crashes without progress still
-ends. A follow job enqueued before `from` existed is taken to have made no progress.
+`running`. Any other dead letter, one whose last attempt errored or whose follow made no progress,
+ends the ingest `failed`, so a follow that crashes without progress still ends. A follow job
+enqueued before `from` existed is taken to have made no progress. A dead letter whose record has
+ended or names another job, as a retry leaves it, changes nothing. The worker claims each dead
+letter in the inbox under `ingest-exhausted`, keyed on the follow job's id, so one redelivered
+after it was handled, however late, enqueues no second follow and ends nothing.
 
 ## Committing a batch
 

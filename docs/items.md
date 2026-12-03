@@ -264,11 +264,11 @@ content events are on the content, not the item ([Ingest](ingest.md#events)).
 A created item's data is the item as the read presents it, without `created_at` and `ingest`, its
 `type` `file`, `record`, or `analysis`. Only an analysis's data has `origin`: `{"context_id",
 "target_context_id", "session_id", "turn_seq", "model", "citations", "approval",
-"subagent_session_id", "continues"}`. `turn_seq` is absent for an extraction and a bound analysis; `target_context_id`,
-`subagent_session_id`, `continues`, and `approval` are present only for a bound analysis,
-`continues` only for a resumed sub-agent's answer that follows an earlier one, and `approval` only
-when a person approved it. The origin never carries the system prompt, the messages, the
-instruction, or the schema. An analysis create that places its analysis emits
+"subagent_session_id", "continues"}`. `turn_seq` is absent for an extraction and a bound analysis;
+`target_context_id`, `subagent_session_id`, `continues`, and `approval` are present only for a bound
+analysis, `continues` only for a resumed sub-agent's answer that follows an earlier one, and
+`approval` only when a person approved it. The origin never carries the system prompt, the messages,
+the instruction, or the schema. An analysis create that places its analysis emits
 `mikoshi.context.item.added` after it, in the same transaction. A file's event is written by the
 transaction that creates the item: the first transaction when the blob is already `available`,
 otherwise the second, which marks the blob ([The blob protocol](#the-blob-protocol)). A delete emits

@@ -324,23 +324,26 @@ and tab row with no tab current, shows one item read through the items service f
 `GET /api/items/{id}` ([Items](items.md#reads-references-and-covered-items)): its name as the
 heading, then its type, media type, size, creation, and ingest state.
 
-- **The ingest.** The Ingest field follows the item's events, read from the stream's start
-  through the relay's item scope, `GET /api/events?item=<id>` ([Events](events.md#an-items-read)),
-  for every item type: the item's read gives the state until the events show a later one. After
-  a retry, any event of the job running, from an attempt's `started` to a committed batch, shows
-  `running`, so a retry that follows a running job again, which no new `started` follows, shows it
-  too. An ingest that ended `failed`, `cancelled`, or `incomplete` shows Retry after its state, a text
-  button with no confirm and no key, its room held while it is hidden. Retry calls
+- **The ingest.** The Ingest field shows the state the item's events give, read from the stream's
+  start through the relay's item scope, `GET /api/events?item=<id>`
+  ([Events](events.md#an-items-read)), for every item type, and the item's read gives it until
+  they give one. The latest `mikoshi.content.ingested` or `mikoshi.content.ingest.ended` gives the
+  state the ingest ended in. After the latest `mikoshi.content.ingest.retried`, or with none of
+  these events, an event of a running job, from an attempt's `started` to a committed batch, shows
+  `running`, as when a retry follows a running job again and no new `started` comes. An ingest
+  that ended `failed`, `cancelled`, or `incomplete` shows Retry after its state, a text button with
+  no confirm and no key, its room held while it is hidden. Retry calls
   `POST /api/items/{id}/ingest/retry` ([Ingest](ingest.md#retry)) and is disabled while the request
-  is in flight; on the 202 the field shows `pending` until the events show a later state, and a
+  is in flight; on the 202 the field shows `pending` until the events give a later state, and a
   refusal shows its problem in an alert under the details.
 - **Delete.** A trash glyph button, named and hinted Delete, ends the heading's row, at its top end
   beside a name that wraps. It opens the `item-delete` dialog on its heading, which asks to delete
   the item by its name, "Delete notes.md?", says how many contexts lose the item when it is placed
   in any, and offers a red Delete. Delete calls `DELETE /api/items/{id}`
-  ([Items](items.md#deleting-an-item)), closes the dialog, and replaces the item view with the view
-  of the context it was seen from, whose list reads again without the item; a refusal shows its
-  problem in the dialog, which stays open. Delete binds no key, and an ingest in flight runs on.
+  ([Items](items.md#deleting-an-item)), closes the dialog, and navigates to the view of the context
+  the item was seen from, replacing the item view's history entry, so Back doesn't reopen the
+  deleted item; the context's list reads again without it. A refusal shows its problem in the
+  dialog, which stays open. Delete binds no key, and an ingest in flight runs on.
 - **The content.** Below them, web-components' `sl-artifact-viewer` shows the item's bytes, read
   from `GET /api/items/{id}/content` as text or as a Blob, whichever the viewer's `viewOf` asks
   for the media type. Markdown renders, JSON is formatted, and other text shows as it is. Audio,

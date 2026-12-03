@@ -152,15 +152,17 @@ adds the routes and fixtures its views read.
   retry's data for an item whose ingest is `failed`, `cancelled`, or `incomplete`, and the relay
   plays the item's retry run: a `mikoshi.content.ingest.retried`, then a job of its own that ends as
   the server's `retryOutcome` option says, `completed` by default, the item's reads showing its
-  state as the run moves it. It refuses any other state with the service's 409, and an unknown item
-  with 404. A server's `retryHold` option, a promise, holds each retry before it answers, so a case
-  can see Retry disabled in flight, and its `retryConflict` option names items whose retry the route
-  refuses with the 409 whatever their state, as though their ingest had moved on. The item DELETE,
-  `DELETE /api/items/{id}`, removes the item and its references and answers 204, or 404 for an item
-  the server doesn't hold, so a case makes a delete refuse by deleting the item first. A server's
-  `items` option adds items to the fixture's: `LONG_NAMED`, a file in no context named past 120
-  characters whose ingest failed, and `WIDELY_PLACED`, a file placed in each of the tree's five
-  explicit contexts below the root, its ingest completed.
+  state as the run moves it. With the `retryFollows` option, the run follows the item's job again
+  instead, playing no `queued` or `started`. It refuses any other state with a 409 that carries the
+  service's detail but no `state` member, and an unknown item with 404. A server's `retryHold`
+  option, a promise, holds each retry before it answers, so a case can see Retry disabled in flight,
+  and its `retryConflict` option names items whose retry the route refuses with the 409 whatever
+  their state, as though their ingest had moved on. The item DELETE, `DELETE /api/items/{id}`,
+  removes the item and its references and answers 204, or 404 for an item the server doesn't hold,
+  so a case makes a delete refuse by deleting the item first. A server's `items` option adds items
+  to the fixture's: `LONG_NAMED`, a file in no context named past 120 characters whose ingest
+  failed, and `WIDELY_PLACED`, a file placed in each of the tree's five explicit contexts below the
+  root, its ingest completed.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text
@@ -294,8 +296,8 @@ Over the tree `dataset tree load` leaves, it:
    the service's `compose.yml`, which names the compose project
    ([`test/live/support/stack.ts`](test/live/support/stack.ts)). Bunrei redelivers the job after its
    `ack_wait`, so Processing re-enters at attempt 2 and the ingest ends Ingested. The signal-flow
-   view, open throughout, then lists `attempt 2 on <replica>` among the retries, and the job's
-   waterfall has a bar in its upload, queue, batch commit, and relay to browser lanes, and in
+   view, open throughout, then lists `attempt 2 of <file> on <replica>` among the retries, and the
+   job's waterfall has a bar in its upload, queue, batch commit, and relay to browser lanes, and in
    docproc or docinfer. The step needs docker on this host and the service's development stack,
    `mise run stack:up`, its Bunrei running. It skips when Mikoshi's `/readyz` lists no
    `ingest submitter` (ingest is off), when docker compose can't be reached, or when the stack's
