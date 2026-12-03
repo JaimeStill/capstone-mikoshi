@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.mikoshi
 
-- **State:** brief ready
-- **Task:** signal-flow
-- **Branch:** signal-flow
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -35,7 +35,7 @@
 27. [x] relay-race
 28. [x] event-relay
 29. [x] upload-types
-30. [ ] signal-flow
+30. [x] signal-flow
 31. [ ] chat-usage
 32. [ ] narrow-layout
 33. [ ] agent-prompt
@@ -187,32 +187,6 @@ them in Verify.
 **Release**
 
 - web-components `v0.5.0` (released)
-
-## Progress
-
-slices 17/17 committed · standards ✓ · spec ✓ · editor ✓
-- redirect, brief 1: `/signals` is hard to tie to a file (ids tell nothing), as is the Events
-  log, and the Events log can't scroll; Stages solid. Treated as gaps in behavior 8.
-  Closed in c971b4a, 46e1b2e: jobs named by file via `GET /api/items?sha256=`; the log scrolls.
-- redirect, brief 2: add to this task the ingest follow's fix (ar-25-50 failed by the follow 1 s
-  before Bunrei completed), an ingest retry, and deleting items in the client. Round 3 settled
-  (1–16 ok); behaviors 11–15, slices 12–17.
-- slices 1–11: web-components #13 merged (92d7656), v0.5.0 released on pack commit 7e62659;
-  standards e26bbd0, a7a27d2 (web-components), 2e05225, d2e31e4, 0f90a03 (Mikoshi); spec gaps
-  closed in b94fa9b; editor 7d98c2c.
-- slices 12–14, Mikoshi: 90779b4 (handoff), f742ecf (retry route, migration 0039), 931343c
-  (follow again or resubmit).
-- slices 15–17, client and docs: bc28482 (Retry), 529216d (item delete), 1e80dff (live delete and
-  cancel-then-retry steps; docs). Live 9/9.
-- redirect 2 reviews: standards 4c9b416 (the 409's `state` member), 59c1983 (claim guard;
-  dead letters claimed under `ingest-exhausted`), a3eb6e3 (capability map), 2cbfea8 (stale-follow
-  test); spec 2e17a0f (Ingest field `running` on a running job's events; a jobless
-  `ingest.ended` omits `job`), 5dbb2e6, 779c0c2 (test fixes).
-- decided without the architect: a second durable, `ingest-retry`; the follow ID
-  `<job>@<cursor>/<retries>`, past the queue's dedupe window; a follow claims an event only while
-  it is its record's current follow, and a dead letter is claimed once; a completed job is
-  followed again only while an event past the cursor remains; the retry 409's `state` member;
-  `cc_ingest_job` lets a jobless record be `pending`; item delete replaces the history entry.
 
 ## Decisions
 
