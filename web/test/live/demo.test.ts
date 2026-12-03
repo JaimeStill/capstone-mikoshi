@@ -628,7 +628,7 @@ function walk(url: string): void {
       );
       assert.equal(await stages.evaluate(`${PROCESSING}.state`), "complete");
 
-      const retry = `attempt 2 on ${replica}`;
+      const retry = `attempt 2 of ${name} on ${replica}`;
       await until(page, `${RETRIES}?.textContent.includes(${JSON.stringify(retry)})`, 30_000);
       await page.evaluate(`(() => {
         const select = ${JOBS};
