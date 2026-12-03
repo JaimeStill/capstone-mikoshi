@@ -1,13 +1,13 @@
 // Delete in an item view's heading row, over the fixture API's item DELETE. A trash glyph button,
 // named and hinted Delete and binding no key, ends the heading row, disabled until the item's read
-// gives the item, and opens the item-delete dialog on its heading: it asks to delete the item by its
-// name and says how many contexts lose it, nothing for an item in none, the singular for one, over a
-// red Delete. Delete deletes the item and replaces the item view with the view of the context it was
-// seen from, whose list reads its page again, the item gone from it. A refusal shows its problem in
-// the dialog as an alert, the dialog staying open. Escape closes the dialog and focus returns to the
-// glyph. At 390px and at 1280px a name past 120 characters wraps beside the glyph, which sits at
-// the row's top end where it sits beside a short name, never moving as the view fills, nothing
-// scrolling sideways, and the open dialog holds the name inside its box.
+// gives the item, and opens the item-delete dialog on its heading: it asks to delete the item by
+// its name and says how many contexts lose it, nothing for an item in none, the singular for one,
+// over a red Delete. Delete deletes the item and replaces the item view with the view of the
+// context it was seen from, whose list reads its page again, the item gone from it. A refusal shows
+// its problem in the dialog as an alert, the dialog staying open. Escape closes the dialog and
+// focus returns to the glyph. At 390px and at 1280px a name past 120 characters wraps beside the
+// glyph, which sits at the row's top end where it sits beside a short name, never moving as the
+// view fills, nothing scrolling sideways, and the open dialog holds the name inside its box.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

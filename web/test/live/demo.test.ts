@@ -17,17 +17,25 @@
 // so the walk checks structure: at least one answer turn offered to save, and each citation, when
 // there are any, an item the context covers linked under it. It saves the last answer turn from the
 // Answers dialog under a name it gives, follows its link to the analysis's item view, and checks
-// the heading is that name and the origin a saved answer of that session and turn. Last, against a
-// Mikoshi with ingest on and Mikoshi's development stack's Bunrei running (support/stack.ts), F on
-// `share`'s view opens the signal-flow view, and from there the Upload dialog uploads a Markdown
-// file written for the run, its content new so its ingest submits a job; a second page opens its
-// item view, whose Stages show Processing active at attempt 1, and the stack's Bunrei is killed and
-// started again, so Processing re-enters at attempt 2 once Bunrei redelivers the job and the ingest
-// ends Ingested. The signal-flow view, open through the run, shows that attempt 2 on its replica
-// among the retries, and the job's waterfall a bar in its upload, queue, batch commit, and relay
-// lanes, in docproc or docinfer, and in each of docproc, docinfer, and model calls whose events,
-// an inference with `took_ms` for model calls, are among the job's in the Events dialog's list.
-// The step skips when ingest is off or the stack's Bunrei can't be reached.
+// the heading is that name and the origin a saved answer of that session and turn. Then the Upload
+// dialog on `share`'s view uploads a Markdown file written for the run, and its item view's trash
+// glyph opens the item-delete dialog, which names the file and the context that loses it; its
+// Delete lands on `share`'s view, whose list no longer holds the item, which `share` no longer
+// covers and whose read answers 404. Last, against a Mikoshi with ingest on and Mikoshi's
+// development stack's Bunrei running (support/stack.ts), two steps upload, from the signal-flow
+// view that F on `share`'s view opens, a long Markdown file written for the run, its content new
+// so its ingest submits a job. In the first, a second page opens its item view, whose Stages show
+// Processing active at attempt 1, and the stack's Bunrei is killed and started again, so
+// Processing re-enters at attempt 2 once Bunrei redelivers the job and the ingest ends Ingested.
+// The signal-flow view, open through the run, shows that attempt 2 on its replica among the
+// retries, and the job's waterfall a bar in its upload, queue, batch commit, and relay lanes, in
+// docproc or docinfer, and in each of docproc, docinfer, and model calls whose events, an
+// inference with `took_ms` for model calls, are among the job's in the Events dialog's list. In
+// the second, the signal-flow view's job select names the job by its file; the item view opens,
+// and once Processing is active Bunrei's CancelJob cancels the job, so the Ingest field shows
+// cancelled, Processing and Ingested failed, and Retry. Retry moves the field to pending or
+// running, the Stages restart, and the resubmitted job ends Ingested, the field completed and
+// Retry hidden. Each of the two skips when ingest is off or the stack's Bunrei can't be reached.
 
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -45,7 +53,7 @@ import { afterSteps, cachePath, definitionPath, readDataset } from "./support/da
 import type { DatasetFile, LiveStep } from "./support/dataset.ts";
 import { contextAt, covered, resolve, target } from "./support/mikoshi.ts";
 import type { Item } from "./support/mikoshi.ts";
-import { bunreiUnready, ingestOff, killBunrei } from "./support/stack.ts";
+import { bunreiUnready, cancelJob, ingestOff, killBunrei } from "./support/stack.ts";
 
 import { STAGES } from "../../src/domains/stages.ts";
 import { LANES, jobOf } from "../../src/domains/signals.ts";
@@ -93,8 +101,14 @@ const PROCESSING = `document.querySelector("main > app-item .item-stages sl-stag
   .find((stage) => stage.name === ${JSON.stringify(STAGES.processing)})`;
 const INGESTED = `document.querySelector("main > app-item .item-stages sl-stage-timeline")?.stages
   .find((stage) => stage.name === ${JSON.stringify(STAGES.ingested)})`;
+const INGEST_STATE = `${ITEM_VIEW}?.querySelector(".item-ingest-state")?.dataset.state`;
+const RETRY = `${ITEM_VIEW}?.querySelector(".item-retry")`;
+const ENDED = ["completed", "incomplete", "failed", "cancelled"];
+const DELETE_GLYPH = "main > app-item .item-delete";
+const ITEM_DELETE = `document.querySelector("dialog#item-delete")`;
+const CONTEXT_LIST = `document.querySelector("main > app-context sl-document-list")`;
 
-const RETRY_CONTEXT = "share";
+const RUN_CONTEXT = "share";
 const RETRY_PARAGRAPHS = 4000;
 const WORDS = (
   "harbor signal relay channel convoy beacon ledger survey station frequency transit outpost manifest " +
@@ -531,6 +545,56 @@ function walk(url: string): void {
       assert.equal(await text(`${ITEM_VIEW}.querySelector("h2.item-name")`), "live-answer.md");
     });
 
+    async function uploadNew(context: string, name: string, content: string): Promise<Item> {
+      const path = join(files, name);
+      await writeFile(path, content);
+      await openUpload(RUN_CONTEXT);
+      await pick(path);
+      await until(page, `${upload(name)}?.state === "done"`, 120_000);
+      const sha256 = createHash("sha256").update(content).digest("hex");
+      const item = (await covered(url, context)).find(
+        (item) => item.sha256 === sha256 && item.name === name,
+      );
+      assert.ok(item, `${RUN_CONTEXT} covers the uploaded ${name}`);
+      await press(page, "Escape");
+      await until(page, `!${UPLOAD}.open`);
+      return item;
+    }
+
+    test("an uploaded item deletes from its item view, and the context's list no longer holds it", async () => {
+      const name = `delete-${randomUUID()}.md`;
+      const context = await view(RUN_CONTEXT);
+      const item = await uploadNew(context, name, `# ${name}\n\nUploaded to be deleted.\n`);
+
+      await page.goto(`${url}/contexts/${context}/items/${item.id}`);
+      await mounted(page, "app-item");
+      await until(page, `!document.querySelector(${JSON.stringify(DELETE_GLYPH)}).disabled`);
+      await click(page, DELETE_GLYPH);
+      await until(page, `${ITEM_DELETE}.matches(":modal")`);
+      assert.equal(await text(`${ITEM_DELETE}.querySelector(".item-delete-name")`), name);
+      assert.ok(
+        await page.evaluate(`!${ITEM_DELETE}.querySelector(".item-delete-contexts").hidden`),
+        "the dialog says the context loses the item",
+      );
+      await click(page, "dialog#item-delete button[type=submit]");
+      await until(
+        page,
+        `!${ITEM_DELETE}.open || ${ITEM_DELETE}.querySelector(".context-problem").textContent !== ""`,
+        30_000,
+      );
+      assert.equal(await text(`${ITEM_DELETE}.querySelector(".context-problem")`), "");
+      await mounted(page, "app-context");
+      await until(page, `${CONTEXT_LIST}?.state === "ready"`);
+      assert.equal(await page.evaluate("location.pathname"), `/contexts/${context}`);
+      const listed: string[] = await page.evaluate(`${CONTEXT_LIST}.items.map(({ id }) => id)`);
+      assert.ok(!listed.includes(item.id), "the context's list no longer holds the item");
+      assert.ok(
+        !(await covered(url, context)).some(({ id }) => id === item.id),
+        `${RUN_CONTEXT} no longer covers the item`,
+      );
+      assert.equal((await fetch(`${url}/api/items/${item.id}`)).status, 404);
+    });
+
     test("an upload's ingest outlives its Bunrei replica's kill, its retry shown in the signal-flow view", async (t) => {
       const off = await ingestOff(url);
       if (off) return t.skip(off);
@@ -539,23 +603,10 @@ function walk(url: string): void {
 
       const nonce = randomUUID();
       const name = `retry-${nonce}.md`;
-      const content = retryFile(nonce);
-      const sha256 = createHash("sha256").update(content).digest("hex");
-      const path = join(files, name);
-      await writeFile(path, content);
-
-      const context = await view(RETRY_CONTEXT);
+      const context = await view(RUN_CONTEXT);
       await press(page, "f");
       await mounted(page, "app-signals");
-      await openUpload(RETRY_CONTEXT);
-      await pick(path);
-      await until(page, `${upload(name)}?.state === "done"`, 120_000);
-      const item = (await covered(url, context)).find(
-        (item) => item.sha256 === sha256 && item.name === name,
-      );
-      assert.ok(item, `${RETRY_CONTEXT} covers the uploaded ${name}`);
-      await press(page, "Escape");
-      await until(page, `!${UPLOAD}.open`);
+      const item = await uploadNew(context, name, retryFile(nonce));
 
       const stages = await browser.open("about:blank");
       t.after(() => stages.close());
@@ -608,6 +659,45 @@ function walk(url: string): void {
         bars[LANES.docproc] > 0 || bars[LANES.docinfer] > 0,
         `the docproc or docinfer lane has a bar: ${JSON.stringify(bars)}`,
       );
+    });
+
+    test("an ingest its Bunrei job's cancel ended retries from its item view and ends Ingested", async (t) => {
+      const off = await ingestOff(url);
+      if (off) return t.skip(off);
+      const unready = await bunreiUnready();
+      if (unready) return t.skip(unready);
+
+      const nonce = randomUUID();
+      const name = `cancel-${nonce}.md`;
+      const context = await view(RUN_CONTEXT);
+      await press(page, "f");
+      await mounted(page, "app-signals");
+      const item = await uploadNew(context, name, retryFile(nonce));
+      const named = `[...${JOBS}.options].find((option) => option.text.startsWith(${JSON.stringify(`${name} · `)}))`;
+      await until(page, `${named} !== undefined`, 120_000);
+      const job: string = await page.evaluate(`${named}.value`);
+
+      await page.goto(`${url}/contexts/${context}/items/${item.id}`);
+      await mounted(page, "app-item");
+      await until(page, `${PROCESSING}?.state === "active"`, 600_000);
+      await cancelJob(job);
+      await until(page, `${INGEST_STATE} === "cancelled"`, 120_000);
+      assert.equal(
+        await page.evaluate(`${PROCESSING}.state`),
+        "failed",
+        "the cancel fails Processing",
+      );
+      assert.equal(await page.evaluate(`${INGESTED}.state`), "failed");
+      assert.ok(await page.evaluate(`!${RETRY}.hidden`), "Retry shows after the cancelled state");
+
+      await clickAt(page, RETRY);
+      await until(page, `["pending", "running"].includes(${INGEST_STATE})`, 30_000);
+      assert.equal(await text(`${ITEM_VIEW}.querySelector(".item-ingest-problem")`), "");
+      await until(page, `${INGESTED}?.state !== "failed"`, 30_000);
+      await until(page, `${JSON.stringify(ENDED)}.includes(${INGEST_STATE})`, 900_000);
+      assert.equal(await page.evaluate(INGEST_STATE), "completed", "the retried ingest completes");
+      assert.equal(await page.evaluate(`${INGESTED}.state`), "complete");
+      assert.ok(await page.evaluate(`${RETRY}.hidden`), "Retry hides once the ingest completes");
     });
   });
 }

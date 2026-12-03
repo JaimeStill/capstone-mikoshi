@@ -103,14 +103,15 @@ adds the routes and fixtures its views read.
     sub-agent is, and streams its tagged events: a `search` call, its result, and its first
     `turn_committed`. Once the case releases the answer, the stream goes on with the messages sent
     `to` the sub-agent, each announced with `message_started` carrying `agent`; its brief, citing
-    `h1`, the first tape's transcript; its second `turn_committed`; and `subagent_finished` with
-    the brief analysis's `item_id`, the answer then held until the case's `resultHold` settles,
-    when given. The main agent's turn that follows holds the sub-agent's result as the session read
-    gives it, a `subagent_result` item with the brief's content. The fixture commits each turn to the sub-agent's transcript,
-    which the child read (`GET .../sessions/{session}/children/{child}`) answers, with 404 for no
-    child of the session. A message's `to` must name a child of the session, else 404. A message
-    queued while the sub-agent runs goes to it, and a message to an ended sub-agent goes to the
-    main agent after `message_redirected`. The 202 and the session's read leave `to` out.
+    `h1`, the first tape's transcript; its second `turn_committed`; and `subagent_finished` with the
+    brief analysis's `item_id`, the answer then held until the case's `resultHold` settles, when
+    given. The main agent's turn that follows holds the sub-agent's result as the session read gives
+    it, a `subagent_result` item with the brief's content. The fixture commits each turn to the
+    sub-agent's transcript, which the child read (`GET .../sessions/{session}/children/{child}`)
+    answers, with 404 for no child of the session. A message's `to` must name a child of the
+    session, else 404. A message queued while the sub-agent runs goes to it, and a message to an
+    ended sub-agent goes to the main agent after `message_redirected`. The 202 and the session's
+    read leave `to` out.
   - **Results.** `share/intelligence`'s reported session holds the results its turns took as the
     session read gives them: a finished sub-agent's `subagent_result` with the brief analysis's
     `item_id` and its content, a failed one's with its error, and a message redirected from the
@@ -147,6 +148,19 @@ adds the routes and fixtures its views read.
   last named past 120 characters and retried six times, so the log holds over two hundred events;
   its `longIngest` option gives the ingesting runs replicas named past 80 characters, three
   attempts, and a failure's reason past 300 characters.
+- **Retry and delete.** The ingest retry, `POST /api/items/{id}/ingest/retry`, answers 202 with the
+  retry's data for an item whose ingest is `failed`, `cancelled`, or `incomplete`, and the relay
+  plays the item's retry run: a `mikoshi.content.ingest.retried`, then a job of its own that ends as
+  the server's `retryOutcome` option says, `completed` by default, the item's reads showing its
+  state as the run moves it. It refuses any other state with the service's 409, and an unknown item
+  with 404. A server's `retryHold` option, a promise, holds each retry before it answers, so a case
+  can see Retry disabled in flight, and its `retryConflict` option names items whose retry the route
+  refuses with the 409 whatever their state, as though their ingest had moved on. The item DELETE,
+  `DELETE /api/items/{id}`, removes the item and its references and answers 204, or 404 for an item
+  the server doesn't hold, so a case makes a delete refuse by deleting the item first. A server's
+  `items` option adds items to the fixture's: `LONG_NAMED`, a file in no context named past 120
+  characters whose ingest failed, and `WIDELY_PLACED`, a file placed in each of the tree's five
+  explicit contexts below the root, its ingest completed.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text
@@ -161,46 +175,53 @@ then the service, and restarts it.
 
 `mise run screenshots` builds the client, then runs web-tooling's `web-screenshots` bin over the
 capture description, [`scripts/screenshots.config.ts`](scripts/screenshots.config.ts). The bin
-captures each route's page at 390px and at 1280px, text at 100%, light and dark, at the six
-profiles of web-foundation's `--all`: zen with regular space and mono type (the default), github,
-catppuccin, everforest, compact, and sans. The browser tier's shell server,
-`test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs no Go,
-service, or stack. Each capture waits until the page's context paths show, the side pane's context
-tree has finished reading and expanded down to the selected context, a context view's list has read
-its first page, an item view has read its content and labelled its origin's links, a search view
-shows its matches, named, and a chat view has read its sessions or its session, its citations
-naming their items and its agent select its targets. The `search` page is `share/psyops`'s search
-for "ghost" under a filter on the items' creation, its matches named and its filter summed up. The
-`item` page is the item view of an audio file in `share/psyops`, and the `analysis` page the item
-view of a bound analysis there. The `chat` page is `share/psyops`'s chat sessions
-view, its first page and More. The `session` page is its saved session: its turns, their tool
-calls, the answer's citations, and the answer to save. The `session-agents` page is
-`share/intelligence`'s session waiting on decisions, its agent select naming the paused sub-agents,
-each with a decision waiting marked, and the main agent's call to decide at the end of its thread.
-The `session-subagent-decisions` page is the same session showing a paused sub-agent's thread, its
-call to decide at the thread's end, and the `notices` page the same session with the header's
-notices popover open, listing the decision waiting. The `session-results` page is
-`share/intelligence`'s reported session, its main thread holding a finished sub-agent's result line
-with its analysis, a failed one's with its error, and a message redirected from the ended one. The
-`session` page adds viewport captures at each width of its dialogs open and its toolbar:
-`-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px` and
-`-answers-wide`, the Answers dialog; and `-toolbar-390px` and `-toolbar-wide`, the save
-toggle's hint shown. The `search` page adds `-filters-390px` and `-filters-wide`, viewport
-captures of the Filters dialog open on its filter, and `-lexical-390px` and `-lexical-wide`,
-full-page captures of `share`'s search for "ghost", which the screenshot server's fixture answers
-lexical-only through `lexicalIn`. The `rules` page's captures are `-390px` and `-wide`, viewport
-captures of `vlf-channel-shift`'s Tool rules dialog open over `DEEP_FIXTURE`, which the screenshot
-server's fixture adds, and `-target-390px` and `-target-wide`, the same dialog adding a
-`start_subagent` rule with the target tree shown and a target picked. The screenshot server's
-fixture also runs the busy relay and the long ingesting runs, `busyRelay` and `longIngest`. The
-`signals` page's captures are `-390px` and `-wide`, viewport captures of the signal-flow view once
-it has read the busy relay's run: forty jobs in its select, the latest named past 120 characters
-and retried many times. Its `-events-390px` and `-events-wide` are the same view with its Events
-dialog open, holding over two hundred events. The `stages` page is the item view of the Word
-document in `share`, and the `stages-failed` page the item view of the Markdown notes in
-`share/intelligence`, each viewport captures at each width once its ingesting run has ended, the
-Stages open and scrolled to the top: the one completed on attempt 3, its replicas named past 80
-characters, and the other failed, its reason past 300 characters. The captures go to
+captures each route's page at 390px and at 1280px, text at 100%, light and dark, at the six profiles
+of web-foundation's `--all`: zen with regular space and mono type (the default), github, catppuccin,
+everforest, compact, and sans. The browser tier's shell server, `test/browser/support/build.ts`,
+serves the pages and the fixture API, so a run needs no Go, service, or stack. Each capture waits
+until the page's context paths show, the side pane's context tree has finished reading and expanded
+down to the selected context, a context view's list has read its first page, an item view has read
+its content and labelled its origin's links, a search view shows its matches, named, and a chat view
+has read its sessions or its session, its citations naming their items and its agent select its
+targets. The `search` page is `share/psyops`'s search for "ghost" under a filter on the items'
+creation, its matches named and its filter summed up. The `item` page is the item view of an audio
+file in `share/psyops`, and the `analysis` page the item view of a bound analysis there. The `chat`
+page is `share/psyops`'s chat sessions view, its first page and More. The `session` page is its
+saved session: its turns, their tool calls, the answer's citations, and the answer to save. The
+`session-agents` page is `share/intelligence`'s session waiting on decisions, its agent select
+naming the paused sub-agents, each with a decision waiting marked, and the main agent's call to
+decide at the end of its thread. The `session-subagent-decisions` page is the same session showing a
+paused sub-agent's thread, its call to decide at the thread's end, and the `notices` page the same
+session with the header's notices popover open, listing the decision waiting. The `session-results`
+page is `share/intelligence`'s reported session, its main thread holding a finished sub-agent's
+result line with its analysis, a failed one's with its error, and a message redirected from the
+ended one. The `session` page adds viewport captures at each width of its dialogs open and its
+toolbar: `-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px` and
+`-answers-wide`, the Answers dialog; and `-toolbar-390px` and `-toolbar-wide`, the save toggle's
+hint shown. The `search` page adds `-filters-390px` and `-filters-wide`, viewport captures of the
+Filters dialog open on its filter, and `-lexical-390px` and `-lexical-wide`, full-page captures of
+`share`'s search for "ghost", which the screenshot server's fixture answers lexical-only through
+`lexicalIn`. The `rules` page's captures are `-390px` and `-wide`, viewport captures of
+`vlf-channel-shift`'s Tool rules dialog open over `DEEP_FIXTURE`, which the screenshot server's
+fixture adds, and `-target-390px` and `-target-wide`, the same dialog adding a `start_subagent` rule
+with the target tree shown and a target picked. The screenshot server's fixture also runs the busy
+relay and the long ingesting runs, `busyRelay` and `longIngest`. The `signals` page's captures are
+`-390px` and `-wide`, viewport captures of the signal-flow view once it has read the busy relay's
+run: forty jobs in its select, the latest named past 120 characters and retried many times. Its
+`-events-390px` and `-events-wide` are the same view with its Events dialog open, holding over two
+hundred events. The `stages` page is the item view of the Word document in `share`, and the
+`stages-failed` page the item view of the Markdown notes in `share/intelligence`, each viewport
+captures at each width once its ingesting run has ended, the Stages open and scrolled to the top:
+the one completed on attempt 3, its replicas named past 80 characters, and the other failed, its
+reason past 300 characters. The screenshot server's fixture also ends each retry run failed, through
+`retryOutcome`, and adds `LONG_NAMED` and `WIDELY_PLACED` through `items`. The `retry` page is
+`LONG_NAMED`'s item view in `share`, Retry shown after its failed state, and the `stages-retried`
+page the Markdown notes' item view once Retry was pressed after its run failed and the retry run
+failed too, at attempt 3, its reason past 300 characters, Retry shown again, the Stages open and the
+metadata scrolled to the top; each viewport captures at each width. The `delete` page is
+`LONG_NAMED`'s item view, its name wrapping beside the Delete glyph, and its `-dialog` the same view
+with the Delete dialog open; the `delete-placed` page is `WIDELY_PLACED`'s Delete dialog open,
+saying five contexts lose it; each viewport captures at each width. The captures go to
 `screenshots/`, which git ignores. The check never runs the screenshots.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
@@ -261,7 +282,11 @@ Over the tree `dataset tree load` leaves, it:
    naming a `base_url` ([Ingest](../docs/ingest.md#configuration)). The walk then saves the last
    answer turn from the Answers dialog as the analysis `live-answer.md`, follows the link to its
    item view, and checks its origin: a saved answer, its context, session, and turn.
-4. Kills Bunrei mid-job and watches the ingest recover. On `share`'s view, F opens the signal-flow
+4. Deletes an item from its item view. The Upload dialog on `share`'s view uploads a Markdown file
+   the walk writes, named for the run. Its item view's trash glyph opens the `item-delete` dialog,
+   which names the file and says a context loses it, and its red Delete lands on `share`'s view,
+   whose list no longer holds the item. `share` no longer covers it, and its read answers 404.
+5. Kills Bunrei mid-job and watches the ingest recover. On `share`'s view, F opens the signal-flow
    view, and the header's Upload dialog uploads a Markdown file the walk writes, its text new on
    each run so its ingest submits a job of its own, long enough that the job still runs when the
    kill lands. A second page opens the file's item view; once its Stages show Processing active at
@@ -275,6 +300,16 @@ Over the tree `dataset tree load` leaves, it:
    `mise run stack:up`, its Bunrei running. It skips when Mikoshi's `/readyz` lists no
    `ingest submitter` (ingest is off), when docker compose can't be reached, or when the stack's
    Bunrei isn't running.
+6. Cancels a job and retries its ingest. From the signal-flow view, as in step 5, the Upload dialog
+   uploads another long Markdown file the walk writes, and the view's Job select names its job by
+   the file. The item view opens, and once its Stages show Processing active, the walk cancels the
+   job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address
+   `docker compose port bunrei 8080` gives
+   ([`test/live/support/stack.ts`](test/live/support/stack.ts)). The Ingest field shows `cancelled`,
+   Processing and Ingested fail, and Retry shows. Pressing Retry moves the field to `pending` or
+   `running` with no problem shown, the Stages restart, and Mikoshi resubmits the content under
+   `mikoshi/<profile>/<sha256>/1` ([Ingest](../docs/ingest.md#retry)): the job ends Ingested, the
+   field `completed`, and Retry hides. It skips as step 5 does.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:
@@ -313,15 +348,14 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 
 ## How it's built
 
-- `NewClient` renders the shell from the build's manifest, `dist/.vite/manifest.json`, with an
-  empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
-  first paints. Its header's buttons act through invoker commands (`commandfor` and `command`):
-  Upload, Help, and Settings open their dialogs, and Contexts shows and hides the side pane.
-  Notices opens the notices popover by `popovertarget`, and the entry navigates to the
-  signal-flow view when Signals is pressed. Their `data-keys`, and the search field's, bind T, U, N, F, ?, S,
-  and / through the foundation's `keys.js`, and Help's `sl-shortcuts` lists the seven keys. Each
-  glyph is the markup of web-icons' module for its icon, as no build fills a page the service
-  renders.
+- `NewClient` renders the shell from the build's manifest, `dist/.vite/manifest.json`, with an empty
+  `<body>`. `src/page.ts` draws the foundation's application page into it before the browser first
+  paints. Its header's buttons act through invoker commands (`commandfor` and `command`): Upload,
+  Help, and Settings open their dialogs, and Contexts shows and hides the side pane. Notices opens
+  the notices popover by `popovertarget`, and the entry navigates to the signal-flow view when
+  Signals is pressed. Their `data-keys`, and the search field's, bind T, U, N, F, ?, S, and /
+  through the foundation's `keys.js`, and Help's `sl-shortcuts` lists the seven keys. Each glyph is
+  the markup of web-icons' module for its icon, as no build fills a page the service renders.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
   `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,

@@ -9,7 +9,8 @@ result batches into the chunks contract's tables. Its one route retries an ended
 
 The unit of ingest is content, a blob's SHA-256, under the one processing profile the `ingest`
 block names. Items over the same content share one ingest, so a second item over content that is
-ingested, in flight, or failed submits nothing.
+ingested, in flight, or failed submits nothing; only a retry submits content again
+([Retry](#retry)).
 
 ## The ingest record
 
@@ -35,11 +36,11 @@ content whose submission is in doubt ([Submission](#submission)).
 | `running` | The job is running |
 | `completed` | The job completed and its committed batches match its manifest |
 | `incomplete` | The job completed and its committed batches do not match its manifest; the committed chunks stay |
-| `failed` | Bunrei refused the submission, the job failed, no registered space matches the job's profile, the job stream was deleted or recreated under the follow, or the follow failed its final attempt |
+| `failed` | Bunrei refused the submission, the job failed, no registered space matches the job's profile, the job stream was deleted or recreated under the follow, or the follow was dead-lettered and not handed off |
 | `cancelled` | The job was cancelled, or the content's blob was deleted while the job ran |
 
-The last four states are terminal: a record leaves one only by a retry, which takes `failed`,
-`cancelled`, and `incomplete` back to `pending` ([Retry](#retry)).
+The last four states end an ingest. `completed` stays; a retry takes `failed`, `cancelled`, and
+`incomplete` back to `pending` ([Retry](#retry)).
 
 ## Submission
 
@@ -55,20 +56,22 @@ in one transaction:
    the job's follow on the follow queue before the transaction commits.
 
 Content up to 4 MiB, Bunrei's small-document limit, goes as one `Submit` under the idempotency ID
-`mikoshi/<profile>/<sha256>`, so Bunrei answers a repeated submission with the first job. Larger
-content is spooled from the bucket to a temporary file and goes as Bunrei's resumable upload. The
-submission commits the completed upload's id to `ingest_upload`, in a transaction of its own,
-before `CompleteUpload` queues the job, so a redelivered submission completes the same upload and Bunrei answers the first job;
-it uploads the content again only when Bunrei no longer holds the upload. A submission Bunrei
-refuses as invalid, too large, conflicting, or of an unknown profile is recorded `failed` with
-the refusal. Any other error rolls the transaction back, the claim included, and the event's
-redelivery submits again.
+`mikoshi/<profile>/<sha256>`, so Bunrei answers a repeated submission with the first job; a retry's
+resubmission adds `/<n>`, its retry's count ([Retry](#retry)). Larger content is spooled from the
+bucket to a temporary file and goes as Bunrei's resumable upload. The submission commits the
+completed upload's id to `ingest_upload`, in a transaction of its own, before `CompleteUpload`
+queues the job, so a redelivered submission completes the same upload and Bunrei answers the first
+job; it uploads the content again only when Bunrei no longer holds the upload. A submission Bunrei
+refuses as invalid, too large, conflicting, or of an unknown profile is recorded `failed` with the
+refusal. Any other error rolls the transaction back, the claim included, and the event's redelivery
+submits again.
 
 ## Following a job
 
 Each submitted job is followed as a job on Mikoshi's follow queue, a go-messaging NATS work queue
 on the stream `MIKOSHI_WORK`, which Mikoshi owns. A follow is enqueued on `mikoshi-work.ingest`
-with the Bunrei job's id as its event id, so the queue stores a resubmission's follow once. Each
+with the Bunrei job's id as its event id, so the queue stores a resubmission's follow once; a
+handoff's follow takes `<job>@<cursor>`, and a retry's `<job>@<cursor>/<retries>`. Each
 replica runs `ingest.followers` workers, each running one follow at a time.
 
 A follow reads the job's events in order on the job's subject, `bunrei.job.<job>`, in Bunrei's
@@ -146,14 +149,14 @@ Each event of a follow commits in the transaction of the job event that caused i
 content's SHA-256 as its subject. Its `causationid` is the id of that Bunrei event, and its
 `correlationid` is the Bunrei event's own, the job's id. An exhausted follow's event is caused by
 the follow job's event instead. A retry's event commits in the retry's transaction, with the
-content's SHA-256 as its subject and the request's id as its `correlationid`. Every event also carries the attributes and extensions
-[Stack](stack.md#messaging) lists.
+content's SHA-256 as its subject and the request's id as its `correlationid`. Every event also
+carries the attributes and extensions [Stack](stack.md#messaging) lists.
 
 | Type | When | Data |
 |------|------|------|
 | `mikoshi.content.batch.committed` | A batch commits | `{"sha256", "profile", "job", "sequence", "digest", "chunks"}` |
 | `mikoshi.content.ingested` | The ingest ends `completed` | `{"sha256", "profile", "job", "duration"}`, `duration` absent for content with none |
-| `mikoshi.content.ingest.ended` | The ingest ends in any other terminal state | `{"sha256", "profile", "job", "outcome", "error"}`, `outcome` the terminal state, `error` absent when there is no reason |
+| `mikoshi.content.ingest.ended` | The ingest ends in any other state | `{"sha256", "profile", "job", "outcome", "error"}`, `outcome` the state it ended in, `error` absent when there is no reason |
 | `mikoshi.content.ingest.retried` | A retry resets the record to `pending` | `{"sha256", "profile", "state", "retries"}`, the record after the retry |
 
 A consumer resolves a content event to the items whose SHA-256 is its subject, as the chat's
@@ -251,10 +254,13 @@ development stack's Bunrei, setting `base_url` to `http://127.0.0.1:8082/api` an
 The integration tier runs ingest through the service process against a fake Bunrei,
 [`integration/bunrei.go`](../integration/bunrei.go), which serves the client's routes over HTTP
 while the harness appends Bunrei-shaped events to a `BUNREI_JOBS` stream it owns. Its cases cover
-redelivery, replayed attempts, a manifest mismatch, content deleted mid-job, an unregistered
-space, Bunrei's failure and cancellation, a follower stopped mid-job, a service process killed
-with SIGKILL mid-job (Linux only), a follow's handoff after its deliveries run out, large-content
-upload, ingest off, and the retry route's states.
+redelivery, replayed attempts, a manifest mismatch, content deleted mid-job, an unregistered space,
+Bunrei's failure and cancellation, a follower stopped mid-job, a service process killed with SIGKILL
+mid-job (Linux only), a follow's handoff after its deliveries run out, large-content upload, ingest
+off, the retry route's states, and the `ingest-retry` consumer following a running or completed job
+again and resubmitting a failed or refused one under `/<n>`. The client's live tier cancels a
+running job through Bunrei's CancelJob and retries the ingest from the item view, where the
+resubmitted job ends `completed` ([README](../web/README.md#the-live-tier)).
 
 `TestIngest_LiveBunreiLandsTheStandardProfileInSpaceOne` runs only when
 `MIKOSHI_INTEGRATION_BUNREI` names a running Bunrei's API base URL, such as the development

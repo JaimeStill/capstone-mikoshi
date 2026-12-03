@@ -1,7 +1,8 @@
 // Mikoshi's development stack as the live tier drives it: the compose project its root's
 // compose.yml names, as `mise run stack:up` starts it, run through the host's docker compose with
 // that file, so the project and the Bunrei service come from the file and never from a container's
-// name; and whether a running Mikoshi has ingest on, by the ingest checks its /readyz lists.
+// name; Bunrei's API at the loopback address compose publishes for the service; and whether a
+// running Mikoshi has ingest on, by the ingest checks its /readyz lists.
 
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,9 @@ export const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 
 /** The development stack's Bunrei service, as compose/bunrei.yml defines it. */
 export const BUNREI = "bunrei";
+
+/** The port Bunrei's API listens on inside its container, as compose/bunrei.yml publishes it. */
+export const BUNREI_PORT = 8080;
 
 const INGEST_CHECK = "ingest submitter";
 
@@ -58,4 +62,19 @@ export async function bunreiUnready(): Promise<string | undefined> {
 export async function killBunrei(): Promise<void> {
   await compose("kill", BUNREI);
   await compose("start", BUNREI);
+}
+
+/** Cancels the development stack's Bunrei job `job` through Bunrei's CancelJob,
+ * `POST /api/jobs/{id}/cancel`, at the address compose publishes for the service, resolving once
+ * Bunrei answers 202 and rejecting with its answer otherwise, as for a job that has ended. */
+export async function cancelJob(job: string): Promise<void> {
+  const address = (await compose("port", BUNREI, String(BUNREI_PORT))).trim();
+  const response = await fetch(`http://${address}/api/jobs/${encodeURIComponent(job)}/cancel`, {
+    method: "POST",
+  });
+  if (response.status !== 202) {
+    throw new Error(
+      `Bunrei answered the cancel of job ${job} with ${response.status}: ${await response.text()}`,
+    );
+  }
 }
