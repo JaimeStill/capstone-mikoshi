@@ -1,19 +1,19 @@
-// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the twelve
+// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the thirteen
 // dialogs, opened as a person opens it, focuses its first control that edits or chooses, or else
 // its heading, held out of the Tab order, and never its Close: Help its heading, Settings
 // sl-settings' checked colour, Upload its target tree's current row, New context and Rename their
 // Name field, Move its tree's current row, Delete its heading, Tool rules its Tool select, a
 // session's Citations its heading, Answers its first unsaved answer's name field, a search's
-// Filters its first condition's field select, or Add condition with no condition, and the
-// signal-flow view's Events its heading. Below 48rem the modal Contexts drawer opens on the side
-// tree's current row; docked, the drawer takes no focus. At 390px and at 1280px, 720px tall, text
-// at 100%, Move, its tree taller than the dialog holds, scrolls the tree inside its body, and New
-// context and Filters, their filters longer than the dialog holds, scroll their bodies, each
-// between its header and its actions row, which stay in view, the dialog inside the viewport and
-// nothing in it scrolling sideways; and Events, over a busy relay's two hundred events and more,
-// holds its size as they arrive, its body's frame holding the event log to the frame's height, so
-// the log follows the newest at its end and the wheel over it scrolls the log's own frame back, its
-// header and actions in place.
+// Filters its first condition's field select, or Add condition with no condition, an item view's
+// Delete its heading, and the signal-flow view's Events its heading. Below 48rem the modal Contexts
+// drawer opens on the side tree's current row; docked, the drawer takes no focus. At 390px and at
+// 1280px, 720px tall, text at 100%, Move, its tree taller than the dialog holds, scrolls the tree
+// inside its body, and New context and Filters, their filters longer than the dialog holds, scroll
+// their bodies, each between its header and its actions row, which stay in view, the dialog inside
+// the viewport and nothing in it scrolling sideways; and Events, over a busy relay's two hundred
+// events and more, holds its size as they arrive, its body's frame holding the event log to the
+// frame's height, so the log follows the newest at its end and the wheel over it scrolls the log's
+// own frame back, its header and actions in place.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -21,7 +21,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { API, CHATS, CONTEXTS } from "./support/api.ts";
+import { API, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
 import { click, clickAt, mounted, openWith, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
@@ -166,6 +166,21 @@ describe("each dialog opens on its first control that edits or chooses, or else 
       const page = await open(path, "app-search", t);
       await lands(page, "search-filters", () => click(page, "main .search-filters"), focus);
     }
+  });
+
+  test("an item view's Delete", async (t) => {
+    const page = await open(
+      `contexts/${CONTEXTS.intelligence.id}/items/${ITEMS.plan.item.id}`,
+      "app-item",
+      t,
+    );
+    await until(page, `!document.querySelector("main .item-delete").disabled`);
+    await lands(
+      page,
+      "item-delete",
+      () => click(page, "main .item-delete"),
+      "heading #item-delete-title, held",
+    );
   });
 
   test("the signal-flow view's Events", async (t) => {

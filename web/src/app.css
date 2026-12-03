@@ -93,6 +93,9 @@
  *                   height, so the log's frame scrolls inside it and the dialog holds its height
  *                   as events arrive; and its actions row, the count read,
  *                   .signals-events-count, in the muted text color, at the inline start.
+ *   .item-head      an item view's heading row: its heading, .item-name, its name, taking the
+ *                   width the row leaves it and wrapping anywhere, then Delete, .item-delete, a
+ *                   glyph button at the row's top end, so a name of any length moves it nowhere.
  *   .item-name      an item view's heading, its name, which wraps anywhere.
  *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
  *                   muted text color over its value.
@@ -154,7 +157,8 @@
  *                   so the body scrolls before the tree shrinks past them; the status line under
  *                   the dropzone, .upload-status; and why the dropzone takes no files,
  *                   .upload-note, in the muted text color.
- *   .context-dialog an action's dialog: its body's fields stacked --space-s apart, the refusal it
+ *   .context-dialog an action's dialog, and the item view's Delete dialog: its body's fields
+ *                   stacked --space-s apart, its strong subject wrapping anywhere, the refusal it
  *                   shows, .context-problem, in the danger hook, var(--color-danger, var(--red)),
  *                   and the move's tree browser, .move-tree, a framed .scroll-frame at least six
  *                   lines tall, so the body scrolls before the tree shrinks past them.
@@ -315,6 +319,7 @@
     :where(
       .context-tabs + h2,
       .view-region > h2:first-child,
+      .item-head > h2,
       .search-toolbar > h2,
       .signals-head > h2
     ) {
@@ -584,6 +589,21 @@
 
     &:empty {
       display: none;
+    }
+  }
+
+  .item-head {
+    display: flex;
+    align-items: start;
+    gap: var(--space-s);
+
+    & > .item-name {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+    }
+
+    & > .item-delete {
+      flex: none;
     }
   }
 

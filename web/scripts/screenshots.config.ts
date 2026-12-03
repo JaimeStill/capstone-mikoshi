@@ -30,9 +30,11 @@
 // state, and the `stages-retried` page the Markdown notes' item view once Retry was pressed after
 // its run failed and the retry run failed too, at attempt 3, its reason past 300 characters, Retry
 // shown again, the Stages opened and the metadata scrolled to the top; viewport captures at each
-// width. Each
-// capture waits for every context path in the side pane and the main pane to show, for the side
-// pane's context tree to finish reading, expanded down to the selected context, for a context
+// width. The `delete` page is the same long-named file's item view, its name wrapping beside the
+// Delete glyph, and the same view with its Delete dialog open, and the `delete-placed` page a
+// file's Delete dialog open, the file placed in five contexts; viewport captures at each width.
+// Each capture waits for every context path in the side pane and the main pane to show, for the
+// side pane's context tree to finish reading, expanded down to the selected context, for a context
 // view's list of items to finish reading its first page, for an item view's content to finish
 // reading and its origin's links to show their labels, for a search's matches to show, named, for a
 // chat sessions view's first page of sessions and a session view's turns to finish reading, its
@@ -53,6 +55,7 @@ import {
   DEEP_FIXTURE,
   ITEMS,
   LONG_NAMED,
+  WIDELY_PLACED,
 } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "../test/browser/support/relay.ts";
@@ -217,6 +220,21 @@ const retriedShown: Step = async (page) => {
     document.querySelector("main .item-meta").scrollIntoView({ block: "start" });
   })()`);
   await page.evaluate(`${timeline}.updateComplete`);
+  await page.evaluate(SETTLED);
+};
+
+const DELETE = `document.querySelector("main .item-delete")`;
+
+const deleteShown: Step = async (page) => {
+  await shown(page);
+  await until(page, `${DELETE} && !${DELETE}.disabled`);
+  await page.evaluate(SETTLED);
+};
+
+const deleteOpen: Step = async (page) => {
+  await deleteShown(page);
+  await page.evaluate(`${DELETE}.click()`);
+  await until(page, `document.getElementById("item-delete").matches(":modal")`);
   await page.evaluate(SETTLED);
 };
 
@@ -452,7 +470,17 @@ const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
 const ANALYSIS = ITEMS.brief.item.id;
 
-type Kind = "search" | "session" | "notices" | "rules" | "signals" | "stages" | "retry" | "retried";
+type Kind =
+  | "search"
+  | "session"
+  | "notices"
+  | "rules"
+  | "signals"
+  | "stages"
+  | "retry"
+  | "retried"
+  | "delete"
+  | "delete-placed";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
@@ -513,6 +541,18 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
     "retried",
   ],
   [
+    "delete",
+    "a file's item view, its name past 120 characters beside Delete",
+    `contexts/${CONTEXTS.share.id}/items/${LONG_NAMED.item.id}`,
+    "delete",
+  ],
+  [
+    "delete-placed",
+    "a file's Delete dialog open, the file placed in five contexts",
+    `contexts/${CONTEXTS.share.id}/items/${WIDELY_PLACED.item.id}`,
+    "delete-placed",
+  ],
+  [
     "signals",
     "the signal-flow view over a busy relay: forty jobs, the latest named past 120 characters and retried many times",
     "signals",
@@ -544,11 +584,22 @@ const description: Description = {
                 ? viewportStates(name, caption, retryShown)
                 : kind === "retried"
                   ? viewportStates(name, caption, retriedShown)
-                  : [
-                      ...layoutStates(name, caption),
-                      ...(kind === "session" ? sessionStates(name, caption) : []),
-                      ...(kind === "search" ? searchStates(name, caption) : []),
-                    ],
+                  : kind === "delete"
+                    ? [
+                        ...viewportStates(name, caption, deleteShown),
+                        ...viewportStates(
+                          `${name}-dialog`,
+                          `${caption}, its Delete dialog open`,
+                          deleteOpen,
+                        ),
+                      ]
+                    : kind === "delete-placed"
+                      ? viewportStates(name, caption, deleteOpen)
+                      : [
+                          ...layoutStates(name, caption),
+                          ...(kind === "session" ? sessionStates(name, caption) : []),
+                          ...(kind === "search" ? searchStates(name, caption) : []),
+                        ],
   })),
   facets: [
     { flag: "palette", attribute: "data-palette", default: "zen" },
@@ -569,7 +620,7 @@ const description: Description = {
         busyRelay: true,
         longIngest: true,
         retryOutcome: "failed",
-        items: [LONG_NAMED],
+        items: [LONG_NAMED, WIDELY_PLACED],
       },
     });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };

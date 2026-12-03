@@ -17,19 +17,21 @@
 // Upload dialog, whose body holds the target's path, the target's tree, a frame of its own, the
 // dropzone, its status line, and its note, which the entry answers (upload-dialog.ts); and the
 // dialog of each action, a form the entry answers, its fields in the body over an actions row of
-// its submit button, Move's tree a frame of its own; the Tool rules dialog, a form the entry
-// answers, the selected context's path over its rules, sl-tool-rules, a frame of its own, the add
-// form's Tool select, which it opens on, the tool's default, the Effect radios, the target's tree,
-// a frame of its own shown for a tool with a permission key, and the target's path, then a status
-// line and a refusal, over an actions row of its Add rule button; the notices popover, its
-// heading, its list of notices, and what it says while there are none; and the page's one polite
-// live region, which says each new notice. Each dialog is the foundation's dialog column, its
-// header and any actions fixed around a body that scrolls. Each opens on its first control that
-// edits or chooses, a field, the checked radio, a select, or a tree's current row, or else on its
-// heading, never on its Close button. The body takes the side pane's stored collapsed state
-// (side-pane.ts) before first paint. The drawer's module loads with the entry, so app.css keeps
-// the drawer out of sight until it is defined. The glyphs are web-icons' modules, each its icon's
-// <svg> markup, since the service renders the page and no build fills a marker.
+// its submit button, Move's tree a frame of its own; the item view's Delete dialog, a form the item
+// view answers (views/item.ts), the item's name and the count of the contexts it is placed in over
+// a red Delete; the Tool rules dialog, a form the entry answers, the selected context's path over
+// its rules, sl-tool-rules, a frame of its own, the add form's Tool select, which it opens on, the
+// tool's default, the Effect radios, the target's tree, a frame of its own shown for a tool with a
+// permission key, and the target's path, then a status line and a refusal, over an actions row of
+// its Add rule button; the notices popover, its heading, its list of notices, and what it says
+// while there are none; and the page's one polite live region, which says each new notice. Each
+// dialog is the foundation's dialog column, its header and any actions fixed around a body that
+// scrolls. Each opens on its first control that edits or chooses, a field, the checked radio, a
+// select, or a tree's current row, or else on its heading, never on its Close button. The body
+// takes the side pane's stored collapsed state (side-pane.ts) before first paint. The drawer's
+// module loads with the entry, so app.css keeps the drawer out of sight until it is defined. The
+// glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders the page
+// and no build fills a marker.
 
 import moved from "@standards-lab/web-icons/octicon/file-moved-16";
 import bell from "@standards-lab/web-icons/octicon/bell-16";
@@ -282,6 +284,15 @@ document.body.innerHTML = `
     "Delete context",
     `<p>Delete <strong class="context-subject"><sl-context-path></sl-context-path></strong>?</p>
       <p class="context-descendants" hidden></p>`,
+    "Delete",
+    "button-red",
+    true,
+  )}
+  ${dialog(
+    "item-delete",
+    "Delete item",
+    `<p>Delete <strong class="item-delete-name"></strong>?</p>
+      <p class="item-delete-contexts" hidden></p>`,
     "Delete",
     "button-red",
     true,

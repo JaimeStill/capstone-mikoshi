@@ -98,7 +98,9 @@
 // ingest is failed, cancelled, or incomplete, and the relay plays its retry run (relay.ts), ending
 // as the routes' retryOutcome says, the item's reads showing its state as the run moves it; it
 // refuses any other state, and an item retryConflict names, with the service's 409, and an unknown
-// item with 404. Each later client task adds the routes and fixtures its views read.
+// item with 404. An item's DELETE removes it and its references, 204, refusing with 404 an item the
+// routes don't hold, such as one already deleted. Each later client task adds the routes and
+// fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -624,6 +626,23 @@ export const LONG_NAMED = item(
   },
   [],
   "# Annex B\n\nThe overnight intercepts, transcribed.\n",
+);
+
+/** A file placed in each of the fixture tree's five explicit contexts below the root, its ingest
+ * completed, which the fixture's `items` option adds. */
+export const WIDELY_PLACED = item(
+  29,
+  {
+    type: "file",
+    name: "collection-plan-annex-c.md",
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "completed",
+  },
+  [CONTEXTS.tour, CONTEXTS.share, CONTEXTS.intelligence, CONTEXTS.psyops, CONTEXTS.views],
+  "# Annex C\n\nThe collection plan, shared with every team.\n",
 );
 
 /** When the relay's items, those its runs created, read as created. */
@@ -2633,6 +2652,16 @@ export function fixtureRoutes({
           status: 200,
           body: { ...read(entry), ...(entry.origin && { origin: entry.origin }) },
         };
+      },
+    },
+    {
+      method: "DELETE",
+      path: "items/:id",
+      answer: ({ id }) => {
+        const at = placed.findIndex((entry) => entry.item.id === id);
+        if (at === -1) return problem(404, "the item does not exist");
+        placed.splice(at, 1);
+        return { status: 204 };
       },
     },
     {

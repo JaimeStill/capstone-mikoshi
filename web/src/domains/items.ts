@@ -1,11 +1,12 @@
-// The items domain's service over the API's items reads, content, references, and ingest retry, as
-// web-app-sdk's domain-service pattern writes one: each route a method returning the call's Result,
-// holding no state. It also maps an item to the document list's item: the app reads the API's shape
-// and hands the component its own, renaming nothing in the API. An item covered from below the
-// context a list shows is marked with its placement's path, which the list's item carries after its
-// content type, on the entry's quiet meta line. An analysis's origin is in the shape the analysis
-// origin element takes, which is the API's. A set of items' names is read each once, an id naming
-// an item whose read fails. Which ingest states a retry takes is the service's rule, kept here.
+// The items domain's service over the API's items reads, content, references, ingest retry, and
+// delete, as web-app-sdk's domain-service pattern writes one: each route a method returning the
+// call's Result, holding no state. It also maps an item to the document list's item: the app reads
+// the API's shape and hands the component its own, renaming nothing in the API. An item covered
+// from below the context a list shows is marked with its placement's path, which the list's item
+// carries after its content type, on the entry's quiet meta line. An analysis's origin is in the
+// shape the analysis origin element takes, which is the API's. A set of items' names is read each
+// once, an id naming an item whose read fails. Which ingest states a retry takes is the service's
+// rule, kept here.
 // See ../../../docs/items.md
 
 import type { Client, Page, Result } from "@standards-lab/web-app-sdk/api.js";
@@ -94,7 +95,8 @@ export interface PageQuery {
  * a 404 when it is not; `place`, the reference that places item `item` in the explicit context
  * with id `id`, which a query context refuses with a 409; and `retry`, the retry of the ingest of
  * item `id`'s content, which answers 202 with the ingest state it leaves and refuses with a 409 an
- * ingest that is pending, running, or completed. */
+ * ingest that is pending, running, or completed; and `remove`, the delete of item `id` and its
+ * references, which answers no content. */
 export const items = (client: Client) =>
   ({
     find: (id: string, signal?: AbortSignal) =>
@@ -129,6 +131,8 @@ export const items = (client: Client) =>
       ),
     retry: (id: string, signal?: AbortSignal) =>
       client.post<Retried>(`items/${encodeURIComponent(id)}/ingest/retry`, undefined, { signal }),
+    remove: (id: string, signal?: AbortSignal) =>
+      client.delete<undefined>(`items/${encodeURIComponent(id)}`, { signal }),
   }) satisfies Service;
 
 const TONES: Record<IngestState, StatusTone | null> = {
