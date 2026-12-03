@@ -193,9 +193,9 @@ so it pauses while an admin verb holds the gate. `/readyz` lists `broker` and `r
 Mikoshi survives the recreation of `MIKOSHI`. When an operator's reset deletes the stream and
 creates it again under a running Mikoshi, each durable consumer on it (the ingest submitter's
 `ingest` and `ingest-retry`) binds again to the new stream with the same configuration and
-receives from its first event. The outbox relay publishes to the new stream, and `/readyz` stays ready. A consumer
-deleted on an unchanged stream, or a stream deleted and not created again within two seconds,
-still fails its reactor and stops the service. A reset of `MIKOSHI` leaves `MIKOSHI_WORK` alone.
+receives from its first event. The outbox relay publishes to the new stream, and `/readyz` stays
+ready. A consumer deleted on an unchanged stream, or a stream deleted and not created again within
+two seconds, still fails its reactor and stops the service. A reset of `MIKOSHI` leaves `MIKOSHI_WORK` alone.
 
 Every event carries `source` `mikoshi`. The recorder stamps the `layer` extension `mikoshi` on
 every event, and each raise sets the `correlationid` extension through the
