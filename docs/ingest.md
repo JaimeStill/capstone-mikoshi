@@ -159,7 +159,7 @@ carries the attributes and extensions [Stack](stack.md#messaging) lists.
 |------|------|------|
 | `mikoshi.content.batch.committed` | A batch commits | `{"sha256", "profile", "job", "sequence", "digest", "chunks"}` |
 | `mikoshi.content.ingested` | The ingest ends `completed` | `{"sha256", "profile", "job", "duration"}`, `duration` absent for content with none |
-| `mikoshi.content.ingest.ended` | The ingest ends in any other state | `{"sha256", "profile", "job", "outcome", "error"}`, `outcome` the state it ended in, `error` absent when there is no reason |
+| `mikoshi.content.ingest.ended` | The ingest ends in any other state | `{"sha256", "profile", "job", "outcome", "error"}`, `outcome` the state it ended in, `job` absent when no job was created, as for a refused resubmission, `error` absent when there is no reason |
 | `mikoshi.content.ingest.retried` | A retry resets the record to `pending` | `{"sha256", "profile", "state", "retries"}`, the record after the retry |
 
 A consumer resolves a content event to the items whose SHA-256 is its subject, as the chat's

@@ -125,12 +125,13 @@ type RetriedData struct {
 }
 
 // IngestEndedData is the data of [IngestEnded]: the content's SHA-256 and
-// processing profile, the Bunrei job, the outcome the ingest ended with,
-// a terminal [State] other than completed, and the reason it ended there.
+// processing profile, the Bunrei job, empty when no job was created, the
+// outcome the ingest ended with, a terminal [State] other than completed,
+// and the reason it ended there.
 type IngestEndedData struct {
 	SHA256  string `json:"sha256"`
 	Profile string `json:"profile"`
-	Job     string `json:"job"`
+	Job     string `json:"job,omitempty"`
 	Outcome State  `json:"outcome"`
 	Error   string `json:"error,omitempty"`
 }

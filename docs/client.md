@@ -326,8 +326,10 @@ heading, then its type, media type, size, creation, and ingest state.
 
 - **The ingest.** The Ingest field follows the item's events, read from the stream's start
   through the relay's item scope, `GET /api/events?item=<id>` ([Events](events.md#an-items-read)),
-  for every item type: the item's read gives the state until the events show a later one. An
-  ingest that ended `failed`, `cancelled`, or `incomplete` shows Retry after its state, a text
+  for every item type: the item's read gives the state until the events show a later one. After
+  a retry, any event of the job running, from an attempt's `started` to a committed batch, shows
+  `running`, so a retry that follows a running job again, which no new `started` follows, shows it
+  too. An ingest that ended `failed`, `cancelled`, or `incomplete` shows Retry after its state, a text
   button with no confirm and no key, its room held while it is hidden. Retry calls
   `POST /api/items/{id}/ingest/retry` ([Ingest](ingest.md#retry)) and is disabled while the request
   is in flight; on the 202 the field shows `pending` until the events show a later state, and a

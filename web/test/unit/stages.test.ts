@@ -315,3 +315,24 @@ test("the ingest's state is the item's read's until an event shows a later one",
   run.push(content("ingested", 1500));
   assert.equal(ingestOf(run, "failed"), "completed");
 });
+
+test("a retry that follows a running job again shows running at the job's next event", () => {
+  const run = [
+    ...failedRun().slice(0, 4),
+    content("ingest.ended", 610, { outcome: "failed", error: "the follow ran out" }, OLD_JOB),
+    retried(1000),
+  ];
+  assert.equal(ingestOf(run, "failed"), "pending", "no job event since the retry");
+  run.push(bunrei("batch", 1100, { sequence: 12 }, OLD_JOB));
+  assert.equal(ingestOf(run, "failed"), "running", "the job's batch, with no started");
+  run.push(content("batch.committed", 1200, { sequence: 12 }, OLD_JOB));
+  assert.equal(ingestOf(run, "failed"), "running", "the batch committed");
+  run.push(content("ingested", 1300, {}, OLD_JOB));
+  assert.equal(ingestOf(run, "running"), "completed", "the end follows");
+  for (const name of ["output", "inference", "part"]) {
+    const event = bunrei(name, 1100, {}, OLD_JOB);
+    assert.equal(ingestOf([retried(1000), event], "failed"), "running", name);
+  }
+  const late = [...failedRun(), bunrei("batch", 700, { sequence: 12 }, OLD_JOB)];
+  assert.equal(ingestOf(late, "running"), "failed", "a job event after an end with no retry");
+});

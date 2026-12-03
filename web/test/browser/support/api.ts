@@ -96,11 +96,11 @@
 // INGESTING says, and the item's reads then show its ingest's state as the run moves it. An ingest
 // retry, once the routes' retryHold settles, answers 202 with the retry's data for an item whose
 // ingest is failed, cancelled, or incomplete, and the relay plays its retry run (relay.ts), ending
-// as the routes' retryOutcome says, the item's reads showing its state as the run moves it; it
-// refuses any other state, and an item retryConflict names, with the service's 409, and an unknown
-// item with 404. An item's DELETE removes it and its references, 204, refusing with 404 an item the
-// routes don't hold, such as one already deleted. Each later client task adds the routes and
-// fixtures its views read.
+// as the routes' retryOutcome says, or following the item's job again with retryFollows, the
+// item's reads showing its state as the run moves it; it refuses any other state, and an item
+// retryConflict names, with the service's 409, and an unknown item with 404. An item's DELETE
+// removes it and its references, 204, refusing with 404 an item the routes don't hold, such as one
+// already deleted. Each later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -1723,9 +1723,11 @@ interface Upload {
  * attempts, and reason (relay.ts), false by default; `ingestHold`, which each ingesting item's
  * run waits on once its last attempt has started, none by default; `retryHold`, which each ingest
  * retry waits on before it answers, none by default; `retryOutcome`, how each retry run ends,
- * completed by default; `retryConflict`, the ids of items whose retry the route refuses with the
- * service's 409 whatever their state, as though their ingest had moved on, none by default; and
- * `items`, items added to ITEMS, none by default. */
+ * completed by default; `retryFollows`, whether each retry run follows the item's job again,
+ * with no queueing or start, as a retry of a running job does, false by default;
+ * `retryConflict`, the ids of items whose retry the route refuses with the service's 409 whatever
+ * their state, as though their ingest had moved on, none by default; and `items`, items added to
+ * ITEMS, none by default. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
@@ -1739,6 +1741,7 @@ export interface FixtureOptions {
   ingestHold?: Promise<unknown>;
   retryHold?: Promise<unknown>;
   retryOutcome?: IngestOutcome;
+  retryFollows?: boolean;
   retryConflict?: readonly string[];
   items?: readonly Placed[];
 }
@@ -1767,6 +1770,7 @@ export function fixtureRoutes({
   ingestHold,
   retryHold,
   retryOutcome = "completed",
+  retryFollows = false,
   retryConflict = [],
   items: added = [],
 }: FixtureOptions = {}): Route[] {
@@ -2680,9 +2684,15 @@ export function fixtureRoutes({
         item.ingest = "pending";
         const { type, name, media_type, sha256, size, route, kind, duration } = item;
         const created = { id, type, name, media_type, sha256, size, route, kind, duration };
-        const data = relay.retry(created, n, retryOutcome, (state) => {
-          item.ingest = state as Item["ingest"];
-        });
+        const data = relay.retry(
+          created,
+          n,
+          retryOutcome,
+          (state) => {
+            item.ingest = state as Item["ingest"];
+          },
+          retryFollows,
+        );
         return { status: 202, body: data };
       },
     },

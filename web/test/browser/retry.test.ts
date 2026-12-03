@@ -5,8 +5,9 @@
 // once and Retry goes, then the retry run moves the field through running to completed, for a file
 // and for a record, the metadata and what follows it never moving as Retry comes and goes, at
 // 390px and at 1280px, and nothing scrolling sideways. A refusal shows its problem under the
-// metadata as an alert, Retry staying. A file's Stages restart at the retry: Processing at attempt
-// 1 and Batches committed counting from none, then Ingested complete.
+// metadata as an alert, Retry staying. A retry that follows the job again shows running at the
+// job's next event, with no start. A file's Stages restart at the retry: Processing at attempt 1
+// and Batches committed counting from none, then Ingested complete.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -218,6 +219,22 @@ test("a refusal shows its problem under the metadata, and Retry stays", async (t
     hidden: false,
     disabled: false,
   });
+});
+
+test("a retry that follows the job again shows running at the job's next event, with no start", async (t) => {
+  const app = await serve(t, { retryFollows: true });
+  const page = await open(app, itemPath(INTELLIGENCE, ITEMS.notes), t);
+  await until(page, `${stateIs("failed")} && !${RETRY}.hidden`, 10000);
+  await click(page, "main .item-retry");
+  await until(page, stateIs("completed"), 10000);
+  await settled(page);
+  const seen = steps(await ingestSeen(page));
+  assert.deepEqual(seen.slice(seen.indexOf("failed")), [
+    "failed",
+    "pending",
+    "running",
+    "completed",
+  ]);
 });
 
 test("a file's Stages restart at the retry, at attempt 1, Batches committed counting from none", async (t) => {

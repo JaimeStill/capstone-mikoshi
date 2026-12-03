@@ -12,7 +12,8 @@
 // later stage's event shows passed is complete, with no time when its own event wasn't read.
 // Processing and Batches committed always carry a note, so a note that fills in moves nothing. The
 // same events give the ingest's state: the outcome of its latest end, `pending` after a retry, and
-// `running` once an attempt starts after either.
+// `running` once a running job's event or a batch commit follows the latest retry, or comes with
+// no end or retry before it.
 // See ../../../docs/ingest.md
 // See ../../../docs/events.md
 
@@ -51,6 +52,14 @@ const COMMITTED = "mikoshi.content.batch.committed";
 const INGESTED = "mikoshi.content.ingested";
 const ENDED = "mikoshi.content.ingest.ended";
 const RETRIED = "mikoshi.content.ingest.retried";
+const RUNNING = new Set([
+  STARTED,
+  "bunrei.job.output",
+  "bunrei.job.batch",
+  "bunrei.job.inference",
+  "bunrei.job.part",
+  COMMITTED,
+]);
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -209,25 +218,19 @@ export function stagesOf(events: readonly Received[], item: string): ItemStages 
 
 /**
  * The ingest state `events`, an item's read, show, else `state`, the item's read's: the outcome
- * of a `mikoshi.content.ingest.ended`, `completed` at a `mikoshi.content.ingested`, the state a
- * `mikoshi.content.ingest.retried` carries, `pending`, and `running` at an attempt's `started`,
- * whichever of these is latest.
+ * of a `mikoshi.content.ingest.ended` or `completed` at a `mikoshi.content.ingested`, whichever
+ * is latest when no `mikoshi.content.ingest.retried` follows it; else `running` at an attempt's
+ * `started`, output, batch, inference, or part, or a `mikoshi.content.batch.committed`, after the
+ * latest retry, so a retry that follows a running job again shows `running`; else the state the
+ * latest retry carries, `pending`.
  */
 export function ingestOf(events: readonly Received[], state: IngestState): IngestState {
-  const latest = events.findLast(({ event }) =>
-    [ENDED, INGESTED, RETRIED, STARTED].includes(event.type),
-  );
-  if (latest === undefined) return state;
+  const at = events.findLastIndex(({ event }) => [ENDED, INGESTED, RETRIED].includes(event.type));
+  const latest = events[at];
   const shown = (value: unknown, otherwise: IngestState): IngestState =>
     isIngestState(value) ? value : otherwise;
-  switch (latest.event.type) {
-    case ENDED:
-      return shown(dataOf(latest).outcome, "failed");
-    case INGESTED:
-      return "completed";
-    case RETRIED:
-      return shown(dataOf(latest).state, "pending");
-    default:
-      return "running";
-  }
+  if (latest?.event.type === ENDED) return shown(dataOf(latest).outcome, "failed");
+  if (latest?.event.type === INGESTED) return "completed";
+  if (events.slice(at + 1).some(({ event }) => RUNNING.has(event.type))) return "running";
+  return latest ? shown(dataOf(latest).state, "pending") : state;
 }

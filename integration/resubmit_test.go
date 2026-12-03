@@ -159,3 +159,21 @@ func TestResubmit_ARedeliveredRetriedEventSubmitsOnce(t *testing.T) {
 	}
 	f.awaitRecord(t, item, "pending", job, 1)
 }
+
+func TestResubmit_ARefusedResubmissionEndsFailedWithNoJob(t *testing.T) {
+	f, item := startRefused(t)
+	ended := integration.Subscribe(t, ingest.IngestEnded.Type())
+	f.bunrei.Refuse(true)
+
+	f.retryItem(t, item)
+	e := ended.AwaitType(t, ingest.IngestEnded.Type(), item.SHA256)
+
+	var data map[string]any
+	if err := json.Unmarshal(e.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := data["job"]; ok || data["outcome"] != string(ingest.StateFailed) || data["error"] == nil {
+		t.Errorf("ingest.ended = %s, want failed with the refusal and no job member", e.Data)
+	}
+	f.submissions(t, 2)
+}

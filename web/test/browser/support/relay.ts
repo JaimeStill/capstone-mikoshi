@@ -32,8 +32,10 @@
 // run under a job of its own, an event every ITEM_STEP ms, from its queueing: a run that completes
 // commits a batch on its one attempt, completes, and is ingested; one that fails commits a batch on
 // its first attempt and fails each of INGEST.attempts with INGEST.reason, then fails the job and
-// ends the ingest `failed`. A long relay's runs take INGEST.long's replicas, named past 80
-// characters, its attempts, three, and its reason, past 300 characters.
+// ends the ingest `failed`. A retry that follows the item's job again plays, under that job, its
+// next part, an inference, a committed batch, its completion, and the ingest, with no queueing and
+// no start. A long relay's runs take INGEST.long's replicas, named past 80 characters, its
+// attempts, three, and its reason, past 300 characters.
 // See ../../../../docs/events.md
 // See ../../../../docs/ingest.md
 
@@ -447,18 +449,40 @@ export class Relay {
   }
 
   /** Appends the `retries`-th retry of `item`'s ingest now, then plays its retry run, ending as
-   * `outcome` says, and answers the retry's data. `changed` hears each state the item's ingest
-   * moves to. */
+   * `outcome` says, and answers the retry's data. With `follows`, the run follows the job the
+   * log last holds over `item`'s content again, with no queueing and no start, and completes.
+   * `changed` hears each state the item's ingest moves to. */
   retry(
     item: CreatedItem,
     retries: number,
     outcome: IngestOutcome,
     changed: (state: string) => void,
+    follows = false,
   ): RetriedData {
     if (!this.#created.some(({ id }) => id === item.id)) this.#created.push(item);
     const data: RetriedData = { sha256: item.sha256, profile: PROFILE, state: "pending", retries };
     this.#append(retried(data));
     const { replicas, attempts, reason } = this.#long ? INGEST.long : INGEST;
+    if (follows) {
+      const job = [...this.#jobs].findLast(([, sha256]) => sha256 === item.sha256)?.[0];
+      const content: Content = { job: job ?? randomUUID(), name: item.name, sha256: item.sha256 };
+      void (async () => {
+        await this.#play([part(content, 1)], ITEM_STEP);
+        changed("running");
+        await this.#play(
+          [
+            inference(content, 15),
+            batch(content, 8),
+            committed(content, 8),
+            completed(content, 1),
+            ingested(content),
+          ],
+          ITEM_STEP,
+        );
+        changed("completed");
+      })();
+      return data;
+    }
     const content: Content = { job: randomUUID(), name: item.name, sha256: item.sha256 };
     const first = started(content, 1, replicas[0]);
     const run: Draft[] =
