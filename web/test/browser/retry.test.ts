@@ -157,11 +157,10 @@ for (const [width, context, placed, from] of [
     assert.deepEqual(steps(seen), [from, "pending", "running", "completed"]);
     const pressed = seen.findIndex(({ disabled }) => disabled);
     assert.ok(
-      seen
-        .slice(pressed)
-        .every(({ state, hidden, disabled }) => state === from || (hidden && !disabled)),
-      "Retry goes with the 202",
+      seen.slice(pressed).every(({ state, hidden }) => state === from || hidden),
+      "Retry goes once the state leaves the ended one",
     );
+    assert.equal(seen.at(-1)?.disabled, false, "Retry is enabled again once the 202 is read");
     const answered = seen.findIndex(({ state }) => state === "pending");
     assert.ok(
       seen.slice(pressed, answered).every(({ disabled }) => disabled),
