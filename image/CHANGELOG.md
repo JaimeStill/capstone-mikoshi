@@ -7,6 +7,38 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 
 ## [Unreleased]
 
+## [v0.2.0] - 2026-12-02
+
+### Added
+
+- `GET /api/events`, a Server-Sent Events relay of Mikoshi's events and its Bunrei jobs' events
+  as CloudEvents JSON under a resumable cursor. `item=<id>` narrows the read to one item, and
+  `start=end` starts it at the end.
+- The Signals view, `/signals`, bound to `f`: one job's latency waterfall, a pressure row, and an
+  Events dialog.
+- An item view's Stages: Uploaded, Queued, Processing (with attempt and replica), Batches
+  committed, and Ingested or Failed.
+- Ingest retry: `POST /api/items/{id}/ingest/retry` restarts a `failed`, `cancelled`, or
+  `incomplete` ingest and emits `mikoshi.content.ingest.retried`; the item view shows Retry on an
+  ended ingest.
+- Item delete from the item view.
+- The Tool rules dialog, over `GET /api/tools`, lists, adds, and removes a context's tool rules.
+- The tags `0.2.0`, `0.2`, and `latest`.
+
+### Changed
+
+- An upload's completion types its content, so a file uploaded with no type or as
+  `application/octet-stream` is stored with its detected media type.
+
+### Fixed
+
+- A follow of a long Bunrei job resumes from its cursor when its deliveries run out, instead of
+  ending the ingest `failed`.
+- An ingest whose Bunrei job stream was recreated ends `failed` with a reason naming the stream,
+  and Mikoshi keeps running when its own event stream is recreated, where before it exited.
+- A cancelled agent wait ends with its context's error, and a message queued to a sub-agent before
+  its first call joins that call.
+
 ## [v0.1.0] - 2026-12-01
 
 ### Added
@@ -17,5 +49,6 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   file; a deployment configures it through `MIKOSHI_*` environment variables.
 - The tags `0.1.0`, `0.1`, and `latest`.
 
-[Unreleased]: https://github.com/JaimeStill/capstone-mikoshi/compare/image/v0.1.0...HEAD
+[Unreleased]: https://github.com/JaimeStill/capstone-mikoshi/compare/image/v0.2.0...HEAD
+[v0.2.0]: https://github.com/JaimeStill/capstone-mikoshi/releases/tag/image/v0.2.0
 [v0.1.0]: https://github.com/JaimeStill/capstone-mikoshi/releases/tag/image/v0.1.0
