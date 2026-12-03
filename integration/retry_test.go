@@ -95,8 +95,10 @@ func TestRetry_AFailedCancelledOrIncompleteIngestGoesBackToPending(t *testing.T)
 		if got != want {
 			t.Errorf("retry of a %s ingest = %+v, want %+v", state, got, want)
 		}
-		if n := f.retries(t, "pending", i+1); n != 1 {
-			t.Errorf("after retrying a %s ingest, pending records with %d retries and no reason = %d, want 1", state, i+1, n)
+		n := countRows(t, f.db, "SELECT COUNT(*) FROM ingest WHERE sha256 = $1 AND profile = $2 AND state IN ('pending', 'running') AND retries = $3 AND error IS NULL",
+			f.item.SHA256, f.profile, i+1)
+		if n != 1 {
+			t.Errorf("after retrying a %s ingest, pending or followed-again records with %d retries and no reason = %d, want 1", state, i+1, n)
 		}
 	}
 
@@ -118,10 +120,10 @@ func TestRetry_ARefusedSubmissionGoesBackToPendingWithNoJob(t *testing.T) {
 	if got.State != ingest.StatePending || got.Retries != 1 {
 		t.Errorf("retry of a refused submission = %+v, want pending with 1 retry", got)
 	}
-	n := countRows(t, f.db, "SELECT COUNT(*) FROM ingest WHERE sha256 = $1 AND profile = 'unserved@v1' AND state = 'pending' AND job_id IS NULL AND retries = 1 AND error IS NULL",
+	n := countRows(t, f.db, "SELECT COUNT(*) FROM ingest WHERE sha256 = $1 AND profile = 'unserved@v1' AND state IN ('pending', 'failed') AND job_id IS NULL AND retries = 1",
 		f.item.SHA256)
 	if n != 1 {
-		t.Errorf("pending records with no job and 1 retry = %d, want 1", n)
+		t.Errorf("records with no job and 1 retry, pending or refused again = %d, want 1", n)
 	}
 	f.events(t, 1)
 }

@@ -110,7 +110,7 @@ func TestIngest_EachItemTypeSubmitsItsContentOnce(t *testing.T) {
 	subs := f.submissions(t, 3)
 	for _, item := range []items.Item{file, record, analysis} {
 		s := submissionOf(t, subs, item)
-		if s.Via != "submit" || s.ID != ingest.SubmissionID(item.SHA256, integration.BunreiProfile) || s.Profile != integration.BunreiProfile ||
+		if s.Via != "submit" || s.ID != ingest.SubmissionID(item.SHA256, integration.BunreiProfile, 0) || s.Profile != integration.BunreiProfile ||
 			s.Name != item.Name || s.MediaType != item.MediaType || s.Size != item.Size || s.Extract {
 			t.Errorf("%s's submission = %+v, want one Submit of its content under %s and its content's ID, with no extraction",
 				item.Type, s, integration.BunreiProfile)

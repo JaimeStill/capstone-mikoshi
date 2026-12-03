@@ -175,8 +175,36 @@ route answers 202 with the ingest state, the event's data:
 
 It refuses with a problem: 400 for a malformed id, 404 for an unknown item or one whose content
 has no ingest record, 409 for an ingest that is `pending`, `running`, or `completed`, and 503
-when the database is unreachable. The route is mounted only while ingest is on. A retried
-record stays `pending` until its submission is made again.
+when the database is unreachable. The route is mounted only while ingest is on.
+
+The `ingest-retry` consumer, a durable consumer of `mikoshi.content.ingest.retried` on the
+`MIKOSHI` stream beside `ingest`, hands each retry to `Service.Resubmit`. It runs in one
+transaction under the same claim, blob hold, and record lock as a submission, so a redelivered
+event acts once, and it acts only on a `pending` record with a retry. It reads the record's job
+with Bunrei's `GetJob` and either follows the job again or resubmits the content:
+
+- **Follow again.** A job Bunrei has `queued`, `running`, or `completed`, on the job stream the
+  record's cursor belongs to, is followed again from the cursor: the record goes `running`, its
+  cursor and stream kept, and the job's follow is enqueued with `from` at the cursor and `retry`
+  at the record's retries, under the follow ID `<job>@<cursor>/<retries>`. No earlier follow of
+  the job took that ID, so the follow queue's 2-minute deduplication can't drop it, as it would
+  a retry soon after a stalled follow failed at the same cursor. A completed job's stored events
+  carry the follow to `completed` and its tally without the document running again. A completed
+  job is followed again only while its subject holds an event past the cursor: one whose
+  completed event the follow already handled, as an `incomplete` ingest's was, is resubmitted.
+- **Resubmit.** A record with no job, a job Bunrei failed, cancelled, or no longer holds, or a
+  job on a replaced stream is submitted again as a submission submits it, under the name and
+  media type of the content's first item. Small content goes as one `Submit` under
+  `mikoshi/<profile>/<sha256>/<n>`, `n` the record's retries, so each retry queues a job of its
+  own and Bunrei answers a repeated one with its first job; large content goes as a new
+  resumable upload. The record takes the new job, `pending`, with its cursor at 0 and its stream
+  unrecorded. The committed rows stay: batch rows are keyed by content, so the new job's replayed
+  batches add none but their headers, and its tally reads only its own headers. A resubmission
+  Bunrei refuses ends the record `failed` with the refusal and emits
+  `mikoshi.content.ingest.ended`.
+
+Content whose blob, or every item over it, is gone by then ends the ingest `cancelled`, with
+`mikoshi.content.ingest.ended`.
 
 ## Reset and reclamation
 

@@ -102,12 +102,15 @@ type uploaded struct {
 // MIKOSHI_BUNREI_BASE_URL: Submit, POST /api/jobs; the resumable upload,
 // POST /api/uploads and its appends, served by go-web-sdk's upload
 // handler over a memory store; CompleteUpload, POST
-// /api/uploads/{upload}/complete; CancelJob, POST
-// /api/jobs/{job}/cancel; and GetOutput, GET /api/outputs/{sha256}, of
+// /api/uploads/{upload}/complete; GetJob, GET /api/jobs/{job}, the job
+// as the events [Bunrei.Append] appended to it leave it, queued until its
+// first; CancelJob, POST /api/jobs/{job}/cancel; and GetOutput, GET
+// /api/outputs/{sha256}, of
 // the outputs [Bunrei.Output] stored, or 500 for each once
 // [Bunrei.FailOutputs] is called. It records every request that would
 // queue a job, returns the first job for a Submit repeating an ID, refuses a
 // profile other than [BunreiProfile] as Bunrei does, 422 unknown-profile,
+// refuses every request while [Bunrei.Refuse] holds, 400 invalid-request,
 // and records every cancellation. It owns [JobStream] on the NATS server
 // [NATSEnv] names, where [Bunrei.Append] appends a job's events as Bunrei
 // does, each job on its own subject.
@@ -125,6 +128,8 @@ type Bunrei struct {
 	last        map[string]uint64
 	outputs     map[string][]byte
 	failOutputs bool
+	states      map[string]client.Job
+	refusing    bool
 }
 
 // FakeBunrei starts a [Bunrei] and its job stream, both closed when the
@@ -134,12 +139,14 @@ func FakeBunrei(t testing.TB) *Bunrei {
 	b := &Bunrei{
 		jobs: map[string]string{}, uploads: map[string]uploaded{},
 		sequences: map[string]int{}, last: map[string]uint64{}, outputs: map[string][]byte{},
+		states:  map[string]client.Job{},
 		journal: jobStream(t),
 	}
 	logger := slog.New(slog.DiscardHandler)
 	api := web.NewGroup("/api")
 	api.SetErrorWriter(web.NewErrorWriter(logger))
 	api.HandleErr(http.MethodPost, "/jobs", b.submit)
+	api.HandleErr(http.MethodGet, "/jobs/{job}", b.job)
 	api.HandleErr(http.MethodPost, "/jobs/{job}/cancel", b.cancel)
 	api.HandleErr(http.MethodGet, "/outputs/{sha256}", b.output)
 	api.HandleErr(http.MethodPost, "/uploads/{upload}/complete", b.complete)
@@ -226,6 +233,7 @@ func (b *Bunrei) AppendAt(t testing.TB, job, typ string, when time.Time, data an
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.sequences[job]++
+	b.fold(job, typ, body)
 	e := event.Event{
 		ID: uuid.NewV7().String(), Source: client.Source, Type: typ, Subject: job,
 		Time: when, DataContentType: "application/json", Data: body,
@@ -240,6 +248,44 @@ func (b *Bunrei) AppendAt(t testing.TB, job, typ string, when time.Time, data an
 	}
 	b.last[job] = seq
 	return messaging.Entry{Event: e, Sequence: seq}
+}
+
+func (b *Bunrei) fold(job, typ string, body []byte) {
+	j := b.states[job]
+	j.ID, j.Sequence = job, uint64(b.sequences[job])
+	switch typ {
+	case client.TypeStarted:
+		j.State = client.StateRunning
+	case client.TypeCompleted:
+		j.State, j.Manifest = client.StateCompleted, new(client.Manifest)
+		_ = json.Unmarshal(body, j.Manifest)
+	case client.TypeFailed:
+		j.State = client.StateFailed
+	case client.TypeCancelled:
+		j.State = client.StateCancelled
+	}
+	b.states[job] = j
+}
+
+func (b *Bunrei) job(w http.ResponseWriter, r *http.Request) error {
+	b.mu.Lock()
+	j, ok := b.states[r.PathValue("job")]
+	b.mu.Unlock()
+	if !ok {
+		return problem(w, client.ErrJobNotFound, "no job "+r.PathValue("job"))
+	}
+	if j.State == "" {
+		j.State = client.StateQueued
+	}
+	return web.WriteJSON(w, http.StatusOK, j)
+}
+
+// Refuse makes every later request that would queue a job refused as
+// invalid, 400 invalid-request, while on holds.
+func (b *Bunrei) Refuse(on bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.refusing = on
 }
 
 // Started appends job's bunrei.job.started for attempt, under profile.
@@ -434,6 +480,11 @@ func (b *Bunrei) complete(w http.ResponseWriter, r *http.Request) error {
 
 func (b *Bunrei) queue(w http.ResponseWriter, s Submission, key string) error {
 	b.mu.Lock()
+	if b.refusing {
+		b.submissions = append(b.submissions, s)
+		b.mu.Unlock()
+		return problem(w, client.ErrInvalidRequest, "the fake refuses every request")
+	}
 	if s.Profile != BunreiProfile {
 		b.submissions = append(b.submissions, s)
 		b.mu.Unlock()
@@ -443,6 +494,7 @@ func (b *Bunrei) queue(w http.ResponseWriter, s Submission, key string) error {
 	if !ok {
 		job = uuid.NewV7().String()
 		b.jobs[key] = job
+		b.states[job] = client.Job{ID: job, Profile: s.Profile, Name: s.Name, Size: s.Size, SHA256: s.SHA256}
 	}
 	s.Job = job
 	b.submissions = append(b.submissions, s)

@@ -59,8 +59,8 @@ func TestGraph_IngestSubmitterConsumesWithABunreiBaseURL(t *testing.T) {
 	if sys.Get(n.Bunrei) == nil || sys.Get(n.Ingest) == nil {
 		t.Fatalf("bunrei = %v, ingest = %v, want both built", sys.Get(n.Bunrei), sys.Get(n.Ingest))
 	}
-	if m := sys.Get(n.IngestSubmitter); len(m) != 1 {
-		t.Errorf("ingest submitter = %d members, want the one consumer", len(m))
+	if m := sys.Get(n.IngestSubmitter); len(m) != 2 {
+		t.Errorf("ingest submitter = %d members, want the item.created and the retried consumers", len(m))
 	}
 	if strings.Contains(log.String(), "ingest is off") {
 		t.Errorf("log = %q, want no word that ingest is off", log.String())

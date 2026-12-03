@@ -26,7 +26,10 @@ const Follower = "ingest-follow"
 // off or ends the ingest of each follow that failed its final attempt.
 const Exhauster = "ingest-exhausted"
 
-const reasonDeleted = "the content was deleted while its job ran"
+const (
+	reasonDeleted      = "the content was deleted while its job ran"
+	reasonRetryDeleted = "the content was deleted before its retry was submitted"
+)
 
 const (
 	inputPart     = "/"
@@ -362,8 +365,9 @@ func (s *Service) cancelled(ctx context.Context, tx *sqlate.Tx, q *event.Queue, 
 // attempt returned no error, as when each of its deliveries ended with a
 // draining replica, and whose record's cursor has moved past f.From is
 // handed off: the follow is enqueued again, From the record's cursor,
-// under the event ID <job>@<cursor>, so the queue stores a repeated dead
-// letter's handoff once, and the ingest runs on. Any other dead letter,
+// under the event ID <job>@<cursor>, or <job>@<cursor>/<retry> for a
+// follow a retry enqueued, so the queue stores a repeated dead letter's
+// handoff once, and the ingest runs on. Any other dead letter,
 // one that errored or one whose follow made no progress, f.From nil
 // included, ends the record failed, its cursor where it stood, with the
 // reason the dead letter's last error gives, and raises [IngestEnded],
@@ -388,7 +392,7 @@ func (s *Service) Exhausted(ctx context.Context, f Follow) error {
 			return false, err
 		}
 		if dead && !d.Errored && f.From != nil && r.Cursor > *f.From {
-			return false, s.enqueue(ctx, Follow{SHA256: f.SHA256, Profile: f.Profile, Job: f.Job, From: new(r.Cursor)})
+			return false, s.enqueue(ctx, Follow{SHA256: f.SHA256, Profile: f.Profile, Job: f.Job, From: new(r.Cursor), Retry: f.Retry})
 		}
 		return true, s.end(ctx, tx, q, f, messaging.Entry{Event: cause, Sequence: r.Cursor}, StateFailed, reason)
 	})

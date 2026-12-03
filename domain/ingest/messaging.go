@@ -45,9 +45,10 @@ var Retried = event.Define[RetriedData]("mikoshi.content.ingest.retried")
 type Recorder = event.Recorder[*sqlate.Tx]
 
 // Claim records, in the submission's transaction, that the consumer is
-// handling the mikoshi.item.created event it was bound to, and reports
-// whether this is the first time: go-messaging's Claim, which the
-// composition root's consumer hands [Service.Submit].
+// handling the mikoshi.item.created or mikoshi.content.ingest.retried
+// event it was bound to, and reports whether this is the first time:
+// go-messaging's Claim, which the composition root's consumers hand
+// [Service.Submit] and [Service.Resubmit].
 type Claim = func(ctx context.Context, tx *sqlate.Tx) (first bool, err error)
 
 func followJob(source string, f Follow, now time.Time) (event.Event, error) {
@@ -68,10 +69,17 @@ func followJob(source string, f Follow, now time.Time) (event.Event, error) {
 }
 
 func followID(f Follow) string {
-	if f.From == nil || *f.From == 0 {
-		return f.Job
+	var from uint64
+	if f.From != nil {
+		from = *f.From
 	}
-	return f.Job + "@" + strconv.FormatUint(*f.From, 10)
+	switch {
+	case f.Retry > 0:
+		return f.Job + "@" + strconv.FormatUint(from, 10) + "/" + strconv.Itoa(f.Retry)
+	case from > 0:
+		return f.Job + "@" + strconv.FormatUint(from, 10)
+	}
+	return f.Job
 }
 
 func raiseCommitted(ctx context.Context, q *event.Queue, f Follow, cause event.Event, seq uint64, digest string, chunks int) {

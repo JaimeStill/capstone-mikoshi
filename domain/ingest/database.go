@@ -48,6 +48,8 @@ type store struct {
 	measured      query.Statement
 	recordCreated query.Statement
 	retryRecord   query.Statement
+	followAgain   query.Statement
+	resubmit      query.Statement
 }
 
 type headerRow struct {
@@ -89,6 +91,8 @@ func newStore(db *data.Database) *store {
 		measured:      stmts.Statement("measure"),
 		recordCreated: stmts.Statement("record_stream"),
 		retryRecord:   stmts.Statement("retry"),
+		followAgain:   stmts.Statement("follow_again"),
+		resubmit:      stmts.Statement("resubmit"),
 	}
 	db.Register("ingest", stmts, s)
 	return s
@@ -113,6 +117,14 @@ func (s *store) lock(ctx context.Context, tx *sqlate.Tx, f Follow) (Record, bool
 }
 
 func (s *store) record(ctx context.Context, tx *sqlate.Tx, r Record) error {
+	return s.settle(ctx, tx, s.create, r)
+}
+
+func (s *store) resubmitted(ctx context.Context, tx *sqlate.Tx, r Record) error {
+	return s.settle(ctx, tx, s.resubmit, r)
+}
+
+func (s *store) settle(ctx context.Context, tx *sqlate.Tx, write query.Statement, r Record) error {
 	args := query.Args{"sha256": r.SHA256, "profile": r.Profile, "state": string(r.State), "job_id": nil, "error": nil}
 	if r.JobID != nil {
 		args["job_id"] = *r.JobID
@@ -120,7 +132,7 @@ func (s *store) record(ctx context.Context, tx *sqlate.Tx, r Record) error {
 	if r.Error != nil {
 		args["error"] = *r.Error
 	}
-	if _, err := s.create.Exec(ctx, tx, args); err != nil {
+	if _, err := write.Exec(ctx, tx, args); err != nil {
 		return err
 	}
 	_, err := s.dropUpload.Exec(ctx, tx, query.Args{"sha256": r.SHA256, "profile": r.Profile})
@@ -194,6 +206,11 @@ func (s *store) recordStream(ctx context.Context, tx *sqlate.Tx, f Follow, creat
 
 func (s *store) retry(ctx context.Context, tx *sqlate.Tx, f Follow) error {
 	_, err := s.retryRecord.Exec(ctx, tx, f.args())
+	return err
+}
+
+func (s *store) followedAgain(ctx context.Context, tx *sqlate.Tx, f Follow) error {
+	_, err := s.followAgain.Exec(ctx, tx, f.args())
 	return err
 }
 

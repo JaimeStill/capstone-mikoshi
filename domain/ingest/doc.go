@@ -81,14 +81,25 @@
 // the content's blob row, as a submission does, locks the ingest record,
 // resets a failed, cancelled, or incomplete record to pending, clearing
 // its reason and adding one to its retries, and raises [Retried], with
-// the content's SHA-256 as its subject. A retried record stays pending
-// until its submission is made again.
+// the content's SHA-256 as its subject. A second durable consumer, of
+// mikoshi.content.ingest.retried, hands each retry to
+// [Service.Resubmit], which runs under the same claim, blob hold, and
+// record lock as a submission and acts on a pending record with a retry.
+// A job Bunrei still has queued, running, or completed, on the job stream
+// the record's cursor belongs to, is followed again from the cursor,
+// under the follow ID <job>@<cursor>/<retries>, which no earlier follow
+// of the job took; a completed job only while its completed event lies
+// past the cursor. Any other record is submitted again, under
+// [SubmissionID] with the record's retries or as a new upload, takes the
+// new job with its cursor and stream reset, and keeps its committed rows,
+// which the new job's replayed batches add none to but their headers.
 //
 // The package's API:
 //
 //   - [JobStream]: Bunrei's job stream as a follow reads it.
 //   - [Service], built by [New] over its [Dependencies]:
-//     [Service.Submit], the consumer's handler, [Service.Follow], the
+//     [Service.Submit], the item.created consumer's handler,
+//     [Service.Resubmit], the retried consumer's, [Service.Follow], the
 //     follow queue's, [Service.Exhausted], its dead letters', and
 //     [Service.Retry], the retry route's.
 //   - [Routes]: the layer's route group, the retry route.
@@ -96,7 +107,7 @@
 //     ingest state the route answers with; [ErrNoRecord] and
 //     [ErrNotRetryable]: a retry's refusals.
 //   - [Created]: what the submission reads of mikoshi.item.created's data.
-//   - [Claim]: the inbox claim the consumer hands the submission.
+//   - [Claim]: the inbox claim each consumer hands its submission.
 //   - [Follow] and [TypeFollow]: a follow job and its event's type;
 //     [Follower]: the follow queue's worker group and inbox consumer;
 //     [Exhauster]: its dead-letter worker group.
@@ -108,6 +119,7 @@
 //     [StateCancelled]: an ingest record and where it stands;
 //     [State.Ended] reports a terminal state, and [State.Retryable] one a
 //     retry takes.
-//   - [SubmissionID]: the idempotency ID of a content's submission.
+//   - [SubmissionID]: the idempotency ID of a content's submission, and
+//     of each retry's resubmission.
 //   - [SubmitLimit]: the most content one Submit carries.
 package ingest

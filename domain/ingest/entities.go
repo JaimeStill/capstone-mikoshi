@@ -78,14 +78,18 @@ type Record struct {
 // the content's SHA-256, the processing profile it was submitted under,
 // the Bunrei job whose events the follow reads, and From, the record's
 // cursor when the follow job was enqueued: 0 for a submission's follow,
-// and the cursor a handoff resumes from for a follow [Service.Exhausted]
-// hands off. A follow job enqueued before From existed decodes with it
-// nil, and is taken to have made no progress.
+// the cursor a handoff resumes from for a follow [Service.Exhausted]
+// hands off, and the cursor a retry follows the job again from. Retry is
+// the record's retries when a retry followed the same job again, 0 for a
+// submission's follow, and a handoff keeps its follow's. A follow job
+// enqueued before From existed decodes with it nil, and is taken to have
+// made no progress.
 type Follow struct {
 	SHA256  string  `json:"sha256"`
 	Profile string  `json:"profile"`
 	Job     string  `json:"job"`
 	From    *uint64 `json:"from,omitempty"`
+	Retry   int     `json:"retry,omitempty"`
 }
 
 // BatchCommittedData is the data of [BatchCommitted]: the content's
