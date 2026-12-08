@@ -5,20 +5,20 @@ task.run_auto_install = false
 
 [tools]
 node = "26.14.0"
-pnpm = "12.25.1"
-shellcheck = "0.11.0"
+pnpm = "12.28.0"
+shellcheck = "0.12.0"
 "github:microsoft/typescript-go" = { version = "7.0.2", version_prefix = "typescript/v", bin_path = "package/lib" }
 
 [tools."http:chrome-headless-shell"]
-version = "158.0.8127.91"
+version = "159.0.8154.59"
 version_list_url = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json"
 version_json_path = ".channels.Stable.version"
 
 [tools."http:chrome-headless-shell".platforms]
-linux-x64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chrome-headless-shell-linux64.zip", checksum = "sha256:95fd6e7f5c7244545102abd33ae7a01b58d84e19e646416a5a50f34d13c92a01", size = "132090545" }
-linux-arm64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux-arm64/chrome-headless-shell-linux-arm64.zip", checksum = "sha256:8d7a9a98ef485a4bf084381a46f54feb19636b7c7eb6d30ddac631ac2397d680", size = "129943144" }
-macos-x64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/mac-x64/chrome-headless-shell-mac-x64.zip", checksum = "sha256:a15b97a52366001b9c59d74b1265e8e5d12f2dae29cbf8314af491fd0243ff40", size = "112313879" }
-macos-arm64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/mac-arm64/chrome-headless-shell-mac-arm64.zip", checksum = "sha256:24b1a428a745e8ec69b3d299af0f1ec33b2f8e6a34e19bffe723cbbacd718baa", size = "105059977" }
+linux-x64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux64/chrome-headless-shell-linux64.zip", checksum = "sha256:175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693", size = "131910365" }
+linux-arm64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/linux-arm64/chrome-headless-shell-linux-arm64.zip", checksum = "sha256:d5ab64c278bdc6902aa45101a5b35901436e6f1334c4792a5272a1f1976f1359", size = "130026028" }
+macos-x64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/mac-x64/chrome-headless-shell-mac-x64.zip", checksum = "sha256:a4d6ed656087e7465f2a72a59878680497b3b1771c38fa10292b576bd0bc6566", size = "112067380" }
+macos-arm64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/mac-arm64/chrome-headless-shell-mac-arm64.zip", checksum = "sha256:ecc6d4de24a3b0319fd1c6b7c284d05c6798ce4649c4b74a7d657fd6ad1b4c3b", size = "105776399" }
 
 [tasks.install]
 description = "Install the pins and node_modules from pnpm-lock.yaml, the layers at their tags; reads the network"

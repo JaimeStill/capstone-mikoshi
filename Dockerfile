@@ -2,7 +2,7 @@
 # configuration.
 # See architecture/standards/go-elemental/principles/release-and-ci.md
 FROM --platform=$BUILDPLATFORM node:26.14.0-trixie-slim AS client
-ARG PNPM_VERSION=12.25.1
+ARG PNPM_VERSION=12.28.0
 RUN npm install -g pnpm@$PNPM_VERSION
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
@@ -10,7 +10,7 @@ RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN scripts/preflight.sh && pnpm exec vite build
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src/mikoshi
 COPY go.mod go.sum ./
