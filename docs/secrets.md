@@ -38,10 +38,9 @@ export it.
 
 ## The check's lint
 
-`mise run check` runs [`scripts/check/secrets.sh`](../scripts/check/secrets.sh), the `lint-secrets`
-that the principle's [Adding secrets to a
-repository](https://github.com/standards-lab/architecture/blob/main/principles/development-secrets.md#adding-secrets-to-a-repository)
-defines.
+`mise run check` runs [`scripts/check/secrets.sh`](../scripts/check/secrets.sh), which
+applies the `lint-secrets` rules that the principle lists under [Adding secrets to a
+repository](https://github.com/standards-lab/architecture/blob/main/principles/development-secrets.md#adding-secrets-to-a-repository).
 
 ## The live embedding test
 

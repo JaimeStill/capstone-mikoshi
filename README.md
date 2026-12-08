@@ -43,7 +43,7 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has
 |------|---------|--------------|
 | `mise run check` | `mise -C web run build`, `mise -C web run check`, then build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `go tool sqlint`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The check, as CI runs it, through the step scripts in `scripts/check/`; it writes only the client's build, `web/dist/` |
 | `mise run currency` | `bash scripts/currency.sh report`, then `mise -C web run currency` | Report each trailing pin, held ones with reasons; exit 0 when only held pins trail |
-| `mise run upgrade` | `bash scripts/currency.sh upgrade` | Move every trailing pin but held ones and web's |
+| `mise run upgrade` | `bash scripts/currency.sh upgrade` | Move every trailing pin but held ones and the client's |
 | `mise run build` | `go build -o bin/ ./...` | Build the commands into the git-ignored `bin/` |
 | `mise run image:build` | `docker buildx build --load -t capstone-mikoshi:local .` | Build the [service image](docs/image.md) |
 | `mise run serve` | `go run ./cmd/server` | Run the service locally, after `client:build`, with the gateway key ([Secrets](#secrets)) |
