@@ -38,11 +38,10 @@ export it.
 
 ## The check's lint
 
-`mise run check` runs [`scripts/check/secrets.sh`](../scripts/check/secrets.sh), which reads the
-file without a key and refuses a secret with no description, an age-provider value that is not
-age ciphertext, an age recipient that is not post-quantum, a tracked file holding an age secret
-key, and a `fnox.local.toml` or `.fnox.local.toml` that git doesn't ignore or that is tracked. It
-needs git, jq, and the pinned yq.
+`mise run check` runs [`scripts/check/secrets.sh`](../scripts/check/secrets.sh), the `lint-secrets`
+that the principle's [Adding secrets to a
+repository](https://github.com/standards-lab/architecture/blob/main/principles/development-secrets.md#adding-secrets-to-a-repository)
+defines.
 
 ## The live embedding test
 
