@@ -7,12 +7,12 @@ experimental = true
 task.run_auto_install = false
 
 [tools]
-"aqua:air-verse/air" = "1.67.4"
+"aqua:air-verse/air" = "1.67.5"
 "aqua:FiloSottile/age" = "1.4.0"
 "aqua:google/go-containerregistry" = "0.22.1"
 "github:standards-lab/claude-plugins" = { version = "0.26.0", version_prefix = "marathon/v" }
-fnox = "1.51.0"
-go = "1.27.4"
+fnox = "1.52.0"
+go = "1.27.5"
 golangci-lint = "2.15.0"
 jq = "1.8.2"
 yq = "4.54.3"
@@ -23,6 +23,9 @@ GO_MODULES = "."
 MIKOSHI_INTEGRATION_DSN = "postgres://app:app@127.0.0.1:{{ get_env(name='POSTGRES_PORT', default='5441') }}/app?sslmode=disable"
 MIKOSHI_INTEGRATION_STORAGE = "http://127.0.0.1:{{ get_env(name='SEAWEEDFS_PORT', default='8337') }}"
 MIKOSHI_INTEGRATION_NATS = "nats://127.0.0.1:{{ get_env(name='NATS_PORT', default='4229') }}"
+HOLDS = '''
+pgvector/pgvector 0.8.7: 1.0.0 is a new major, and the upgrade is its own task, capstone.data-intelligence.mikoshi.pgvector-upgrade
+'''
 
 [secrets.fnox]
 
