@@ -6,7 +6,7 @@ Mikoshi runs on one declared stack, with one provider per capability.
   [go-database](https://github.com/standards-lab/go-database) for the pool and its administration
   and [sqlate](https://github.com/standards-lab/sqlate) for the dialect and the migrator. Locally
   it runs in the image the compose file builds from
-  [`compose/postgres/Dockerfile`](../compose/postgres/Dockerfile), with pgvector 0.8.7 compiled
+  [`compose/postgres/Dockerfile`](../compose/postgres/Dockerfile), with pgvector 1.0.0 compiled
   from source.
 - Object storage: an S3 bucket, through [go-storage](https://github.com/standards-lab/go-storage)'s
   `s3` provider. Locally it is SeaweedFS's S3 gateway, in the image the compose file builds from

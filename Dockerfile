@@ -1,8 +1,8 @@
 # Mikoshi's service image: the server, the web client's build embedded in it, and the base
 # configuration.
 # See architecture/standards/go-elemental/principles/release-and-ci.md
-FROM --platform=$BUILDPLATFORM node:26.14.0-trixie-slim AS client
-ARG PNPM_VERSION=12.28.0
+FROM --platform=$BUILDPLATFORM node:26.15.0-trixie-slim AS client
+ARG PNPM_VERSION=12.29.0
 RUN npm install -g pnpm@$PNPM_VERSION
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./

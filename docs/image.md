@@ -57,7 +57,10 @@ secrets file is. A deployment supplies the rest through `MIKOSHI_*` environment 
 
 - NATS with JetStream: `MIKOSHI_NATS_URL`, and `MIKOSHI_INGEST_NATS_QUEUE_URL` and
   `MIKOSHI_BUNREI_NATS_URL` for ingest's work queue and Bunrei's job stream
-  ([Stack](stack.md#messaging));
+  ([Stack](stack.md#messaging)), and, for a server that requires them, each connection's
+  credentials: `MIKOSHI_NATS_USER` and `MIKOSHI_NATS_PASSWORD`, `MIKOSHI_NATS_TOKEN`, or
+  `MIKOSHI_NATS_CREDS_FILE`, and the same under `MIKOSHI_INGEST_NATS_QUEUE_` and
+  `MIKOSHI_BUNREI_NATS_`;
 - PostgreSQL with pgvector: `MIKOSHI_DATABASE_HOST`, `MIKOSHI_DATABASE_PORT`, and the password,
   `MIKOSHI_DATABASE_PASSWORD` ([Database](../README.md#database));
 - an S3 bucket: `MIKOSHI_STORAGE_ENDPOINT`, `MIKOSHI_STORAGE_ACCOUNT`, and the key,

@@ -188,8 +188,12 @@ are native tier, each headed with the form it uses and its port
   Server) or `MATCH ... AGAINST` (MySQL).
 - [`scan_settings.sql`](../domain/search/statements/scan_settings.sql): pgvector's
   `hnsw.ef_search` and `hnsw.iterative_scan`, set for the rest of the transaction through
-  `set_config(..., true)`, the form of `SET LOCAL` that takes parameters. Port: an engine
-  without pgvector's HNSW scan has no such settings.
+  `set_config(..., true)`, the form of `SET LOCAL` that takes parameters. Each search
+  transaction sets `iterative_scan` explicitly, `relaxed_order` by default, rather than taking
+  pgvector's own default, which is `strict_order` from pgvector 1.0. The nearest-neighbour read
+  re-sorts its candidates by exact distance in a materialized step, so a strict order from the
+  index would cost time and gain nothing. Port: an engine without pgvector's HNSW scan has no
+  such settings.
 - [`nearest_space_1.sql`](../domain/search/statements/nearest_space_1.sql): space 1's
   nearest-neighbour read, through its partial HNSW index `ix_embedding_space_1`, the
   candidates kept in a `MATERIALIZED` CTE and re-sorted by exact distance. Port: the engine's

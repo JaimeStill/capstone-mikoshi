@@ -189,7 +189,7 @@ test("N opens the notices popover, which says there are none, and Escape closes 
   await until(page, `!document.querySelector("#notices").matches(":popover-open")`);
 });
 
-test("Settings lists every built-in profile: four colors, two spaces, two types", async (t) => {
+test("Settings lists every built-in profile: four colors, two spaces, two types, and the code lines", async (t) => {
   const page = await open(t);
   await press(page, "s");
   await until(page, `document.querySelector("#settings").open`);
@@ -201,5 +201,6 @@ test("Settings lists every built-in profile: four colors, two spaces, two types"
     scheme: ["system", "light", "dark"],
     space: ["regular", "compact"],
     type: ["mono", "sans"],
+    codeLines: ["wrap", "scroll"],
   });
 });
