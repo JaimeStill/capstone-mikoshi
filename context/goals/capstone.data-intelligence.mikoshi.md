@@ -343,9 +343,8 @@ them in Verify.
     `/`, `mountClient` emits the not-found and `Mount` branches and a dead `strings` import;
     `doc.go`'s layer list lacks `client.go`; the `# Written by webappgen` header breaks
     comments.md; the browser tier's `ENTRY` and `RENDER_BLOCKING` aren't tied to Go's; the client
-    builds twice in the check, again in ci.yml. go-web-sdk-template and go-web-sdk ship an older
-    `scripts/currency.sh` (no Dockerfile scans or HOLDS). web-app-sdk is the first JavaScript
-    library to pin Go.
+    builds twice in the check, again in ci.yml. web-app-sdk is the first JavaScript library to pin
+    Go.
   - context/agent-layout.md, Defects: the go-storage/go-messaging line contrasts with the group
     names once release-and-ci.md changes.
   - docs/data-intelligence.md, "The presentation": `.showcase` `acceptance` owns the scripted
@@ -374,8 +373,6 @@ them in Verify.
       rule keeps a deleted target's id, which the dialog shows bare.
     - The flake `web/test/browser/rules.test.ts:927` ("the body holds both frames"; rules-client's
       PR CI run 46809393260).
-    - capstone-bunrei's next image takes go-messaging/nats v0.10.1: on v0.10.0 its durables end
-      on a recreated stream, and idle follows lag ~30s.
     - Mikoshi: an item view's Stages show no message when the events read fails; `/signals`'
       Job select hides a start time behind a long file name.
     - The integration tier covers no follow-again of a queued job, no resubmit after a stream
@@ -433,7 +430,6 @@ them in Verify.
   - dataset/dataset.json: OPORD v2's `contexts` names
     `share/operations-planning/exercise-quiet-harbor`, which `.showcase` `demo-load` can't resolve
     after the live move to `share`; name the moved path, or settle placement first.
-  - dataset loader: docproc v0.14.0.
   - showcase goal record: `demo-load`'s item load and reset stay on `MIKOSHI_URL`, tied to no
     stack port, as Mikoshi's dev stack runs them against `serve`.
 - next-minor lists:

@@ -436,9 +436,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   the labels for its ids, and how to link them. Its schema is a block with web-foundation's
   `.code-lines` class, which reads the Settings dialog's Code lines choice from `:host`: the
   element mirrors the root's `data-code-lines` onto itself while connected, through the
-  `CodeLines` controller in `src/components/code-lines.ts`, a copy of web-components' own that
-  gives way to it when the components move there. The origin's kind, inferred from the fields only
-  that kind keeps, and the words a chunk key and a span show as are pure logic in
+  `CodeLines` controller in `src/components/code-lines.ts`, a copy of web-components' own, which
+  Mikoshi drops once these components move to web-components. The origin's kind, inferred from the
+  fields only that kind keeps, and the words a chunk key and a span show as are pure logic in
   `src/components/origin-fields.ts`, which the unit tier tests.
 - The chat views ([Client](../docs/client.md#the-chat-views)), `src/views/chat.ts`, read a
   context's sessions and a session's turns through the chat service, `src/domains/chat.ts`, and
