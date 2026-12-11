@@ -433,7 +433,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   read; the stages are pure logic in `src/domains/stages.ts`, which the unit tier tests. An
   analysis's view also shows its origin in `sl-analysis-origin`
   (`src/components/analysis-origin.ts`), a lit element that fetches nothing: it takes the origin,
-  the labels for its ids, and how to link them. The origin's kind, inferred from the fields only
+  the labels for its ids, and how to link them. Its schema is a block with web-foundation's
+  `.code-lines` class, which reads the Settings dialog's Code lines choice from `:host`: the
+  element mirrors the root's `data-code-lines` onto itself while connected, through the
+  `CodeLines` controller in `src/components/code-lines.ts`, a copy of web-components' own that
+  gives way to it when the components move there. The origin's kind, inferred from the fields only
   that kind keeps, and the words a chunk key and a span show as are pure logic in
   `src/components/origin-fields.ts`, which the unit tier tests.
 - The chat views ([Client](../docs/client.md#the-chat-views)), `src/views/chat.ts`, read a
@@ -464,17 +468,18 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     holds no choice: it takes the agent's calls, the calls a paused sub-agent waits on while the
     answer streams (`applyEvent` holds them from `subagent_paused`), the sub-agents' names, keyed
     by their start call's id, the draft of choices, the count chosen across every agent's calls,
-    and a link to an agent whose calls still wait. It fires `choose` with each call's choice, which
-    the view puts in the session's draft, kept by the page in `src/answers.ts`, and `decide` once
-    every call has one. Whose call each is, each agent's calls, the count chosen, the agents still
-    waiting, what "always allow" allows, and the decisions the choices make are pure logic in
+    and a link to an agent whose calls still wait. Each call's arguments are a `.code-lines` block,
+    following Code lines as the origin's schema does. It fires `choose` with each call's choice,
+    which the view puts in the session's draft, kept by the page in `src/answers.ts`, and `decide`
+    once every call has one. Whose call each is, each agent's calls, the count chosen, the agents
+    still waiting, what "always allow" allows, and the decisions the choices make are pure logic in
     `src/components/pending-calls.ts`, which the unit tier tests. The view sends the decisions
     through `sendDecisions` (`src/answers.ts`), whose `SessionStreams.resume` starts the resumed
     answer only once its stream opens, so a refusal leaves the calls waiting and the draft as it
     was. `src/answers.ts` also sets a session's decision notice among the page's notices when its
     answer stops for decisions or its view's read finds calls undecided, and clears it once none
-    wait; `decisionNotice` (`src/domains/chat.ts`, which the unit tier tests) makes its text and
-    its link.
+    wait; `decisionNotice` (`src/domains/chat.ts`, which the unit tier tests) makes its text and its
+    link.
   - **Sub-agents.** The view names the main agent and each sub-agent in a native `<select>`,
     `.session-agents`, labelled "Agent" at the toolbar's start, changing its options in place so the
     choice and focus stay; `agentOption` (`src/domains/chat.ts`, which the unit tier tests) writes

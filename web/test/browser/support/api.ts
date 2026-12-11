@@ -645,6 +645,47 @@ export const WIDELY_PLACED = item(
   "# Annex C\n\nThe collection plan, shared with every team.\n",
 );
 
+/** An extraction in share/intelligence whose schema holds two lines past 200 characters, a
+ * property's description and its pattern, one unbroken token, which the fixture's `items` option
+ * adds. */
+export const LONG_SCHEMA = item(
+  30,
+  {
+    type: "analysis",
+    name: "call-signs.json",
+    media_type: "application/json",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "completed",
+  },
+  [CONTEXTS.intelligence],
+  '{"call_signs":["KESTREL-7"]}',
+  {
+    context_id: CONTEXTS.intelligence.id,
+    session_id: SESSIONS.intelligence,
+    model: "claude-haiku-4-5",
+    instruction: "List the call signs the intercepts name.",
+    schema: {
+      type: "object",
+      properties: {
+        call_signs: {
+          type: "array",
+          description:
+            "Every call sign an intercept names, as the transcript spells it, with the station's own suffix kept and any operator's nickname left out, in the order the intercepts first name them across the whole collection.",
+          items: {
+            type: "string",
+            pattern:
+              "^(?:KESTREL|HARRIER|MERLIN|GOSHAWK|PEREGRINE|SPARROWHAWK|NIGHTJAR|WHIMBREL|CORMORANT|SHEARWATER)-(?:[0-9]{1,3}|ALPHA|BRAVO|CHARLIE|DELTA|ECHO|FOXTROT)(?:/(?:RELAY|BASE|MOBILE|NIGHT|DAY))?$",
+          },
+        },
+      },
+      required: ["call_signs"],
+    },
+    citations: [],
+  },
+);
+
 /** When the relay's items, those its runs created, read as created. */
 const RELAY_CREATED = "2026-12-02T09:00:00Z";
 

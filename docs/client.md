@@ -77,6 +77,15 @@ session's Citations and Answers, a search's Filters, the signal-flow view's Even
 Delete, `item-delete`. Filters opens on its first condition's field select, or on Add condition
 when it holds none, and Events and an item's Delete open on their heading.
 
+Settings holds web-components' `sl-settings`: the theme's five rows, Color, Scheme, Space, Type,
+and Code lines, beside a preview, then the keyboard settings. A choice in any row applies to the
+page and is stored at once, with no Save. Code lines is wrap, the default, or scroll: how a code
+block shows a line longer than its box. Wrapped, the line breaks inside the box; scrolled, it stays
+whole and the block scrolls sideways in its own box. Either way nothing else scrolls sideways. The
+chat thread's code blocks follow it, and so do two of the client's own: an extraction's schema in
+its origin ([The item view](#the-item-view)) and a call's arguments in the decisions
+([A session's view](#a-sessions-view)).
+
 The client's accent is each palette's cyan, not web-foundation's default magenta:
 [`web/src/app.css`](../web/src/app.css) sets web-foundation's `--color-accent` hook, which marks
 what is current, active, or in progress, to `--cyan` on the root, and the hook inherits into every
@@ -382,7 +391,7 @@ heading, then its type, media type, size, creation, and ingest state.
   - the session, a saved answer's turn, and a bound analysis's sub-agent session;
   - the served model;
   - a saved answer's messages, an extraction's instruction and schema, or a bound analysis's
-    instruction;
+    instruction, the schema as indented JSON whose long lines follow Code lines;
   - the system prompt, collapsed;
   - a bound analysis's approval, or that a stored rule allowed it;
   - the analysis it continues;
@@ -582,18 +591,18 @@ view's parts:
   ([`web/src/components/call-decisions.ts`](../web/src/components/call-decisions.ts)) asks for a
   decision on each call at the end of its agent's thread, in the thread's `after` slot:
   the main agent's calls in the main thread, and, for a call id `call-1/call-2`, the sub-agent
-  `call-1` started in that sub-agent's thread. Each shows the call's tool, its arguments, and whose
-  call it is, the sub-agent named from the stream's `subagent_started` or the read's `children`.
-  Each call is approved or denied, a denial with an optional note, and an approval may "always
-  allow": sub-agents on that target for `start_subagent`, else the whole tool. Choices made in any
-  thread go into the session's one draft, which the page holds
-  ([`web/src/answers.ts`](../web/src/answers.ts)), so switching agents, or views, keeps it. Until
-  every call is chosen, the decisions say how many are ("1 of 2 chosen") and link to an agent whose
-  calls still wait ("Tape survey still waits for your choices"); the link sets the `agent` query
-  parameter, and the view follows it. Send decisions, enabled once every call is chosen, sends them
-  all in one request (`POST /api/contexts/{id}/sessions/{session}/decisions`), and the page's stream
-  service streams the resumed answer, starting it only once its stream opens. A refusal, a 409
-  included, shows its problem in the alert, and the choices stay. While the answer streams, a
+  `call-1` started in that sub-agent's thread. Each shows the call's tool, its arguments, indented,
+  their long lines following Code lines, and whose call it is, the sub-agent named from the stream's
+  `subagent_started` or the read's `children`. Each call is approved or denied, a denial with an
+  optional note, and an approval may "always allow": sub-agents on that target for `start_subagent`,
+  else the whole tool. Choices made in any thread go into the session's one draft, which the page
+  holds ([`web/src/answers.ts`](../web/src/answers.ts)), so switching agents, or views, keeps it.
+  Until every call is chosen, the decisions say how many are ("1 of 2 chosen") and link to an agent
+  whose calls still wait ("Tape survey still waits for your choices"); the link sets the `agent`
+  query parameter, and the view follows it. Send decisions, enabled once every call is chosen, sends
+  them all in one request (`POST /api/contexts/{id}/sessions/{session}/decisions`), and the page's
+  stream service streams the resumed answer, starting it only once its stream opens. A refusal, a
+  409 included, shows its problem in the alert, and the choices stay. While the answer streams, a
   sub-agent paused at a call (`subagent_paused`) shows that call in its thread as waiting,
   "Decidable once the answer stops.", since the service takes its decision only once the answer ends
   with `interaction_required` ([Chat](chat.md#the-decisions)).

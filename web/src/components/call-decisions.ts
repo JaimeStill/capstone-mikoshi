@@ -17,6 +17,7 @@ import reset from "@standards-lab/web-foundation/baseline/reset.css" with { type
 import utilities from "@standards-lab/web-foundation/utilities.css" with { type: "css" };
 import { define, emit } from "@standards-lab/web-foundation/dom.js";
 
+import { CodeLines } from "./code-lines.ts";
 import { alwaysLabel, argumentsText, whoseCall } from "./pending-calls.ts";
 import type { Choice, PendingCall } from "./pending-calls.ts";
 
@@ -54,7 +55,9 @@ export const waitingText = (name: string): string => `${name} still waits for yo
 /**
  * The calls `calls`, in order, each an entry whose `data-call` is its call's id: the tool, whose
  * call it is (pending-calls.ts's `whoseCall`, the sub-agents named by `agents`, a start call's id
- * to its sub-agent's name), its arguments, indented, and Approve and Deny, checked as `choices`
+ * to its sub-agent's name), its arguments, indented, their long lines wrapping, or while the root's
+ * `data-code-lines` is `scroll` staying whole and scrolling sideways in their own box, and Approve
+ * and Deny, checked as `choices`
  * holds the call's choice. An approval offers "always allow", labelled with what it allows
  * (`alwaysLabel`); a denial offers a note. Each change fires a bubbling, composed `choose`
  * CustomEvent whose detail, a ChooseDetail, holds the call's choice as it now stands; the host sets
@@ -107,8 +110,6 @@ export class CallDecisions extends LitElement {
       pre {
         margin: 0;
         font-size: var(--text-s);
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
       }
 
       .choices {
@@ -176,6 +177,7 @@ export class CallDecisions extends LitElement {
 
   constructor() {
     super();
+    new CodeLines(this);
     this.calls = [];
     this.waiting = [];
     this.agents = {};
@@ -201,7 +203,7 @@ export class CallDecisions extends LitElement {
           <code class="tool">${name}</code>
           <span class="whose">${whoseCall(call_id, this.agents)}</span>
         </legend>
-        <pre class="arguments">${argumentsText(call.arguments)}</pre>
+        <pre class="arguments code-lines">${argumentsText(call.arguments)}</pre>
         <div class="choices">
           <label>
             <input
@@ -264,7 +266,7 @@ export class CallDecisions extends LitElement {
           <code class="tool">${name}</code>
           <span class="whose">${whoseCall(call_id, this.agents)}</span>
         </legend>
-        <pre class="arguments">${argumentsText(call.arguments)}</pre>
+        <pre class="arguments code-lines">${argumentsText(call.arguments)}</pre>
         <p class="waiting-note">${WAITING_NOTE}</p>
       </fieldset>
     </li>`;
