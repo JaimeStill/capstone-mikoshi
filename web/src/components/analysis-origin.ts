@@ -11,6 +11,7 @@ import utilities from "@standards-lab/web-foundation/utilities.css" with { type:
 import { define } from "@standards-lab/web-foundation/dom.js";
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 
+import { CodeLines } from "./code-lines.ts";
 import { chunkText, KIND_LABELS, originKind, spanText } from "./origin-fields.ts";
 import type { Approval, Citation, Origin, OriginKind } from "./origin-fields.ts";
 
@@ -45,10 +46,12 @@ export interface OriginLinks {
  * `kind`, a saved answer, an extraction, or a bound analysis; `context`, and a bound analysis's
  * `target-context`; `session`, a saved answer's `turn`, and a bound analysis's `subagent-session`;
  * `model`; a saved answer's `messages`; an extraction's or a bound analysis's `instruction`; an
- * extraction's `schema`, as indented JSON; the `system-prompt`, collapsed, where the origin keeps
- * one; a bound analysis's `approval`, or that a stored rule allowed it; the analysis it
- * `continues`, when it resumed one; and the `citations`, each handle with its occurrences: the
- * cited item, the source's kind, the chunk's key, and the span.
+ * extraction's `schema`, as indented JSON, whose long lines wrap, or while the root's
+ * `data-code-lines` is `scroll` stay whole and scroll sideways in the schema's own box; the
+ * `system-prompt`, collapsed, where the origin keeps one; a bound analysis's `approval`, or that a
+ * stored rule allowed it; the analysis it `continues`, when it resumed one; and the `citations`,
+ * each handle with its occurrences: the cited item, the source's kind, the chunk's key, and the
+ * span.
  *
  * Each context and item shows as `labels` names its id, or as the id; with `links` set, each is a
  * link to the href `links` makes, and without, plain text. The custom state of the origin's kind,
@@ -110,12 +113,6 @@ export class AnalysisOrigin extends LitElement {
 
       pre {
         margin: 0;
-        overflow-x: auto;
-        white-space: pre;
-      }
-
-      pre.text {
-        white-space: pre-wrap;
       }
 
       details > summary {
@@ -154,6 +151,7 @@ export class AnalysisOrigin extends LitElement {
 
   constructor() {
     super();
+    new CodeLines(this);
     this.origin = undefined;
     this.labels = {};
     this.links = undefined;
@@ -256,7 +254,7 @@ export class AnalysisOrigin extends LitElement {
           ? this.#row(
               "schema",
               "Schema",
-              html`<pre tabindex="0"><code>${JSON.stringify(origin.schema, null, 2)}</code></pre>`,
+              html`<pre class="code-lines" tabindex="0"><code>${JSON.stringify(origin.schema, null, 2)}</code></pre>`,
             )
           : nothing
       }

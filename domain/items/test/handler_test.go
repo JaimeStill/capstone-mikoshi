@@ -361,8 +361,8 @@ func TestRoutes_ListBySHA256OfContentNoItemHoldsAnswersAnEmptyPage(t *testing.T)
 	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Items) != 0 {
-		t.Errorf("page = %+v, want no items", got)
+	if len(got.Items) != 0 || got.Total == nil || *got.Total != 0 {
+		t.Errorf("page = %+v, want no items and a total of 0", got)
 	}
 }
 

@@ -15,4 +15,4 @@ for arg in "$@"; do
   esac
 done
 BROWSER_EXECUTABLE=$(mise which chrome-headless-shell) exec pnpm exec web-screenshots \
-  scripts/screenshots.config.ts "${defaults[@]}" "${profile[@]}" "$@"
+  scripts/screenshots.config.ts "${defaults[@]}" ${profile[@]+"${profile[@]}"} "$@"
