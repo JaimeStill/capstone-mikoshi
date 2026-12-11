@@ -3,7 +3,7 @@ module github.com/JaimeStill/capstone-mikoshi
 go 1.27.4
 
 require (
-	github.com/JaimeStill/capstone-bunrei/client v0.4.0
+	github.com/JaimeStill/capstone-bunrei/client v0.4.1
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.11
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1

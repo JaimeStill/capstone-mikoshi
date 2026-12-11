@@ -1,7 +1,7 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/JaimeStill/capstone-bunrei/client v0.4.0 h1:DH9WwsmSs5cCPXhY97ZOPFQY4KRIFHjsB0FJNSumiOs=
-github.com/JaimeStill/capstone-bunrei/client v0.4.0/go.mod h1:GobTjxe7pcVIrLjslmiaK/yVLv7p08KG7uMeX2fpiv0=
+github.com/JaimeStill/capstone-bunrei/client v0.4.1 h1:m/EaH7vI0cA8i4FJVX6YWiZ3EKVWjoq1jq6knHvPC7U=
+github.com/JaimeStill/capstone-bunrei/client v0.4.1/go.mod h1:GFts+jA8hy+9i2Mn9/FtewNfA6W+nSDeiCETSJsTYVw=
 github.com/aws/aws-sdk-go-v2 v1.49.1 h1:JzGbKNAFBhJKsO0zT6XjHwOGtKpWU2WoQBA9frs/8Qg=
 github.com/aws/aws-sdk-go-v2 v1.49.1/go.mod h1:Lv3znSd2Ifs7tuw9jT40tYvtFTH72fG6nnxdDzf+RZQ=
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30 h1:ULfQHRKZ397PYQfjD3onMvalTt1LT/gQ10/FaCyg3Es=
