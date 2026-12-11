@@ -57,18 +57,17 @@ export const waitingText = (name: string): string => `${name} still waits for yo
  * call it is (pending-calls.ts's `whoseCall`, the sub-agents named by `agents`, a start call's id
  * to its sub-agent's name), its arguments, indented, their long lines wrapping, or while the root's
  * `data-code-lines` is `scroll` staying whole and scrolling sideways in their own box, and Approve
- * and Deny, checked as `choices`
- * holds the call's choice. An approval offers "always allow", labelled with what it allows
- * (`alwaysLabel`); a denial offers a note. Each change fires a bubbling, composed `choose`
- * CustomEvent whose detail, a ChooseDetail, holds the call's choice as it now stands; the host sets
- * `choices` again to show it. Then the calls `waiting`, each an entry marked `data-waiting`, its
- * tool, whose call it is, and its arguments, with WAITING_NOTE in place of the choices. While
- * `total`, the calls waiting on a decision across every agent, isn't 0, a footer says how many of
- * them are chosen (`chosen`), links to `elsewhere`, an agent whose calls have no choice yet, when
- * the host names one, and holds the Send decisions button, enabled once every call is chosen, its
- * label wrapping where it would outgrow the footer, which fires a bubbling, composed `decide`
- * CustomEvent. While `busy`, nothing can be changed or sent. With no calls, none waiting, and a
- * total of 0 it shows nothing.
+ * and Deny, checked as `choices` holds the call's choice. An approval offers "always allow",
+ * labelled with what it allows (`alwaysLabel`); a denial offers a note. Each change fires a
+ * bubbling, composed `choose` CustomEvent whose detail, a ChooseDetail, holds the call's choice as
+ * it now stands; the host sets `choices` again to show it. Then the calls `waiting`, each an entry
+ * marked `data-waiting`, its tool, whose call it is, and its arguments, with WAITING_NOTE in place
+ * of the choices. While `total`, the calls waiting on a decision across every agent, isn't 0, a
+ * footer says how many of them are chosen (`chosen`), links to `elsewhere`, an agent whose calls
+ * have no choice yet, when the host names one, and holds the Send decisions button, enabled once
+ * every call is chosen, its label wrapping where it would outgrow the footer, which fires a
+ * bubbling, composed `decide` CustomEvent. While `busy`, nothing can be changed or sent. With no
+ * calls, none waiting, and a total of 0 it shows nothing.
  */
 export class CallDecisions extends LitElement {
   static styles = [

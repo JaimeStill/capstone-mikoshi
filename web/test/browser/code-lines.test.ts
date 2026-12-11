@@ -90,13 +90,10 @@ interface Block {
   whiteSpace: string;
   scrolls: boolean;
   lines: number;
-  inside: boolean;
-  wide: string[];
+  insideMain: boolean;
+  scrollingSideways: string[];
 }
 
-/** The block `pre` as laid out: its white-space, whether it scrolls sideways, the line boxes its
- * text takes, whether its box sits inside the main pane, and which of the page, the main pane, and
- * `regions` scroll sideways. */
 const measured = (page: Page, pre: string, regions: Record<string, string> = {}): Promise<Block> =>
   page.evaluate(`(async () => {
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -118,8 +115,8 @@ const measured = (page: Page, pre: string, regions: Record<string, string> = {})
       whiteSpace: getComputedStyle(pre).whiteSpace,
       scrolls: pre.scrollWidth > pre.clientWidth + 1,
       lines,
-      inside: box.left >= pane.left - 0.5 && box.right <= pane.right + 0.5,
-      wide: Object.entries(regions)
+      insideMain: box.left >= pane.left - 0.5 && box.right <= pane.right + 0.5,
+      scrollingSideways: Object.entries(regions)
         .filter(([, region]) => region.scrollWidth > region.clientWidth + 1)
         .map(([name]) => name),
     };
@@ -150,8 +147,12 @@ async function eachChoice(
 
 function followsTheChoice(shown: Record<string, Block>, at: string): void {
   for (const [choice, block] of Object.entries(shown)) {
-    assert.deepEqual(block.wide, [], `${at}, ${choice}: nothing else scrolls sideways`);
-    assert.equal(block.inside, true, `${at}, ${choice}: the block sits inside the main pane`);
+    assert.deepEqual(
+      block.scrollingSideways,
+      [],
+      `${at}, ${choice}: nothing else scrolls sideways`,
+    );
+    assert.equal(block.insideMain, true, `${at}, ${choice}: the block sits inside the main pane`);
   }
   for (const choice of ["unset", "wrap"]) {
     assert.equal(shown[choice].whiteSpace, "pre-wrap", `${at}, ${choice}: lines wrap`);

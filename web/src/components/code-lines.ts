@@ -2,8 +2,7 @@
 // mirrors the root's `data-code-lines` onto its host while the host is connected and follows each
 // change to the root's attribute, so web-foundation's `.code-lines` in the host's shadow root reads
 // it from `:host`. One observer on the root serves every connected host, and it disconnects when
-// the last host does. It mirrors web-components' `CodeLines` (`./code-lines.js`), and gives way to
-// it when these components move into web-components.
+// the last host does.
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
