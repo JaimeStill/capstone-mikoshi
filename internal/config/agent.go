@@ -95,8 +95,8 @@ func (c *AgentConfig) Merge(src *AgentConfig) {
 	mergePtr(&c.EventTextCap, src.EventTextCap)
 }
 
-// Finalize applies the defaults, the model agent, Torii's alias, a 2m
-// timeout, the default system prompt, 8 model calls per answer, 4
+// Finalize applies the defaults, the model agent, the model gateway's
+// alias, a 2m timeout, the default system prompt, 8 model calls per answer, 4
 // sub-agents at once, a 5m lease, 32 KiB of read text, 128 KiB of extract
 // text, and 64 KiB of event text; reads the block's environment overrides;
 // and validates: a timeout, a lease, a most model calls, a most

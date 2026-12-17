@@ -729,7 +729,7 @@ extensions [Stack](stack.md#messaging) lists.
 | `session_id` | The session's id |
 | `took_ms` | How long the model call took, in milliseconds |
 | `usage` | `{"input_tokens", "output_tokens", "total_tokens", "cached_tokens", "reasoning_tokens"}` |
-| `model` | The served model: the `root` of the endpoint's `/v1/models` entry for `agent.model`, such as `openai/gpt-oss-120b` behind Torii's `agent` alias; the name the response reports when the entry has none |
+| `model` | The served model: the `root` of the endpoint's `/v1/models` entry for `agent.model`, such as `openai/gpt-oss-120b` behind the model gateway's `agent` alias; the name the response reports when the entry has none |
 | `tool_calls` | The name of each tool the call called, in call order |
 | `citations` | The turn's citations, as its `turn_committed` carries them |
 | `text` | The call's answer text, cut at a character boundary to `agent.event_text_cap` bytes |
@@ -764,7 +764,7 @@ under. It is fixed at startup. Each field has a `MIKOSHI_AGENT_<FIELD>` override
 | Field | Default | Meaning |
 |-------|---------|---------|
 | `base_url` | empty | The endpoint's base URL; empty configures none, and the message and decisions routes answer 503 while the session routes serve |
-| `model` | `agent` | The name the endpoint serves the model under, Torii's `agent` alias |
+| `model` | `agent` | The name the endpoint serves the model under, the model gateway's `agent` alias |
 | `token` | empty | The bearer token, none sent when empty |
 | `timeout` | 2m | The most one model call may take |
 | `system_prompt` | [`agent.go`](../internal/config/agent.go) | The default system prompt |
@@ -775,8 +775,8 @@ under. It is fixed at startup. Each field has a `MIKOSHI_AGENT_<FIELD>` override
 | `extract_text_cap` | 131072 | The most bytes of chunk text one extraction sends the model, `MIKOSHI_AGENT_EXTRACT_TEXT_CAP` |
 | `event_text_cap` | 65536 | The most bytes of answer text a turn's event carries, at most 524288 |
 
-`config.json` leaves `base_url` empty, and `config.local.json` sets it to Torii's agent alias on
-the development gateway. The token is a secret, kept in the gitignored `secrets.json` or
+`config.json` leaves `base_url` empty, and `config.local.json` sets it to the model gateway's agent
+alias. The token is a secret, kept in the gitignored `secrets.json` or
 `MIKOSHI_AGENT_TOKEN`, never in a committed file, a log, or a startup error. `mise run serve`,
 `mise run dev`, and `mise run integration` set `MIKOSHI_AGENT_TOKEN`, when it is unset, from
 fnox's `AI_GATEWAY_TOKEN` ([Secrets](secrets.md)). Startup refuses the block, naming the field,
