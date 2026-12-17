@@ -48,15 +48,16 @@ const StorageEnv = "MIKOSHI_INTEGRATION_STORAGE"
 const NATSEnv = "MIKOSHI_INTEGRATION_NATS"
 
 // EmbeddingEnv names the environment variable that holds the base URL of
-// a live OpenAI-compatible embedding endpoint, such as Torii's embedding
-// alias; the live embedding test runs a service process against it, with
+// a live OpenAI-compatible embedding endpoint, such as the model
+// gateway's embedding alias; the live embedding test runs a service
+// process against it, with
 // MIKOSHI_EMBEDDING_TOKEN as its bearer token, and skips when it is unset.
 // The integration task leaves it unset.
 const EmbeddingEnv = "MIKOSHI_INTEGRATION_EMBEDDING"
 
 // AgentEnv names the environment variable that holds the base URL of a
-// live OpenAI-compatible agent endpoint, such as Torii's agent alias; the
-// live agent test runs a service process against it, and calls it
+// live OpenAI-compatible agent endpoint, such as the model gateway's agent
+// alias; the live agent test runs a service process against it, and calls it
 // directly, with MIKOSHI_AGENT_TOKEN as its bearer token, and skips when
 // it is unset. The integration task leaves it unset.
 const AgentEnv = "MIKOSHI_INTEGRATION_AGENT"

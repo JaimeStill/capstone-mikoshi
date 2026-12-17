@@ -23,9 +23,9 @@ Mikoshi runs on one declared stack, with one provider per capability.
 - Embeddings: an OpenAI-compatible embedding endpoint, through
   [go-ai](https://github.com/standards-lab/go-ai)'s client, which search embeds a query through.
   The endpoint is optional and joins no readiness check ([Search](search.md#configuration)).
-- Models: an OpenAI-compatible endpoint serving the chat's agent model, Torii's `agent` alias,
-  through go-ai's client, which the chat's agent loop calls. The endpoint is optional and joins
-  no readiness check ([Chat](chat.md#configuration)).
+- Models: an OpenAI-compatible endpoint serving the chat's agent model, the model gateway's `agent`
+  alias, through go-ai's client, which the chat's agent loop calls. The endpoint is optional and
+  joins no readiness check ([Chat](chat.md#configuration)).
 - Document processing: Bunrei's API, through its `client` module, which ingest submits content
   through. With no base URL, ingest is off ([Ingest](ingest.md#configuration)). Locally it is the
   development stack's Bunrei ([Bunrei in the development stack](#bunrei-in-the-development-stack)):

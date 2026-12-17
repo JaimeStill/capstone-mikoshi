@@ -19,7 +19,7 @@ Each granted task copies `AI_GATEWAY_TOKEN` into `MIKOSHI_EMBEDDING_TOKEN` and
 tests, send it as the embedding endpoint's and the agent endpoint's bearer token
 ([Search](search.md#configuration), [Chat](chat.md#configuration)). A token variable you export
 yourself takes precedence over the copy, and either, being an environment variable, overrides a
-token in `secrets.json`. The key admits requests to Torii, ai-hosting's model gateway,
+token in `secrets.json`. The key admits requests to agentgateway, the model gateway,
 once the gateway has loaded the key list that holds its hash. Its HTTPS certificate comes from the
 lab's own CA, which the host must trust.
 
@@ -30,7 +30,7 @@ answers each search's embedding request with an error, so the search ranks lexic
 each model call with an error, so each answer ends with `model_error`.
 
 `mise run stack:up` gives `BUNREI_GATEWAY_TOKEN` to the development stack's Bunrei as its
-`AI_GATEWAY_TOKEN`, the bearer token of its model calls through Torii. Unlike the tasks above,
+`AI_GATEWAY_TOKEN`, the bearer token of its model calls through the gateway. Unlike the tasks above,
 `stack:up` needs it: without a key that decrypts it, Bunrei fails its startup and `stack:up`
 reports it ([Stack](stack.md#bunrei-in-the-development-stack)). To use your own, get a bulk key
 issued by ai-hosting's [key procedure](https://github.com/standards-lab/ai-hosting/blob/main/docs/gateway.md#keys),
@@ -50,12 +50,12 @@ repository](https://github.com/standards-lab/architecture/blob/main/principles/d
 and skips otherwise; `mise run integration` leaves it unset. The test reads the active embedding
 space's model, dimensions, and query prefix from a migrated throwaway database, and expects the
 space to have 1,024 dimensions. It sends the model name `MIKOSHI_EMBEDDING_MODEL` holds, or
-`embedding`, the name of Torii's alias, when that is unset
+`embedding`, the name of the gateway's alias, when that is unset
 ([Search](search.md#configuration)). With `MIKOSHI_EMBEDDING_TOKEN` as the bearer token, it
 lists the endpoint's models and expects the entry under that name to have the active space's
 model as its `root`, embeds the prefixed query directly and expects a vector of 1,024
 dimensions, then runs the service against the endpoint with that model name and token and
-expects a search to rank semantically. To run it against Torii's embedding alias:
+expects a search to rank semantically. To run it against the gateway's embedding alias:
 
 ```sh
 MIKOSHI_INTEGRATION_EMBEDDING=https://agentgateway.lab.internal/embedding/v1 mise run integration
@@ -66,7 +66,7 @@ MIKOSHI_INTEGRATION_EMBEDDING=https://agentgateway.lab.internal/embedding/v1 mis
 The integration tier's five live agent tests run only when `MIKOSHI_INTEGRATION_AGENT` names a
 live OpenAI-compatible endpoint's base URL serving the agent model, and skip otherwise; `mise run
 integration` leaves it unset. Each sends the model name `MIKOSHI_AGENT_MODEL` holds, or `agent`,
-the name of Torii's alias, when that is unset, with `MIKOSHI_AGENT_TOKEN` as the bearer token
+the name of the gateway's alias, when that is unset, with `MIKOSHI_AGENT_TOKEN` as the bearer token
 ([Chat](chat.md#configuration)). `TestAgent_LiveEndpointCompletesAToolCall` runs the service
 against the endpoint and expects a message's answer to call the `list` tool, read its output, and
 end with `done`. `TestAgent_LiveEndpointAcceptsAUserMessageAfterToolOutputs` calls the endpoint
@@ -81,7 +81,7 @@ the target ([Chat](chat.md#sub-agents)).
 `TestAgent_LiveEndpointStartsTwoAllowedSubAgentsThatRunTogetherAndSaveAnAnalysisInEachTarget`
 allows `start_subagent` on two targets and expects a message asking for an analysis of each to
 start a sub-agent on both before either finishes, save an analysis in each target, and end with
-`done`. To run them against Torii's agent alias:
+`done`. To run them against the gateway's agent alias:
 
 ```sh
 MIKOSHI_INTEGRATION_AGENT=https://agentgateway.lab.internal/agent/v1 mise run integration

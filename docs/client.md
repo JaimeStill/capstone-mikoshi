@@ -738,8 +738,8 @@ events in pure logic in [`web/src/domains/signals.ts`](../web/src/domains/signal
   - **queue**, from `bunrei.job.queued` to the first `bunrei.job.started`, open while the job waits;
   - **docproc**, the span of the job's events whose `layer` is `docproc`;
   - **docinfer**, the span of the job's events whose `layer` is `docinfer`;
-  - **model calls**, go-ai's calls to Torii: each `bunrei.job.inference`'s `took_ms` as a bar
-    ending at its event, summed up as the calls' count and total;
+  - **model calls**, go-ai's calls to the model gateway: each `bunrei.job.inference`'s `took_ms` as
+    a bar ending at its event, summed up as the calls' count and total;
   - **batch commit**, the commit into pgvector: each Bunrei `bunrei.job.batch` to the
     `mikoshi.content.batch.committed` of its sequence, a tick when its commit wasn't read, summed
     up as the commits' average;
@@ -747,7 +747,7 @@ events in pure logic in [`web/src/domains/signals.ts`](../web/src/domains/signal
     arrival in the browser, summed up as their p50 and p95, or with no summary for a job with no
     events.
 - **What doesn't show.** The view reads the relay's events alone, so three things don't show:
-  Torii's own time, which the model calls lane counts within go-ai's whole call; the depth of
+  the gateway's own time, which the model calls lane counts within go-ai's whole call; the depth of
   either work queue, Bunrei's or Mikoshi's follow queue; and the follow queue's redeliveries of
   Mikoshi's follows ([Ingest](ingest.md#following-a-job)).
 - **The pressure.** The pressure row shows two lines read from the job events alone, each cut with
