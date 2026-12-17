@@ -19,6 +19,13 @@ services:
       - "127.0.0.1:${BUNREI_PORT:-8082}:8080"
     volumes:
       - mikoshi-bunrei-work:/var/lib/bunrei/work
+      # The host's trusted certificates, which include the CA of the model gateway's certificate.
+      - type: bind
+        source: /etc/ssl/certs/ca-certificates.crt
+        target: /etc/ssl/certs/ca-certificates.crt
+        read_only: true
+        bind:
+          create_host_path: false
 
 volumes:
   mikoshi-bunrei-work:
