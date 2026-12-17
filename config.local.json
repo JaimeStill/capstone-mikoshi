@@ -17,11 +17,11 @@
     "url": "nats://127.0.0.1:4228"
   },
   "embedding": {
-    "base_url": "http://gb10-2:3000/embedding/v1",
+    "base_url": "https://agentgateway.lab.internal/embedding/v1",
     "model": "embedding"
   },
   "agent": {
-    "base_url": "http://gb10-2:3000/agent/v1"
+    "base_url": "https://agentgateway.lab.internal/agent/v1"
   },
   "ingest": {
     "nats_queue": {

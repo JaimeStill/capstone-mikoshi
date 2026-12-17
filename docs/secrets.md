@@ -19,8 +19,9 @@ Each granted task copies `AI_GATEWAY_TOKEN` into `MIKOSHI_EMBEDDING_TOKEN` and
 tests, send it as the embedding endpoint's and the agent endpoint's bearer token
 ([Search](search.md#configuration), [Chat](chat.md#configuration)). A token variable you export
 yourself takes precedence over the copy, and either, being an environment variable, overrides a
-token in `secrets.json`. The key admits requests to Torii, ai-hosting's model gateway on gb10-2,
-once gb10-2 has rendered the key list that holds its hash.
+token in `secrets.json`. The key admits requests to Torii, ai-hosting's model gateway,
+once the gateway has loaded the key list that holds its hash. Its HTTPS certificate comes from the
+lab's own CA, which the host must trust.
 
 The file encrypts to two recipients, `laptop` and `backup`. Without a key that decrypts it, fnox
 warns and leaves each secret's variable unset. `serve`, `dev`, and `integration` then run as they
@@ -57,7 +58,7 @@ dimensions, then runs the service against the endpoint with that model name and 
 expects a search to rank semantically. To run it against Torii's embedding alias:
 
 ```sh
-MIKOSHI_INTEGRATION_EMBEDDING=http://gb10-2:3000/embedding/v1 mise run integration
+MIKOSHI_INTEGRATION_EMBEDDING=https://agentgateway.lab.internal/embedding/v1 mise run integration
 ```
 
 ## The live agent tests
@@ -83,5 +84,5 @@ start a sub-agent on both before either finishes, save an analysis in each targe
 `done`. To run them against Torii's agent alias:
 
 ```sh
-MIKOSHI_INTEGRATION_AGENT=http://gb10-2:3000/agent/v1 mise run integration
+MIKOSHI_INTEGRATION_AGENT=https://agentgateway.lab.internal/agent/v1 mise run integration
 ```
