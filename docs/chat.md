@@ -402,7 +402,7 @@ it.
     context covers at the call ([Ingest](ingest.md#events)).
   - It is a `mikoshi.chat.interaction.decided` in a session of one of the subtree's contexts,
     child sessions included, as `chat_session` holds them at the call. A decision whose session
-    is gone, deleted with its context or reclaimed, is left out.
+    is gone, deleted by a person or with its context, is left out.
   - It is a `mikoshi.context.deleted` or `mikoshi.item.deleted` whose id entered the scope in the
     stream after the latest reset: a context created or moved under a context in the scope, or
     an item added to one ([How history finds deletions](#how-history-finds-deletions)).
@@ -786,7 +786,8 @@ extensions [Stack](stack.md#messaging) lists.
 
 A person's create, rename, and deletion of a session each emit one event through the outbox in the
 transaction that makes the change, with the attributes and extensions [Stack](stack.md#messaging)
-lists. A refused request emits none.
+lists. A refused request emits none. A session has no end of its own, but the events about it do, after
+the stream's `max_age` ([Stack](stack.md#messaging)), so they are news of it and never its record.
 
 | Type | Subject | When | Data |
 |------|---------|------|------|

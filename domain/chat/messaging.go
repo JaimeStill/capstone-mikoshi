@@ -43,10 +43,9 @@ var (
 // change stands, and never for a command that is refused, fails, or
 // changes nothing, as a rename to the name the session has. Each event's
 // subject is the id of the context the session belongs to. A session that
-// goes with its context, or that the [Reclaimer] deletes, a save, an
-// unsave, the name a first message gives, and a child session emit none.
-// Their types and their data are public API: a consumer in another service
-// binds both.
+// goes with its context, a save, an unsave, the name a first message gives,
+// and a child session emit none. Their types and their data are public API:
+// a consumer in another service binds both.
 var (
 	// ChatSessionCreated is the event a create emits, its data the session.
 	ChatSessionCreated = event.Define[SessionData]("mikoshi.chat.session.created")
