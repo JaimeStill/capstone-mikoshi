@@ -38,6 +38,38 @@ var (
 	ChatRuleRemoved = event.Define[RuleData]("mikoshi.chat.rule.removed")
 )
 
+// The events a person's commands on a session emit, each committed in the
+// transaction that makes the change, so it is published exactly when the
+// change stands, and never for a command that is refused, fails, or
+// changes nothing, as a rename to the name the session has. Each event's
+// subject is the id of the context the session belongs to. A session that
+// goes with its context, or that the [Reclaimer] deletes, a save, an
+// unsave, the name a first message gives, and a child session emit none.
+// Their types and their data are public API: a consumer in another service
+// binds both.
+var (
+	// ChatSessionCreated is the event a create emits, its data the session.
+	ChatSessionCreated = event.Define[SessionData]("mikoshi.chat.session.created")
+	// ChatSessionRenamed is the event a rename emits, its data the session
+	// under its new name.
+	ChatSessionRenamed = event.Define[SessionData]("mikoshi.chat.session.renamed")
+	// ChatSessionDeleted is the event a deletion emits, its data the
+	// session's ids.
+	ChatSessionDeleted = event.Define[SessionDeletedData]("mikoshi.chat.session.deleted")
+)
+
+// ChatInteractionRequired is the event that says a session began to wait
+// on a person's decision, committed in the transaction that makes the wait
+// readable: the turn that stores the session's own pending calls, after
+// its ChatTurnCommitted, or a sub-agent's pause at its calls, one event for
+// each. Its subject is the id of the session a response goes to, the
+// parent's for a sub-agent, and its data the calls that wait,
+// [InteractionRequiredData]. It is a prompt to read the session again, not
+// a record of what waits: by the time it is read, the calls may be decided
+// or the session gone. Its type and its data are public API: a consumer in
+// another service binds both.
+var ChatInteractionRequired = event.Define[InteractionRequiredData]("mikoshi.chat.interaction.required")
+
 // ChatInteractionDecided is the event a person's response to an
 // answer's pending calls emits, one per response, committed in the
 // transaction that records the session's own decisions with their
@@ -99,6 +131,22 @@ func capText(text string, limit int) (string, bool) {
 
 func raiseRule(ctx context.Context, q *event.Queue, kind event.EventKind[RuleData], r Rule) {
 	kind.Raise(q, r.ContextID, RuleData{ID: r.ID, ContextID: r.ContextID, Tool: r.Tool, Argument: r.Argument, Values: r.Values, Effect: r.Effect}, correlation.RaiseOptions(ctx))
+}
+
+func raiseSession(ctx context.Context, q *event.Queue, kind event.EventKind[SessionData], s Session) {
+	kind.Raise(q, s.ContextID, SessionData{ID: s.ID, ContextID: s.ContextID, Name: s.Name}, correlation.RaiseOptions(ctx))
+}
+
+func raiseDeleted(ctx context.Context, q *event.Queue, contextID, id string) {
+	ChatSessionDeleted.Raise(q, contextID, SessionDeletedData{ID: id, ContextID: contextID}, correlation.RaiseOptions(ctx))
+}
+
+func raiseRequired(ctx context.Context, q *event.Queue, session string, waiting []Interaction) {
+	calls := make([]RequiredCall, len(waiting))
+	for i, w := range waiting {
+		calls[i] = RequiredCall{InteractionID: w.ID, Tool: w.Name}
+	}
+	ChatInteractionRequired.Raise(q, session, InteractionRequiredData{SessionID: session, Calls: calls}, correlation.RaiseOptions(ctx))
 }
 
 func raiseDecided(ctx context.Context, q *event.Queue, session, decisionID string, calls []DecidedCall) {

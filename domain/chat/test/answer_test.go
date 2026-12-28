@@ -187,7 +187,7 @@ func stopped(took ...chat.QueuedMessage) []sqltest.Response {
 	if len(took) > 0 {
 		out = append(out, affected(int64(len(took))))
 	}
-	return append(out, sessionRows(sessionID), affected(1), affected(1), eventWritten())
+	return append(out, sessionRows(sessionID), affected(1), affected(1), eventWritten(), eventWritten())
 }
 
 func opened(pending ...chat.Interaction) []sqltest.Response {

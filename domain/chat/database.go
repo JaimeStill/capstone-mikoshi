@@ -283,9 +283,9 @@ func (s *store) Verify(ctx context.Context, sess sqlate.Session) error {
 	return query.Verify(ctx, sess, s.stmts, s.sessions, s.allSessions)
 }
 
-func (s *store) insert(ctx context.Context, contextID string) (Session, error) {
+func (s *store) insertIn(ctx context.Context, tx *sqlate.Tx, contextID string) (Session, error) {
 	args := query.Args{"id": uuid.NewV7().String(), "context_id": contextID}
-	created, _, err := s.create.One(ctx, s.db, args)
+	created, _, err := s.create.One(ctx, tx, args)
 	if errors.Is(err, sqlate.ErrForeignKeyViolation) {
 		return Session{}, fmt.Errorf("%w: %s", ErrContextNotFound, contextID)
 	}
@@ -413,34 +413,28 @@ func (s *store) childTranscript(ctx context.Context, contextID, parent, id strin
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 }
 
-func (s *store) setName(ctx context.Context, contextID, id, name string) (Session, error) {
-	renamed, changed, err := s.rename.One(ctx, s.db, query.Args{"id": id, "context_id": contextID, "name": name})
-	switch {
-	case errors.Is(err, sql.ErrNoRows), err == nil && !changed:
-		return Session{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
-	case err != nil:
-		return Session{}, err
+func (s *store) setNameIn(ctx context.Context, tx *sqlate.Tx, contextID, id, name string) (Session, bool, error) {
+	renamed, changed, err := s.rename.One(ctx, tx, query.Args{"id": id, "context_id": contextID, "name": name})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Session{}, false, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
 	}
-	return renamed, nil
+	return renamed, changed, err
 }
 
-func (s *store) delete(ctx context.Context, contextID, id string) error {
-	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
-		args := query.Args{"id": id, "context_id": contextID}
-		n, err := s.remove.Exec(ctx, tx, args)
-		if err != nil || n > 0 {
-			return struct{}{}, err
-		}
-		_, err = s.findRows.One(ctx, tx, args)
-		if errors.Is(err, sql.ErrNoRows) {
-			return struct{}{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
-		}
-		if err != nil {
-			return struct{}{}, err
-		}
-		return struct{}{}, fmt.Errorf("%w: %s", ErrSessionBusy, id)
-	}, nil)
-	return err
+func (s *store) deleteIn(ctx context.Context, tx *sqlate.Tx, contextID, id string) error {
+	args := query.Args{"id": id, "context_id": contextID}
+	n, err := s.remove.Exec(ctx, tx, args)
+	if err != nil || n > 0 {
+		return err
+	}
+	_, err = s.findRows.One(ctx, tx, args)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %s", ErrSessionBusy, id)
 }
 
 func (s *store) setSaved(ctx context.Context, contextID, id string, saved bool) error {
@@ -869,8 +863,8 @@ func (s *store) resumeChild(ctx context.Context, parent, id, instruction string)
 	return n == 1, err
 }
 
-func (s *store) pauseChild(ctx context.Context, id string) error {
-	n, err := s.pauseRun.Exec(ctx, s.db, query.Args{"id": id})
+func (s *store) pauseIn(ctx context.Context, tx *sqlate.Tx, id string) error {
+	n, err := s.pauseRun.Exec(ctx, tx, query.Args{"id": id})
 	if err == nil && n == 0 {
 		err = fmt.Errorf("chat: child session %s is no longer running", id)
 	}

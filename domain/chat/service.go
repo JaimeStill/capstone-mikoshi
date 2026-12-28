@@ -125,13 +125,21 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 
 // Create creates a session under the context with the given id, with an
 // id the service mints, unsaved and with no turns, and returns it as the
-// read presents it. A malformed id is ErrValidation and an unknown
-// context ErrContextNotFound.
+// read presents it, emitting its ChatSessionCreated in the create's
+// transaction. A malformed id is ErrValidation and an unknown context
+// ErrContextNotFound.
 func (s *Service) Create(ctx context.Context, contextID string) (Session, error) {
 	if _, err := uuid.Parse(contextID); err != nil {
 		return Session{}, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
 	}
-	created, err := s.store.insert(ctx, contextID)
+	created, err := s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Session, error) {
+		created, err := s.store.insertIn(ctx, tx, contextID)
+		if err != nil {
+			return Session{}, err
+		}
+		raiseSession(ctx, q, ChatSessionCreated, created)
+		return created, nil
+	}), nil)
 	s.expire(&created)
 	return created, err
 }
@@ -257,11 +265,13 @@ func opening(text string) string {
 
 // Rename names the session with the given id, within the context with the
 // given id, and returns it as the read presents it. A session's first
-// message names it with its beginning, on one line, cut to 80 characters;
-// a name a person gives stands from then on, given before that message
+// message to the main agent names it with its beginning, on one line, cut
+// to 80 characters; a name a person gives stands from then on, given before that message
 // too. The name is kept on one line, each run of white space one space.
 // Renaming leaves the session's last activity, and so its expiry, as it
-// was. A malformed id, a blank name, and one of more than 200 characters
+// was. A rename emits its ChatSessionRenamed in its transaction; one to
+// the name the session has returns the session and changes and emits
+// nothing. A malformed id, a blank name, and one of more than 200 characters
 // are ErrValidation, and a session that does not exist, belongs to
 // another context, or is a child session, ErrSessionNotFound.
 func (s *Service) Rename(ctx context.Context, contextID, id string, in RenameSession) (Session, error) {
@@ -275,7 +285,16 @@ func (s *Service) Rename(ctx context.Context, contextID, id string, in RenameSes
 	case n > nameLength:
 		return Session{}, fmt.Errorf("%w: name must be at most %d characters", ErrValidation, nameLength)
 	}
-	renamed, err := s.store.setName(ctx, contextID, id, name)
+	renamed, err := s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Session, error) {
+		renamed, changed, err := s.store.setNameIn(ctx, tx, contextID, id, name)
+		if err != nil {
+			return Session{}, err
+		}
+		if changed {
+			raiseSession(ctx, q, ChatSessionRenamed, renamed)
+		}
+		return renamed, nil
+	}), nil)
 	if err != nil {
 		return Session{}, err
 	}
@@ -286,7 +305,8 @@ func (s *Service) Rename(ctx context.Context, contextID, id string, in RenameSes
 // Delete deletes the session with the given id, within the context with
 // the given id, saved or not, with its turns, queued messages, pending
 // calls, and sub-agents, as a context's delete does its sessions. The
-// analyses saved from it stay. A session an answer holds is
+// analyses saved from it stay. The deletion emits its ChatSessionDeleted
+// in its transaction. A session an answer holds is
 // ErrSessionBusy, and the answer goes on; one whose answer waits on a
 // person's decision is held by none, and is deleted. A malformed id is
 // ErrValidation, and a session that does not exist, belongs to another
@@ -295,7 +315,14 @@ func (s *Service) Delete(ctx context.Context, contextID, id string) error {
 	if err := ids(contextID, id); err != nil {
 		return err
 	}
-	return s.store.delete(ctx, contextID, id)
+	_, err := s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (struct{}, error) {
+		if err := s.store.deleteIn(ctx, tx, contextID, id); err != nil {
+			return struct{}{}, err
+		}
+		raiseDeleted(ctx, q, contextID, id)
+		return struct{}{}, nil
+	}), nil)
+	return err
 }
 
 // Save marks the session with the given id, within the context with the
@@ -539,6 +566,9 @@ func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, p
 		citations := cite(answerText(turn.Output), items)
 		if announce {
 			raiseCommitted(ctx, q, touched.ContextID, session, turn, model, citations, s.policy.EventTextCap)
+			if len(pending) > 0 {
+				raiseRequired(ctx, q, session, pending)
+			}
 		}
 		return citations, nil
 	}), nil)

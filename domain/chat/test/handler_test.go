@@ -44,7 +44,7 @@ func routesWith(t *testing.T, opts chat.Options, responses ...sqltest.Response) 
 }
 
 func TestRoutes_CreateAnswersCreatedWithTheSession(t *testing.T) {
-	h, _ := routes(t, sessionRows(sessionID))
+	h, _ := routes(t, sessionRows(sessionID), eventWritten())
 	res := serve(h, http.MethodPost, sessionsPath)
 	if res.Code != http.StatusCreated {
 		t.Fatalf("status = %d (body %s), want 201", res.Code, res.Body)

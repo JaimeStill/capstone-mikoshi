@@ -404,7 +404,14 @@ func (a *Answer) launch(ctx context.Context, tool string, c *child, r runOf) (st
 }
 
 func (a *Answer) pause(ctx context.Context, c *child, asks []Interaction) error {
-	if err := a.service.store.pauseChild(ctx, c.id); err != nil {
+	_, err := a.service.store.db.Transact(ctx, a.service.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (struct{}, error) {
+		if err := a.service.store.pauseIn(ctx, tx, c.id); err != nil {
+			return struct{}{}, err
+		}
+		raiseRequired(ctx, q, a.session, asks)
+		return struct{}{}, nil
+	}), nil)
+	if err != nil {
 		return fmt.Errorf("the sub-agent could not pause: %w", err)
 	}
 	listed := make([]Interaction, len(asks))

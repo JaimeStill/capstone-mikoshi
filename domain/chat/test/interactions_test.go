@@ -205,8 +205,12 @@ func TestAnswer_AnAskByAStoredRuleStopsTheAnswerWithItsPendingCall(t *testing.T)
 		t.Errorf("subtree walks = %d, want none: the asked read never runs", len(got))
 	}
 	committed := outboxtest.Committed(t, rec)
-	if len(committed) != 1 || committed[0].Type != chat.ChatTurnCommitted.Type() {
-		t.Fatalf("events committed = %+v, want the stopped turn's", committed)
+	if len(committed) != 2 || committed[0].Type != chat.ChatTurnCommitted.Type() {
+		t.Fatalf("events committed = %+v, want the stopped turn's, then its wait's", committed)
+	}
+	if e := committed[1]; e.Type != "mikoshi.chat.interaction.required" || e.Subject != sessionID ||
+		string(e.Data) != `{"session_id":"`+sessionID+`","calls":[{"interaction_id":"`+got.ID+`","tool":"read"}]}` {
+		t.Errorf("the wait's event = %s about %s, %s, want the session's call by its id and tool, with no arguments", e.Type, e.Subject, e.Data)
 	}
 }
 

@@ -216,6 +216,36 @@ type ContextRules struct {
 	Inherited []Rule `json:"inherited"`
 }
 
+// SessionData is the data of ChatSessionCreated and ChatSessionRenamed:
+// the session's id, its context's, and its name, null when it has none.
+type SessionData struct {
+	ID        string  `json:"id"`
+	ContextID string  `json:"context_id"`
+	Name      *string `json:"name"`
+}
+
+// SessionDeletedData is the data of ChatSessionDeleted: the deleted
+// session's id and its context's.
+type SessionDeletedData struct {
+	ID        string `json:"id"`
+	ContextID string `json:"context_id"`
+}
+
+// InteractionRequiredData is the data of ChatInteractionRequired: the
+// session a response goes to, and the calls that began to wait, the
+// session's own or one sub-agent's, in the order the model made them.
+type InteractionRequiredData struct {
+	SessionID string         `json:"session_id"`
+	Calls     []RequiredCall `json:"calls"`
+}
+
+// RequiredCall is one call of an [InteractionRequiredData]: its
+// interaction's id, as ChatInteractionDecided names it, and its tool.
+type RequiredCall struct {
+	InteractionID string `json:"interaction_id"`
+	Tool          string `json:"tool"`
+}
+
 // RuleData is the data of ChatRuleAdded and ChatRuleRemoved: the rule as
 // the add stored it or as it stood when it was removed, under the read's
 // field names, without its creation time.

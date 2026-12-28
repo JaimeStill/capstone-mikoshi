@@ -131,6 +131,8 @@ func childStarted(id string) []sqltest.Response {
 	return []sqltest.Response{callTurn(1), childRow(id)}
 }
 
+func pausedRun() []sqltest.Response { return []sqltest.Response{affected(1), eventWritten()} }
+
 func childCommitted(id string, pending bool) []sqltest.Response {
 	out := []sqltest.Response{affected(1), childRow(id), affected(1)}
 	if pending {
@@ -1411,7 +1413,7 @@ func TestAnswer_AChildsAskPausesOnlyItWhileASiblingFinishesAndTheAnswerEndsListi
 		[]sqltest.Response{target(), allowBound()}, childStarted(childB), waiting(),
 		committed(queued(ownID, question)),
 		claimed(), []sqltest.Response{askReadInContext()}, stopped(),
-		[]sqltest.Response{askRead()}, childCommitted(childID, true), []sqltest.Response{affected(1)},
+		[]sqltest.Response{askRead()}, childCommitted(childID, true), pausedRun(),
 		childCommitted(childB, false), analysisSaved("meadow.md"), childEnded(),
 		[]sqltest.Response{affected(1)},
 	)...)
@@ -2137,7 +2139,7 @@ func TestAnswer_APausedSubAgentFreesItsSlotAndTheRefusalNamesOnlyTheRunningOnes(
 		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(),
-		[]sqltest.Response{askRead()}, childCommitted(childID, true), []sqltest.Response{affected(1)},
+		[]sqltest.Response{askRead()}, childCommitted(childID, true), pausedRun(),
 		[]sqltest.Response{target(), allowBound()}, childStarted(childB), waiting(),
 		[]sqltest.Response{target(), allowBound()},
 		committed(),

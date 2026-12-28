@@ -173,7 +173,7 @@ The routes refuse with:
 
 ### The session's name
 
-A session has no name, `null`, until its first message, whose beginning names it: the message on one
+A session has no name, `null`, until its first message to the main agent, whose beginning names it: the message on one
 line, each run of white space one space, cut to 80 characters with an ellipsis the last. The message
 names it whether an answer takes it or it queues, in the transaction that takes or queues it
 ([`lock_session.sql`](../domain/chat/statements/lock_session.sql)), and no later message changes the name.
@@ -181,7 +181,8 @@ names it whether an answer takes it or it queues, in the transaction that takes 
 `PUT /api/contexts/{id}/sessions/{session}` gives it another, kept on one line too, of at most 200
 characters; a blank name is a 400, and a child session, whose name is its analysis's, a 404. A name
 given before the first message stands. A rename doesn't count as activity: the session keeps its place in
-the read of every context's sessions, and its expiry. No event announces it.
+the read of every context's sessions, and its expiry. It emits `mikoshi.chat.session.renamed`
+([Session events](#session-events)); a rename to the name the session has changes and emits nothing.
 
 [`0041_chat_session_opening`](../data/migrations/0041_chat_session_opening.up.sql) named the sessions
 that held a message before, the same way.
@@ -422,7 +423,8 @@ it.
   deleted and created again, so its sequence now names another event. The error tells the model
   to read again without a cursor.
 - **Filters.** `types` names event types from the tool's list, which its JSON Schema enumerates:
-  Mikoshi's event types other than the reset. Without `types`, the tool reads every type.
+  Mikoshi's event types other than the reset, an ingest's retry, a session's, and
+  `mikoshi.chat.interaction.required`. Without `types`, the tool reads every type.
   `since` and `until` are RFC 3339 times, each inclusive, compared with each event's `time`.
 - **What it leaves out.** A `mikoshi.chat.turn.committed` is returned without its `text` and
   `truncated`; the session's turns keep the answer's text, and a saved answer is an analysis item.
@@ -784,6 +786,58 @@ extensions [Stack](stack.md#messaging) lists.
 | `citations` | The turn's citations, as its `turn_committed` carries them |
 | `text` | The call's answer text, cut at a character boundary to `agent.event_text_cap` bytes |
 | `truncated` | Whether `text` was cut |
+
+## Session events
+
+A person's create, rename, and deletion of a session each emit one event through the outbox in the
+transaction that makes the change, with the attributes and extensions [Stack](stack.md#messaging)
+lists. A refused request emits none.
+
+| Type | Subject | When | Data |
+|------|---------|------|------|
+| `mikoshi.chat.session.created` | The session's context's id | A session is created | `{"id", "context_id", "name"}`, `name` null |
+| `mikoshi.chat.session.renamed` | The session's context's id | A person gives it another name | `{"id", "context_id", "name"}`, the new name |
+| `mikoshi.chat.session.deleted` | The session's context's id | A person deletes it | `{"id", "context_id"}` |
+
+Some changes of a session emit none of them:
+
+- The name its first message gives. The session's next `mikoshi.chat.turn.committed` follows it, unless
+  that answer fails before its first turn.
+- A save and an unsave.
+- Its deletion with its context, which `mikoshi.context.deleted` announces once for the whole subtree,
+  or in a reset of the database, which `mikoshi.database.reset` announces.
+- Its deletion by the `sessions` reclaimer, once its `expires_at` has passed.
+- A child session's start and end.
+
+## What waits on a person
+
+`mikoshi.chat.interaction.required` says that a session began to wait on a person's decision. Its
+subject is the id of the session a response goes to, a sub-agent's parent, and its data
+`{"session_id", "calls": [{"interaction_id", "tool"}]}`, the calls in the order the model made them,
+never their arguments. It is emitted in the transaction that makes the wait readable, so a read after
+it finds the wait or what came of it:
+
+- the main agent's turn that stores its pending calls, after the turn's `mikoshi.chat.turn.committed`,
+  while its sub-agents may still work;
+- a sub-agent's pause, one event for each sub-agent and each pause.
+
+The event is a prompt to read again, never the truth of what waits. By the time a client has it, the
+calls may be decided or the session gone, and an event may come twice. What waits is `needs_decision` in
+the read of every context's sessions, and `pending` in a session's own read. A client that reads again
+after each event below, and once when it connects, ends with the service's answer:
+
+| The wait ends when | The event |
+|--------------------|-----------|
+| A person decides the calls, the session's own and its sub-agents' in one response | `mikoshi.chat.interaction.decided` |
+| An interrupting message, to the main agent or a paused sub-agent, denies them | `mikoshi.chat.interaction.decided` |
+| A person deletes the session | `mikoshi.chat.session.deleted` |
+| The session's context, or the paused sub-agent's target, is deleted, itself or under an ancestor | `mikoshi.context.deleted`, its subject the context the request named |
+| The database is reset | `mikoshi.database.reset` |
+| The `sessions` reclaimer deletes the session | None: it is past its `expires_at` |
+| `stop_subagent` stops a sub-agent in the moment its pause commits | None of its own: the main agent's next `mikoshi.chat.turn.committed` follows, unless the answer is cut off first |
+
+A plain message ends no wait: it is queued behind it. Nor does a disconnect, a shutdown, or a failed
+answer: the calls stay pending.
 
 ## Rule and decision events
 

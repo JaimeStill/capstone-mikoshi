@@ -427,8 +427,15 @@
 //     occurrences.
 //   - [ChatTurnCommitted]: the event each append emits, with its data,
 //     [TurnCommittedData], and its [Usage].
+//   - [ChatSessionCreated], [ChatSessionRenamed], and
+//     [ChatSessionDeleted]: the events a person's create, rename, and
+//     deletion of a session emit, with their data, [SessionData] and
+//     [SessionDeletedData].
 //   - [ChatRuleAdded] and [ChatRuleRemoved]: the events the rules'
 //     edits emit, with their data, [RuleData].
+//   - [ChatInteractionRequired]: the event a session emits as it begins to
+//     wait on a person's decision, its own calls' or a sub-agent's, with
+//     its data, [InteractionRequiredData], and its [RequiredCall] list.
 //   - [ChatInteractionDecided]: the event a response emits, with its
 //     data, [InteractionDecidedData], and its [DecidedCall] list.
 //   - [Recorder]: the recorder the layer emits its events through.

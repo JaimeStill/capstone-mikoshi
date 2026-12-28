@@ -134,7 +134,7 @@ func foreignKey(constraint string) sqltest.Response {
 }
 
 func TestService_CreateInsertsASessionUnderTheContext(t *testing.T) {
-	s, rec := service(t, sessionRows(sessionID))
+	s, rec := service(t, sessionRows(sessionID), eventWritten())
 	got, err := s.Create(t.Context(), contextID)
 	if err != nil {
 		t.Fatal(err)
