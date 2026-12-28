@@ -90,7 +90,7 @@ func (n *Nodes) newSweeper(s *graph.Scope) (*sweep.Sweeper, error) {
 		},
 		{
 			Name:      reclaimSessions,
-			Reclaimer: s.Use(n.Chat).Reclaimer(cfg.Sweep.Sessions.Age.Duration()),
+			Reclaimer: s.Use(n.Chat).Reclaimer(),
 			Policy:    policy(cfg.Sweep.Sessions.SweepPolicy),
 		},
 	}

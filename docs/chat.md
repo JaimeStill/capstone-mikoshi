@@ -87,7 +87,9 @@ A session's last activity is its creation, a person's message reaching it, a com
 or its unsave, whichever came last, and it is idle from then. The `sessions` reclaimer on
 go-database's sweeper deletes the sessions idle longer than its `age`, longest idle first, skipping
 a saved session and one under a lease that has not expired
-([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)). A child session is never
+([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)). Every read of a session gives that
+time as `expires_at`, null for a saved one. The reclaimer deletes a session at its first pass after
+it, unless an answer holds the session or something moves its activity first. A child session is never
 reclaimed of its own; it goes with its parent. Saving a session exempts it until it is unsaved, and
 changes no activity.
 
@@ -119,6 +121,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 |--------|------|--------------|
 | `POST` | `/api/contexts/{id}/sessions` | Create a session under the context, with no body; 201 with the session and its `Location` |
 | `GET` | `/api/contexts/{id}/sessions` | One page of the context's sessions, newest first |
+| `GET` | `/api/sessions` | One page of every context's sessions, the latest active first ([Every context's sessions](#every-contexts-sessions)) |
 | `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
 | `GET` | `/api/contexts/{id}/sessions/{session}/children/{child}` | The sub-agent's transcript: the child as the session's `children` list it, with its turns, oldest first ([Sub-agents](#statuses-and-the-session-read)) |
 | `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Save the session, its last activity unchanged; 204 |
@@ -131,7 +134,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `DELETE` | `/api/contexts/{id}/rules/{rule}` | Remove the rule; 204 |
 | `GET` | `/api/tools` | The agent's tools, `{"tools": [{"name", "default", "key"}]}`, in the order the agent is given them ([Tool rules](#tool-rules)) |
 
-A session reads as `{"id", "context_id", "saved", "created_at", "active_at"}`; the read of one
+A session reads as `{"id", "context_id", "saved", "created_at", "active_at", "expires_at"}`; the read of one
 session adds `turns`, each `{"seq", "items", "created_at", "citations"}`, whose citations are
 those its `turn_committed` carried, resolved again from the session's turns up to and including
 it, and `[]` for a turn that cites nothing ([Citations](#citations)); `queued`, each queued message
@@ -162,6 +165,33 @@ The routes refuse with:
 - 409: decisions for a session with nothing pending, or whose lease another answer holds.
 - 503: no agent is configured (`agent.base_url` is empty), on the message and decisions routes
   only; the database is unreachable.
+
+### Every context's sessions
+
+`GET /api/sessions` pages the sessions of every context by last activity, the latest first, those
+active at one time by id. Each is a session as the other reads give it, with two members more:
+`path`, the contexts from the root down to the session's own, each `{"id", "name"}`, and
+`needs_decision`, whether the read of that session would list a call in `pending` that no one has
+decided, its own or a paused sub-agent's.
+
+```json
+{"id": "<id>", "context_id": "<id>", "saved": false, "created_at": "...", "active_at": "...",
+ "expires_at": "...", "path": [{"id": "<id>", "name": "root"}, {"id": "<id>", "name": "harbor"}],
+ "needs_decision": true}
+```
+
+It takes `size` and `page` or `cursor` as the other collection reads do, and no `sort` or `filter`. A
+session that becomes active while a person pages by cursor moves ahead of the cursor: no page
+repeats it, one that hadn't been reached yet is missing from the pages after, and the next read
+from the start gives it.
+
+The page and its contexts' paths are two statements in one snapshot
+([`all_sessions.sql`](../domain/chat/statements/all_sessions.sql),
+[`context_paths.sql`](../domain/chat/statements/context_paths.sql)), so a page walks the tree once for
+its contexts, not once for each session. [`0040_chat_session_recent`](../data/migrations/0040_chat_session_recent.up.sql)
+indexes the last activity of the sessions that are no child, which the `sessions` reclaimer reads too,
+and the calls pending a decision. Over 10,000 sessions with 36,000 decided calls, a page of 50 with
+its total takes about 2 ms in the database, wherever its cursor stands.
 
 ## Messages and the queue
 

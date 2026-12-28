@@ -41,7 +41,9 @@ import (
 // are Instructions alone; MaxCalls, the most model calls one answer, or
 // one sub-agent, makes; MaxSubagents, the most sub-agents one answer runs
 // at once, a paused one not counted; and Lease, how long a session's lease
-// lasts from its take or its latest renewal.
+// lasts from its take or its latest renewal. SessionAge is how long an
+// unsaved session stays idle before the [Reclaimer] deletes it, which the
+// reads give as each session's expiry.
 type Options struct {
 	ReadTextCap    int
 	ExtractTextCap int
@@ -53,6 +55,7 @@ type Options struct {
 	MaxCalls       int
 	MaxSubagents   int
 	Lease          time.Duration
+	SessionAge     time.Duration
 }
 
 // Service is the chat domain service: the layer's public API, the
@@ -85,7 +88,8 @@ type servedModel struct {
 // the history tool reads, under its policy. It panics on a nil items or
 // search service or a nil history, a ReadTextCap, an
 // ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize
-// below 1 or a MaxSize below it, or, with an Agent, an empty Model, a
+// below 1 or a MaxSize below it, a SessionAge not positive, or, with an
+// Agent, an empty Model, a
 // MaxCalls or a MaxSubagents below 1, or a Lease not positive.
 // Construction compiles and binds the statements and performs no I/O.
 func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, history messaging.History, policy Options) *Service {
@@ -102,6 +106,8 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 		panic("chat: New requires a positive ExtractTextCap")
 	case policy.EventTextCap < 1:
 		panic("chat: New requires a positive EventTextCap")
+	case policy.SessionAge <= 0:
+		panic("chat: New requires a positive SessionAge")
 	case policy.Reads.DefaultSize < 1 || policy.Reads.MaxSize < policy.Reads.DefaultSize:
 		panic("chat: New requires Reads with a positive DefaultSize and a MaxSize at least it")
 	case policy.Agent != nil && policy.Model == "":
@@ -124,7 +130,15 @@ func (s *Service) Create(ctx context.Context, contextID string) (Session, error)
 	if _, err := uuid.Parse(contextID); err != nil {
 		return Session{}, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
 	}
-	return s.store.insert(ctx, contextID)
+	created, err := s.store.insert(ctx, contextID)
+	s.expire(&created)
+	return created, err
+}
+
+func (s *Service) expire(session *Session) {
+	if !session.Saved {
+		session.ExpiresAt = new(session.ActiveAt.Add(s.policy.SessionAge))
+	}
 }
 
 // Sessions returns one page of the sessions of the context with the given
@@ -145,7 +159,30 @@ func (s *Service) Sessions(ctx context.Context, contextID string, q web.Query) (
 	} else if err != nil {
 		return nil, web.Paging{}, err
 	}
-	return s.store.page(ctx, contextID, q)
+	page, paging, err := s.store.page(ctx, contextID, q)
+	for i := range page {
+		s.expire(&page[i])
+	}
+	return page, paging, err
+}
+
+// AllSessions returns one page of the sessions of every context, the
+// latest active first, each with its context's path and whether it waits
+// on a person's decision, and the read's paging, honoring the parsed
+// query's page or cursor and size. A session that becomes active while a
+// person pages moves ahead of the cursor, so no page repeats it and a read
+// from the start finds it. The read takes no sort or filter, and a request
+// naming one is ErrValidation. A cursor that did not come from this read
+// unwraps to query.ErrDirectives.
+func (s *Service) AllSessions(ctx context.Context, q web.Query) ([]ListedSession, web.Paging, error) {
+	if len(q.Sort) > 0 || len(q.Filters) > 0 {
+		return nil, web.Paging{}, fmt.Errorf("%w: sessions are read latest active first and take no sort or filter", ErrValidation)
+	}
+	page, paging, err := s.store.pageAll(ctx, q)
+	for i := range page {
+		s.expire(&page[i].Session)
+	}
+	return page, paging, err
 }
 
 // Find returns the session with the given id, within the context with the
@@ -165,6 +202,7 @@ func (s *Service) Find(ctx context.Context, contextID, id string) (Transcript, e
 	if err != nil {
 		return Transcript{}, err
 	}
+	s.expire(&t.Session)
 	citeTurns(t.Turns)
 	presentTurns(t.Turns, t.Children)
 	return t, nil
@@ -502,9 +540,9 @@ func (s *Service) lookup(ctx context.Context) (string, bool) {
 
 // Reclaimer returns the sessions' reclaimer over the service's store,
 // which go-database's sweeper runs: it reclaims a session idle for more
-// than age.
-func (s *Service) Reclaimer(age time.Duration) *Reclaimer {
-	return &Reclaimer{store: s.store, age: age}
+// than the policy's SessionAge.
+func (s *Service) Reclaimer() *Reclaimer {
+	return &Reclaimer{store: s.store, age: s.policy.SessionAge}
 }
 
 // Reclaimer is the sessions' reclaimer, a go-database sweep.Reclaimer,

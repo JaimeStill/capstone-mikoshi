@@ -99,6 +99,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		MaxCalls:       *cfg.Agent.MaxCalls,
 		MaxSubagents:   *cfg.Agent.MaxSubagents,
 		Lease:          cfg.Agent.Lease.Duration(),
+		SessionAge:     cfg.Sweep.Sessions.Age.Duration(),
 	}), nil
 }
 
@@ -163,6 +164,7 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	}
 	api.Mount(search.Routes(s.Use(n.Search), logger))
 	api.Mount(chat.Routes(s.Use(n.Chat), reads, cfg.Server.EventStream(web.EventStreamOptions{}), itemsPath, logger))
+	api.Mount(chat.SessionRoutes(s.Use(n.Chat), reads, logger))
 	api.Mount(chat.ToolRoutes(s.Use(n.Chat), logger))
 	api.Mount(events.Routes(s.Use(n.Events), cfg.Server.EventStream(web.EventStreamOptions{}), logger))
 	api.Mount(upload.Handler{

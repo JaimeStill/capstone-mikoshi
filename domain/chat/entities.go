@@ -13,15 +13,38 @@ import (
 
 // Session is one chat session as the read presents it: its id, the
 // context it belongs to, whether it is saved, so expiry passes it over,
-// when it was created, and when it was last active, which a committed
-// model call moves. The json tags are the scan contract: the read's
-// columns carry the same names.
+// when it was created, when it was last active, which a committed model
+// call moves, and, for an unsaved one, when it expires: the time from
+// which the sessions' reclaimer deletes it if nothing moves its last
+// activity, null for a saved session, which never does. The json tags are
+// the scan contract: the read's columns carry the same names. No column
+// fills ExpiresAt, which the service sets from its SessionAge.
 type Session struct {
-	ID        string    `json:"id"`
-	ContextID string    `json:"context_id"`
-	Saved     bool      `json:"saved"`
-	CreatedAt time.Time `json:"created_at"`
-	ActiveAt  time.Time `json:"active_at"`
+	ID        string     `json:"id"`
+	ContextID string     `json:"context_id"`
+	Saved     bool       `json:"saved"`
+	CreatedAt time.Time  `json:"created_at"`
+	ActiveAt  time.Time  `json:"active_at"`
+	ExpiresAt *time.Time `json:"expires_at"`
+}
+
+// ListedSession is one session of the read of every context's sessions:
+// the session; its context's path, the contexts from the root down to it;
+// and whether it waits on a person's decision, on a call of its own or of
+// one of its paused sub-agents, which the read of the session lists as
+// pending. The json tags are the scan contract; no column fills Path,
+// which the read takes from the paths of its page's contexts.
+type ListedSession struct {
+	Session
+	Path          []ContextStep `json:"path"`
+	NeedsDecision bool          `json:"needs_decision"`
+}
+
+// ContextStep is one context of a [ListedSession]'s path: its id and its
+// name.
+type ContextStep struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // Turn is one committed model call of a session: its place in the

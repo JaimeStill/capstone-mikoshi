@@ -159,7 +159,20 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 	return g
 }
 
-// ToolRoutes builds the layer's second route group, /tools, which the
+// SessionRoutes builds the route group /sessions, which the composition
+// root mounts beside the others: the paged read of every context's
+// sessions, the latest active first, a GET of the group's root under
+// limits, answering 200 with a page of [ListedSession]. A sort, a filter,
+// or a cursor the read did not issue is a 400.
+func SessionRoutes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group {
+	h := &handler{service: service, limits: limits, logger: logger}
+	g := web.NewGroup("/sessions")
+	g.SetErrorWriter(web.NewErrorWriter(logger, status))
+	g.HandleErr("GET", "", h.listAll)
+	return g
+}
+
+// ToolRoutes builds the layer's route group /tools, which the
 // composition root mounts beside the others: the read of the agent's
 // tools, a GET of the group's root answering 200 with the [ToolList], the
 // tools a rule names and their defaults and permission keys.
@@ -291,6 +304,18 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	sessions, paging, err := h.service.Sessions(r.Context(), contextID, q)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, web.NewPage(sessions, q, paging))
+}
+
+func (h *handler) listAll(w http.ResponseWriter, r *http.Request) error {
+	q, err := web.ParseQuery(r.URL.Query(), h.limits)
+	if err != nil {
+		return err
+	}
+	sessions, paging, err := h.service.AllSessions(r.Context(), q)
 	if err != nil {
 		return err
 	}

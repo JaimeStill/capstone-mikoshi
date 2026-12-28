@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-core/process/processtest"
@@ -32,7 +33,7 @@ import (
 
 const toolSession = "0190a5d1-7a2b-7c3d-8e4f-0000000000a1"
 
-var chatPolicy = chat.Options{ReadTextCap: 4096, ExtractTextCap: 4096, EventTextCap: 4096, Reads: web.Limits{DefaultSize: 20, MaxSize: 100}}
+var chatPolicy = chat.Options{ReadTextCap: 4096, ExtractTextCap: 4096, EventTextCap: 4096, Reads: web.Limits{DefaultSize: 20, MaxSize: 100}, SessionAge: 30 * 24 * time.Hour}
 
 type toolsFixture struct {
 	searchFixture

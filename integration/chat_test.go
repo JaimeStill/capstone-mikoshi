@@ -288,7 +288,7 @@ func TestChat_ReclaimerDeletesIdleSessionsButSavedAndLeasedOnes(t *testing.T) {
 		}
 		return id
 	}
-	const age = 30 * 24 * time.Hour
+	age := chatPolicy.SessionAge
 	idle := session(age+2*time.Hour, false, 0, false)
 	idler := session(age+3*time.Hour, false, 0, false)
 	expiredLease := session(age+time.Hour, false, -time.Minute, true)
@@ -296,14 +296,14 @@ func TestChat_ReclaimerDeletesIdleSessionsButSavedAndLeasedOnes(t *testing.T) {
 	saved := session(age+time.Hour, true, 0, false)
 	leased := session(age+time.Hour, false, time.Hour, true)
 
-	more, err := s.Reclaimer(age).Pass(t.Context(), 2)
+	more, err := s.Reclaimer().Pass(t.Context(), 2)
 	if err != nil || !more {
 		t.Fatalf("first Pass = %t, %v, want true at the budget", more, err)
 	}
 	if exists(t, db, idler) || exists(t, db, idle) || !exists(t, db, expiredLease) {
 		t.Errorf("after the first pass: want the two longest idle deleted and the next kept")
 	}
-	more, err = s.Reclaimer(age).Pass(t.Context(), 2)
+	more, err = s.Reclaimer().Pass(t.Context(), 2)
 	if err != nil || more {
 		t.Fatalf("second Pass = %t, %v, want false under the budget", more, err)
 	}
@@ -331,7 +331,7 @@ func TestChat_ReclaimerDeletesIdleSessionsButSavedAndLeasedOnes(t *testing.T) {
 func TestChat_UnsaveMovesActivityToNowAndSaveKeepsIt(t *testing.T) {
 	s, db, c := chatService(t)
 	ctx := createContext(t, c, explicit(contexts.Root, "unsave"))
-	const age = 30 * 24 * time.Hour
+	age := chatPolicy.SessionAge
 	id := createSession(t, c, ctx.ID).ID
 	path := sessionsOf(ctx.ID) + "/" + id
 	exec(t, db.Pool, "UPDATE chat_session SET active_at = now() - make_interval(secs => $2) WHERE id = $1", id, (age + time.Hour).Seconds())
@@ -348,7 +348,7 @@ func TestChat_UnsaveMovesActivityToNowAndSaveKeepsIt(t *testing.T) {
 	if unsaved.Saved || unsaved.ActiveAt.Before(before) {
 		t.Errorf("after the unsave: saved %t, active_at %v; want unsaved and active from now", unsaved.Saved, unsaved.ActiveAt)
 	}
-	if _, err := s.Reclaimer(age).Pass(t.Context(), 10); err != nil {
+	if _, err := s.Reclaimer().Pass(t.Context(), 10); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(t, db, id) {

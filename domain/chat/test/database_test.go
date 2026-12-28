@@ -39,7 +39,7 @@ const (
 
 var stamp = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
-var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
+var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}, SessionAge: 30 * 24 * time.Hour}
 
 func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
 	t.Helper()
@@ -192,6 +192,35 @@ func TestService_SessionsReadsTheContextThenPagesNewestFirst(t *testing.T) {
 	if !strings.Contains(page.SQL, "WHERE context_id = CAST($1 AS uuid)") || !strings.Contains(page.SQL, "ORDER BY q.id DESC") || page.Args[0] != contextID {
 		t.Errorf("page read = %+v, want the context's sessions by id, newest first", page)
 	}
+}
+
+func TestService_ASessionExpiresTheAgePastItsLastActivityUnlessItIsSaved(t *testing.T) {
+	rows := sessionRows(sessionID, itemID)
+	rows.Rows[1][2] = true
+	s, _ := service(t, contextRow(), sqltest.WithTotal(rows, 2))
+	got, _, err := s.Sessions(t.Context(), contextID, web.Query{Page: 1, Size: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].ExpiresAt == nil || !got[0].ExpiresAt.Equal(stamp.Add(policy.SessionAge)) {
+		t.Errorf("expires_at = %v, want %v past the last activity", got[0].ExpiresAt, policy.SessionAge)
+	}
+	if got[1].ExpiresAt != nil {
+		t.Errorf("expires_at of a saved session = %v, want none", got[1].ExpiresAt)
+	}
+}
+
+func TestService_AllSessionsRefusesASortAndAFilter(t *testing.T) {
+	s, rec := service(t)
+	for name, q := range map[string]web.Query{
+		"sort":   {Sort: []web.Sort{{Field: "id"}}},
+		"filter": {Filters: []web.Filter{{Field: "saved"}}},
+	} {
+		if _, _, err := s.AllSessions(t.Context(), q); !errors.Is(err, chat.ErrValidation) {
+			t.Errorf("AllSessions with a %s = %v, want ErrValidation", name, err)
+		}
+	}
+	sameOps(t, rec)
 }
 
 func TestService_SessionsRefusals(t *testing.T) {
@@ -374,7 +403,7 @@ func TestReclaimer_PassDeletesUpToTheBudgetOfIdleSessions(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s, rec := service(t, affected(c.affected))
-			more, err := s.Reclaimer(30*24*time.Hour).Pass(t.Context(), 5)
+			more, err := s.Reclaimer().Pass(t.Context(), 5)
 			if err != nil || more != c.more {
 				t.Fatalf("Pass = %t, %v, want %t", more, err, c.more)
 			}
