@@ -34,6 +34,7 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Search = g.Define("search", n.newSearch)
 	n.Chat = g.Define("chat", n.newChat)
 	n.Ingest = g.Define("ingest", n.newIngest)
+	n.IngestReader = g.Define("ingest reader", n.newIngestReader)
 	n.Events = g.Define("events", n.newEvents)
 }
 
@@ -72,6 +73,13 @@ func (n *Nodes) newIngest(s *graph.Scope) (*ingest.Service, error) {
 		Events:     s.Use(n.Runtime).Recorder,
 		Gate:       s.Use(n.Gate),
 	}), nil
+}
+
+func (n *Nodes) newIngestReader(s *graph.Scope) (*ingest.Reader, error) {
+	if service := s.Use(n.Ingest); service != nil {
+		return service.Reader, nil
+	}
+	return ingest.NewReader(s.Use(n.SQL), s.Use(n.Items), s.Use(n.Config).Ingest.Profile), nil
 }
 
 func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
@@ -159,6 +167,7 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	api.Mount(contexts.Routes(s.Use(n.Contexts), reads, logger))
 	api.Mount(items.Routes(itemService, reads, transfer, cfg.Server.Transfer(math.MaxInt64), logger))
 	api.Mount(items.ReferenceRoutes(itemService, reads, logger))
+	api.Mount(ingest.StoryRoutes(s.Use(n.IngestReader), logger))
 	if ingestService := s.Use(n.Ingest); ingestService != nil {
 		api.Mount(ingest.Routes(ingestService, logger))
 	}

@@ -174,6 +174,9 @@
 // bunrei node, and the ingest block's profile, nil when the bunrei node is,
 // its group mounted at /api/items beside the items layer's group, its
 // retry route under /api/items/{id}/ingest/retry, only while ingest is on;
+// and the ingest reader, that service's own, or, while ingest is off, one
+// built over the sql node, the items node, and the ingest block's profile,
+// its route, /api/items/{id}/ingest, mounted always;
 // and events, the relay of the MIKOSHI stream to its readers, merged with
 // the events of Mikoshi's jobs in Bunrei's job stream, built over the sql
 // node, the broker node as the stream's History, the nats block's prefix,

@@ -18,9 +18,7 @@ type handler struct {
 }
 
 // Routes builds the layer's route group, /items, which the composition
-// root mounts beside the items layer's group of the same prefix: the read
-// of what happened to an item's content, a GET of /{id}/ingest, which
-// answers 200 with a [Story], for an item never submitted too; and the retry
+// root mounts beside the items layer's group of the same prefix: the retry
 // of an item's ingest, a POST of /{id}/ingest/retry, which answers 202
 // with the ingest state [Service.Retry] leaves, a [RetriedData]. logger
 // records the cause of every 5xx the group's error writer sends. Every
@@ -32,17 +30,34 @@ func Routes(service *Service, logger *slog.Logger) *web.Group {
 	h := &handler{service: service}
 	g := web.NewGroup("/items")
 	g.SetErrorWriter(web.NewErrorWriter(logger, status))
-	g.HandleErr("GET", "/{id}/ingest", h.story)
 	g.HandleErr("POST", "/{id}/ingest/retry", h.retry)
 	return g
 }
 
-func (h *handler) story(w http.ResponseWriter, r *http.Request) error {
+type readHandler struct {
+	reader *Reader
+}
+
+// StoryRoutes builds the route group of the read of what happened to an
+// item's content, /items, which the composition root mounts whether or not
+// ingest is on: a GET of /{id}/ingest, which answers 200 with a [Story],
+// for an item never submitted too. logger records the cause of every 5xx
+// the group's error writer sends. A malformed id is a 400, an unknown item
+// a 404, and an unreachable database a 503.
+func StoryRoutes(reader *Reader, logger *slog.Logger) *web.Group {
+	h := &readHandler{reader: reader}
+	g := web.NewGroup("/items")
+	g.SetErrorWriter(web.NewErrorWriter(logger, status))
+	g.HandleErr("GET", "/{id}/ingest", h.story)
+	return g
+}
+
+func (h *readHandler) story(w http.ResponseWriter, r *http.Request) error {
 	id, err := web.PathUUID(r, "id")
 	if err != nil {
 		return err
 	}
-	story, err := h.service.Story(r.Context(), id)
+	story, err := h.reader.Story(r.Context(), id)
 	if err != nil {
 		return err
 	}

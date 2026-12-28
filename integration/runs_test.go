@@ -305,6 +305,27 @@ func TestRuns_TheReadOfAnItemNeverSubmittedAndItsRefusals(t *testing.T) {
 	_ = c.Get(t, "/api/items/one/ingest").Problem(t, http.StatusBadRequest)
 }
 
+func TestRuns_TheStoryIsReadWhileIngestIsOff(t *testing.T) {
+	f := startFollowing(t)
+	f.bunrei.Started(t, f.job, 1, integration.StandardProfile())
+	batch := f.batch(t, chunkTexts(t, 0, 2)...)
+	f.bunrei.Completed(t, f.job, integration.ManifestOf(t, batch))
+	f.events(t, ingest.Ingested.Type(), 1)
+	want := f.story(t, f.item.ID)
+
+	f.s.Stop(t)
+	*f.s = *integration.Start(t, integration.Options{Database: f.db})
+	if got := f.story(t, f.item.ID); !reflect.DeepEqual(got, want) || len(got.Runs) != 1 {
+		t.Errorf("story with ingest off = %+v, want %+v", got, want)
+	}
+	later := f.postRecord(t, "later.json", `{"later":"`+t.Name()+`"}`)
+	if got := f.story(t, later.ID); got.State != nil || len(got.Runs) != 0 {
+		t.Errorf("story of an item added with ingest off = %+v, want no state and no runs", got)
+	}
+	_ = f.s.Client().Get(t, "/api/items/"+uuid.NewV7().String()+"/ingest").Problem(t, http.StatusNotFound)
+	f.s.Client().Post(t, retryPath(f.item.ID), nil).Expect(t, http.StatusNotFound)
+}
+
 func TestRuns_TheMigrationGivesEachRecordItsLatestRun(t *testing.T) {
 	db := integration.Database(t)
 	c := integration.Start(t, integration.Options{Database: db}).Client()

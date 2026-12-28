@@ -80,8 +80,11 @@
 // reclaimer deletes a content's records, and their batch headers, with
 // its chunks.
 //
-// The layer's route group, built by [Routes], serves what happened to an
-// item's content, which [Service.Story] reads, and the retry of an
+// What happened to an item's content is served by the group [StoryRoutes]
+// builds over a [Reader], whose [Reader.Story] reads the content's record
+// and runs. It needs no Bunrei, so it is mounted while ingest is off too.
+//
+// The layer's route group, built by [Routes], serves the retry of an
 // item's ingest, which [Service.Retry] runs in one transaction: it holds
 // the content's blob row, as a submission does, locks the ingest record,
 // resets a failed, cancelled, or incomplete record to pending, clearing
@@ -106,9 +109,12 @@
 //     [Service.Submit], the item.created consumer's handler,
 //     [Service.Resubmit], the retried consumer's, [Service.Follow], the
 //     follow queue's, [Service.Exhausted], its dead letters', and
-//     [Service.Retry] and [Service.Story], the routes'.
-//   - [Routes]: the layer's route group, the retry and the story.
-//   - [Story] and [Run]: what happened to an item's content.
+//     [Service.Retry], the retry route's.
+//   - [Reader], a Service's own or one built by [NewReader]: [Reader.Story],
+//     which returns a [Story] with its list of [Run]: what happened to an
+//     item's content.
+//   - [Routes]: the layer's route group, the retry route.
+//   - [StoryRoutes]: the route group of the story's read.
 //   - [Retried] and [RetriedData]: the event a retry raises, and the
 //     ingest state the route answers with; [ErrNoRecord],
 //     [ErrNotRetryable], and [StateError]: a retry's refusals.
