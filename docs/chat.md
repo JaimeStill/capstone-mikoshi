@@ -173,10 +173,11 @@ The routes refuse with:
 
 ### The session's name
 
-A session has no name, `null`, until its first message to the main agent, whose beginning names it: the message on one
+A session has no name, `null`, until its first message, whose beginning names it: the message on one
 line, each run of white space one space, cut to 80 characters with an ellipsis the last. The message
 names it whether an answer takes it or it queues, in the transaction that takes or queues it
 ([`lock_session.sql`](../domain/chat/statements/lock_session.sql)), and no later message changes the name.
+A message to a sub-agent, one with a `to`, names nothing.
 
 `PUT /api/contexts/{id}/sessions/{session}` gives it another, kept on one line too, of at most 200
 characters; a blank name is a 400, and a child session, whose name is its analysis's, a 404. A name

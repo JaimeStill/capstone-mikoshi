@@ -294,9 +294,10 @@ variables under `MIKOSHI_INGEST_NATS_QUEUE_` and `MIKOSHI_BUNREI_NATS_`, such as
 while the queue's consumer exists.
 
 With no `base_url`, ingest is off: startup logs it, nothing is submitted, and every item reads
-`ingest: pending`, while [what happened to an item](#what-happened-to-an-item) is still read. `/readyz` lists `ingest submitter`, `ingest followers`, and `ingest exhauster`
-either way; with ingest off they run nothing. The local overlay turns ingest on against the
-development stack's Bunrei, setting `base_url` to `http://127.0.0.1:8082/api` and `nats.url` to
+`ingest: pending`, while [what happened to an item](#what-happened-to-an-item) is still read.
+`/readyz` lists `ingest submitter`, `ingest followers`, and `ingest exhauster` either way; with
+ingest off they run nothing. The local overlay turns ingest on against the development stack's
+Bunrei, setting `base_url` to `http://127.0.0.1:8082/api` and `nats.url` to
 `nats://127.0.0.1:4228` ([Stack](stack.md#bunrei-in-the-development-stack)).
 
 ## Testing
