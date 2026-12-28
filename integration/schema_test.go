@@ -353,3 +353,20 @@ func TestSchema_StatementThatNoLongerFitsFailsStartup(t *testing.T) {
 		t.Errorf("log = %q, want no ready record", out)
 	}
 }
+
+func TestSchema_AReleaseThatDoesNotKnowAnAppliedMigrationRefusesToStart(t *testing.T) {
+	db := integration.Database(t)
+	first := integration.Start(t, integration.Options{Database: db})
+	if code := first.Stop(t); code != 0 {
+		t.Fatalf("exit = %d, want 0:\n%s", code, first.Output())
+	}
+	exec(t, db.Pool, "INSERT INTO schema_version (version, name) SELECT max(version) + 1, 'of_a_later_release' FROM schema_version")
+
+	s := integration.Launch(t, integration.Options{Database: db})
+	if code := s.Wait(t); code != 1 {
+		t.Errorf("exit = %d, want 1:\n%s", code, s.Output())
+	}
+	if out := s.Output(); !strings.Contains(out, "history does not match the migration set") || !strings.Contains(out, "of_a_later_release") {
+		t.Errorf("log names no unknown migration:\n%s", out)
+	}
+}
