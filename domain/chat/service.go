@@ -42,9 +42,7 @@ import (
 // are Instructions alone; MaxCalls, the most model calls one answer, or
 // one sub-agent, makes; MaxSubagents, the most sub-agents one answer runs
 // at once, a paused one not counted; and Lease, how long a session's lease
-// lasts from its take or its latest renewal. SessionAge is how long an
-// unsaved session stays idle before the [Reclaimer] deletes it, which the
-// reads give as each session's expiry.
+// lasts from its take or its latest renewal.
 type Options struct {
 	ReadTextCap    int
 	ExtractTextCap int
@@ -56,7 +54,6 @@ type Options struct {
 	MaxCalls       int
 	MaxSubagents   int
 	Lease          time.Duration
-	SessionAge     time.Duration
 }
 
 // Service is the chat domain service: the layer's public API, the
@@ -89,8 +86,7 @@ type servedModel struct {
 // the history tool reads, under its policy. It panics on a nil items or
 // search service or a nil history, a ReadTextCap, an
 // ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize
-// below 1 or a MaxSize below it, a SessionAge not positive, or, with an
-// Agent, an empty Model, a
+// below 1 or a MaxSize below it, or, with an Agent, an empty Model, a
 // MaxCalls or a MaxSubagents below 1, or a Lease not positive.
 // Construction compiles and binds the statements and performs no I/O.
 func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder *search.Service, events *Recorder, history messaging.History, policy Options) *Service {
@@ -107,8 +103,6 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 		panic("chat: New requires a positive ExtractTextCap")
 	case policy.EventTextCap < 1:
 		panic("chat: New requires a positive EventTextCap")
-	case policy.SessionAge <= 0:
-		panic("chat: New requires a positive SessionAge")
 	case policy.Reads.DefaultSize < 1 || policy.Reads.MaxSize < policy.Reads.DefaultSize:
 		panic("chat: New requires Reads with a positive DefaultSize and a MaxSize at least it")
 	case policy.Agent != nil && policy.Model == "":
@@ -132,7 +126,7 @@ func (s *Service) Create(ctx context.Context, contextID string) (Session, error)
 	if _, err := uuid.Parse(contextID); err != nil {
 		return Session{}, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
 	}
-	created, err := s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Session, error) {
+	return s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Session, error) {
 		created, err := s.store.insertIn(ctx, tx, contextID)
 		if err != nil {
 			return Session{}, err
@@ -140,14 +134,6 @@ func (s *Service) Create(ctx context.Context, contextID string) (Session, error)
 		raiseSession(ctx, q, ChatSessionCreated, created)
 		return created, nil
 	}), nil)
-	s.expire(&created)
-	return created, err
-}
-
-func (s *Service) expire(session *Session) {
-	if !session.Saved {
-		session.ExpiresAt = new(session.ActiveAt.Add(s.policy.SessionAge))
-	}
 }
 
 // Sessions returns one page of the sessions of the context with the given
@@ -168,11 +154,7 @@ func (s *Service) Sessions(ctx context.Context, contextID string, q web.Query) (
 	} else if err != nil {
 		return nil, web.Paging{}, err
 	}
-	page, paging, err := s.store.page(ctx, contextID, q)
-	for i := range page {
-		s.expire(&page[i])
-	}
-	return page, paging, err
+	return s.store.page(ctx, contextID, q)
 }
 
 // AllSessions returns one page of the sessions of every context, the
@@ -187,11 +169,7 @@ func (s *Service) AllSessions(ctx context.Context, q web.Query) ([]ListedSession
 	if len(q.Sort) > 0 || len(q.Filters) > 0 {
 		return nil, web.Paging{}, fmt.Errorf("%w: sessions are read latest active first and take no sort or filter", ErrValidation)
 	}
-	page, paging, err := s.store.pageAll(ctx, q)
-	for i := range page {
-		s.expire(&page[i].Session)
-	}
-	return page, paging, err
+	return s.store.pageAll(ctx, q)
 }
 
 // Find returns the session with the given id, within the context with the
@@ -211,7 +189,6 @@ func (s *Service) Find(ctx context.Context, contextID, id string) (Transcript, e
 	if err != nil {
 		return Transcript{}, err
 	}
-	s.expire(&t.Session)
 	citeTurns(t.Turns)
 	presentTurns(t.Turns, t.Children)
 	return t, nil
@@ -266,12 +243,12 @@ func opening(text string) string {
 // Rename names the session with the given id, within the context with the
 // given id, and returns it as the read presents it. A session's first
 // message to the main agent names it with its beginning, on one line, cut
-// to 80 characters; a name a person gives stands from then on, given before that message
-// too. The name is kept on one line, each run of white space one space.
-// Renaming leaves the session's last activity, and so its expiry, as it
-// was. A rename emits its ChatSessionRenamed in its transaction; one to
-// the name the session has returns the session and changes and emits
-// nothing. A malformed id, a blank name, and one of more than 200 characters
+// to 80 characters; a name a person gives stands from then on, given
+// before that message too. The name is kept on one line, each run of white
+// space one space. Renaming leaves the session's last activity as it was.
+// A rename emits its ChatSessionRenamed in its transaction; one to the
+// name the session has returns the session and changes and emits nothing.
+// A malformed id, a blank name, and one of more than 200 characters
 // are ErrValidation, and a session that does not exist, belongs to
 // another context, or is a child session, ErrSessionNotFound.
 func (s *Service) Rename(ctx context.Context, contextID, id string, in RenameSession) (Session, error) {
@@ -285,7 +262,7 @@ func (s *Service) Rename(ctx context.Context, contextID, id string, in RenameSes
 	case n > nameLength:
 		return Session{}, fmt.Errorf("%w: name must be at most %d characters", ErrValidation, nameLength)
 	}
-	renamed, err := s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Session, error) {
+	return s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Session, error) {
 		renamed, changed, err := s.store.setNameIn(ctx, tx, contextID, id, name)
 		if err != nil {
 			return Session{}, err
@@ -295,11 +272,6 @@ func (s *Service) Rename(ctx context.Context, contextID, id string, in RenameSes
 		}
 		return renamed, nil
 	}), nil)
-	if err != nil {
-		return Session{}, err
-	}
-	s.expire(&renamed)
-	return renamed, nil
 }
 
 // Delete deletes the session with the given id, within the context with
@@ -326,10 +298,10 @@ func (s *Service) Delete(ctx context.Context, contextID, id string) error {
 }
 
 // Save marks the session with the given id, within the context with the
-// given id, saved, so expiry passes it over; saving leaves its last
-// activity as it was, and saving a saved session changes nothing. A
-// malformed id is ErrValidation, and a session that does not exist, or
-// belongs to another context, ErrSessionNotFound.
+// given id, saved, a mark a person sets on it that changes nothing else:
+// every session is kept until it is deleted, saved or not. A malformed id
+// is ErrValidation, and a session that does not exist, or belongs to
+// another context, ErrSessionNotFound.
 func (s *Service) Save(ctx context.Context, contextID, id string) error {
 	if err := ids(contextID, id); err != nil {
 		return err
@@ -338,8 +310,7 @@ func (s *Service) Save(ctx context.Context, contextID, id string) error {
 }
 
 // Unsave marks the session with the given id, within the context with the
-// given id, unsaved, and moves its last activity to now, so expiry
-// reclaims it once it is idle from the unsave. Its refusals are
+// given id, unsaved, and changes nothing else. Its refusals are
 // [Service.Save]'s.
 func (s *Service) Unsave(ctx context.Context, contextID, id string) error {
 	if err := ids(contextID, id); err != nil {
@@ -625,28 +596,4 @@ func (s *Service) lookup(ctx context.Context) (string, bool) {
 		return native.Root, true
 	}
 	return "", true
-}
-
-// Reclaimer returns the sessions' reclaimer over the service's store,
-// which go-database's sweeper runs: it reclaims a session idle for more
-// than the policy's SessionAge.
-func (s *Service) Reclaimer() *Reclaimer {
-	return &Reclaimer{store: s.store, age: s.policy.SessionAge}
-}
-
-// Reclaimer is the sessions' reclaimer, a go-database sweep.Reclaimer,
-// which it satisfies structurally: each pass deletes the sessions idle
-// past its age, and by cascade their turns.
-type Reclaimer struct {
-	store *store
-	age   time.Duration
-}
-
-// Pass deletes at most budget sessions last active more than the age ago,
-// by the database's clock, the longest idle first, passing over a saved
-// session and one a lease that has not expired holds, and reports more
-// when it deleted budget of them, so a further pass may find more.
-func (r *Reclaimer) Pass(ctx context.Context, budget int) (more bool, err error) {
-	n, err := r.store.reclaim(ctx, r.age, budget)
-	return err == nil && n >= int64(budget), err
 }

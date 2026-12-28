@@ -39,7 +39,6 @@ type store struct {
 	appendTurn  query.Statement
 	turnRows    query.Rows[Turn]
 	answerRows  query.Rows[storedTurn]
-	reclaimIdle query.Statement
 	chunks      query.Rows[chunkRow]
 	takeLease   query.Statement
 	renewLease  query.Statement
@@ -235,7 +234,6 @@ func newStore(db *data.Database) *store {
 		appendTurn:  stmts.Statement("append_turn"),
 		turnRows:    stmts.Statement("turns").Scan(query.Scanner[Turn]()),
 		answerRows:  stmts.Statement("answer_turns").Scan(query.Scanner[storedTurn]()),
-		reclaimIdle: stmts.Statement("reclaim_idle"),
 		chunks:      stmts.Statement("item_chunks").Scan(query.Scanner[chunkRow]()),
 		takeLease:   stmts.Statement("take_lease"),
 		renewLease:  stmts.Statement("renew_lease"),
@@ -527,10 +525,6 @@ func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn age
 		return Session{}, err
 	}
 	return touched, nil
-}
-
-func (s *store) reclaim(ctx context.Context, age time.Duration, budget int) (int64, error) {
-	return s.reclaimIdle.Exec(ctx, s.db, query.Args{"age": age, "budget": budget})
 }
 
 func (s *store) sessionsOf(ctx context.Context, contextIDs []string) ([]sessionID, error) {

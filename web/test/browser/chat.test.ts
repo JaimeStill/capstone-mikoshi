@@ -2075,8 +2075,8 @@ const keptAs = (pressed: boolean): Kept => ({
   pressed: String(pressed),
   label: "Save session",
   hint: pressed
-    ? "Unsave session — it then expires once idle 30 days"
-    : "Save session — an unsaved session expires once idle 30 days",
+    ? "Unsave session — it is kept all the same"
+    : "Save session — a mark only: every session is kept until it is deleted",
   glyph: pressed ? "bookmark-fill-16" : "bookmark-16",
 });
 

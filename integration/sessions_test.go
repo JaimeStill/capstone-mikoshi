@@ -97,8 +97,8 @@ func TestSessions_EveryContextsSessionsLatestActiveFirstWithTheirPaths(t *testin
 	if s := page.Items[1]; !s.Saved || s.ExpiresAt != nil {
 		t.Errorf("the saved session = %+v, want it saved with no expiry", s)
 	}
-	if s := page.Items[0]; s.Saved || s.ExpiresAt == nil || !s.ExpiresAt.Equal(s.ActiveAt.Add(30*24*time.Hour)) {
-		t.Errorf("the unsaved session = %+v, want its expiry the configured 720h past its last activity", s)
+	if s := page.Items[0]; s.Saved || s.ExpiresAt != nil {
+		t.Errorf("the unsaved session = %+v, want no expiry", s)
 	}
 
 	raw := webtest.Decode[struct {
@@ -111,6 +111,52 @@ func TestSessions_EveryContextsSessionsLatestActiveFirstWithTheirPaths(t *testin
 	c.Put(t, "/api/contexts/"+harbor.ID, []byte(`{"name":"port"}`)).Expect(t, http.StatusOK)
 	if got := listAll(t, c, "?size=1").Items[0].Path; len(got) != 3 || got[1].Name != "port" {
 		t.Errorf("path after a rename = %v, want the new name", got)
+	}
+}
+
+func TestSessions_AnOldUnsavedSessionOutlivesEverySweep(t *testing.T) {
+	db := integration.Database(t)
+	env := []string{"MIKOSHI_SWEEP_SESSIONS_INTERVAL=50ms", "MIKOSHI_SWEEP_SESSIONS_AGE=1ms"}
+	for _, name := range []string{"EXPIRED_UPLOADS", "PENDING_BLOBS", "ORPHAN_BLOBS", "OUTBOX_MESSAGES", "INBOX_MESSAGES"} {
+		env = append(env, "MIKOSHI_SWEEP_"+name+"_INTERVAL=50ms")
+	}
+	env = append(env, "MIKOSHI_SWEEP_OUTBOX_MESSAGES_AGE=1ms")
+	c := integration.Start(t, integration.Options{Database: db, Env: env}).Client()
+	at := createContext(t, c, explicit(contexts.Root, "kept")).ID
+	unsaved, saved, empty := createSession(t, c, at).ID, createSession(t, c, at).ID, createSession(t, c, at).ID
+	c.Put(t, sessionsOf(at)+"/"+saved+"/saved", nil).Expect(t, http.StatusNoContent)
+	pendingCall(t, db, unsaved)
+	queueMessage(t, db, unsaved, "a person's words")
+	child := insertChild(t, db, unsaved, at, "c1", chat.ChildFinished)
+	for _, id := range []string{unsaved, saved, empty, child} {
+		activeAgo(t, db, id, 10*365*24*time.Hour)
+	}
+
+	for range 3 {
+		exec(t, db.Pool, `INSERT INTO upload (id, media_type, digest, name, expires_at)
+			VALUES ('expired', 'text/plain', repeat('0', 64), 'f.txt', now() - interval '1 hour')`)
+		processtest.WaitFor(t, "a sweep of the expired upload and the published events", func() bool {
+			return countRows(t, db, "SELECT (SELECT count(*) FROM upload) + (SELECT count(*) FROM messaging_outbox)") == 0
+		})
+	}
+	if got := listedIDs(listAll(t, c, "")); len(got) != 3 || !exists(t, db, child) {
+		t.Fatalf("sessions after the sweeps = %v, want the three and the child", got)
+	}
+	if got := queuedCount(t, db, unsaved); got != 1 {
+		t.Errorf("queued messages = %d, want the person's one", got)
+	}
+	for name, path := range map[string]string{"every context's read": allSessions, "the context's read": sessionsOf(at)} {
+		for _, item := range webtest.Decode[web.Page[map[string]json.RawMessage]](t, c.Get(t, path), http.StatusOK).Items {
+			if got := string(item["expires_at"]); got != "null" {
+				t.Errorf("expires_at in %s = %q, want null for a session that never expires", name, got)
+			}
+		}
+	}
+	for _, id := range []string{unsaved, saved, empty} {
+		read := webtest.Decode[map[string]json.RawMessage](t, c.Get(t, sessionsOf(at)+"/"+id), http.StatusOK)
+		if got := string(read["expires_at"]); got != "null" {
+			t.Errorf("expires_at in the session's own read = %q, want null", got)
+		}
 	}
 }
 
@@ -256,7 +302,7 @@ func TestSessions_AMessageNamesAnUnnamedSessionAndARenameStands(t *testing.T) {
 
 	before := readSession(t, c, at, first.ID)
 	renamed := rename(first.ID, "  The\tharbor ")
-	if nameOf(renamed) != "The harbor" || !renamed.ActiveAt.Equal(before.ActiveAt) || renamed.ExpiresAt == nil || !renamed.ExpiresAt.Equal(*before.ExpiresAt) {
+	if nameOf(renamed) != "The harbor" || !renamed.ActiveAt.Equal(before.ActiveAt) || renamed.ExpiresAt != nil {
 		t.Errorf("renamed = %+v, want the name on one line and the times of %+v", renamed, before.Session)
 	}
 	early := createSession(t, c, at)

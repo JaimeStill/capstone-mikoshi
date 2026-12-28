@@ -67,11 +67,6 @@
       "interval": "5m",
       "budget": 500,
       "age": "168h"
-    },
-    "sessions": {
-      "interval": "15m",
-      "budget": 100,
-      "age": "720h"
     }
   },
   "search": {

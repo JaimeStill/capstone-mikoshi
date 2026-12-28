@@ -18,10 +18,8 @@
 // transaction that writes the turn, so appends to one session commit one
 // after another. Every state is in PostgreSQL, so any replica serves any
 // session. A session's row also holds a lease, its holder and its expiry,
-// which an answer in progress takes. A session left idle past the
-// sessions' reclaimer's age, neither saved nor under a lease that has not
-// expired, is deleted with its turns by the [Reclaimer] go-database's
-// sweeper runs, a child session's never: it goes with its parent.
+// which an answer in progress takes. No session is deleted for its age: it
+// lasts until a person deletes it, or its context.
 //
 // [Service.Tools] builds the tools a session's agent calls, bound to the
 // session's context and the session: search, the search service's search
@@ -449,8 +447,6 @@
 //     children.
 //   - [Items]: a list of go-ai protocol items with its JSON encoding, a
 //     turn's stored and presented form.
-//   - [Reclaimer], from [Service.Reclaimer]: the idle sessions'
-//     go-database sweep.Reclaimer.
 //   - [ErrValidation]: a refused input, a 400.
 //   - [ErrContextNotFound], [ErrSessionNotFound], [ErrRuleNotFound], and
 //     [ErrTurnNotFound]: an unknown context, an unknown session or one of

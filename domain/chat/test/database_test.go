@@ -39,7 +39,7 @@ const (
 
 var stamp = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
-var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}, SessionAge: 30 * 24 * time.Hour}
+var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
 
 func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
 	t.Helper()
@@ -194,7 +194,7 @@ func TestService_SessionsReadsTheContextThenPagesNewestFirst(t *testing.T) {
 	}
 }
 
-func TestService_ASessionExpiresTheAgePastItsLastActivityUnlessItIsSaved(t *testing.T) {
+func TestService_NoSessionExpiresSavedOrNot(t *testing.T) {
 	rows := sessionRows(sessionID, itemID)
 	rows.Rows[1][3] = true
 	s, _ := service(t, contextRow(), sqltest.WithTotal(rows, 2))
@@ -202,11 +202,14 @@ func TestService_ASessionExpiresTheAgePastItsLastActivityUnlessItIsSaved(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0].ExpiresAt == nil || !got[0].ExpiresAt.Equal(stamp.Add(policy.SessionAge)) {
-		t.Errorf("expires_at = %v, want %v past the last activity", got[0].ExpiresAt, policy.SessionAge)
-	}
-	if got[1].ExpiresAt != nil {
-		t.Errorf("expires_at of a saved session = %v, want none", got[1].ExpiresAt)
+	for _, s := range got {
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"expires_at":null`) {
+			t.Errorf("session = %s, want its expires_at null", raw)
+		}
 	}
 }
 
@@ -425,30 +428,6 @@ func TestService_ItemsOfAnUnknownSessionIsErrSessionNotFound(t *testing.T) {
 	s, _ := service(t, none())
 	if _, err := s.Items(t.Context(), sessionID); !errors.Is(err, chat.ErrSessionNotFound) {
 		t.Errorf("Items = %v, want ErrSessionNotFound", err)
-	}
-}
-
-func TestReclaimer_PassDeletesUpToTheBudgetOfIdleSessions(t *testing.T) {
-	cases := []struct {
-		name     string
-		affected int64
-		more     bool
-	}{
-		{"fewer than the budget", 2, false},
-		{"the budget", 5, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			s, rec := service(t, affected(c.affected))
-			more, err := s.Reclaimer().Pass(t.Context(), 5)
-			if err != nil || more != c.more {
-				t.Fatalf("Pass = %t, %v, want %t", more, err, c.more)
-			}
-			del := callsTo(rec, "DELETE FROM chat_session")
-			if len(del) != 1 || !slices.Contains(del[0].Args, any(30*24*time.Hour)) || !slices.Contains(del[0].Args, any(5)) {
-				t.Errorf("delete = %+v, want the age and the budget bound", del)
-			}
-		})
 	}
 }
 

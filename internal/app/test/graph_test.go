@@ -180,7 +180,7 @@ func TestGraph_RelayIsAReactorAboveTheSchemaAndTheBroker(t *testing.T) {
 func TestGraph_SweeperRegistersEachReclaimer(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
 	sweeper := apptest.BuildAsRun(t, a).Get(a.Nodes().Sweeper)
-	for _, name := range []string{"expired_uploads", "pending_blobs", "orphan_blobs", "outbox_messages", "inbox_messages", "sessions"} {
+	for _, name := range []string{"expired_uploads", "pending_blobs", "orphan_blobs", "outbox_messages", "inbox_messages"} {
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
@@ -192,10 +192,10 @@ func TestGraph_SweeperRegistersEachReclaimer(t *testing.T) {
 	}
 	defer func() {
 		if recover() == nil {
-			t.Error("Nudge of an unregistered name did not panic; want only the domains' reclaimers and the messaging retentions registered")
+			t.Error("Nudge of sessions did not panic; want no reclaimer of chat sessions, which only a person deletes")
 		}
 	}()
-	sweeper.Nudge("unregistered")
+	sweeper.Nudge("sessions")
 }
 
 func layerError(sys *graph.System, format string, args ...any) error {

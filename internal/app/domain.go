@@ -107,7 +107,6 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		MaxCalls:       *cfg.Agent.MaxCalls,
 		MaxSubagents:   *cfg.Agent.MaxSubagents,
 		Lease:          cfg.Agent.Lease.Duration(),
-		SessionAge:     cfg.Sweep.Sessions.Age.Duration(),
 	}), nil
 }
 

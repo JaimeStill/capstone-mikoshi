@@ -79,29 +79,24 @@ its served model, the one its [turn event](#the-turn-event) names
 ([`0020_chat_turn_model`](../data/migrations/0020_chat_turn_model.up.sql)); a turn appended before
 that column has none.
 
-A session is deleted, with its turns, its queued messages, its pending calls, and its child
-sessions with their held results ([Sub-agents](#sub-agents)), when its context is deleted, directly or with the
-subtree above it, by request, or by the reclaimer below, by cascade each time. The analyses saved from
-it stay.
+A session lasts until a person deletes it, by request or with its context, directly or with the subtree
+above it. None is deleted for its age, however long ago it was last active. A deletion takes its turns,
+its queued messages, its pending calls, and its child sessions with their held results
+([Sub-agents](#sub-agents)) by cascade. The analyses saved from it stay.
 
-A session's last activity is its creation, a person's message reaching it, a committed model call,
-or its unsave, whichever came last, and it is idle from then. The `sessions` reclaimer on
-go-database's sweeper deletes the sessions idle longer than its `age`, longest idle first, skipping
-a saved session and one under a lease that has not expired
-([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)). Every read of a session gives that
-time as `expires_at`, null for a saved one. The reclaimer deletes a session at its first pass after
-it, unless an answer holds the session or something moves its activity first. A child session is never
-reclaimed of its own; it goes with its parent. Saving a session exempts it until it is unsaved, and
-changes no activity.
+A session's last activity, `active_at`, is its creation, a person's message reaching it, or a committed
+model call, whichever came last.
 
-| Reclaimer | Owner | What it removes | Defaults |
-|-----------|-------|-----------------|----------|
-| `sessions` | `chat.Service.Reclaimer` | Sessions idle past `age`, neither saved nor leased, with their turns, queued messages, pending calls, and child sessions | `interval` 15m, `budget` 100, `age` 720h |
+Two members stand from when a reclaimer deleted the sessions no one had saved, for the clients that
+read them:
 
-It runs as the items domain's reclaimers do, under its own advisory lock and the quiesce gate
-([Items](items.md#reclamation)), and takes the sweep block's overrides,
-`MIKOSHI_SWEEP_SESSIONS_INTERVAL`, `MIKOSHI_SWEEP_SESSIONS_BUDGET`, and
-`MIKOSHI_SWEEP_SESSIONS_AGE`.
+- `expires_at` is always null: nothing expires.
+- `saved` is a mark a person sets and takes away again. It changes nothing else, `active_at` included,
+  and saved or not, a session is kept.
+
+A `sweep.sessions` block, which scheduled that reclaimer, is no configuration any more: a file that
+still holds one is refused at startup, `unknown field "sessions"`, and an override of it in the
+environment is ignored.
 
 ### The lease
 
@@ -127,8 +122,8 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `GET` | `/api/sessions` | One page of every context's sessions, the latest active first ([Every context's sessions](#every-contexts-sessions)) |
 | `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
 | `GET` | `/api/contexts/{id}/sessions/{session}/children/{child}` | The sub-agent's transcript: the child as the session's `children` list it, with its turns, oldest first ([Sub-agents](#statuses-and-the-session-read)) |
-| `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Save the session, its last activity unchanged; 204 |
-| `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Unsave the session, its last activity moved to now; 204 |
+| `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Mark the session saved; 204 |
+| `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Take the mark away; 204 |
 | `POST` | `/api/contexts/{id}/sessions/{session}/messages` | Send a message, `{"text", "interrupt", "to"}`; 200 with the answer's event stream, or 202 while another answer holds the session, a plain message meets pending calls, or `to` names a running or paused sub-agent ([Messages and the queue](#messages-and-the-queue)) |
 | `POST` | `/api/contexts/{id}/sessions/{session}/decisions` | Decide the pending calls, `{"decisions": [...]}`; 200 with the resumed answer's event stream ([The decisions](#the-decisions)) |
 | `POST` | `/api/contexts/{id}/sessions/{session}/analyses` | Save a turn's answer as an analysis item, `{"seq", "name"}`; 201 with the item and its `Location`, `/api/items/{id}` |
@@ -182,7 +177,7 @@ A message to a sub-agent, one with a `to`, names nothing.
 `PUT /api/contexts/{id}/sessions/{session}` gives it another, kept on one line too, of at most 200
 characters; a blank name is a 400, and a child session, whose name is its analysis's, a 404. A name
 given before the first message stands. A rename doesn't count as activity: the session keeps its place in
-the read of every context's sessions, and its expiry. It emits `mikoshi.chat.session.renamed`
+the read of every context's sessions. It emits `mikoshi.chat.session.renamed`
 ([Session events](#session-events)); a rename to the name the session has changes and emits nothing.
 
 [`0041_chat_session_opening`](../data/migrations/0041_chat_session_opening.up.sql) named the sessions
@@ -198,7 +193,7 @@ decided, its own or a paused sub-agent's.
 
 ```json
 {"id": "<id>", "context_id": "<id>", "saved": false, "created_at": "...", "active_at": "...",
- "expires_at": "...", "path": [{"id": "<id>", "name": "root"}, {"id": "<id>", "name": "harbor"}],
+ "expires_at": null, "path": [{"id": "<id>", "name": "root"}, {"id": "<id>", "name": "harbor"}],
  "needs_decision": true}
 ```
 
@@ -211,8 +206,7 @@ The page and its contexts' paths are two statements in one snapshot
 ([`all_sessions.sql`](../domain/chat/statements/all_sessions.sql),
 [`context_paths.sql`](../domain/chat/statements/context_paths.sql)), so a page walks the tree once for
 its contexts, not once for each session. [`0040_chat_session_recent`](../data/migrations/0040_chat_session_recent.up.sql)
-indexes the last activity of the sessions that are no child, which the `sessions` reclaimer reads too,
-and the calls pending a decision. Over 10,000 sessions with 36,000 decided calls, a page of 50 with
+indexes the last activity of the sessions that are no child, and the calls pending a decision. Over 10,000 sessions with 36,000 decided calls, a page of 50 with
 its total takes about 2 ms in the database, wherever its cursor stands.
 
 ## Messages and the queue
@@ -327,8 +321,8 @@ number, the turn's served model (for a turn that records none, the model the end
 citations. The messages are those in the session's turns after the last earlier turn that called
 no tools, through this turn, in order, so queued messages the answer took count. The citations
 are resolved as the turn's `turn_committed`'s were, so a client resolves the answer's marks from
-the origin alone. Saving reads the session without writing to it: its saved flag and its last
-activity, and so its expiry, are unchanged.
+the origin alone. Saving reads the session without writing to it: its saved mark and its last
+activity are unchanged.
 
 ### Saving an analysis from the model
 
@@ -807,7 +801,6 @@ Some changes of a session emit none of them:
 - A save and an unsave.
 - Its deletion with its context, which `mikoshi.context.deleted` announces once for the whole subtree,
   or in a reset of the database, which `mikoshi.database.reset` announces.
-- Its deletion by the `sessions` reclaimer, once its `expires_at` has passed.
 - A child session's start and end.
 
 ## What waits on a person
@@ -834,7 +827,6 @@ after each event below, and once when it connects, ends with the service's answe
 | A person deletes the session | `mikoshi.chat.session.deleted` |
 | The session's context, or the paused sub-agent's target, is deleted, itself or under an ancestor | `mikoshi.context.deleted`, its subject the context the request named |
 | The database is reset | `mikoshi.database.reset` |
-| The `sessions` reclaimer deletes the session | None: it is past its `expires_at` |
 | `stop_subagent` stops a sub-agent in the moment its pause commits | None of its own: the main agent's next `mikoshi.chat.turn.committed` follows, unless the answer is cut off first |
 
 A plain message ends no wait: it is queued behind it. Nor does a disconnect, a shutdown, or a failed

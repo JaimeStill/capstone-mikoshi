@@ -27,7 +27,7 @@ import type { Notice } from "../sdk/notices.ts";
 import type { Item } from "./items.ts";
 
 /** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, and `saved`
- * whether expiry passes it over. */
+ * whether a person marked it so. */
 export interface Session {
   id: string;
   context_id: string;

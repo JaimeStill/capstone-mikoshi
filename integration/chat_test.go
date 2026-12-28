@@ -264,95 +264,21 @@ func TestChat_SessionsDeletedWithTheirContext(t *testing.T) {
 	}
 }
 
-func TestChat_ReclaimerDeletesIdleSessionsButSavedAndLeasedOnes(t *testing.T) {
-	s, db, c := chatService(t)
-	ctx := createContext(t, c, explicit(contexts.Root, "expiry"))
-	session := func(age time.Duration, saved bool, lease time.Duration, holder bool) string {
-		t.Helper()
-		id := createSession(t, c, ctx.ID).ID
-		if err := s.Append(t.Context(), id, agent.Turn{Input: []protocol.Item{userText("hi")}}); err != nil {
-			t.Fatal(err)
+func TestChat_SavingAndUnsavingMarkTheSessionAndKeepItsActivity(t *testing.T) {
+	_, db, c := chatService(t)
+	ctx := createContext(t, c, explicit(contexts.Root, "marked"))
+	path := sessionsOf(ctx.ID) + "/" + createSession(t, c, ctx.ID).ID
+	exec(t, db.Pool, "UPDATE chat_session SET active_at = now() - interval '40 days'")
+	want := webtest.Decode[chat.Transcript](t, c.Get(t, path), http.StatusOK).Session
+	for _, saved := range []bool{true, false} {
+		if want.Saved = saved; saved {
+			c.Put(t, path+"/saved", nil).Expect(t, http.StatusNoContent)
+		} else {
+			c.Delete(t, path+"/saved").Expect(t, http.StatusNoContent)
 		}
-		queueMessage(t, db, id, "waiting")
-		var leaseHolder any
-		var leaseExpires any
-		if holder {
-			leaseHolder = "replica-1"
-			leaseExpires = time.Now().Add(lease)
+		if got := webtest.Decode[chat.Transcript](t, c.Get(t, path), http.StatusOK).Session; !reflect.DeepEqual(got, want) {
+			t.Errorf("session after saved = %t: %+v, want %+v", saved, got, want)
 		}
-		_, err := db.Pool.ExecContext(t.Context(),
-			"UPDATE chat_session SET active_at = now() - make_interval(secs => $2), saved = $3, lease_holder = $4, lease_expires_at = $5 WHERE id = $1",
-			id, age.Seconds(), saved, leaseHolder, leaseExpires)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	age := chatPolicy.SessionAge
-	idle := session(age+2*time.Hour, false, 0, false)
-	idler := session(age+3*time.Hour, false, 0, false)
-	expiredLease := session(age+time.Hour, false, -time.Minute, true)
-	fresh := session(age-time.Hour, false, 0, false)
-	saved := session(age+time.Hour, true, 0, false)
-	leased := session(age+time.Hour, false, time.Hour, true)
-
-	more, err := s.Reclaimer().Pass(t.Context(), 2)
-	if err != nil || !more {
-		t.Fatalf("first Pass = %t, %v, want true at the budget", more, err)
-	}
-	if exists(t, db, idler) || exists(t, db, idle) || !exists(t, db, expiredLease) {
-		t.Errorf("after the first pass: want the two longest idle deleted and the next kept")
-	}
-	more, err = s.Reclaimer().Pass(t.Context(), 2)
-	if err != nil || more {
-		t.Fatalf("second Pass = %t, %v, want false under the budget", more, err)
-	}
-	if exists(t, db, expiredLease) {
-		t.Error("the session under an expired lease was kept")
-	}
-	for name, id := range map[string]string{"fresh": fresh, "saved": saved, "leased": leased} {
-		if !exists(t, db, id) {
-			t.Errorf("the %s session was deleted", name)
-		}
-	}
-	for _, id := range []string{idle, idler, expiredLease} {
-		if n := countRows(t, db, "SELECT count(*) FROM chat_turn WHERE session_id = $1", id); n != 0 {
-			t.Errorf("turns of reclaimed session %s = %d, want none", id, n)
-		}
-		if n := queuedCount(t, db, id); n != 0 {
-			t.Errorf("queued messages of reclaimed session %s = %d, want none", id, n)
-		}
-	}
-	if n := queuedCount(t, db, saved); n != 1 {
-		t.Errorf("queued messages of the kept saved session = %d, want its one", n)
-	}
-}
-
-func TestChat_UnsaveMovesActivityToNowAndSaveKeepsIt(t *testing.T) {
-	s, db, c := chatService(t)
-	ctx := createContext(t, c, explicit(contexts.Root, "unsave"))
-	age := chatPolicy.SessionAge
-	id := createSession(t, c, ctx.ID).ID
-	path := sessionsOf(ctx.ID) + "/" + id
-	exec(t, db.Pool, "UPDATE chat_session SET active_at = now() - make_interval(secs => $2) WHERE id = $1", id, (age + time.Hour).Seconds())
-
-	c.Put(t, path+"/saved", nil).Expect(t, http.StatusNoContent)
-	saved := webtest.Decode[chat.Transcript](t, c.Get(t, path), http.StatusOK)
-	if time.Since(saved.ActiveAt) < age {
-		t.Errorf("active_at after the save = %v, want it left past the reclaimer's age", saved.ActiveAt)
-	}
-
-	before := time.Now().UTC().Add(-time.Minute)
-	c.Delete(t, path+"/saved").Expect(t, http.StatusNoContent)
-	unsaved := webtest.Decode[chat.Transcript](t, c.Get(t, path), http.StatusOK)
-	if unsaved.Saved || unsaved.ActiveAt.Before(before) {
-		t.Errorf("after the unsave: saved %t, active_at %v; want unsaved and active from now", unsaved.Saved, unsaved.ActiveAt)
-	}
-	if _, err := s.Reclaimer().Pass(t.Context(), 10); err != nil {
-		t.Fatal(err)
-	}
-	if !exists(t, db, id) {
-		t.Error("the session unsaved now was reclaimed")
 	}
 }
 

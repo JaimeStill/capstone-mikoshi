@@ -13,13 +13,11 @@ import (
 
 // Session is one chat session as the read presents it: its id, the
 // context it belongs to, its name, the beginning of its first message
-// until a person names it, null before either, whether it is saved, so expiry passes it over,
-// when it was created, when it was last active, which a committed model
-// call moves, and, for an unsaved one, when it expires: the time from
-// which the sessions' reclaimer deletes it if nothing moves its last
-// activity, null for a saved session, which never does. The json tags are
-// the scan contract: the read's columns carry the same names. No column
-// fills ExpiresAt, which the service sets from its SessionAge.
+// until a person names it, null before either, whether a person marked it
+// saved, when it was created, and when it was last active, which a
+// committed model call moves. The json tags are the scan contract: the
+// read's columns carry the same names. ExpiresAt is always null, since no
+// session expires; it stands for the clients that read it.
 type Session struct {
 	ID        string     `json:"id"`
 	ContextID string     `json:"context_id"`
