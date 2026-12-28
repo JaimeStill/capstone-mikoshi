@@ -5,6 +5,7 @@ package integration_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/standards-lab/go-ai/aitest"
+	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate/migrate"
@@ -373,5 +376,156 @@ func TestSessions_TheOpeningMigrationNamesTheSessionsThatHoldAMessage(t *testing
 	stepSchema(t, c, -steps)
 	if got := names(); got != 1 {
 		t.Errorf("named sessions after the migration goes down = %d, want the child alone", got)
+	}
+}
+
+func holding(ago string) string {
+	return "UPDATE chat_session SET lease_holder = 'other', lease_expires_at = now() + interval '" + ago + "' WHERE id = $1"
+}
+
+func TestSessions_DeleteTakesTheSessionWithAllItHoldsAndLeavesTheOthers(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db}).Client()
+	at := createContext(t, c, explicit(contexts.Root, "gone")).ID
+	fill := func() string {
+		id := createSession(t, c, at).ID
+		pendingCall(t, db, id)
+		queueMessage(t, db, id, "waiting")
+		child := insertChild(t, db, id, at, "c1", chat.ChildPaused)
+		pendingCall(t, db, child)
+		exec(t, db.Pool, "INSERT INTO chat_child_result (id, session_id, result) VALUES (gen_random_uuid(), $1, 'held')", child)
+		return id
+	}
+	counts := func() map[string]int {
+		out := map[string]int{}
+		for _, table := range []string{"chat_session", "chat_turn", "chat_queued_message", "chat_interaction", "chat_child_result"} {
+			out[table] = countRows(t, db, "SELECT count(*) FROM "+table)
+		}
+		return out
+	}
+	kept := fill()
+	one := counts()
+	saved := fill()
+	c.Put(t, sessionsOf(at)+"/"+saved+"/saved", nil).Expect(t, http.StatusNoContent)
+	expired := fill()
+	exec(t, db.Pool, holding("-1 second"), expired)
+
+	for name, id := range map[string]string{"a saved session with a call waiting": saved, "a session whose lease expired": expired} {
+		c.Delete(t, sessionsOf(at)+"/"+id).Expect(t, http.StatusNoContent)
+		c.Get(t, sessionsOf(at)+"/"+id).Problem(t, http.StatusNotFound)
+		c.Delete(t, sessionsOf(at)+"/"+id).Problem(t, http.StatusNotFound)
+		c.Post(t, messagesOf(at, id), chat.SendMessage{Text: "hello?"}).Problem(t, http.StatusServiceUnavailable)
+		if t.Failed() {
+			t.Fatalf("after deleting %s", name)
+		}
+	}
+	if got := counts(); !maps.Equal(got, one) {
+		t.Errorf("rows left = %v, want the kept session's alone, %v", got, one)
+	}
+	if got := listedIDs(listAll(t, c, "")); !slices.Equal(got, []string{kept}) {
+		t.Errorf("sessions left = %v, want %s", got, kept)
+	}
+}
+
+func TestSessions_DeleteRefusals(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db}).Client()
+	at := createContext(t, c, explicit(contexts.Root, "refused")).ID
+	other := createContext(t, c, explicit(contexts.Root, "other")).ID
+	session := createSession(t, c, at)
+	child := insertChild(t, db, session.ID, at, "c1", chat.ChildRunning)
+	held := createSession(t, c, at)
+	exec(t, db.Pool, holding("1 hour"), held.ID)
+	for name, tc := range map[string]struct {
+		path   string
+		status int
+	}{
+		"a malformed id":            {sessionsOf(at) + "/one", http.StatusBadRequest},
+		"another context's session": {sessionsOf(other) + "/" + session.ID, http.StatusNotFound},
+		"a child session":           {sessionsOf(at) + "/" + child, http.StatusNotFound},
+		"an unknown session":        {sessionsOf(at) + "/" + uuid.NewV7().String(), http.StatusNotFound},
+		"a held session":            {sessionsOf(at) + "/" + held.ID, http.StatusConflict},
+		"a held one of another":     {sessionsOf(other) + "/" + held.ID, http.StatusNotFound},
+	} {
+		t.Run(name, func(t *testing.T) { c.Delete(t, tc.path).Problem(t, tc.status) })
+	}
+	if got := countRows(t, db, "SELECT count(*) FROM chat_session"); got != 3 {
+		t.Errorf("sessions = %d, want all 3", got)
+	}
+}
+
+func TestSessions_DeleteWhileAnAnswerStreamsIsRefusedAndTheAnswerEnds(t *testing.T) {
+	db := integration.Database(t)
+	gate := new(aitest.Gate)
+	reply := textReply(t, "By the pier.")
+	reply.Hold = gate
+	s := integration.Start(t, agentOptions(db, agentEndpoint(t, reply)))
+	c := s.Client()
+	at := createContext(t, c, explicit(contexts.Root, "streaming")).ID
+	session := createSession(t, c, at)
+	path := sessionsOf(at) + "/" + session.ID
+
+	st := openStream(t, t.Context(), s, messagesOf(at, session.ID), "Where?")
+	gate.Await(t, 1)
+	c.Delete(t, path).Problem(t, http.StatusConflict)
+	gate.Open()
+	events, err := st.rest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := eventNames(events); len(names) == 0 || names[len(names)-1] != chat.EventDone {
+		t.Errorf("events = %v, want the answer whole", names)
+	}
+	if got := len(readSession(t, c, at, session.ID).Turns); got != 1 {
+		t.Errorf("turns = %d, want the answer's", got)
+	}
+	processtest.WaitFor(t, "the lease released", func() bool { return !leased(t, db, session.ID) })
+	c.Delete(t, path).Expect(t, http.StatusNoContent)
+}
+
+func TestSessions_ADeleteAndAMessageAtOnceFollowOneAnother(t *testing.T) {
+	db := integration.Database(t)
+	s := integration.Start(t, agentOptions(db, agentEndpoint(t)))
+	c := s.Client()
+	at := createContext(t, c, explicit(contexts.Root, "races")).ID
+	blocked := func() bool { return countRows(t, db, "SELECT count(*) FROM pg_locks WHERE NOT granted") > 0 }
+	for _, tc := range []struct {
+		name, first string
+		send        func(id string) *webtest.Response
+		status      int
+		left        int
+	}{
+		{
+			"a message takes the lease while the delete waits", holding("1 hour"),
+			func(id string) *webtest.Response { return c.Delete(t, sessionsOf(at)+"/"+id) }, http.StatusConflict, 1,
+		},
+		{
+			"a delete removes the session while a message waits", "DELETE FROM chat_session WHERE id = $1",
+			func(id string) *webtest.Response {
+				return c.Post(t, messagesOf(at, id), chat.SendMessage{Text: "still there?"})
+			}, http.StatusNotFound, 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := createSession(t, c, at).ID
+			tx, err := db.Pool.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback() }()
+			if _, err := tx.ExecContext(t.Context(), tc.first, id); err != nil {
+				t.Fatal(err)
+			}
+			answered := make(chan *webtest.Response, 1)
+			go func() { answered <- tc.send(id) }()
+			processtest.WaitFor(t, "the request waiting on the row", blocked)
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			(<-answered).Problem(t, tc.status)
+			if got := countRows(t, db, "SELECT count(*) FROM chat_session WHERE id = $1", id); got != tc.left {
+				t.Errorf("sessions left = %d, want %d", got, tc.left)
+			}
+		})
 	}
 }

@@ -33,6 +33,7 @@ type store struct {
 	pathsOf     query.Rows[pathStep]
 	create      query.Returning[Session]
 	rename      query.Returning[Session]
+	remove      query.Statement
 	markSaved   query.Statement
 	touch       query.Returning[Session]
 	appendTurn  query.Statement
@@ -228,6 +229,7 @@ func newStore(db *data.Database) *store {
 		pathsOf:     stmts.Statement("context_paths").Scan(query.Scanner[pathStep]()),
 		create:      stmts.Statement("create").Returning(scan),
 		markSaved:   stmts.Statement("mark_saved"),
+		remove:      stmts.Statement("delete_session"),
 		rename:      stmts.Statement("rename_session").Returning(scan),
 		touch:       stmts.Statement("touch_session").Returning(scan),
 		appendTurn:  stmts.Statement("append_turn"),
@@ -420,6 +422,25 @@ func (s *store) setName(ctx context.Context, contextID, id, name string) (Sessio
 		return Session{}, err
 	}
 	return renamed, nil
+}
+
+func (s *store) delete(ctx context.Context, contextID, id string) error {
+	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
+		args := query.Args{"id": id, "context_id": contextID}
+		n, err := s.remove.Exec(ctx, tx, args)
+		if err != nil || n > 0 {
+			return struct{}{}, err
+		}
+		_, err = s.findRows.One(ctx, tx, args)
+		if errors.Is(err, sql.ErrNoRows) {
+			return struct{}{}, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+		}
+		if err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, fmt.Errorf("%w: %s", ErrSessionBusy, id)
+	}, nil)
+	return err
 }
 
 func (s *store) setSaved(ctx context.Context, contextID, id string, saved bool) error {

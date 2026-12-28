@@ -450,8 +450,8 @@
 //     another context, an unknown rule or one of another context, and a
 //     turn the session does not hold, each a 404.
 //   - [ErrNothingPending] and [ErrSessionBusy]: a response to a session
-//     with no pending call, and one whose lease another answer holds,
-//     each a 409.
+//     with no pending call, and a response to one whose lease another
+//     answer holds, or its deletion, each a 409.
 //   - [ErrExtractionOutput]: an extraction's output that is not a JSON
 //     object.
 //   - [ErrNoAgent]: a message, decisions, or an extraction while no

@@ -283,6 +283,21 @@ func (s *Service) Rename(ctx context.Context, contextID, id string, in RenameSes
 	return renamed, nil
 }
 
+// Delete deletes the session with the given id, within the context with
+// the given id, saved or not, with its turns, queued messages, pending
+// calls, and sub-agents, as a context's delete does its sessions. The
+// analyses saved from it stay. A session an answer holds is
+// ErrSessionBusy, and the answer goes on; one whose answer waits on a
+// person's decision is held by none, and is deleted. A malformed id is
+// ErrValidation, and a session that does not exist, belongs to another
+// context, or is a child session, ErrSessionNotFound.
+func (s *Service) Delete(ctx context.Context, contextID, id string) error {
+	if err := ids(contextID, id); err != nil {
+		return err
+	}
+	return s.store.delete(ctx, contextID, id)
+}
+
 // Save marks the session with the given id, within the context with the
 // given id, saved, so expiry passes it over; saving leaves its last
 // activity as it was, and saving a saved session changes nothing. A

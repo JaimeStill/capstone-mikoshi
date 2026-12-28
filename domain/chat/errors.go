@@ -37,8 +37,9 @@ var (
 	// call pending a decision, a 409.
 	ErrNothingPending = errors.New("the session holds no call awaiting a decision")
 
-	// ErrSessionBusy reports a response to a session whose lease another
-	// answer holds, a 409: a decision cannot wait in the queue.
+	// ErrSessionBusy reports a response to a session, or its deletion,
+	// while another answer holds its lease, a 409: a decision cannot wait
+	// in the queue, and an answer's session stays until it ends.
 	ErrSessionBusy = errors.New("another answer holds the session")
 
 	// ErrTurnNotFound reports a saved answer's turn that the session does

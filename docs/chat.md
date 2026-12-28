@@ -81,7 +81,8 @@ that column has none.
 
 A session is deleted, with its turns, its queued messages, its pending calls, and its child
 sessions with their held results ([Sub-agents](#sub-agents)), when its context is deleted, directly or with the
-subtree above it, by cascade. Nothing deletes a session by request.
+subtree above it, by request, or by the reclaimer below, by cascade each time. The analyses saved from
+it stay.
 
 A session's last activity is its creation, a person's message reaching it, a committed model call,
 or its unsave, whichever came last, and it is idle from then. The `sessions` reclaimer on
@@ -122,6 +123,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `POST` | `/api/contexts/{id}/sessions` | Create a session under the context, with no body; 201 with the session and its `Location` |
 | `GET` | `/api/contexts/{id}/sessions` | One page of the context's sessions, newest first |
 | `PUT` | `/api/contexts/{id}/sessions/{session}` | Rename the session, as `{"name"}`; 200 with the session ([The session's name](#the-sessions-name)) |
+| `DELETE` | `/api/contexts/{id}/sessions/{session}` | Delete the session, saved or not, with all it holds; 204 |
 | `GET` | `/api/sessions` | One page of every context's sessions, the latest active first ([Every context's sessions](#every-contexts-sessions)) |
 | `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
 | `GET` | `/api/contexts/{id}/sessions/{session}/children/{child}` | The sub-agent's transcript: the child as the session's `children` list it, with its turns, oldest first ([Sub-agents](#statuses-and-the-session-read)) |
@@ -163,7 +165,9 @@ The routes refuse with:
 - 404: an unknown context; an unknown session, or a session of another context; a message's
   `to`, or a transcript read's `{child}`, that names no sub-agent of the session; a turn the
   session does not hold; an unknown rule, or a rule of another context.
-- 409: decisions for a session with nothing pending, or whose lease another answer holds.
+- 409: decisions for a session with nothing pending, or whose lease another answer holds; the
+  deletion of a session whose lease an answer holds, the answer going on. A session whose answer waits
+  on a decision holds no lease, and is deleted with its pending calls.
 - 503: no agent is configured (`agent.base_url` is empty), on the message and decisions routes
   only; the database is unreachable.
 

@@ -108,7 +108,8 @@ type Decision struct {
 // with its turns, a GET of /{id}/sessions/{session}/children/{child}
 // answering 200 with the [ChildTranscript]; the rename of a session, a PUT
 // of /{id}/sessions/{session} with a [RenameSession] body, answering 200
-// with the session; and the save and unsave of a
+// with the session; its deletion, a DELETE of the same path, answering
+// 204, or 409 while an answer holds the session; and the save and unsave of a
 // session, a PUT and a DELETE of /{id}/sessions/{session}/saved, each
 // answering 204 whether or not the session was saved before; and a
 // person's message to a session, a POST of
@@ -158,6 +159,7 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 	g.HandleErr("GET", "/{id}/sessions/{session}", h.find)
 	g.HandleErr("GET", "/{id}/sessions/{session}/children/{child}", h.findChild)
 	g.HandleErr("PUT", "/{id}/sessions/{session}", h.rename)
+	g.HandleErr("DELETE", "/{id}/sessions/{session}", h.delete)
 	g.HandleErr("PUT", "/{id}/sessions/{session}/saved", h.save)
 	g.HandleErr("DELETE", "/{id}/sessions/{session}/saved", h.unsave)
 	g.HandleErr("POST", "/{id}/sessions/{session}/messages", h.message)
@@ -374,6 +376,18 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusOK, renamed)
+}
+
+func (h *handler) delete(w http.ResponseWriter, r *http.Request) error {
+	contextID, id, err := sessionPath(r)
+	if err != nil {
+		return err
+	}
+	if err := h.service.Delete(r.Context(), contextID, id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (h *handler) save(w http.ResponseWriter, r *http.Request) error {
