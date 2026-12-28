@@ -550,7 +550,11 @@ type sent struct {
 
 func (s *store) send(ctx context.Context, contextID, id, holder string, in SendMessage, lease time.Duration) (sent, error) {
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) (sent, error) {
-		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "opening": opening(in.Text)})
+		var name any
+		if in.To == "" {
+			name = opening(in.Text)
+		}
+		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "opening": name})
 		if err != nil {
 			return sent{}, err
 		}

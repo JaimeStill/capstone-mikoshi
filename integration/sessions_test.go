@@ -290,6 +290,27 @@ func TestSessions_AQueuedMessageNamesTheSession(t *testing.T) {
 	}
 }
 
+func TestSessions_AMessageToASubAgentDoesNotNameTheSession(t *testing.T) {
+	db := integration.Database(t)
+	s := integration.Start(t, agentOptions(db, agentEndpoint(t)))
+	c := s.Client()
+	at := createContext(t, c, explicit(contexts.Root, "addressed")).ID
+	session := createSession(t, c, at)
+	path := messagesOf(at, session.ID)
+	exec(t, db.Pool, holding("1 hour"), session.ID)
+	for i, status := range []chat.ChildStatus{chat.ChildRunning, chat.ChildPaused, chat.ChildFinished} {
+		child := insertChild(t, db, session.ID, at, fmt.Sprintf("c%d", i), status)
+		c.Post(t, path, chat.SendMessage{Text: "for the sub-agent", To: child}).Expect(t, http.StatusAccepted)
+		if got := nameOf(readSession(t, c, at, session.ID).Session); got != "<null>" {
+			t.Errorf("name after a message to a %s sub-agent = %q, want none", status, got)
+		}
+	}
+	c.Post(t, path, chat.SendMessage{Text: "for the chat"}).Expect(t, http.StatusAccepted)
+	if got := nameOf(readSession(t, c, at, session.ID).Session); got != "for the chat" {
+		t.Errorf("name = %q, want the first message to the main agent", got)
+	}
+}
+
 func TestSessions_RenameRefusals(t *testing.T) {
 	db := integration.Database(t)
 	c := integration.Start(t, integration.Options{Database: db}).Client()
