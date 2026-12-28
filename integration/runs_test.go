@@ -302,7 +302,7 @@ func TestRuns_TheReadOfAnItemNeverSubmittedAndItsRefusals(t *testing.T) {
 	if p := c.Get(t, "/api/items/"+uuid.NewV7().String()+"/ingest").Problem(t, http.StatusNotFound); p.Detail != items.ErrItemNotFound.Error() {
 		t.Errorf("unknown item's detail = %q", p.Detail)
 	}
-	c.Get(t, "/api/items/one/ingest").Problem(t, http.StatusBadRequest)
+	_ = c.Get(t, "/api/items/one/ingest").Problem(t, http.StatusBadRequest)
 }
 
 func TestRuns_TheMigrationGivesEachRecordItsLatestRun(t *testing.T) {

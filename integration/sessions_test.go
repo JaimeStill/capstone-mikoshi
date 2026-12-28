@@ -171,7 +171,7 @@ func TestSessions_PageByCursorPastTiesAndWhatBecomesActiveMeanwhile(t *testing.T
 func TestSessions_ListRefusals(t *testing.T) {
 	c := integration.Start(t, integration.Options{}).Client()
 	for _, query := range []string{"?sort=active_at", "?filter[saved]=true", "?cursor=nonsense", "?size=0"} {
-		c.Get(t, allSessions+query).Problem(t, http.StatusBadRequest)
+		_ = c.Get(t, allSessions+query).Problem(t, http.StatusBadRequest)
 	}
 	if page := listAll(t, c, ""); page.Items == nil || len(page.Items) != 0 {
 		t.Errorf("page with no session = %+v, want an empty list", page)
@@ -311,7 +311,7 @@ func TestSessions_RenameRefusals(t *testing.T) {
 		"a child session":           {sessionsOf(at) + "/" + child, in, http.StatusNotFound},
 		"an unknown session":        {sessionsOf(at) + "/" + uuid.NewV7().String(), in, http.StatusNotFound},
 	} {
-		t.Run(name, func(t *testing.T) { c.Put(t, tc.path, tc.body).Problem(t, tc.status) })
+		t.Run(name, func(t *testing.T) { _ = c.Put(t, tc.path, tc.body).Problem(t, tc.status) })
 	}
 	if got := countRows(t, db, "SELECT count(*) FROM chat_session WHERE name IS NOT NULL"); got != 0 {
 		t.Errorf("sessions named by a refused rename = %d", got)
@@ -412,9 +412,9 @@ func TestSessions_DeleteTakesTheSessionWithAllItHoldsAndLeavesTheOthers(t *testi
 
 	for name, id := range map[string]string{"a saved session with a call waiting": saved, "a session whose lease expired": expired} {
 		c.Delete(t, sessionsOf(at)+"/"+id).Expect(t, http.StatusNoContent)
-		c.Get(t, sessionsOf(at)+"/"+id).Problem(t, http.StatusNotFound)
-		c.Delete(t, sessionsOf(at)+"/"+id).Problem(t, http.StatusNotFound)
-		c.Post(t, messagesOf(at, id), chat.SendMessage{Text: "hello?"}).Problem(t, http.StatusServiceUnavailable)
+		_ = c.Get(t, sessionsOf(at)+"/"+id).Problem(t, http.StatusNotFound)
+		_ = c.Delete(t, sessionsOf(at)+"/"+id).Problem(t, http.StatusNotFound)
+		_ = c.Post(t, messagesOf(at, id), chat.SendMessage{Text: "hello?"}).Problem(t, http.StatusServiceUnavailable)
 		if t.Failed() {
 			t.Fatalf("after deleting %s", name)
 		}
@@ -447,7 +447,7 @@ func TestSessions_DeleteRefusals(t *testing.T) {
 		"a held session":            {sessionsOf(at) + "/" + held.ID, http.StatusConflict},
 		"a held one of another":     {sessionsOf(other) + "/" + held.ID, http.StatusNotFound},
 	} {
-		t.Run(name, func(t *testing.T) { c.Delete(t, tc.path).Problem(t, tc.status) })
+		t.Run(name, func(t *testing.T) { _ = c.Delete(t, tc.path).Problem(t, tc.status) })
 	}
 	if got := countRows(t, db, "SELECT count(*) FROM chat_session"); got != 3 {
 		t.Errorf("sessions = %d, want all 3", got)
@@ -467,7 +467,7 @@ func TestSessions_DeleteWhileAnAnswerStreamsIsRefusedAndTheAnswerEnds(t *testing
 
 	st := openStream(t, t.Context(), s, messagesOf(at, session.ID), "Where?")
 	gate.Await(t, 1)
-	c.Delete(t, path).Problem(t, http.StatusConflict)
+	_ = c.Delete(t, path).Problem(t, http.StatusConflict)
 	gate.Open()
 	events, err := st.rest()
 	if err != nil {
@@ -522,7 +522,7 @@ func TestSessions_ADeleteAndAMessageAtOnceFollowOneAnother(t *testing.T) {
 			if err := tx.Commit(); err != nil {
 				t.Fatal(err)
 			}
-			(<-answered).Problem(t, tc.status)
+			_ = (<-answered).Problem(t, tc.status)
 			if got := countRows(t, db, "SELECT count(*) FROM chat_session WHERE id = $1", id); got != tc.left {
 				t.Errorf("sessions left = %d, want %d", got, tc.left)
 			}
