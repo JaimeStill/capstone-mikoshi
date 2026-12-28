@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -211,4 +212,166 @@ func stepsTo(t *testing.T, name string) int {
 func stepSchema(t *testing.T, c *webtest.Client, steps int) {
 	t.Helper()
 	c.Post(t, "/admin/database/schema/steps", fmt.Sprintf(`{"set":"app","steps":%d}`, steps)).Expect(t, http.StatusOK)
+}
+
+func nameOf(s chat.Session) string {
+	if s.Name == nil {
+		return "<null>"
+	}
+	return *s.Name
+}
+
+func TestSessions_AMessageNamesAnUnnamedSessionAndARenameStands(t *testing.T) {
+	db := integration.Database(t)
+	endpoint := agentEndpoint(t, textReply(t, "By the pier."), textReply(t, "At noon."), textReply(t, "Yes."))
+	s := integration.Start(t, agentOptions(db, endpoint))
+	c := s.Client()
+	at := createContext(t, c, explicit(contexts.Root, "names")).ID
+	say := func(id, text string) {
+		t.Helper()
+		if _, err := openStream(t, t.Context(), s, messagesOf(at, id), text).rest(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename := func(id, name string) chat.Session {
+		t.Helper()
+		return webtest.Decode[chat.Session](t, c.Put(t, sessionsOf(at)+"/"+id, chat.RenameSession{Name: name}), http.StatusOK)
+	}
+
+	first := createSession(t, c, at)
+	if first.Name != nil {
+		t.Errorf("name of a new session = %q, want none", *first.Name)
+	}
+	say(first.ID, "Where  is\nthe harbor?")
+	if got := nameOf(readSession(t, c, at, first.ID).Session); got != "Where is the harbor?" {
+		t.Errorf("name after the first message = %q", got)
+	}
+	say(first.ID, "And when?")
+	if got := nameOf(readSession(t, c, at, first.ID).Session); got != "Where is the harbor?" {
+		t.Errorf("name after the second message = %q, want the first's", got)
+	}
+
+	before := readSession(t, c, at, first.ID)
+	renamed := rename(first.ID, "  The\tharbor ")
+	if nameOf(renamed) != "The harbor" || !renamed.ActiveAt.Equal(before.ActiveAt) || renamed.ExpiresAt == nil || !renamed.ExpiresAt.Equal(*before.ExpiresAt) {
+		t.Errorf("renamed = %+v, want the name on one line and the times of %+v", renamed, before.Session)
+	}
+	early := createSession(t, c, at)
+	rename(early.ID, "Named first")
+	say(early.ID, "A message after the name")
+	for id, want := range map[string]string{first.ID: "The harbor", early.ID: "Named first"} {
+		if got := nameOf(readSession(t, c, at, id).Session); got != want {
+			t.Errorf("name read = %q, want %q", got, want)
+		}
+	}
+	page := webtest.Decode[web.Page[chat.Session]](t, c.Get(t, sessionsOf(at)), http.StatusOK)
+	all := listAll(t, c, "")
+	if len(page.Items) != 2 || len(all.Items) != 2 {
+		t.Fatalf("sessions = %d of the context, %d of all, want 2 in each", len(page.Items), len(all.Items))
+	}
+	if nameOf(page.Items[1]) != "The harbor" || nameOf(all.Items[1].Session) != "The harbor" || nameOf(all.Items[0].Session) != "Named first" {
+		t.Errorf("names in the lists = %v, %v", page.Items, all.Items)
+	}
+}
+
+func TestSessions_AQueuedMessageNamesTheSession(t *testing.T) {
+	db := integration.Database(t)
+	s := integration.Start(t, agentOptions(db, agentEndpoint(t)))
+	c := s.Client()
+	at := createContext(t, c, explicit(contexts.Root, "held")).ID
+	session := createSession(t, c, at)
+	exec(t, db.Pool, "UPDATE chat_session SET lease_holder = 'other', lease_expires_at = now() + interval '1 hour' WHERE id = $1", session.ID)
+	c.Post(t, messagesOf(at, session.ID), chat.SendMessage{Text: "queued first"}).Expect(t, http.StatusAccepted)
+	if got := nameOf(readSession(t, c, at, session.ID).Session); got != "queued first" {
+		t.Errorf("name = %q, want the queued message's beginning", got)
+	}
+}
+
+func TestSessions_RenameRefusals(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db}).Client()
+	at := createContext(t, c, explicit(contexts.Root, "refused")).ID
+	other := createContext(t, c, explicit(contexts.Root, "other")).ID
+	session := createSession(t, c, at)
+	child := insertChild(t, db, session.ID, at, "c1", chat.ChildFinished)
+	in := chat.RenameSession{Name: "x"}
+	for name, tc := range map[string]struct {
+		path   string
+		body   any
+		status int
+	}{
+		"a blank name":              {sessionsOf(at) + "/" + session.ID, chat.RenameSession{Name: " \n"}, http.StatusBadRequest},
+		"no name":                   {sessionsOf(at) + "/" + session.ID, `{}`, http.StatusBadRequest},
+		"an unknown member":         {sessionsOf(at) + "/" + session.ID, `{"name":"x","saved":true}`, http.StatusBadRequest},
+		"a malformed id":            {sessionsOf(at) + "/one", in, http.StatusBadRequest},
+		"another context's session": {sessionsOf(other) + "/" + session.ID, in, http.StatusNotFound},
+		"a child session":           {sessionsOf(at) + "/" + child, in, http.StatusNotFound},
+		"an unknown session":        {sessionsOf(at) + "/" + uuid.NewV7().String(), in, http.StatusNotFound},
+	} {
+		t.Run(name, func(t *testing.T) { c.Put(t, tc.path, tc.body).Problem(t, tc.status) })
+	}
+	if got := countRows(t, db, "SELECT count(*) FROM chat_session WHERE name IS NOT NULL"); got != 0 {
+		t.Errorf("sessions named by a refused rename = %d", got)
+	}
+}
+
+func TestSessions_TheOpeningMigrationNamesTheSessionsThatHoldAMessage(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db}).Client()
+	at := createContext(t, c, explicit(contexts.Root, "older")).ID
+	steps := stepsTo(t, "chat_session_opening")
+	stepSchema(t, c, -steps)
+	session := func(items ...string) string {
+		id := uuid.NewV7().String()
+		exec(t, db.Pool, "INSERT INTO chat_session (id, context_id) VALUES ($1, $2)", id, at)
+		for i, turn := range items {
+			exec(t, db.Pool, "INSERT INTO chat_turn (session_id, seq, items) VALUES ($1, $2, $3)", id, i+1, turn)
+		}
+		return id
+	}
+	user := func(parts ...string) string {
+		var content []map[string]string
+		for _, p := range parts {
+			content = append(content, map[string]string{"type": "input_text", "text": p})
+		}
+		raw, err := json.Marshal(map[string]any{"type": "message", "role": "user", "content": content})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	long := strings.Repeat("é", 81)
+	want := map[string]string{
+		session("["+user(" Where\n is  it?")+"]", "["+user("later")+"]"):                                      "Where is it?",
+		session(`[{"type":"function_call_output","call_id":"c","output":"x"},` + user("two ", "parts") + "]"): "two parts",
+		session("[" + user(long) + "]"):       strings.Repeat("é", 79) + "…",
+		session("[" + user(long[:160]) + "]"): long[:160],
+		session("[" + user("  \n ") + "]"):    "<null>",
+		session(`[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"no"}]}]`): "<null>",
+		session(): "<null>",
+	}
+	queued := session()
+	queueMessage(t, db, queued, "waiting")
+	want[queued] = "waiting"
+	parent := session("[" + user("parent") + "]")
+	want[parent] = "parent"
+	child := insertChild(t, db, parent, at, "c1", chat.ChildFinished)
+	exec(t, db.Pool, "UPDATE chat_session SET name = 'harbor facts' WHERE id = $1", child)
+
+	stepSchema(t, c, steps)
+	for _, s := range listAll(t, c, "").Items {
+		if got := nameOf(s.Session); got != want[s.ID] {
+			t.Errorf("name = %q, want %q", got, want[s.ID])
+		}
+	}
+	names := func() int {
+		return countRows(t, db, "SELECT count(*) FROM chat_session WHERE name IS NOT NULL")
+	}
+	if got := names(); got != 7 {
+		t.Errorf("named sessions = %d, want 7, the child among them", got)
+	}
+	stepSchema(t, c, -steps)
+	if got := names(); got != 1 {
+		t.Errorf("named sessions after the migration goes down = %d, want the child alone", got)
+	}
 }

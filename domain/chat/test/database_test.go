@@ -92,12 +92,12 @@ func affected(n int64) sqltest.Response { return sqltest.Response{Affected: n} }
 
 func eventWritten() sqltest.Response { return sqltest.Response{Affected: 1} }
 
-var sessionColumns = []string{"id", "context_id", "saved", "created_at", "active_at"}
+var sessionColumns = []string{"id", "context_id", "name", "saved", "created_at", "active_at"}
 
 func sessionRows(ids ...string) sqltest.Response {
 	r := sqltest.Response{Columns: sessionColumns}
 	for _, id := range ids {
-		r.Rows = append(r.Rows, []driver.Value{id, contextID, false, stamp, stamp})
+		r.Rows = append(r.Rows, []driver.Value{id, contextID, nil, false, stamp, stamp})
 	}
 	return r
 }
@@ -196,7 +196,7 @@ func TestService_SessionsReadsTheContextThenPagesNewestFirst(t *testing.T) {
 
 func TestService_ASessionExpiresTheAgePastItsLastActivityUnlessItIsSaved(t *testing.T) {
 	rows := sessionRows(sessionID, itemID)
-	rows.Rows[1][2] = true
+	rows.Rows[1][3] = true
 	s, _ := service(t, contextRow(), sqltest.WithTotal(rows, 2))
 	got, _, err := s.Sessions(t.Context(), contextID, web.Query{Page: 1, Size: 10})
 	if err != nil {
@@ -208,6 +208,43 @@ func TestService_ASessionExpiresTheAgePastItsLastActivityUnlessItIsSaved(t *test
 	if got[1].ExpiresAt != nil {
 		t.Errorf("expires_at of a saved session = %v, want none", got[1].ExpiresAt)
 	}
+}
+
+func TestService_TheFirstMessagesBeginningNamesTheSession(t *testing.T) {
+	long := strings.Repeat("é", 81)
+	for _, c := range []struct{ name, text, want string }{
+		{"a short message whole", "Where is the harbor?", "Where is the harbor?"},
+		{"lines and runs of space as one line", "  Where\n\tis   it?\n", "Where is it?"},
+		{"eighty characters whole", long[:160], long[:160]},
+		{"more cut between characters", long, strings.Repeat("é", 79) + "…"},
+		{"a cut after a space without it", strings.Repeat("a", 78) + " bcd", strings.Repeat("a", 78) + "…"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, rec := serviceWith(t, agentPolicy(t, 1, textReply(t, "never")), affected(1), affected(0), queuedRows(queued(queuedID, c.text)))
+			if _, _, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: c.text}); err != nil {
+				t.Fatal(err)
+			}
+			if got := rec.Calls()[1].Args[0]; got != c.want {
+				t.Errorf("name = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestService_RenameRefusals(t *testing.T) {
+	s, rec := service(t)
+	for name, in := range map[string]struct{ context, id, name string }{
+		"a malformed context": {"harbor", sessionID, "Harbor"},
+		"a malformed session": {contextID, "one", "Harbor"},
+		"an empty name":       {contextID, sessionID, ""},
+		"a name of spaces":    {contextID, sessionID, " \n\t\u00a0"},
+		"a name too long":     {contextID, sessionID, strings.Repeat("é", 201)},
+	} {
+		if _, err := s.Rename(t.Context(), in.context, in.id, chat.RenameSession{Name: in.name}); !errors.Is(err, chat.ErrValidation) {
+			t.Errorf("Rename with %s = %v, want ErrValidation", name, err)
+		}
+	}
+	sameOps(t, rec)
 }
 
 func TestService_AllSessionsRefusesASortAndAFilter(t *testing.T) {

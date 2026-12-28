@@ -121,6 +121,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 |--------|------|--------------|
 | `POST` | `/api/contexts/{id}/sessions` | Create a session under the context, with no body; 201 with the session and its `Location` |
 | `GET` | `/api/contexts/{id}/sessions` | One page of the context's sessions, newest first |
+| `PUT` | `/api/contexts/{id}/sessions/{session}` | Rename the session, as `{"name"}`; 200 with the session ([The session's name](#the-sessions-name)) |
 | `GET` | `/api/sessions` | One page of every context's sessions, the latest active first ([Every context's sessions](#every-contexts-sessions)) |
 | `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
 | `GET` | `/api/contexts/{id}/sessions/{session}/children/{child}` | The sub-agent's transcript: the child as the session's `children` list it, with its turns, oldest first ([Sub-agents](#statuses-and-the-session-read)) |
@@ -134,7 +135,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `DELETE` | `/api/contexts/{id}/rules/{rule}` | Remove the rule; 204 |
 | `GET` | `/api/tools` | The agent's tools, `{"tools": [{"name", "default", "key"}]}`, in the order the agent is given them ([Tool rules](#tool-rules)) |
 
-A session reads as `{"id", "context_id", "saved", "created_at", "active_at", "expires_at"}`; the read of one
+A session reads as `{"id", "context_id", "name", "saved", "created_at", "active_at", "expires_at"}`; the read of one
 session adds `turns`, each `{"seq", "items", "created_at", "citations"}`, whose citations are
 those its `turn_committed` carried, resolved again from the session's turns up to and including
 it, and `[]` for a turn that cites nothing ([Citations](#citations)); `queued`, each queued message
@@ -165,6 +166,21 @@ The routes refuse with:
 - 409: decisions for a session with nothing pending, or whose lease another answer holds.
 - 503: no agent is configured (`agent.base_url` is empty), on the message and decisions routes
   only; the database is unreachable.
+
+### The session's name
+
+A session has no name, `null`, until its first message, whose beginning names it: the message on one
+line, each run of white space one space, cut to 80 characters with an ellipsis the last. The message
+names it whether an answer takes it or it queues, in the transaction that takes or queues it
+([`lock_session.sql`](../domain/chat/statements/lock_session.sql)), and no later message changes the name.
+
+`PUT /api/contexts/{id}/sessions/{session}` gives it another, kept on one line too, of at most 200
+characters; a blank name is a 400, and a child session, whose name is its analysis's, a 404. A name
+given before the first message stands. A rename doesn't count as activity: the session keeps its place in
+the read of every context's sessions, and its expiry. No event announces it.
+
+[`0041_chat_session_opening`](../data/migrations/0041_chat_session_opening.up.sql) named the sessions
+that held a message before, the same way.
 
 ### Every context's sessions
 

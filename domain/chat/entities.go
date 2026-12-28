@@ -12,7 +12,8 @@ import (
 )
 
 // Session is one chat session as the read presents it: its id, the
-// context it belongs to, whether it is saved, so expiry passes it over,
+// context it belongs to, its name, the beginning of its first message
+// until a person names it, null before either, whether it is saved, so expiry passes it over,
 // when it was created, when it was last active, which a committed model
 // call moves, and, for an unsaved one, when it expires: the time from
 // which the sessions' reclaimer deletes it if nothing moves its last
@@ -22,6 +23,7 @@ import (
 type Session struct {
 	ID        string     `json:"id"`
 	ContextID string     `json:"context_id"`
+	Name      *string    `json:"name"`
 	Saved     bool       `json:"saved"`
 	CreatedAt time.Time  `json:"created_at"`
 	ActiveAt  time.Time  `json:"active_at"`

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	ai "github.com/standards-lab/go-ai"
@@ -237,6 +238,49 @@ func citeTurns(turns []Turn) {
 		session = append(session, turns[i].Items...)
 		turns[i].Citations = cite(answerText(turns[i].Items), session)
 	}
+}
+
+const (
+	openingLength = 80
+	nameLength    = 200
+)
+
+func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
+
+func opening(text string) string {
+	line := []rune(oneLine(text))
+	if len(line) <= openingLength {
+		return string(line)
+	}
+	return strings.TrimRight(string(line[:openingLength-1]), " ") + "…"
+}
+
+// Rename names the session with the given id, within the context with the
+// given id, and returns it as the read presents it. A session's first
+// message names it with its beginning, on one line, cut to 80 characters;
+// a name a person gives stands from then on, given before that message
+// too. The name is kept on one line, each run of white space one space.
+// Renaming leaves the session's last activity, and so its expiry, as it
+// was. A malformed id, a blank name, and one of more than 200 characters
+// are ErrValidation, and a session that does not exist, belongs to
+// another context, or is a child session, ErrSessionNotFound.
+func (s *Service) Rename(ctx context.Context, contextID, id string, in RenameSession) (Session, error) {
+	if err := ids(contextID, id); err != nil {
+		return Session{}, err
+	}
+	name := oneLine(in.Name)
+	switch n := utf8.RuneCountInString(name); {
+	case n == 0:
+		return Session{}, fmt.Errorf("%w: name must not be blank", ErrValidation)
+	case n > nameLength:
+		return Session{}, fmt.Errorf("%w: name must be at most %d characters", ErrValidation, nameLength)
+	}
+	renamed, err := s.store.setName(ctx, contextID, id, name)
+	if err != nil {
+		return Session{}, err
+	}
+	s.expire(&renamed)
+	return renamed, nil
 }
 
 // Save marks the session with the given id, within the context with the

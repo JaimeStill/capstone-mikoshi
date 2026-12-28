@@ -9,7 +9,7 @@
 -- scan order; context_paths reads the paths of a page's contexts beside
 -- it. ix_chat_session_recent serves the order of the last activity, and
 -- ix_chat_interaction_pending the calls.
-SELECT s.id, s.context_id, s.saved, s.created_at, s.active_at,
+SELECT s.id, s.context_id, s.name, s.saved, s.created_at, s.active_at,
   (
     EXISTS (SELECT 1 FROM chat_interaction i WHERE i.session_id = s.id AND i.decision IS NULL)
     OR EXISTS (

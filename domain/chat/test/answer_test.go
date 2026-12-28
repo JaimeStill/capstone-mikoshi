@@ -410,8 +410,8 @@ func TestAnswer_BeginOnAHeldSessionQueuesTheMessage(t *testing.T) {
 	}
 	sameOps(t, rec, begin, x, x, q, commit)
 	calls := rec.Calls()
-	if lock := calls[1]; !strings.HasPrefix(lock.SQL, "UPDATE chat_session SET active_at") || lock.Args[0] != sessionID || lock.Args[1] != contextID {
-		t.Errorf("first statement = %+v, want the session's row locked within its context", lock)
+	if lock := calls[1]; !strings.HasPrefix(lock.SQL, "UPDATE chat_session SET active_at") || lock.Args[0] != "and the meadow?" || lock.Args[1] != sessionID || lock.Args[2] != contextID {
+		t.Errorf("first statement = %+v, want the session's row locked within its context, with the name the message gives an unnamed session", lock)
 	}
 	if take := calls[2]; !strings.HasPrefix(take.SQL, "UPDATE chat_session\nSET lease_holder = ") {
 		t.Errorf("second statement = %s, want the lease's take", take.SQL)

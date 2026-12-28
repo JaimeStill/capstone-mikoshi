@@ -60,7 +60,7 @@ func target() sqltest.Response {
 }
 
 func childRow(id string) sqltest.Response {
-	return sqltest.Response{Columns: sessionColumns, Rows: [][]driver.Value{{id, targetID, false, stamp, stamp}}}
+	return sqltest.Response{Columns: sessionColumns, Rows: [][]driver.Value{{id, targetID, nil, false, stamp, stamp}}}
 }
 
 func childPending(parentCall, call string, p chat.Interaction) sqltest.Response {
