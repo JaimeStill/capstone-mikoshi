@@ -42,6 +42,49 @@ content whose submission is in doubt ([Submission](#submission)).
 The last four states end an ingest. `completed` stays; a retry takes `failed`, `cancelled`, and
 `incomplete` back to `pending` ([Retry](#retry)).
 
+## What happened to an item
+
+`GET /api/items/{id}/ingest` tells what happened to the item's content, for as long as the content is
+kept, long after the events that told it as it happened have aged out of their streams:
+
+```json
+{"sha256": "<sha256>", "profile": "standard@v1", "added_at": "...", "state": "completed", "retries": 1,
+ "runs": [
+   {"retry": 0, "job_id": "<job>", "queued_at": "...", "started_at": "...", "attempt": 2, "processed_at": "...",
+    "ended_at": "...", "outcome": "failed", "error": "the worker crashed", "batches": 3, "chunks": 48},
+   {"retry": 1, "job_id": "<job>", "queued_at": "...", "started_at": "...", "attempt": 1, "processed_at": "...",
+    "ended_at": "...", "outcome": "completed", "error": null, "batches": 4, "chunks": 61}]}
+```
+
+A run is the first submission or one retry, kept as a row of `ingest_run`
+([`0042_ingest_run`](../data/migrations/0042_ingest_run.up.sql)) beside the ingest record and written in
+the transaction that changes the record, so the two never disagree on an end.
+
+| Member | The stage it tells |
+|--------|--------------------|
+| `queued_at` | The submission, or the retry's request |
+| `started_at`, `attempt` | Bunrei's first start of the job, and the job's latest attempt |
+| `batches`, `chunks` | What was committed for the job so far, counted from the batch headers |
+| `processed_at` | Bunrei's end of the job; null when the ingest ended without one, as when the submission was refused, no registered space matched, or the follow was dead-lettered |
+| `ended_at`, `outcome`, `error` | The end of the ingest, one of the four terminal states, and the reason, null for `completed` |
+
+A member is null until its stage comes. `started_at` and `processed_at` are Bunrei's clock and the
+others the database's, so two may stand slightly out of order. A retry that follows its job again has
+the job's start, attempt, and batches, the same as the run before it. A finished run never changes: the
+follow leaves an event that comes late, twice, or from an earlier job to the record and its run as they
+are ([Following a job](#following-a-job)).
+
+The runs are the content's, which items share. `added_at` is the item's own creation, by the clock that
+gives `ended_at`: when the last run ended before it, the content was already processed when the item was
+added. An item whose content was never submitted has a null `state` and no runs.
+
+The migration gave each record that existed its latest run, with its job and its end, and its
+submission's time when it was never retried. A run from before then has no start, and the runs before a
+retry are missing.
+
+The read refuses with 400 for a malformed id, 404 for an unknown item, and 503 when the database is
+unreachable. Like the retry's, its route is mounted only while ingest is on.
+
 ## Submission
 
 The `ingest` consumer, a durable consumer of `mikoshi.item.created` on the `MIKOSHI` stream, hands
@@ -218,7 +261,7 @@ Content whose blob, or every item over it, is gone by then ends the ingest `canc
 
 A database reset clears the ingest records with the rest of Mikoshi's tables
 ([Admin](admin.md)). The orphaned blobs' reclaimer deletes a content's ingest records under every
-profile, with their batch headers, along with its chunks; a blob's deletion takes its kept upload
+profile, with their runs and batch headers, along with its chunks; a blob's deletion takes its kept upload
 by cascade ([Items](items.md#reclamation)).
 
 ## Configuration
@@ -262,7 +305,8 @@ while the harness appends Bunrei-shaped events to a `BUNREI_JOBS` stream it owns
 redelivery, replayed attempts, a manifest mismatch, content deleted mid-job, an unregistered space,
 Bunrei's failure and cancellation, a follower stopped mid-job, a service process killed with SIGKILL
 mid-job (Linux only), a follow's handoff after its deliveries run out, large-content upload, ingest
-off, the retry route's states, and the `ingest-retry` consumer following a running or completed job
+off, the retry route's states, each stage and end of a run and the late, repeated, and out-of-order
+events that leave it, and the `ingest-retry` consumer following a running or completed job
 again and resubmitting a failed or refused one under `/<n>`. The client's live tier cancels a
 running job through Bunrei's CancelJob and retries the ingest from the item view, where the
 resubmitted job ends `completed` ([README](../web/README.md#the-live-tier)).

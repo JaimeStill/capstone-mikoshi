@@ -95,6 +95,9 @@ const (
 //   - bunrei.job.failed ends the ingest failed, with Bunrei's error, and
 //     bunrei.job.cancelled ends it cancelled, each raising [IngestEnded].
 //
+// Each record change commits with the like change of the content's current
+// run ([Run]), an attempt's started its start and any end its end.
+//
 // Each of the three terminal events ends the follow. Every other event is
 // read past, as is an output of another kind or part, or one whose record
 // gives no duration. Each transaction moves the record's cursor to its
@@ -243,6 +246,9 @@ func (s *Service) started(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f 
 	if err := json.Unmarshal(entry.Event.Data, &st); err != nil {
 		return false, event.Permanent(fmt.Errorf("ingest: job %s's started %s: %w", f.Job, entry.Event.ID, err))
 	}
+	if err := s.store.runStarted(ctx, tx, f, eventTime(entry.Event), st.Attempt); err != nil {
+		return false, err
+	}
 	space, ok, err := s.store.space(ctx, tx, st.Profile)
 	if err != nil {
 		return false, err
@@ -335,7 +341,7 @@ func (s *Service) completed(ctx context.Context, tx *sqlate.Tx, q *event.Queue, 
 			got.Batches, got.Chunks, got.Digest, want.Batches, want.Chunks, want.Digest)
 		return true, s.end(ctx, tx, q, f, entry, StateIncomplete, reason)
 	}
-	if err := s.store.ended(ctx, tx, f, StateCompleted, "", entry.Sequence); err != nil {
+	if err := s.store.ended(ctx, tx, f, StateCompleted, "", entry.Sequence, processedAt(entry.Event)); err != nil {
 		return false, err
 	}
 	if r.Duration != nil {
@@ -410,8 +416,23 @@ func (s *Service) Exhausted(ctx context.Context, f Follow) error {
 	return err
 }
 
+func eventTime(e event.Event) *time.Time {
+	if e.Time.IsZero() {
+		return nil
+	}
+	return &e.Time
+}
+
+func processedAt(e event.Event) *time.Time {
+	switch e.Type {
+	case client.TypeCompleted, client.TypeFailed, client.TypeCancelled:
+		return eventTime(e)
+	}
+	return nil
+}
+
 func (s *Service) end(ctx context.Context, tx *sqlate.Tx, q *event.Queue, f Follow, entry messaging.Entry, outcome State, reason string) error {
-	if err := s.store.ended(ctx, tx, f, outcome, reason, entry.Sequence); err != nil {
+	if err := s.store.ended(ctx, tx, f, outcome, reason, entry.Sequence, processedAt(entry.Event)); err != nil {
 		return err
 	}
 	raiseEnded(ctx, q, f, entry.Event, outcome, reason)

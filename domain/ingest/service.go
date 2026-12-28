@@ -194,6 +194,32 @@ func (s *Service) Retry(ctx context.Context, id string) (RetriedData, error) {
 	}), nil)
 }
 
+// Story returns what happened to the content of the item id names under
+// the service's profile, its record and its runs read in one snapshot. An
+// item whose content has no record, as one just created or one added
+// while ingest was off, has no state and no runs. An unknown item is
+// sql.ErrNoRows, and a malformed id items.ErrValidation.
+func (s *Service) Story(ctx context.Context, id string) (Story, error) {
+	item, err := s.deps.Items.Find(ctx, id)
+	if err != nil {
+		return Story{}, err
+	}
+	return s.store.db.Transact(ctx, func(tx *sqlate.Tx) (Story, error) {
+		out := Story{SHA256: item.SHA256, Profile: s.deps.Profile, AddedAt: item.CreatedAt, Runs: []Run{}}
+		r, err := s.store.find(ctx, tx, item.SHA256, s.deps.Profile)
+		if errors.Is(err, sql.ErrNoRows) {
+			return out, nil
+		}
+		if err != nil {
+			return Story{}, err
+		}
+		out.State, out.Retries = &r.State, r.Retries
+		runs, err := s.store.runs(ctx, tx, item.SHA256, s.deps.Profile)
+		out.Runs = append(out.Runs, runs...)
+		return out, err
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+}
+
 // Resubmit makes the submission of a retry, the content's ingest under
 // the service's profile that d, a [Retried] event's data, names, in one
 // transaction, reusing [Service.Submit]'s: it first runs claim, and on a
@@ -261,10 +287,11 @@ func (s *Service) Resubmit(ctx context.Context, d RetriedData, claim Claim) erro
 			return struct{}{}, err
 		}
 		if again {
-			if err := s.store.followedAgain(ctx, tx, f); err != nil {
+			again := Follow{SHA256: f.SHA256, Profile: f.Profile, Job: *r.JobID, From: new(r.Cursor), Retry: r.Retries}
+			if err := s.store.followedAgain(ctx, tx, again); err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, s.enqueue(ctx, Follow{SHA256: f.SHA256, Profile: f.Profile, Job: *r.JobID, From: new(r.Cursor), Retry: r.Retries})
+			return struct{}{}, s.enqueue(ctx, again)
 		}
 		return struct{}{}, s.resubmit(ctx, tx, q, r, c)
 	}), nil)
@@ -285,7 +312,7 @@ func (s *Service) gone(ctx context.Context, tx *sqlate.Tx, q *event.Queue, r Rec
 	if r.JobID != nil {
 		f.Job = *r.JobID
 	}
-	if err := s.store.ended(ctx, tx, f, StateCancelled, reasonRetryDeleted, r.Cursor); err != nil {
+	if err := s.store.ended(ctx, tx, f, StateCancelled, reasonRetryDeleted, r.Cursor, nil); err != nil {
 		return err
 	}
 	data := IngestEndedData{SHA256: f.SHA256, Profile: f.Profile, Job: f.Job, Outcome: StateCancelled, Error: reasonRetryDeleted}

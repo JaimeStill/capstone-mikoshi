@@ -205,7 +205,7 @@ func TestExhausted_AFollowEndedByARecreatedJobStreamFailsItsIngestWithTheError(t
 	cause := ended(t, start(t.Context(), followed))
 	replaced(t, cause)
 
-	f := newFixture(t, jobs, held(), affected(1), running(7, stored), affected(1), affected(1))
+	f := newFixture(t, jobs, held(), affected(1), running(7, stored), affected(1), affected(1), affected(1))
 	ctx := messaging.WithDeadLetter(t.Context(), messaging.DeadLetter{Attempts: 1, Errored: true, Err: cause.Error()})
 	if err := f.service.Exhausted(ctx, follow); err != nil {
 		t.Fatalf("exhausted = %v", err)
