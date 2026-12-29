@@ -120,6 +120,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `PUT` | `/api/contexts/{id}/sessions/{session}` | Rename the session, as `{"name"}`; 200 with the session ([The session's name](#the-sessions-name)) |
 | `DELETE` | `/api/contexts/{id}/sessions/{session}` | Delete the session, saved or not, with all it holds; 204 |
 | `GET` | `/api/sessions` | One page of every context's sessions, the latest active first, or of those that `context` and `q` leave ([Every context's sessions](#every-contexts-sessions)) |
+| `GET` | `/api/sessions/said` | One page of the turns in which the words of `q` were said, the latest first, each with its session and a passage ([What was said](#what-was-said)) |
 | `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
 | `GET` | `/api/contexts/{id}/sessions/{session}/children/{child}` | The sub-agent's transcript: the child as the session's `children` list it, with its turns, oldest first ([Sub-agents](#statuses-and-the-session-read)) |
 | `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Mark the session saved; 204 |
@@ -165,6 +166,7 @@ The routes refuse with:
   on a decision holds no lease, and is deleted with its pending calls.
 - 503: no agent is configured (`agent.base_url` is empty), on the message and decisions routes
   only; the database is unreachable.
+- 504: the search of what was said took longer than its limit.
 
 ### The session's name
 
@@ -228,6 +230,62 @@ A filtered read is a statement of its own
 ([`filtered_sessions.sql`](../domain/chat/statements/filtered_sessions.sql)), so the read of all keeps
 its index. The filtered one goes through every session, with no index: over 10,000 in 400 contexts a page
 with its total takes 23 to 33 ms by words, however many, and 3 to 4 ms by a context.
+
+### What was said
+
+`GET /api/sessions/said` finds the turns of every context's sessions in which some words were said, the
+latest first:
+
+- `q`, required, at most 200 characters: a turn answers it when the messages in it, a person's and the
+  agent's taken together, hold each of its words, in whatever case, as a word or a part of one, so a
+  word of Japanese or Chinese is found with no space around it. `%` and `_` stand for themselves. One of
+  the words must have two characters, or the answer is a 400: a character alone is in nearly every turn.
+- `context`, as in the read above: the sessions of it and of every context beneath it.
+
+```json
+{"items": [{"said_at": "...", "session_id": "<id>", "seq": 3, "context_id": "<id>", "name": "Tariffs of 1906",
+  "path": [{"id": "<id>", "name": "root"}, {"id": "<id>", "name": "harbor"}],
+  "role": "assistant", "passage": "…each list since 1906 names the anchor first, then…"}],
+ "more": true, "next": "..."}
+```
+
+`seq` is the turn's place in its session, and `role` says whose words the `passage` is of, `user` or
+`assistant`: of the turn's messages, the part that holds the most of the words, on one line, about 200
+characters at most, with an ellipsis where the message goes on. It is cut between words, or, where none
+ends nearby, between characters as a reader sees them, never within one. It is the text as it was
+written, Markdown and citation marks with it. A session of which several turns answer is there once for
+each. The page takes `size` and `page` or `cursor`, and no `sort`, and counts no total.
+
+A turn is one committed model call. A question whose answer first calls a tool and the answer that comes
+after the tool's output are two turns, and words of which one stands in each alone are found in neither.
+
+**What is searched** is what people wrote and what the agent answered, and nothing else: not a tool's
+arguments or output, not reasoning, not a sub-agent's session, and not its result, which a turn holds as a
+person's message ([The read of results and redirects](#the-read-of-results-and-redirects)). Of a message
+that was redirected from a sub-agent the person's own words are searched, without the service's note. A
+queued message is found once a turn holds it. The names of sessions and contexts are the other read's.
+
+[`append_turn.sql`](../domain/chat/statements/append_turn.sql) writes the words, in small letters, to
+`chat_said` in the statement that stores the turn, so a turn is never without them, and the row goes with
+its turn by cascade: a session's or a context's delete leaves nothing of it to find. How letters beyond
+ASCII are folded rests on the database's locale.
+
+[`said_turns.sql`](../domain/chat/statements/said_turns.sql) reads by one of two indexes, as the words
+ask: a trigram index finds a rare word of three characters or more, and the index of the time gives the
+latest turns that hold a common one. A rare word of two characters has no trigram, and the read goes
+through every row, as it does for a common word in a context that has few of the sessions. Over 50,000
+turns holding 127 MB of words, on two processors, the first finds a page in 1 to 3 ms, a rare word of two
+characters takes 0.1 to 0.2 s, and the common word in a small context 0.5 to 0.8 s. Each statement has
+5 s, and one that takes longer is ended in the database, and answered with a 504 that says so.
+
+[`0043_chat_said`](../data/migrations/0043_chat_said.up.sql) fills the table from the turns there are, by
+the same rule. It runs before the service takes a request: 36 s for those 50,000 turns. Another instance
+that is up meanwhile reads the sessions, and a turn it appends waits until the migration has ended. If it is
+of an earlier version, that turn is stored and isn't searched, and so is each it appends after, so an
+earlier version is stopped first.
+
+The index is of the `pg_trgm` extension, which PostgreSQL ships and trusts: the service installs it itself
+where its role owns the database or has `CREATE` on it, and needs no superuser, as pgvector does.
 
 ## Messages and the queue
 

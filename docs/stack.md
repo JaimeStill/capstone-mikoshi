@@ -2,7 +2,7 @@
 
 Mikoshi runs on one declared stack, with one provider per capability.
 
-- SQL: PostgreSQL 19 with the pgvector extension, through
+- SQL: PostgreSQL 19 with the pgvector and pg_trgm extensions, through
   [go-database](https://github.com/standards-lab/go-database) for the pool and its administration
   and [sqlate](https://github.com/standards-lab/sqlate) for the dialect and the migrator. Locally
   it runs in the image the compose file builds from

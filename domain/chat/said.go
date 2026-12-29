@@ -57,9 +57,7 @@ func (s *Service) Said(ctx context.Context, q web.Query) ([]SaidTurn, web.Paging
 }
 
 func (s *store) said(ctx context.Context, q web.Query, f sessionFilter, limit time.Duration) ([]SaidTurn, web.Paging, error) {
-	d := query.Directives{Total: query.TotalNone, Sort: []query.Sort{
-		{Field: "said_at", Descending: true}, {Field: "session_id", Descending: true}, {Field: "seq", Descending: true},
-	}}
+	d := query.Directives{Total: query.TotalNone, Sort: []query.Sort{{Field: "said_at", Descending: true}}}
 	var paging web.Paging
 	page, err := s.db.Transact(ctx, func(tx *sqlate.Tx) ([]SaidTurn, error) {
 		if _, err := s.saidSettings.Exec(ctx, tx, query.Args{"timeout": strconv.FormatInt(max(limit.Milliseconds(), 1), 10)}); err != nil {

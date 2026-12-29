@@ -1,7 +1,9 @@
 // Package chat is the chat domain layer: the sessions a person chats with
 // the agent in, each belonging to one context, served under
 // /api/contexts/{id}/sessions as a create, a paged read of a context's
-// sessions, beside one of every context's under /api/sessions, a read of one session with its turns, a save and unsave, a
+// sessions, beside one of every context's under /api/sessions and a search
+// of what was said in them under /api/sessions/said, a read of one session
+// with its turns, a save and unsave, a
 // person's message and a person's decisions on an answer's pending calls,
 // and the saving of a turn's answer as an analysis item, and the tool rules
 // attached to contexts, served under /api/contexts/{id}/rules.
