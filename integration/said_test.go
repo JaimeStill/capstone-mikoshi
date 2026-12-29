@@ -122,11 +122,12 @@ func TestSaid_FindsWordsAndPartsOfThemInWhatAPersonAndTheAgentSaid(t *testing.T)
 		}
 	}
 
+	c.Put(t, sessionsOf(files.ID)+"/"+first.ID, chat.RenameSession{Name: "Dues"}).Expect(t, http.StatusOK)
 	turn := said(t, c, "costs", "").Items[0]
 	root := chat.ContextStep{ID: contexts.Root, Name: "root"}
-	if turn.SessionID != first.ID || turn.Seq != 2 || turn.ContextID != files.ID || turn.Role != protocol.RoleAssistant || time.Since(turn.SaidAt).Abs() > time.Hour ||
+	if turn.SessionID != first.ID || turn.Seq != 2 || turn.ContextID != files.ID || turn.Name == nil || *turn.Name != "Dues" || turn.Role != protocol.RoleAssistant || time.Since(turn.SaidAt).Abs() > time.Hour ||
 		!slices.Equal(turn.Path, []chat.ContextStep{root, {ID: harbor.ID, Name: "harbor"}, {ID: files.ID, Name: "files"}}) {
-		t.Errorf("turn = %+v, want the answer's place: its session, turn, and contexts", turn)
+		t.Errorf("turn = %+v, want the answer's place: its session by id and name, turn, and contexts", turn)
 	}
 	for _, query := range []string{"", "?q=a", "?q=%E7%A5%9E", "?q=ab&sort=said_at", "?q=ab&role=user", "?q=ab&cursor=nonsense", "?q=ab&context=harbor"} {
 		_ = c.Get(t, saidPath+query).Problem(t, http.StatusBadRequest)
