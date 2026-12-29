@@ -82,9 +82,9 @@ func TestSaid_FindsWordsAndPartsOfThemInWhatAPersonAndTheAgentSaid(t *testing.T)
 		protocol.Reasoning{ID: "rs_1", Summary: []protocol.SummaryText{{Text: "reasoned"}}},
 		answerSaid("The harbour's Überfahrt costs 100%."),
 	}})
-	append1(t, s, second.ID, agent.Turn{Input: []protocol.Item{userText("tell of a haunted house")}, Output: []protocol.Item{answerSaid("古い幽霊屋敷の話です。The tariffs aside, a_b")}})
+	append1(t, s, second.ID, agent.Turn{Input: []protocol.Item{userText(`tell of a haunted house, "x\y, Null`)}, Output: []protocol.Item{answerSaid("古い幽霊屋敷の話です。The tariffs aside, a_b")}})
 
-	const asks, costs, tells, haunts = "Which Tariffs of 1906 name anchors?", "The harbour's Überfahrt costs 100%.", "tell of a haunted house", "古い幽霊屋敷の話です。The tariffs aside, a_b"
+	const asks, costs, tells, haunts = "Which Tariffs of 1906 name anchors?", "The harbour's Überfahrt costs 100%.", `tell of a haunted house, "x\y, Null`, "古い幽霊屋敷の話です。The tariffs aside, a_b"
 	for _, f := range []struct {
 		q, context string
 		want       []string
@@ -101,6 +101,8 @@ func TestSaid_FindsWordsAndPartsOfThemInWhatAPersonAndTheAgentSaid(t *testing.T)
 		{"幽霊屋敷", "", []string{haunts}},
 		{"haunted 幽霊", "", []string{tells}},
 		{"of a haunted", "", []string{tells}},
+		{`HAUNTED house, tell null "X\Y a`, "", []string{tells}},
+		{`haunted house, tell null "x\y zz`, "", nil},
 		{"00%", "", []string{costs}},
 		{"0%s", "", nil},
 		{"a_b", "", []string{haunts}},

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/standards-lab/sqlate/migrate"
+	"github.com/standards-lab/sqlate/postgres/pgvector"
 )
 
 //go:embed migrations/*.sql
@@ -12,6 +13,16 @@ var migrationFiles embed.FS
 
 // AppSet names Mikoshi's migration set, recorded in migrate.DefaultTable.
 const AppSet = "app"
+
+// Extensions declares the database extensions the migration set's objects
+// need, for the migrator to install ahead of it: pgvector's type and
+// indexes for the embeddings, and pg_trgm's index of parts of words for
+// what was said in the chats. PostgreSQL trusts pg_trgm, so the owner of
+// the database, or a role with CREATE on it, may install it; pgvector asks
+// for a superuser.
+func Extensions() []migrate.Extension {
+	return []migrate.Extension{{Name: pgvector.Extension}, {Name: "pg_trgm"}}
+}
 
 // Migrations is Mikoshi's migration set, NNNN_name.{up,down}.sql under
 // migrations/. Each embedding space is registered by a migration of its

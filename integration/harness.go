@@ -25,7 +25,6 @@ import (
 	"github.com/standards-lab/go-web-sdk/webtest"
 	"github.com/standards-lab/sqlate/migrate"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
-	"github.com/standards-lab/sqlate/postgres/pgvector"
 
 	"github.com/JaimeStill/capstone-mikoshi/data"
 )
@@ -119,7 +118,7 @@ func Migrated(t testing.TB) *pgtest.Database {
 	if err != nil {
 		t.Fatalf("messaging migrations: %v", err)
 	}
-	opts := migrate.Options{Extensions: []migrate.Extension{{Name: pgvector.Extension}}}
+	opts := migrate.Options{Extensions: data.Extensions()}
 	return pgtest.MigratedWith(t, DSNEnv, databasePrefix, opts, messagingSet, data.Migrations())
 }
 

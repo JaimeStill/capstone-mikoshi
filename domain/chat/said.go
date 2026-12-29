@@ -69,8 +69,7 @@ func (s *store) said(ctx context.Context, q web.Query, f sessionFilter, limit ti
 		if err != nil {
 			return nil, err
 		}
-		longest := slices.MaxFunc(f.words, func(a, b string) int { return utf8.RuneCountInString(a) - utf8.RuneCountInString(b) })
-		page, p, err := pageOf(ctx, tx, s.saidTurns, d, q, query.Args{"context_id": in, "patterns": f.patterns(), "longest": pattern(longest)})
+		page, p, err := pageOf(ctx, tx, s.saidTurns, d, q, longestFirst(f.patterns()).With("context_id", in))
 		paging = p
 		if err != nil || len(page) == 0 {
 			return page, err
@@ -91,6 +90,14 @@ func (s *store) said(ctx context.Context, q web.Query, f sessionFilter, limit ti
 		return nil, web.Paging{}, fmt.Errorf("%w: %w", ErrSaidTooLong, err)
 	}
 	return page, paging, err
+}
+
+func longestFirst(patterns []string) query.Args {
+	slices.SortStableFunc(patterns, func(a, b string) int { return utf8.RuneCountInString(b) - utf8.RuneCountInString(a) })
+	for len(patterns) < 3 {
+		patterns = append(patterns, "%")
+	}
+	return query.Args{"first": patterns[0], "second": patterns[1], "third": patterns[2], "rest": patterns[3:]}
 }
 
 const queryCanceled = "57014"
