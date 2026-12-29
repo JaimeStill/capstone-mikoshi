@@ -77,8 +77,8 @@ The reasons are where each links.
   Events; a drawer where there is no room, the whole screen on a phone ([D20][p]).
 - A question of design is drawn, so that it can be tried, before it is built ([Leading][l]).
 - Chats stay until a person deletes them, so "Save session" goes ([A50][q]).
-- **Refused:** a guard against double clicks on every button; messages that float and leave by a timer
-  ([D24][p]).
+- **Refused:** a guard against double clicks on every button ([Leading][l]); messages that float and leave by a
+  timer ([D24][p]).
 
 ## Lessons
 
