@@ -1,7 +1,9 @@
 // Package chat is the chat domain layer: the sessions a person chats with
 // the agent in, each belonging to one context, served under
 // /api/contexts/{id}/sessions as a create, a paged read of a context's
-// sessions, a read of one session with its turns, a save and unsave, a
+// sessions, beside one of every context's under /api/sessions and a search
+// of what was said in them under /api/sessions/said, a read of one session
+// with its turns, a save and unsave, a
 // person's message and a person's decisions on an answer's pending calls,
 // and the saving of a turn's answer as an analysis item, and the tool rules
 // attached to contexts, served under /api/contexts/{id}/rules.
@@ -18,10 +20,8 @@
 // transaction that writes the turn, so appends to one session commit one
 // after another. Every state is in PostgreSQL, so any replica serves any
 // session. A session's row also holds a lease, its holder and its expiry,
-// which an answer in progress takes. A session left idle past the
-// sessions' reclaimer's age, neither saved nor under a lease that has not
-// expired, is deleted with its turns by the [Reclaimer] go-database's
-// sweeper runs, a child session's never: it goes with its parent.
+// which an answer in progress takes. No session is deleted for its age: it
+// lasts until a person deletes it, or its context.
 //
 // [Service.Tools] builds the tools a session's agent calls, bound to the
 // session's context and the session: search, the search service's search
@@ -427,8 +427,15 @@
 //     occurrences.
 //   - [ChatTurnCommitted]: the event each append emits, with its data,
 //     [TurnCommittedData], and its [Usage].
+//   - [ChatSessionCreated], [ChatSessionRenamed], and
+//     [ChatSessionDeleted]: the events a person's create, rename, and
+//     deletion of a session emit, with their data, [SessionData] and
+//     [SessionDeletedData].
 //   - [ChatRuleAdded] and [ChatRuleRemoved]: the events the rules'
 //     edits emit, with their data, [RuleData].
+//   - [ChatInteractionRequired]: the event a session emits as it begins to
+//     wait on a person's decision, its own calls' or a sub-agent's, with
+//     its data, [InteractionRequiredData], and its [RequiredCall] list.
 //   - [ChatInteractionDecided]: the event a response emits, with its
 //     data, [InteractionDecidedData], and its [DecidedCall] list.
 //   - [Recorder]: the recorder the layer emits its events through.
@@ -442,16 +449,14 @@
 //     children.
 //   - [Items]: a list of go-ai protocol items with its JSON encoding, a
 //     turn's stored and presented form.
-//   - [Reclaimer], from [Service.Reclaimer]: the idle sessions'
-//     go-database sweep.Reclaimer.
 //   - [ErrValidation]: a refused input, a 400.
 //   - [ErrContextNotFound], [ErrSessionNotFound], [ErrRuleNotFound], and
 //     [ErrTurnNotFound]: an unknown context, an unknown session or one of
 //     another context, an unknown rule or one of another context, and a
 //     turn the session does not hold, each a 404.
 //   - [ErrNothingPending] and [ErrSessionBusy]: a response to a session
-//     with no pending call, and one whose lease another answer holds,
-//     each a 409.
+//     with no pending call, and a response to one whose lease another
+//     answer holds, or its deletion, each a 409.
 //   - [ErrExtractionOutput]: an extraction's output that is not a JSON
 //     object.
 //   - [ErrNoAgent]: a message, decisions, or an extraction while no

@@ -79,26 +79,24 @@ its served model, the one its [turn event](#the-turn-event) names
 ([`0020_chat_turn_model`](../data/migrations/0020_chat_turn_model.up.sql)); a turn appended before
 that column has none.
 
-A session is deleted, with its turns, its queued messages, its pending calls, and its child
-sessions with their held results ([Sub-agents](#sub-agents)), when its context is deleted, directly or with the
-subtree above it, by cascade. Nothing deletes a session by request.
+A session lasts until a person deletes it, by request or with its context, directly or with the subtree
+above it. None is deleted for its age, however long ago it was last active. A deletion takes its turns,
+its queued messages, its pending calls, and its child sessions with their held results
+([Sub-agents](#sub-agents)) by cascade. The analyses saved from it stay.
 
-A session's last activity is its creation, a person's message reaching it, a committed model call,
-or its unsave, whichever came last, and it is idle from then. The `sessions` reclaimer on
-go-database's sweeper deletes the sessions idle longer than its `age`, longest idle first, skipping
-a saved session and one under a lease that has not expired
-([`reclaim_idle.sql`](../domain/chat/statements/reclaim_idle.sql)). A child session is never
-reclaimed of its own; it goes with its parent. Saving a session exempts it until it is unsaved, and
-changes no activity.
+A session's last activity, `active_at`, is its creation, a person's message reaching it, or a committed
+model call, whichever came last.
 
-| Reclaimer | Owner | What it removes | Defaults |
-|-----------|-------|-----------------|----------|
-| `sessions` | `chat.Service.Reclaimer` | Sessions idle past `age`, neither saved nor leased, with their turns, queued messages, pending calls, and child sessions | `interval` 15m, `budget` 100, `age` 720h |
+Two members stand from when a reclaimer deleted the sessions no one had saved, for the clients that
+read them:
 
-It runs as the items domain's reclaimers do, under its own advisory lock and the quiesce gate
-([Items](items.md#reclamation)), and takes the sweep block's overrides,
-`MIKOSHI_SWEEP_SESSIONS_INTERVAL`, `MIKOSHI_SWEEP_SESSIONS_BUDGET`, and
-`MIKOSHI_SWEEP_SESSIONS_AGE`.
+- `expires_at` is always null: nothing expires.
+- `saved` is a mark a person sets and takes away again. It changes nothing else, `active_at` included,
+  and saved or not, a session is kept.
+
+A `sweep.sessions` block, which scheduled that reclaimer, is no configuration any more: a file that
+still holds one is refused at startup, `unknown field "sessions"`, and an override of it in the
+environment is ignored.
 
 ### The lease
 
@@ -119,10 +117,14 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 |--------|------|--------------|
 | `POST` | `/api/contexts/{id}/sessions` | Create a session under the context, with no body; 201 with the session and its `Location` |
 | `GET` | `/api/contexts/{id}/sessions` | One page of the context's sessions, newest first |
+| `PUT` | `/api/contexts/{id}/sessions/{session}` | Rename the session, as `{"name"}`; 200 with the session ([The session's name](#the-sessions-name)) |
+| `DELETE` | `/api/contexts/{id}/sessions/{session}` | Delete the session, saved or not, with all it holds; 204 |
+| `GET` | `/api/sessions` | One page of every context's sessions, the latest active first, or of those that `context` and `q` leave ([Every context's sessions](#every-contexts-sessions)) |
+| `GET` | `/api/sessions/said` | One page of the turns in which the words of `q` were said, the latest first, each with its session and a passage ([What was said](#what-was-said)) |
 | `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
 | `GET` | `/api/contexts/{id}/sessions/{session}/children/{child}` | The sub-agent's transcript: the child as the session's `children` list it, with its turns, oldest first ([Sub-agents](#statuses-and-the-session-read)) |
-| `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Save the session, its last activity unchanged; 204 |
-| `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Unsave the session, its last activity moved to now; 204 |
+| `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Mark the session saved; 204 |
+| `DELETE` | `/api/contexts/{id}/sessions/{session}/saved` | Take the mark away; 204 |
 | `POST` | `/api/contexts/{id}/sessions/{session}/messages` | Send a message, `{"text", "interrupt", "to"}`; 200 with the answer's event stream, or 202 while another answer holds the session, a plain message meets pending calls, or `to` names a running or paused sub-agent ([Messages and the queue](#messages-and-the-queue)) |
 | `POST` | `/api/contexts/{id}/sessions/{session}/decisions` | Decide the pending calls, `{"decisions": [...]}`; 200 with the resumed answer's event stream ([The decisions](#the-decisions)) |
 | `POST` | `/api/contexts/{id}/sessions/{session}/analyses` | Save a turn's answer as an analysis item, `{"seq", "name"}`; 201 with the item and its `Location`, `/api/items/{id}` |
@@ -131,7 +133,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `DELETE` | `/api/contexts/{id}/rules/{rule}` | Remove the rule; 204 |
 | `GET` | `/api/tools` | The agent's tools, `{"tools": [{"name", "default", "key"}]}`, in the order the agent is given them ([Tool rules](#tool-rules)) |
 
-A session reads as `{"id", "context_id", "saved", "created_at", "active_at"}`; the read of one
+A session reads as `{"id", "context_id", "name", "saved", "created_at", "active_at", "expires_at"}`; the read of one
 session adds `turns`, each `{"seq", "items", "created_at", "citations"}`, whose citations are
 those its `turn_committed` carried, resolved again from the session's turns up to and including
 it, and `[]` for a turn that cites nothing ([Citations](#citations)); `queued`, each queued message
@@ -150,18 +152,143 @@ is the parent's context.
 The routes refuse with:
 
 - 400: a malformed id or body; an empty or blank message; a message's `to` that is not a UUID; a
-  `sort` or `filter` on the read of sessions, or a cursor it did not issue; a saved answer's `seq`
-  below 1, or a turn with no answer text; a rule naming an unknown tool, an argument its tool does
+  `sort` on a read of sessions, a `filter` on one context's, or another than its two on every
+  context's, or a cursor it did not issue; a saved answer's `seq` below 1, or a turn with no answer text; a rule naming an unknown tool, an argument its tool does
   not declare, values without an argument, an argument with no values, or an effect other than
   `allow`, `deny`, or `ask`, the detail naming the rule; decisions that do not decide each pending
   call exactly once, a decision other than `approve` or `deny`, `always` on a denial, or `always`
   on a call that names no value of its tool's permission key.
-- 404: an unknown context; an unknown session, or a session of another context; a message's
-  `to`, or a transcript read's `{child}`, that names no sub-agent of the session; a turn the
+- 404: an unknown context, a filter's among them; an unknown session, or a session of another
+  context; a message's `to`, or a transcript read's `{child}`, that names no sub-agent of the session; a turn the
   session does not hold; an unknown rule, or a rule of another context.
-- 409: decisions for a session with nothing pending, or whose lease another answer holds.
+- 409: decisions for a session with nothing pending, or whose lease another answer holds; the
+  deletion of a session whose lease an answer holds, the answer going on. A session whose answer waits
+  on a decision holds no lease, and is deleted with its pending calls.
 - 503: no agent is configured (`agent.base_url` is empty), on the message and decisions routes
   only; the database is unreachable.
+- 504: the search of what was said took longer than its limit.
+
+### The session's name
+
+A session has no name, `null`, until its first message, whose beginning names it: the message on one
+line, each run of white space one space, cut to 80 characters with an ellipsis the last. The message
+names it whether an answer takes it or it queues, in the transaction that takes or queues it
+([`lock_session.sql`](../domain/chat/statements/lock_session.sql)), and no later message changes the name.
+A message to a sub-agent, one with a `to`, names nothing.
+
+`PUT /api/contexts/{id}/sessions/{session}` gives it another, kept on one line too, of at most 200
+characters; a blank name is a 400, and a child session, whose name is its analysis's, a 404. A name
+given before the first message stands. A rename doesn't count as activity: the session keeps its place in
+the read of every context's sessions. It emits `mikoshi.chat.session.renamed`
+([Session events](#session-events)); a rename to the name the session has changes and emits nothing.
+
+[`0041_chat_session_opening`](../data/migrations/0041_chat_session_opening.up.sql) named the sessions
+that held a message before, the same way.
+
+### Every context's sessions
+
+`GET /api/sessions` pages the sessions of every context by last activity, the latest first, those
+active at one time by id. Each is a session as the other reads give it, with two members more:
+`path`, the contexts from the root down to the session's own, each `{"id", "name"}`, and
+`needs_decision`, whether the read of that session would list a call in `pending` that no one has
+decided, its own or a paused sub-agent's.
+
+```json
+{"id": "<id>", "context_id": "<id>", "saved": false, "created_at": "...", "active_at": "...",
+ "expires_at": null, "path": [{"id": "<id>", "name": "root"}, {"id": "<id>", "name": "harbor"}],
+ "needs_decision": true}
+```
+
+It takes `size` and `page` or `cursor` as the other collection reads do, no `sort`, and two filters,
+which narrow it together, the total counting what they leave:
+
+- `context`, a context's id: the sessions of it and of every context beneath it. An id that no
+  context has is a 404.
+- `q`, at most 200 characters: the sessions whose name and whose contexts' names, taken together,
+  hold each of its words, in whatever case and with accents as they are, as the search's lexical
+  ranking takes them. Part of a word matches, and `%` and `_` stand for themselves. The root's name
+  isn't among them, since every session has it, and a session with no name is found by its contexts'
+  alone.
+
+An empty value is one left out. A cursor continues the read whose filters it is sent with. That they are
+those it was read with isn't checked: under others a page holds only sessions that they allow, and
+may miss some of the read's first. A cursor of the unfiltered read is a 400 under a filter, and the
+other way round.
+
+A session that becomes active while a person pages by cursor moves ahead of the cursor: no page
+repeats it, one that hadn't been reached yet is missing from the pages after, and the next read
+from the start gives it.
+
+The page and its contexts' paths are two statements in one snapshot
+([`all_sessions.sql`](../domain/chat/statements/all_sessions.sql),
+[`context_paths.sql`](../domain/chat/statements/context_paths.sql)), so a page walks the tree once for
+its contexts, not once for each session. [`0040_chat_session_recent`](../data/migrations/0040_chat_session_recent.up.sql)
+indexes the last activity of the sessions that are no child, and the calls pending a decision. Over 10,000 sessions with 36,000 decided calls, a page of 50 with
+its total takes about 2 ms in the database, wherever its cursor stands.
+
+A filtered read is a statement of its own
+([`filtered_sessions.sql`](../domain/chat/statements/filtered_sessions.sql)), so the read of all keeps
+its index. The filtered one goes through every session, with no index: over 10,000 in 400 contexts a page
+with its total takes 23 to 33 ms by words, however many, and 3 to 4 ms by a context.
+
+### What was said
+
+`GET /api/sessions/said` finds the turns of every context's sessions in which some words were said, the
+latest first:
+
+- `q`, required, at most 200 characters: a turn answers it when the messages in it, a person's and the
+  agent's taken together, hold each of its words, in whatever case, as a word or a part of one, so a
+  word of Japanese or Chinese is found with no space around it. `%` and `_` stand for themselves. One of
+  the words must have two characters, or the answer is a 400: a character alone is in nearly every turn.
+- `context`, as in the read above: the sessions of it and of every context beneath it.
+
+```json
+{"items": [{"said_at": "...", "session_id": "<id>", "seq": 3, "context_id": "<id>", "name": "Tariffs of 1906",
+  "path": [{"id": "<id>", "name": "root"}, {"id": "<id>", "name": "harbor"}],
+  "role": "assistant", "passage": "…each list since 1906 names the anchor first, then…"}],
+ "more": true, "next": "..."}
+```
+
+`seq` is the turn's place in its session, and `role` says whose words the `passage` is of, `user` or
+`assistant`: of the turn's messages, the part that holds the most of the words, on one line, about 200
+characters at most, with an ellipsis where the message goes on. It is cut between words, or, where none
+ends nearby, between characters as a reader sees them, never within one. It is the text as it was
+written, Markdown and citation marks with it. A session of which several turns answer is there once for
+each. The page takes `size` and `page` or `cursor`, and no `sort`, and counts no total.
+
+A turn is one committed model call. A question whose answer first calls a tool and the answer that comes
+after the tool's output are two turns, and words of which one stands in each alone are found in neither.
+
+**What is searched** is what people wrote and what the agent answered, and nothing else: not a tool's
+arguments or output, not reasoning, not a sub-agent's session, and not its result, which a turn holds as a
+person's message ([The read of results and redirects](#the-read-of-results-and-redirects)). Of a message
+that was redirected from a sub-agent the person's own words are searched, without the service's note. A
+queued message is found once a turn holds it. The names of sessions and contexts are the other read's.
+
+[`append_turn.sql`](../domain/chat/statements/append_turn.sql) writes the words, in small letters, to
+`chat_said` in the statement that stores the turn, so a turn is never without them, and the row goes with
+its turn by cascade: a session's or a context's delete leaves nothing of it to find. How letters beyond
+ASCII are folded rests on the database's locale.
+
+[`said_turns.sql`](../domain/chat/statements/said_turns.sql) reads by one of two indexes, as the words
+ask: a trigram index finds a rare word of three characters or more, and the index of the time gives the
+latest turns that hold a common one. A rare word of two characters has no trigram, and the read goes
+through every row, as it does for a common word in a context that has few of the sessions. Over 50,000
+turns holding 127 MB of words, on two processors, the first finds a page in 1 to 3 ms, a rare word of two
+characters takes 0.1 to 0.2 s, and the common word in a small context 0.5 to 0.8 s. Each statement has
+5 s, and one that takes longer is ended in the database, and answered with a 504 that says so.
+
+[`0043_chat_said`](../data/migrations/0043_chat_said.up.sql) fills the table from the turns there are, by
+the same rule. It runs before the service takes a request: 36 s for those 50,000 turns on two processors
+that did nothing else, and 102 s while other programs kept them busy. Another instance that is up
+meanwhile reads the sessions, and a turn it appends waits until the migration has ended. If it is of an
+earlier version, that turn is stored and isn't searched, and so is each it appends after, so an earlier
+version is stopped first. Where one wasn't, and has been since, the migration's own `INSERT`, with `ON
+CONFLICT DO NOTHING` in place of its last semicolon, adds the turns that are missing and leaves the
+others as they are.
+
+The index is of the `pg_trgm` extension, which PostgreSQL ships and trusts: the service installs it itself
+where its role owns the database or has `CREATE` on it, and needs no superuser, as pgvector does.
 
 ## Messages and the queue
 
@@ -275,8 +402,8 @@ number, the turn's served model (for a turn that records none, the model the end
 citations. The messages are those in the session's turns after the last earlier turn that called
 no tools, through this turn, in order, so queued messages the answer took count. The citations
 are resolved as the turn's `turn_committed`'s were, so a client resolves the answer's marks from
-the origin alone. Saving reads the session without writing to it: its saved flag and its last
-activity, and so its expiry, are unchanged.
+the origin alone. Saving reads the session without writing to it: its saved mark and its last
+activity are unchanged.
 
 ### Saving an analysis from the model
 
@@ -356,7 +483,7 @@ it.
     context covers at the call ([Ingest](ingest.md#events)).
   - It is a `mikoshi.chat.interaction.decided` in a session of one of the subtree's contexts,
     child sessions included, as `chat_session` holds them at the call. A decision whose session
-    is gone, deleted with its context or reclaimed, is left out.
+    is gone, deleted by a person or with its context, is left out.
   - It is a `mikoshi.context.deleted` or `mikoshi.item.deleted` whose id entered the scope in the
     stream after the latest reset: a context created or moved under a context in the scope, or
     an item added to one ([How history finds deletions](#how-history-finds-deletions)).
@@ -372,7 +499,8 @@ it.
   deleted and created again, so its sequence now names another event. The error tells the model
   to read again without a cursor.
 - **Filters.** `types` names event types from the tool's list, which its JSON Schema enumerates:
-  Mikoshi's event types other than the reset. Without `types`, the tool reads every type.
+  Mikoshi's event types other than the reset, an ingest's retry, a session's, and
+  `mikoshi.chat.interaction.required`. Without `types`, the tool reads every type.
   `since` and `until` are RFC 3339 times, each inclusive, compared with each event's `time`.
 - **What it leaves out.** A `mikoshi.chat.turn.committed` is returned without its `text` and
   `truncated`; the session's turns keep the answer's text, and a saved answer is an analysis item.
@@ -734,6 +862,57 @@ extensions [Stack](stack.md#messaging) lists.
 | `citations` | The turn's citations, as its `turn_committed` carries them |
 | `text` | The call's answer text, cut at a character boundary to `agent.event_text_cap` bytes |
 | `truncated` | Whether `text` was cut |
+
+## Session events
+
+A person's create, rename, and deletion of a session each emit one event through the outbox in the
+transaction that makes the change, with the attributes and extensions [Stack](stack.md#messaging)
+lists. A refused request emits none. A session has no end of its own, but the events about it do, after
+the stream's `max_age` ([Stack](stack.md#messaging)), so they are news of it and never its record.
+
+| Type | Subject | When | Data |
+|------|---------|------|------|
+| `mikoshi.chat.session.created` | The session's context's id | A session is created | `{"id", "context_id", "name"}`, `name` null |
+| `mikoshi.chat.session.renamed` | The session's context's id | A person gives it another name | `{"id", "context_id", "name"}`, the new name |
+| `mikoshi.chat.session.deleted` | The session's context's id | A person deletes it | `{"id", "context_id"}` |
+
+Some changes of a session emit none of them:
+
+- The name its first message gives. The session's next `mikoshi.chat.turn.committed` follows it, unless
+  that answer fails before its first turn.
+- A save and an unsave.
+- Its deletion with its context, which `mikoshi.context.deleted` announces once for the whole subtree,
+  or in a reset of the database, which `mikoshi.database.reset` announces.
+- A child session's start and end.
+
+## What waits on a person
+
+`mikoshi.chat.interaction.required` says that a session began to wait on a person's decision. Its
+subject is the id of the session a response goes to, a sub-agent's parent, and its data
+`{"session_id", "calls": [{"interaction_id", "tool"}]}`, the calls in the order the model made them,
+never their arguments. It is emitted in the transaction that makes the wait readable, so a read after
+it finds the wait or what came of it:
+
+- the main agent's turn that stores its pending calls, after the turn's `mikoshi.chat.turn.committed`,
+  while its sub-agents may still work;
+- a sub-agent's pause, one event for each sub-agent and each pause.
+
+The event is a prompt to read again, never the truth of what waits. By the time a client has it, the
+calls may be decided or the session gone, and an event may come twice. What waits is `needs_decision` in
+the read of every context's sessions, and `pending` in a session's own read. A client that reads again
+after each event below, and once when it connects, ends with the service's answer:
+
+| The wait ends when | The event |
+|--------------------|-----------|
+| A person decides the calls, the session's own and its sub-agents' in one response | `mikoshi.chat.interaction.decided` |
+| An interrupting message, to the main agent or a paused sub-agent, denies them | `mikoshi.chat.interaction.decided` |
+| A person deletes the session | `mikoshi.chat.session.deleted` |
+| The session's context, or the paused sub-agent's target, is deleted, itself or under an ancestor | `mikoshi.context.deleted`, its subject the context the request named |
+| The database is reset | `mikoshi.database.reset` |
+| `stop_subagent` stops a sub-agent in the moment its pause commits | None of its own: the main agent's next `mikoshi.chat.turn.committed` follows, unless the answer is cut off first |
+
+A plain message ends no wait: it is queued behind it. Nor does a disconnect, a shutdown, or a failed
+answer: the calls stay pending.
 
 ## Rule and decision events
 

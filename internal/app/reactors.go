@@ -24,7 +24,6 @@ const (
 	reclaimOrphanBlobs    = "orphan_blobs"
 	reclaimOutbox         = "outbox_messages"
 	reclaimInbox          = "inbox_messages"
-	reclaimSessions       = "sessions"
 )
 
 const layer = "mikoshi"
@@ -87,11 +86,6 @@ func (n *Nodes) newSweeper(s *graph.Scope) (*sweep.Sweeper, error) {
 			Name:      reclaimInbox,
 			Reclaimer: inbox,
 			Policy:    policy(cfg.Sweep.InboxMessages.SweepPolicy),
-		},
-		{
-			Name:      reclaimSessions,
-			Reclaimer: s.Use(n.Chat).Reclaimer(cfg.Sweep.Sessions.Age.Duration()),
-			Policy:    policy(cfg.Sweep.Sessions.SweepPolicy),
 		},
 	}
 	return sweep.New(db, regs, cfg.ShutdownTimeout.Duration(), s.Use(n.Logger),

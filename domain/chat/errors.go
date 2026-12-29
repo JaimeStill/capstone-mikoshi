@@ -33,12 +33,17 @@ var (
 	// attached to the context named with it, a 404.
 	ErrRuleNotFound = errors.New("the rule does not exist")
 
+	// ErrSaidTooLong reports a search of what was said that the database
+	// ended at the policy's SaidLimit, a 504.
+	ErrSaidTooLong = errors.New("the search took too long and was ended")
+
 	// ErrNothingPending reports a response to a session that holds no
 	// call pending a decision, a 409.
 	ErrNothingPending = errors.New("the session holds no call awaiting a decision")
 
-	// ErrSessionBusy reports a response to a session whose lease another
-	// answer holds, a 409: a decision cannot wait in the queue.
+	// ErrSessionBusy reports a response to a session, or its deletion,
+	// while another answer holds its lease, a 409: a decision cannot wait
+	// in the queue, and an answer's session stays until it ends.
 	ErrSessionBusy = errors.New("another answer holds the session")
 
 	// ErrTurnNotFound reports a saved answer's turn that the session does

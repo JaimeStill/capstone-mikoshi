@@ -187,7 +187,7 @@ func stopped(took ...chat.QueuedMessage) []sqltest.Response {
 	if len(took) > 0 {
 		out = append(out, affected(int64(len(took))))
 	}
-	return append(out, sessionRows(sessionID), affected(1), affected(1), eventWritten())
+	return append(out, sessionRows(sessionID), affected(1), affected(1), eventWritten(), eventWritten())
 }
 
 func opened(pending ...chat.Interaction) []sqltest.Response {
@@ -255,7 +255,7 @@ func wantTakenWithTheirTurns(t *testing.T, rec *sqltest.Recorder, want ...[]stri
 		if i < 2 || i+2 >= len(calls) || calls[i-2].Op != sqltest.OpBegin || c.Args[0] != sessionID ||
 			!strings.HasPrefix(calls[i-1].SQL, "UPDATE chat_session SET lease_expires_at") ||
 			!strings.HasPrefix(calls[i+1].SQL, "UPDATE chat_session SET active_at") ||
-			!strings.HasPrefix(calls[i+2].SQL, "INSERT INTO chat_turn") {
+			!strings.HasPrefix(calls[i+2].SQL, appending) {
 			t.Errorf("queue delete at call %d is not the turn's transaction: renew, delete, touch, append", i)
 		}
 	}
@@ -345,7 +345,7 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 			t.Errorf("%s holder = %v, want the take's %v", c.SQL, c.Args[len(c.Args)-1], holder)
 		}
 	}
-	appends := callsTo(rec, "INSERT INTO chat_turn")
+	appends := callsTo(rec, appending)
 	if len(appends) != 2 {
 		t.Fatalf("appends = %d, want one turn per model call", len(appends))
 	}
@@ -410,8 +410,8 @@ func TestAnswer_BeginOnAHeldSessionQueuesTheMessage(t *testing.T) {
 	}
 	sameOps(t, rec, begin, x, x, q, commit)
 	calls := rec.Calls()
-	if lock := calls[1]; !strings.HasPrefix(lock.SQL, "UPDATE chat_session SET active_at") || lock.Args[0] != sessionID || lock.Args[1] != contextID {
-		t.Errorf("first statement = %+v, want the session's row locked within its context", lock)
+	if lock := calls[1]; !strings.HasPrefix(lock.SQL, "UPDATE chat_session SET active_at") || lock.Args[0] != "and the meadow?" || lock.Args[1] != sessionID || lock.Args[2] != contextID {
+		t.Errorf("first statement = %+v, want the session's row locked within its context, with the name the message gives an unnamed session", lock)
 	}
 	if take := calls[2]; !strings.HasPrefix(take.SQL, "UPDATE chat_session\nSET lease_holder = ") {
 		t.Errorf("second statement = %s, want the lease's take", take.SQL)
@@ -490,7 +490,7 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 			if got := callsTo(rec, "DELETE FROM chat_queued_message"); len(got) != c.commits {
 				t.Errorf("queue deletes = %d, want one per committed turn that took a message, %d, and none for the call that did not commit", len(got), c.commits)
 			}
-			if got := callsTo(rec, "INSERT INTO chat_turn"); len(got) != c.commits {
+			if got := callsTo(rec, appending); len(got) != c.commits {
 				t.Errorf("appends = %d, want %d", len(got), c.commits)
 			}
 		})
@@ -525,7 +525,7 @@ func TestAnswer_CancelledMidCallAppendsNoTurnAndReleases(t *testing.T) {
 	if got := names(r.events); !reflect.DeepEqual(got, []string{chat.EventMessageStarted}) {
 		t.Errorf("events = %v, want message_started alone, nothing after the cancel", got)
 	}
-	if got := callsTo(rec, "INSERT INTO chat_turn"); len(got) != 0 {
+	if got := callsTo(rec, appending); len(got) != 0 {
 		t.Errorf("appends = %d, want none for the unfinished call", len(got))
 	}
 	if got := outboxtest.Writes(rec); len(got) != 0 {
@@ -608,7 +608,7 @@ func TestRoutes_MessageRefusals(t *testing.T) {
 func appended(t *testing.T, rec *sqltest.Recorder) []chat.Items {
 	t.Helper()
 	var out []chat.Items
-	for _, c := range callsTo(rec, "INSERT INTO chat_turn") {
+	for _, c := range callsTo(rec, appending) {
 		var items chat.Items
 		if err := json.Unmarshal([]byte(c.Args[1].(string)), &items); err != nil {
 			t.Fatal(err)

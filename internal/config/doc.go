@@ -33,9 +33,8 @@
 //     and Finalize: a [SweepPolicy], the interval and budget, for each
 //     reclaimer the sweeper runs, the pending blobs' and the orphaned
 //     blobs' each a [StalePolicy] that adds the age past which a blob row
-//     is stale, and the outbox's and the inbox's retentions and the chat
-//     sessions' reclaimer each a [RetentionPolicy] that adds the age past
-//     which a row is removed.
+//     is stale, and the outbox's and the inbox's retentions each a
+//     [RetentionPolicy] that adds the age past which a row is removed.
 //     [SweepEnv] records the environment-variable names its Finalize read.
 //   - [SearchConfig] is the service-owned hybrid search policy, with its
 //     own Merge and Finalize: the reciprocal rank fusion constant, the

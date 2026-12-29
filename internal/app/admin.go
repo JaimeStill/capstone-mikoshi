@@ -11,7 +11,6 @@ import (
 	"github.com/standards-lab/go-web-sdk"
 	"github.com/standards-lab/sqlate"
 	"github.com/standards-lab/sqlate/migrate"
-	"github.com/standards-lab/sqlate/postgres/pgvector"
 
 	dbadmin "github.com/JaimeStill/capstone-mikoshi/admin/database"
 	"github.com/JaimeStill/capstone-mikoshi/data"
@@ -50,7 +49,7 @@ func (n *Nodes) newSchema(s *graph.Scope) (*Schema, error) {
 	}
 	migrator, err := migrate.New(sql.DB, []migrate.Set{messagingSet, data.Migrations()}, migrate.Options{
 		Logger:     logger,
-		Extensions: []migrate.Extension{{Name: pgvector.Extension}},
+		Extensions: data.Extensions(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)

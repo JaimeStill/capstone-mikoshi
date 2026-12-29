@@ -40,8 +40,8 @@ var hexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // submission's job, and the ingest records that keep where each content's
 // ingest stands.
 type Service struct {
-	store *store
-	deps  Dependencies
+	*Reader
+	deps Dependencies
 }
 
 // Dependencies is what [New] builds the service over besides the database.
@@ -71,6 +71,50 @@ type Dependencies struct {
 	Gate messaging.Gate
 }
 
+// Reader reads what happened to an item's content from the ingest records
+// and their runs, which stand whether or not ingest is on: the composition
+// root builds one alone when no Bunrei is configured, and a [Service]
+// holds its own.
+type Reader struct {
+	store   *store
+	items   *items.Service
+	profile string
+}
+
+// NewReader constructs the reader over the database the domains share,
+// the items service, and the processing profile whose records it reads. A
+// database takes one, or one [Service]. Construction compiles and binds
+// the statements and performs no I/O.
+func NewReader(db *data.Database, items *items.Service, profile string) *Reader {
+	return &Reader{store: newStore(db), items: items, profile: profile}
+}
+
+// Story returns what happened to the content of the item id names under
+// the reader's profile, its record and its runs read in one snapshot. An
+// item whose content has no record, as one just created or one added
+// while ingest was off, has no state and no runs. An unknown item is
+// sql.ErrNoRows, and a malformed id items.ErrValidation.
+func (r *Reader) Story(ctx context.Context, id string) (Story, error) {
+	item, err := r.items.Find(ctx, id)
+	if err != nil {
+		return Story{}, err
+	}
+	return r.store.db.Transact(ctx, func(tx *sqlate.Tx) (Story, error) {
+		out := Story{SHA256: item.SHA256, Profile: r.profile, AddedAt: item.CreatedAt, Runs: []Run{}}
+		record, err := r.store.find(ctx, tx, item.SHA256, r.profile)
+		if errors.Is(err, sql.ErrNoRows) {
+			return out, nil
+		}
+		if err != nil {
+			return Story{}, err
+		}
+		out.State, out.Retries = &record.State, record.Retries
+		runs, err := r.store.runs(ctx, tx, item.SHA256, r.profile)
+		out.Runs = append(out.Runs, runs...)
+		return out, err
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+}
+
 // JobStream is Bunrei's job stream as a follow reads it: the Journal it
 // follows each job's subject on, and the stream's Info, whose creation
 // time names the stream a follow's cursor belongs to.
@@ -82,7 +126,7 @@ type JobStream interface {
 // New constructs the service over the database the domains share and d.
 // Construction compiles and binds the statements and performs no I/O.
 func New(db *data.Database, d Dependencies) *Service {
-	return &Service{store: newStore(db), deps: d}
+	return &Service{Reader: NewReader(db, d.Items, d.Profile), deps: d}
 }
 
 // SubmissionID returns the idempotency ID of the submission of the
@@ -261,10 +305,11 @@ func (s *Service) Resubmit(ctx context.Context, d RetriedData, claim Claim) erro
 			return struct{}{}, err
 		}
 		if again {
-			if err := s.store.followedAgain(ctx, tx, f); err != nil {
+			again := Follow{SHA256: f.SHA256, Profile: f.Profile, Job: *r.JobID, From: new(r.Cursor), Retry: r.Retries}
+			if err := s.store.followedAgain(ctx, tx, again); err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, s.enqueue(ctx, Follow{SHA256: f.SHA256, Profile: f.Profile, Job: *r.JobID, From: new(r.Cursor), Retry: r.Retries})
+			return struct{}{}, s.enqueue(ctx, again)
 		}
 		return struct{}{}, s.resubmit(ctx, tx, q, r, c)
 	}), nil)
@@ -285,7 +330,7 @@ func (s *Service) gone(ctx context.Context, tx *sqlate.Tx, q *event.Queue, r Rec
 	if r.JobID != nil {
 		f.Job = *r.JobID
 	}
-	if err := s.store.ended(ctx, tx, f, StateCancelled, reasonRetryDeleted, r.Cursor); err != nil {
+	if err := s.store.ended(ctx, tx, f, StateCancelled, reasonRetryDeleted, r.Cursor, nil); err != nil {
 		return err
 	}
 	data := IngestEndedData{SHA256: f.SHA256, Profile: f.Profile, Job: f.Job, Outcome: StateCancelled, Error: reasonRetryDeleted}

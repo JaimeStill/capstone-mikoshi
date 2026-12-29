@@ -67,7 +67,9 @@
 // Bunrei job, the refusal of a submission Bunrei refused or the reason an
 // ingest ended, the follow's cursor and the creation time of the job
 // stream it belongs to, the space and chunker the job's latest attempt
-// resolved to, and the content's duration; beside it, one batch
+// resolved to, and the content's duration; beside it, one [Run] for the
+// first submission and for each retry, which keeps when each stage came
+// and how the run ended, written with the record's own changes; one batch
 // header per committed batch; and, while a large content's submission is
 // in doubt, the upload it kept, deleted when the record is written or the
 // content's blob goes. A job's record starts pending; a refused
@@ -77,6 +79,10 @@
 // completed content its record's duration, and its orphaned blobs'
 // reclaimer deletes a content's records, and their batch headers, with
 // its chunks.
+//
+// What happened to an item's content is served by the group [StoryRoutes]
+// builds over a [Reader], whose [Reader.Story] reads the content's record
+// and runs. It needs no Bunrei, so it is mounted while ingest is off too.
 //
 // The layer's route group, built by [Routes], serves the retry of an
 // item's ingest, which [Service.Retry] runs in one transaction: it holds
@@ -104,7 +110,11 @@
 //     [Service.Resubmit], the retried consumer's, [Service.Follow], the
 //     follow queue's, [Service.Exhausted], its dead letters', and
 //     [Service.Retry], the retry route's.
+//   - [Reader], a Service's own or one built by [NewReader]: [Reader.Story],
+//     which returns a [Story] with its list of [Run]: what happened to an
+//     item's content.
 //   - [Routes]: the layer's route group, the retry route.
+//   - [StoryRoutes]: the route group of the story's read.
 //   - [Retried] and [RetriedData]: the event a retry raises, and the
 //     ingest state the route answers with; [ErrNoRecord],
 //     [ErrNotRetryable], and [StateError]: a retry's refusals.

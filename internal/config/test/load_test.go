@@ -106,6 +106,14 @@ func TestLoad_RejectsUnknownTopLevelKeys(t *testing.T) {
 	}
 }
 
+func TestLoad_RefusesTheSessionsReclaimerNoReleaseRunsAnyMore(t *testing.T) {
+	inDir(t, map[string]string{"config.json": `{"sweep": {"sessions": {"interval": "15m", "budget": 100, "age": "720h"}}}`})
+
+	if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), `unknown field "sessions"`) {
+		t.Errorf("Load = %v, want the block refused by name", err)
+	}
+}
+
 func TestLoad_PasswordFromSecretsFile(t *testing.T) {
 	inDir(t, map[string]string{
 		"config.json":  `{"messaging": {"source": "mikoshi"}, "nats": {"stream": "MIKOSHI", "prefix": "mikoshi"}, "storage": {"container": "mikoshi"}, "database": {"name": "app", "user": "app"}}`,
@@ -265,7 +273,7 @@ func TestLoad_RepositoryConfigSetsSearchAndEmbedding(t *testing.T) {
 	}
 }
 
-func TestLoad_RepositoryConfigSetsAgentAndSessions(t *testing.T) {
+func TestLoad_RepositoryConfigSetsAgent(t *testing.T) {
 	body, err := os.ReadFile(filepath.Join("..", "..", "..", "config.json"))
 	if err != nil {
 		t.Fatalf("read the repository's config.json: %v", err)
@@ -273,9 +281,6 @@ func TestLoad_RepositoryConfigSetsAgentAndSessions(t *testing.T) {
 	inDir(t, map[string]string{"config.json": string(body)})
 	for _, name := range []string{"BASE_URL", "MODEL", "TOKEN", "TIMEOUT", "SYSTEM_PROMPT", "MAX_CALLS", "MAX_SUBAGENTS", "LEASE", "READ_TEXT_CAP", "EXTRACT_TEXT_CAP", "EVENT_TEXT_CAP"} {
 		t.Setenv("MIKOSHI_AGENT_"+name, "")
-	}
-	for _, name := range []string{"INTERVAL", "BUDGET", "AGE"} {
-		t.Setenv("MIKOSHI_SWEEP_SESSIONS_"+name, "")
 	}
 
 	cfg, err := config.Load()
@@ -293,9 +298,6 @@ func TestLoad_RepositoryConfigSetsAgentAndSessions(t *testing.T) {
 	}
 	if *a.MaxSubagents != 4 {
 		t.Errorf("agent max_subagents = %d, want 4", *a.MaxSubagents)
-	}
-	if p := cfg.Sweep.Sessions; p.Interval.Duration() != 15*time.Minute || *p.Budget != 100 || p.Age.Duration() != 720*time.Hour {
-		t.Errorf("sweep sessions = {%s %d %s}, want {15m 100 720h}", p.Interval, *p.Budget, p.Age)
 	}
 }
 

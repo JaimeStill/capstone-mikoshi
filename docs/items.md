@@ -215,7 +215,7 @@ lock the row the same way, through `items.Service.Hold` ([Ingest](ingest.md#subm
 go-database's sweeper, a reactor of the composition root
 ([`internal/app/reactors.go`](../internal/app/reactors.go)), runs three reclaimers, each owned by
 the domain whose data it removes, beside the messaging tables' two retentions
-([Stack](stack.md#messaging)) and the chat's `sessions` reclaimer ([Chat](chat.md#sessions)).
+([Stack](stack.md#messaging)).
 Each is scheduled by its block under `sweep`: the least time between the starts of two of its
 passes (`interval`) and the most units one pass removes (`budget`). The sweeper takes a session
 advisory lock per reclaimer, `sweep.<name>`, a prefix [`data/locks.go`](../data/locks.go)
@@ -288,6 +288,7 @@ The routes mount under `/api`. Every refusal is a problem response.
 | `GET` | `/api/items/{id}` | The item, an analysis with its `origin` |
 | `GET`, `HEAD` | `/api/items/{id}/content` | The item's content as a download, with its SHA-256 as `ETag`; 304 on a matching `If-None-Match` |
 | `DELETE` | `/api/items/{id}` | Delete the item and its references; 204 |
+| `GET` | `/api/items/{id}/ingest` | What happened to the item's content: its ingest's state and each run's stages ([Ingest](ingest.md#what-happened-to-an-item)) |
 | `POST` | `/api/items/{id}/ingest/retry` | Retry the ingest of the item's content when it is `failed`, `cancelled`, or `incomplete`; 202 with the ingest state ([Ingest](ingest.md#retry)) |
 | `GET` | `/api/contexts/{id}/items` | One page of the items the context covers, in creation order |
 | `GET` | `/api/contexts/{id}/items/{item}` | 204 when the item is placed in the context, 404 when it is not |

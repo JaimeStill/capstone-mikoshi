@@ -12,16 +12,61 @@ import (
 )
 
 // Session is one chat session as the read presents it: its id, the
-// context it belongs to, whether it is saved, so expiry passes it over,
-// when it was created, and when it was last active, which a committed
-// model call moves. The json tags are the scan contract: the read's
-// columns carry the same names.
+// context it belongs to, its name, the beginning of its first message
+// until a person names it, null before either, whether a person marked it
+// saved, when it was created, and when it was last active, which a
+// committed model call moves. The json tags are the scan contract: the
+// read's columns carry the same names. ExpiresAt is always null, since no
+// session expires; it stands for the clients that read it.
 type Session struct {
-	ID        string    `json:"id"`
-	ContextID string    `json:"context_id"`
-	Saved     bool      `json:"saved"`
-	CreatedAt time.Time `json:"created_at"`
-	ActiveAt  time.Time `json:"active_at"`
+	ID        string     `json:"id"`
+	ContextID string     `json:"context_id"`
+	Name      *string    `json:"name"`
+	Saved     bool       `json:"saved"`
+	CreatedAt time.Time  `json:"created_at"`
+	ActiveAt  time.Time  `json:"active_at"`
+	ExpiresAt *time.Time `json:"expires_at"`
+}
+
+// ListedSession is one session of the read of every context's sessions:
+// the session; its context's path, the contexts from the root down to it;
+// and whether it waits on a person's decision, on a call of its own or of
+// one of its paused sub-agents, which the read of the session lists as
+// pending. The json tags are the scan contract; no column fills Path,
+// which the read takes from the paths of its page's contexts.
+type ListedSession struct {
+	Session
+	Path          []ContextStep `json:"path"`
+	NeedsDecision bool          `json:"needs_decision"`
+}
+
+// SaidTurn is one turn in which each word that was looked for was said,
+// as [Service.Said] presents it: its session, by its id, its context's,
+// its name, and its context's path; the turn, by its place in the session
+// and when it was committed; and Passage, a part of one message of the
+// turn, with Role saying whose, user for a person's and assistant for the
+// agent's. Of the turn's messages and their parts it is the one that
+// holds the most of the words: on one line, at most about 200 characters,
+// cut between words where it can be and never within a character, with an
+// ellipsis where the message goes on. The json tags are the scan
+// contract; no column fills Path, Role, and Passage, which the read takes
+// from the paths and the messages of its page.
+type SaidTurn struct {
+	SaidAt    time.Time     `json:"said_at"`
+	SessionID string        `json:"session_id"`
+	Seq       int           `json:"seq"`
+	ContextID string        `json:"context_id"`
+	Name      *string       `json:"name"`
+	Path      []ContextStep `json:"path"`
+	Role      protocol.Role `json:"role"`
+	Passage   string        `json:"passage"`
+}
+
+// ContextStep is one context of a path, as a [ListedSession]'s: its id
+// and its name.
+type ContextStep struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // Turn is one committed model call of a session: its place in the
@@ -189,6 +234,36 @@ type ToolList struct {
 type ContextRules struct {
 	Rules     []Rule `json:"rules"`
 	Inherited []Rule `json:"inherited"`
+}
+
+// SessionData is the data of ChatSessionCreated and ChatSessionRenamed:
+// the session's id, its context's, and its name, null when it has none.
+type SessionData struct {
+	ID        string  `json:"id"`
+	ContextID string  `json:"context_id"`
+	Name      *string `json:"name"`
+}
+
+// SessionDeletedData is the data of ChatSessionDeleted: the deleted
+// session's id and its context's.
+type SessionDeletedData struct {
+	ID        string `json:"id"`
+	ContextID string `json:"context_id"`
+}
+
+// InteractionRequiredData is the data of ChatInteractionRequired: the
+// session a response goes to, and the calls that began to wait, the
+// session's own or one sub-agent's, in the order the model made them.
+type InteractionRequiredData struct {
+	SessionID string         `json:"session_id"`
+	Calls     []RequiredCall `json:"calls"`
+}
+
+// RequiredCall is one call of an [InteractionRequiredData]: its
+// interaction's id, as ChatInteractionDecided names it, and its tool.
+type RequiredCall struct {
+	InteractionID string `json:"interaction_id"`
+	Tool          string `json:"tool"`
 }
 
 // RuleData is the data of ChatRuleAdded and ChatRuleRemoved: the rule as

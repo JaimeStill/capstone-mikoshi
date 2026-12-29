@@ -112,17 +112,20 @@ type Nodes struct {
 	// context, the agent loop's session store, and the answers to a
 	// person's messages through the agent client; the ingest service, the
 	// submission of each new content to Bunrei and the ingest records, nil
-	// when ingest is off; and the events service, the relay of the broker's
+	// when ingest is off; the ingest reader, which reads what happened to an
+	// item's content whether ingest is on, the ingest service's own, or off;
+	// and the events service, the relay of the broker's
 	// stream, merged with the events of Mikoshi's jobs in Bunrei's job
 	// stream while ingest is on, to its readers.
-	Contexts *graph.Node[*contexts.Service]
-	Uploads  *graph.Node[*uploads.Service]
-	Items    *graph.Node[*items.Service]
-	Embedder *graph.Node[search.Embedder]
-	Search   *graph.Node[*search.Service]
-	Chat     *graph.Node[*chat.Service]
-	Ingest   *graph.Node[*ingest.Service]
-	Events   *graph.Node[*events.Service]
+	Contexts     *graph.Node[*contexts.Service]
+	Uploads      *graph.Node[*uploads.Service]
+	Items        *graph.Node[*items.Service]
+	Embedder     *graph.Node[search.Embedder]
+	Search       *graph.Node[*search.Service]
+	Chat         *graph.Node[*chat.Service]
+	Ingest       *graph.Node[*ingest.Service]
+	IngestReader *graph.Node[*ingest.Reader]
+	Events       *graph.Node[*events.Service]
 
 	// Reactors (reactors.go): the group each reactor joins with graph.In.
 	// A reactor is reached by no Use, so the group is one of [App.Roots],

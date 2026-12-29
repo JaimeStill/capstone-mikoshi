@@ -20,6 +20,7 @@ import (
 const (
 	maxMessageBody = 1 << 16
 	maxSaveBody    = 1 << 12
+	maxNameBody    = 1 << 12
 	maxRuleBody    = 1 << 14
 	maxDecideBody  = 1 << 16
 	finalWrite     = 5 * time.Second
@@ -44,6 +45,12 @@ type SendMessage struct {
 	Text      string `json:"text"`
 	Interrupt bool   `json:"interrupt"`
 	To        string `json:"to"`
+}
+
+// RenameSession is the rename route's input: Name, the session's new
+// name.
+type RenameSession struct {
+	Name string `json:"name"`
 }
 
 // SaveAnswer is the save route's input: Seq, the number of the session's
@@ -99,7 +106,10 @@ type Decision struct {
 // /{id}/sessions/{session}; the read of a sub-agent's transcript, one
 // child session of the session as the session read's children list it,
 // with its turns, a GET of /{id}/sessions/{session}/children/{child}
-// answering 200 with the [ChildTranscript]; and the save and unsave of a
+// answering 200 with the [ChildTranscript]; the rename of a session, a PUT
+// of /{id}/sessions/{session} with a [RenameSession] body, answering 200
+// with the session; its deletion, a DELETE of the same path, answering
+// 204, or 409 while an answer holds the session; and the save and unsave of a
 // session, a PUT and a DELETE of /{id}/sessions/{session}/saved, each
 // answering 204 whether or not the session was saved before; and a
 // person's message to a session, a POST of
@@ -148,6 +158,8 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 	g.HandleErr("GET", "/{id}/sessions", h.list)
 	g.HandleErr("GET", "/{id}/sessions/{session}", h.find)
 	g.HandleErr("GET", "/{id}/sessions/{session}/children/{child}", h.findChild)
+	g.HandleErr("PUT", "/{id}/sessions/{session}", h.rename)
+	g.HandleErr("DELETE", "/{id}/sessions/{session}", h.delete)
 	g.HandleErr("PUT", "/{id}/sessions/{session}/saved", h.save)
 	g.HandleErr("DELETE", "/{id}/sessions/{session}/saved", h.unsave)
 	g.HandleErr("POST", "/{id}/sessions/{session}/messages", h.message)
@@ -159,7 +171,24 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 	return g
 }
 
-// ToolRoutes builds the layer's second route group, /tools, which the
+// SessionRoutes builds the route group /sessions, which the composition
+// root mounts beside the others: the paged read of every context's
+// sessions, the latest active first, a GET of the group's root under
+// limits, answering 200 with a page of [ListedSession]; and the paged
+// search of what was said in them, the latest first, a GET of /said,
+// answering 200 with a page of [SaidTurn], or 504 when it took too long.
+// A sort, a filter that isn't the read's, or a cursor the read did not
+// issue is a 400.
+func SessionRoutes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group {
+	h := &handler{service: service, limits: limits, logger: logger}
+	g := web.NewGroup("/sessions")
+	g.SetErrorWriter(web.NewErrorWriter(logger, status))
+	g.HandleErr("GET", "", h.listAll)
+	g.HandleErr("GET", "/said", h.said)
+	return g
+}
+
+// ToolRoutes builds the layer's route group /tools, which the
 // composition root mounts beside the others: the read of the agent's
 // tools, a GET of the group's root answering 200 with the [ToolList], the
 // tools a rule names and their defaults and permission keys.
@@ -297,6 +326,30 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) error {
 	return web.WriteJSON(w, http.StatusOK, web.NewPage(sessions, q, paging))
 }
 
+func (h *handler) said(w http.ResponseWriter, r *http.Request) error {
+	q, err := web.ParseQuery(r.URL.Query(), h.limits)
+	if err != nil {
+		return err
+	}
+	turns, paging, err := h.service.Said(r.Context(), q)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, web.NewPage(turns, q, paging))
+}
+
+func (h *handler) listAll(w http.ResponseWriter, r *http.Request) error {
+	q, err := web.ParseQuery(r.URL.Query(), h.limits)
+	if err != nil {
+		return err
+	}
+	sessions, paging, err := h.service.AllSessions(r.Context(), q)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, web.NewPage(sessions, q, paging))
+}
+
 func (h *handler) find(w http.ResponseWriter, r *http.Request) error {
 	contextID, id, err := sessionPath(r)
 	if err != nil {
@@ -323,6 +376,34 @@ func (h *handler) findChild(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusOK, t)
+}
+
+func (h *handler) rename(w http.ResponseWriter, r *http.Request) error {
+	contextID, id, err := sessionPath(r)
+	if err != nil {
+		return err
+	}
+	body, err := web.DecodeJSON[RenameSession](w, r, maxNameBody)
+	if err != nil {
+		return err
+	}
+	renamed, err := h.service.Rename(r.Context(), contextID, id, body)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, renamed)
+}
+
+func (h *handler) delete(w http.ResponseWriter, r *http.Request) error {
+	contextID, id, err := sessionPath(r)
+	if err != nil {
+		return err
+	}
+	if err := h.service.Delete(r.Context(), contextID, id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (h *handler) save(w http.ResponseWriter, r *http.Request) error {
@@ -424,6 +505,8 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusConflict, Detail: ErrSessionBusy.Error()}, true
 	case errors.Is(err, ErrTurnNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrTurnNotFound.Error()}, true
+	case errors.Is(err, ErrSaidTooLong):
+		return web.Problem{Status: http.StatusGatewayTimeout, Detail: ErrSaidTooLong.Error()}, true
 	case errors.Is(err, ErrNoAgent):
 		return web.Problem{Status: http.StatusServiceUnavailable, Detail: ErrNoAgent.Error()}, true
 	case errors.Is(err, database.ErrNotReady), errors.Is(err, sqlate.ErrConnectionFailed):

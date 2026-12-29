@@ -74,6 +74,49 @@ type Record struct {
 	Retries  int        `json:"retries"`
 }
 
+// Run is one run of a content's ingest, the first submission's or one
+// retry's, as the read presents it: Retry, 0 for the first submission's;
+// the Bunrei job, nil before one is queued and for a submission Bunrei
+// refused; and when each stage came, nil for one that hasn't, or that was
+// not recorded, as in the runs from before the runs were kept. QueuedAt is
+// when the submission or the retry was made; StartedAt when Bunrei first
+// started the job, and Attempt the job's latest attempt; ProcessedAt when
+// Bunrei ended the job; and EndedAt when the ingest ended, every batch
+// committed for a completed one, with its Outcome, a terminal [State], and
+// the reason, nil for a completed one. StartedAt and ProcessedAt are
+// Bunrei's times and the others the database's. Batches and Chunks count
+// what was committed for the job, by every run that followed it. The json
+// tags are the scan contract.
+type Run struct {
+	Retry       int        `json:"retry"`
+	JobID       *string    `json:"job_id"`
+	QueuedAt    *time.Time `json:"queued_at"`
+	StartedAt   *time.Time `json:"started_at"`
+	Attempt     *int       `json:"attempt"`
+	ProcessedAt *time.Time `json:"processed_at"`
+	EndedAt     *time.Time `json:"ended_at"`
+	Outcome     *State     `json:"outcome"`
+	Error       *string    `json:"error"`
+	Batches     int        `json:"batches"`
+	Chunks      int        `json:"chunks"`
+}
+
+// Story is what happened to the content of one item, as the read of an
+// item's ingest presents it: the content's SHA-256, the processing
+// profile, AddedAt, the item's own creation, the ingest's state, nil when
+// the content was never submitted under the profile, the record's
+// retries, and its runs, the first first. The ingest is the content's,
+// which items share: a run whose EndedAt is before AddedAt had ended when
+// the item was added, both times the database's.
+type Story struct {
+	SHA256  string    `json:"sha256"`
+	Profile string    `json:"profile"`
+	AddedAt time.Time `json:"added_at"`
+	State   *State    `json:"state"`
+	Retries int       `json:"retries"`
+	Runs    []Run     `json:"runs"`
+}
+
 // Follow is the data of a follow job on the follow queue, [TypeFollow]:
 // the content's SHA-256, the processing profile it was submitted under,
 // the Bunrei job whose events the follow reads, and From, the record's

@@ -61,8 +61,8 @@
 // toolbar. The composer sends to the agent shown, a sub-agent's id as the message's `to`; while the
 // sub-agent shown has ended, the composer is disabled and a note says so. A queued message sent to
 // a sub-agent names it. The save toggle, a bookmark pressed while the session is saved, as its read
-// gives it, saves or unsaves the session, its hint saying that an unsaved session expires once idle
-// 30 days, and a refusal shows its problem in the view's alert. Answers, shown while the main agent
+// gives it, saves or unsaves the session, its hint saying that a session is kept either way, and
+// a refusal shows its problem in the view's alert. Answers, shown while the main agent
 // shows and has committed answer text, opens a modal dialog where sl-answer-saves lists each turn
 // the main agent committed with answer text, previewed as plain text, the turns numbered from the
 // session's read and from each committed turn the answer streams, and saves one as an analysis
@@ -174,10 +174,10 @@ export const ANSWERS_LABEL = "Answers";
 export const KEEP_LABEL = "Save session";
 
 /** What the save toggle's hint says while the session isn't saved. */
-export const KEEP_HINT = "Save session — an unsaved session expires once idle 30 days";
+export const KEEP_HINT = "Save session — a mark only: every session is kept until it is deleted";
 
 /** What the save toggle's hint says while the session is saved. */
-export const UNKEEP_HINT = "Unsave session — it then expires once idle 30 days";
+export const UNKEEP_HINT = "Unsave session — it is kept all the same";
 
 export { AGENT_PARAM } from "../domains/chat.ts";
 

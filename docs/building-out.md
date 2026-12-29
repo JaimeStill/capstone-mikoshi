@@ -76,13 +76,13 @@ before it cancels it, and `reactor.CancelWithin` returns half the shutdown timeo
 field. Under the zero `reactor.Options{}`, the drain cancels the handling only when its context
 ends. No node uses a reactor, so it joins the `Nodes.Reactors` group with `graph.In` on its
 `Define` line: the group is one of `App.Roots`, and the server orders itself after it. A reactor
-that expires sessions every minute is defined this way:
+that sends a digest every hour is defined this way:
 
 ```go
-n.Expiry = g.Define("expiry", n.newExpiry, graph.In(n.Reactors))
+n.Digest = g.Define("digest", n.newDigest, graph.In(n.Reactors))
 
-func (n *Nodes) newExpiry(s *graph.Scope) (*reactor.Reactor[time.Time], error) {
-	return reactor.New(reactor.Every(time.Minute), s.Use(n.Sessions).Expire, reactor.Options{
+func (n *Nodes) newDigest(s *graph.Scope) (*reactor.Reactor[time.Time], error) {
+	return reactor.New(reactor.Every(time.Hour), s.Use(n.Digests).Send, reactor.Options{
 		CancelAfter: reactor.CancelWithin(s.Use(n.Config).ShutdownTimeout.Duration()),
 	}), nil
 }

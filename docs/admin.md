@@ -30,6 +30,19 @@ schema status lists pgvector beside them: the version installed and the version 
 `down`, `steps`, and `force` name the set they act on and are refused with 400 when it is missing
 or undeclared.
 
+## Going back to an earlier release
+
+A release starts only on a schema whose applied migrations it knows. Startup applies those that are
+pending, so the first start of a new release moves the schema forward, and an earlier release then
+refuses to start: `history does not match the migration set`, naming the first migration it doesn't
+hold. `down` on the new release, before the earlier one starts, reverts them one by one, and what a
+migration added is lost with it: reverting `0042_ingest_run` drops the history of every ingest's runs,
+and `0041_chat_session_opening` clears every session's name, those a person gave among them. So take a
+dump of the database, `pg_dump`, before a new release's first start: restoring it is the only way back
+that loses nothing from before that start. What was written since isn't in it.
+
+## Seeds and the reset
+
 Mikoshi declares one seed state, `empty`, which writes nothing. Startup seeds no state, so
 `seed` and `state` with no state named answer 403 with the disabled seed as the detail, and a
 state Mikoshi does not declare is refused with 400.

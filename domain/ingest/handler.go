@@ -34,6 +34,36 @@ func Routes(service *Service, logger *slog.Logger) *web.Group {
 	return g
 }
 
+type readHandler struct {
+	reader *Reader
+}
+
+// StoryRoutes builds the route group of the read of what happened to an
+// item's content, /items, which the composition root mounts whether or not
+// ingest is on: a GET of /{id}/ingest, which answers 200 with a [Story],
+// for an item never submitted too. logger records the cause of every 5xx
+// the group's error writer sends. A malformed id is a 400, an unknown item
+// a 404, and an unreachable database a 503.
+func StoryRoutes(reader *Reader, logger *slog.Logger) *web.Group {
+	h := &readHandler{reader: reader}
+	g := web.NewGroup("/items")
+	g.SetErrorWriter(web.NewErrorWriter(logger, status))
+	g.HandleErr("GET", "/{id}/ingest", h.story)
+	return g
+}
+
+func (h *readHandler) story(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	story, err := h.reader.Story(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, story)
+}
+
 func (h *handler) retry(w http.ResponseWriter, r *http.Request) error {
 	id, err := web.PathUUID(r, "id")
 	if err != nil {

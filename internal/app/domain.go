@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"time"
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-core/graph"
@@ -34,6 +35,7 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Search = g.Define("search", n.newSearch)
 	n.Chat = g.Define("chat", n.newChat)
 	n.Ingest = g.Define("ingest", n.newIngest)
+	n.IngestReader = g.Define("ingest reader", n.newIngestReader)
 	n.Events = g.Define("events", n.newEvents)
 }
 
@@ -74,6 +76,13 @@ func (n *Nodes) newIngest(s *graph.Scope) (*ingest.Service, error) {
 	}), nil
 }
 
+func (n *Nodes) newIngestReader(s *graph.Scope) (*ingest.Reader, error) {
+	if service := s.Use(n.Ingest); service != nil {
+		return service.Reader, nil
+	}
+	return ingest.NewReader(s.Use(n.SQL), s.Use(n.Items), s.Use(n.Config).Ingest.Profile), nil
+}
+
 func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
 	cfg := s.Use(n.Config).Search
 	return search.New(s.Use(n.SQL), s.Use(n.Items), s.Use(n.Embedder), s.Use(n.Logger), search.Options{
@@ -86,12 +95,15 @@ func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
 	}), nil
 }
 
+const saidLimit = 5 * time.Second
+
 func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 	cfg := s.Use(n.Config)
 	return chat.New(s.Use(n.SQL), s.Use(n.Contexts), s.Use(n.Items), s.Use(n.Search), s.Use(n.Runtime).Recorder, s.Use(n.Broker), chat.Options{
 		ReadTextCap:    *cfg.Agent.ReadTextCap,
 		ExtractTextCap: *cfg.Agent.ExtractTextCap,
 		EventTextCap:   *cfg.Agent.EventTextCap,
+		SaidLimit:      saidLimit,
 		Reads:          cfg.Reads.Limits(),
 		Agent:          s.Use(n.Agent),
 		Model:          cfg.Agent.Model,
@@ -158,11 +170,13 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	api.Mount(contexts.Routes(s.Use(n.Contexts), reads, logger))
 	api.Mount(items.Routes(itemService, reads, transfer, cfg.Server.Transfer(math.MaxInt64), logger))
 	api.Mount(items.ReferenceRoutes(itemService, reads, logger))
+	api.Mount(ingest.StoryRoutes(s.Use(n.IngestReader), logger))
 	if ingestService := s.Use(n.Ingest); ingestService != nil {
 		api.Mount(ingest.Routes(ingestService, logger))
 	}
 	api.Mount(search.Routes(s.Use(n.Search), logger))
 	api.Mount(chat.Routes(s.Use(n.Chat), reads, cfg.Server.EventStream(web.EventStreamOptions{}), itemsPath, logger))
+	api.Mount(chat.SessionRoutes(s.Use(n.Chat), reads, logger))
 	api.Mount(chat.ToolRoutes(s.Use(n.Chat), logger))
 	api.Mount(events.Routes(s.Use(n.Events), cfg.Server.EventStream(web.EventStreamOptions{}), logger))
 	api.Mount(upload.Handler{

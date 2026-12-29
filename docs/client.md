@@ -538,9 +538,9 @@ view's parts:
   on its heading, and Answers on the first unsaved answer's name field, or on its heading when
   every answer is saved. Following a link in either dialog closes it and navigates.
 - **Saving the session.** The save toggle is a bookmark glyph button, `aria-pressed` true and the
-  bookmark filled while the session is saved, from the read's `saved`. Its hint says what unsaved
-  means: "Save session — an unsaved session expires once idle 30 days", or, while saved, "Unsave
-  session — it then expires once idle 30 days". It saves the session
+  bookmark filled while the session is saved, from the read's `saved`. Its hint says that the save is a
+  mark alone: "Save session — a mark only: every session is kept until it is deleted", or, while saved,
+  "Unsave session — it is kept all the same". It saves the session
   (`PUT /api/contexts/{id}/sessions/{session}/saved`) or unsaves it (`DELETE`), and the sessions
   list then shows the change. A refusal shows its problem in the view's alert.
 - **The thread.** A verbose `sl-chat-thread` shows the session's turns: the person's messages as

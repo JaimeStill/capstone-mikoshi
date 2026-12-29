@@ -50,6 +50,11 @@ type store struct {
 	retryRecord   query.Statement
 	followAgain   query.Statement
 	resubmit      query.Statement
+	openRun       query.Statement
+	queueRun      query.Statement
+	startRun      query.Statement
+	endRun        query.Statement
+	runRows       query.Rows[Run]
 }
 
 type headerRow struct {
@@ -93,6 +98,11 @@ func newStore(db *data.Database) *store {
 		retryRecord:   stmts.Statement("retry"),
 		followAgain:   stmts.Statement("follow_again"),
 		resubmit:      stmts.Statement("resubmit"),
+		openRun:       stmts.Statement("open_run"),
+		queueRun:      stmts.Statement("queue_run"),
+		startRun:      stmts.Statement("start_run"),
+		endRun:        stmts.Statement("end_run"),
+		runRows:       stmts.Statement("runs").Scan(query.Scanner[Run]()),
 	}
 	db.Register("ingest", stmts, s)
 	return s
@@ -117,14 +127,23 @@ func (s *store) lock(ctx context.Context, tx *sqlate.Tx, f Follow) (Record, bool
 }
 
 func (s *store) record(ctx context.Context, tx *sqlate.Tx, r Record) error {
-	return s.settle(ctx, tx, s.create, r)
+	if _, err := s.create.Exec(ctx, tx, recordArgs(r)); err != nil {
+		return err
+	}
+	if _, err := s.openRun.Exec(ctx, tx, query.Args{"sha256": r.SHA256, "profile": r.Profile}); err != nil {
+		return err
+	}
+	return s.settle(ctx, tx, r)
 }
 
 func (s *store) resubmitted(ctx context.Context, tx *sqlate.Tx, r Record) error {
-	return s.settle(ctx, tx, s.resubmit, r)
+	if _, err := s.resubmit.Exec(ctx, tx, recordArgs(r)); err != nil {
+		return err
+	}
+	return s.settle(ctx, tx, r)
 }
 
-func (s *store) settle(ctx context.Context, tx *sqlate.Tx, write query.Statement, r Record) error {
+func recordArgs(r Record) query.Args {
 	args := query.Args{"sha256": r.SHA256, "profile": r.Profile, "state": string(r.State), "job_id": nil, "error": nil}
 	if r.JobID != nil {
 		args["job_id"] = *r.JobID
@@ -132,10 +151,22 @@ func (s *store) settle(ctx context.Context, tx *sqlate.Tx, write query.Statement
 	if r.Error != nil {
 		args["error"] = *r.Error
 	}
-	if _, err := write.Exec(ctx, tx, args); err != nil {
+	return args
+}
+
+func (s *store) settle(ctx context.Context, tx *sqlate.Tx, r Record) error {
+	f := Follow{SHA256: r.SHA256, Profile: r.Profile}
+	var err error
+	if r.JobID != nil {
+		f.Job = *r.JobID
+		err = s.runQueued(ctx, tx, f)
+	} else {
+		err = s.runEnded(ctx, tx, f, r.State, r.Error, nil)
+	}
+	if err != nil {
 		return err
 	}
-	_, err := s.dropUpload.Exec(ctx, tx, query.Args{"sha256": r.SHA256, "profile": r.Profile})
+	_, err = s.dropUpload.Exec(ctx, tx, query.Args{"sha256": r.SHA256, "profile": r.Profile})
 	return err
 }
 
@@ -205,13 +236,18 @@ func (s *store) recordStream(ctx context.Context, tx *sqlate.Tx, f Follow, creat
 }
 
 func (s *store) retry(ctx context.Context, tx *sqlate.Tx, f Follow) error {
-	_, err := s.retryRecord.Exec(ctx, tx, f.args())
+	if _, err := s.retryRecord.Exec(ctx, tx, f.args()); err != nil {
+		return err
+	}
+	_, err := s.openRun.Exec(ctx, tx, f.args())
 	return err
 }
 
 func (s *store) followedAgain(ctx context.Context, tx *sqlate.Tx, f Follow) error {
-	_, err := s.followAgain.Exec(ctx, tx, f.args())
-	return err
+	if _, err := s.followAgain.Exec(ctx, tx, f.args()); err != nil {
+		return err
+	}
+	return s.runQueued(ctx, tx, f)
 }
 
 func (s *store) moveCursor(ctx context.Context, tx *sqlate.Tx, f Follow, seq uint64) error {
@@ -219,13 +255,39 @@ func (s *store) moveCursor(ctx context.Context, tx *sqlate.Tx, f Follow, seq uin
 	return err
 }
 
-func (s *store) ended(ctx context.Context, tx *sqlate.Tx, f Follow, outcome State, reason string, seq uint64) error {
-	var errArg any
-	if reason != "" {
-		errArg = reason
+func (s *store) ended(ctx context.Context, tx *sqlate.Tx, f Follow, outcome State, reason string, seq uint64, processed *time.Time) error {
+	args := f.args().With("state", string(outcome)).With("error", optional(nullable(reason))).With("cursor", int64(seq))
+	if _, err := s.end.Exec(ctx, tx, args); err != nil {
+		return err
 	}
-	_, err := s.end.Exec(ctx, tx, f.args().With("state", string(outcome)).With("error", errArg).With("cursor", int64(seq)))
+	return s.runEnded(ctx, tx, f, outcome, nullable(reason), processed)
+}
+
+func optional[T any](v *T) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+
+func (s *store) runQueued(ctx context.Context, tx *sqlate.Tx, f Follow) error {
+	_, err := s.queueRun.Exec(ctx, tx, f.args().With("job_id", f.Job))
 	return err
+}
+
+func (s *store) runStarted(ctx context.Context, tx *sqlate.Tx, f Follow, at *time.Time, attempt int) error {
+	_, err := s.startRun.Exec(ctx, tx, f.args().With("started_at", optional(at)).With("attempt", attempt))
+	return err
+}
+
+func (s *store) runEnded(ctx context.Context, tx *sqlate.Tx, f Follow, outcome State, reason *string, processed *time.Time) error {
+	_, err := s.endRun.Exec(ctx, tx, f.args().With("outcome", string(outcome)).
+		With("error", optional(reason)).With("processed_at", optional(processed)))
+	return err
+}
+
+func (s *store) runs(ctx context.Context, tx *sqlate.Tx, sha256, profile string) ([]Run, error) {
+	return s.runRows.All(ctx, tx, query.Args{"sha256": sha256, "profile": profile})
 }
 
 func (s *store) writeBatch(ctx context.Context, tx *sqlate.Tx, f Follow, space, chunker int, b docinfer.Batch) error {

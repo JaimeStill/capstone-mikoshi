@@ -205,8 +205,12 @@ func TestAnswer_AnAskByAStoredRuleStopsTheAnswerWithItsPendingCall(t *testing.T)
 		t.Errorf("subtree walks = %d, want none: the asked read never runs", len(got))
 	}
 	committed := outboxtest.Committed(t, rec)
-	if len(committed) != 1 || committed[0].Type != chat.ChatTurnCommitted.Type() {
-		t.Fatalf("events committed = %+v, want the stopped turn's", committed)
+	if len(committed) != 2 || committed[0].Type != chat.ChatTurnCommitted.Type() {
+		t.Fatalf("events committed = %+v, want the stopped turn's, then its wait's", committed)
+	}
+	if e := committed[1]; e.Type != "mikoshi.chat.interaction.required" || e.Subject != sessionID ||
+		string(e.Data) != `{"session_id":"`+sessionID+`","calls":[{"interaction_id":"`+got.ID+`","tool":"read"}]}` {
+		t.Errorf("the wait's event = %s about %s, %s, want the session's call by its id and tool, with no arguments", e.Type, e.Subject, e.Data)
 	}
 }
 
@@ -230,7 +234,7 @@ func stopRead(t *testing.T) (string, chat.Interaction) {
 	if got := callsTo(rec, "WITH RECURSIVE down"); len(got) != 0 {
 		t.Fatalf("subtree walks = %d, want none: the read never runs before the decision", len(got))
 	}
-	turn := callsTo(rec, "INSERT INTO chat_turn")[0].Args[1].(string)
+	turn := callsTo(rec, appending)[0].Args[1].(string)
 	a := callsTo(rec, "INSERT INTO chat_interaction")[0].Args
 	return turn, chat.Interaction{ID: a[0].(string), CallID: a[3].(string), Name: a[4].(string), Arguments: a[5].(string)}
 }
@@ -295,8 +299,8 @@ func TestAnswer_AFreshServiceResumesAnApprovalFromTheStoredRowsAndAlwaysAllowsTh
 	if at, ok := d[3].(time.Time); !ok || at.IsZero() || time.Since(at) > time.Minute {
 		t.Errorf("decided at = %v, want the time the response was taken", d[3])
 	}
-	appends := callsTo(rec, "INSERT INTO chat_turn")
-	if len(appends) != 4 || appends[0].Args[0] != sessionID || appends[0].Args[len(appends[0].Args)-1] != nil || appends[2].Args[0] != childID {
+	appends := callsTo(rec, appending)
+	if len(appends) != 4 || appends[0].Args[0] != sessionID || appends[0].Args[2] != nil || appends[2].Args[0] != childID {
 		t.Fatalf("appends = %+v, want the decided calls' turn, with no served model, the model call's, the child's, then the next model call's", appends)
 	}
 	var stored chat.Items

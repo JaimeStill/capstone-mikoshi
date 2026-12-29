@@ -174,6 +174,9 @@
 // bunrei node, and the ingest block's profile, nil when the bunrei node is,
 // its group mounted at /api/items beside the items layer's group, its
 // retry route under /api/items/{id}/ingest/retry, only while ingest is on;
+// and the ingest reader, that service's own, or, while ingest is off, one
+// built over the sql node, the items node, and the ingest block's profile,
+// its route, /api/items/{id}/ingest, mounted always;
 // and events, the relay of the MIKOSHI stream to its readers, merged with
 // the events of Mikoshi's jobs in Bunrei's job stream, built over the sql
 // node, the broker node as the stream's History, the nats block's prefix,
@@ -235,11 +238,9 @@
 // the block's stale age, its object, the content's source occurrences,
 // sources, chunks, and embeddings that nothing else names, and its ingest
 // records; outbox_messages, go-messaging's outbox retention, which removes
-// the published outbox rows past the block's age; inbox_messages, its inbox
-// retention, which removes the handled inbox rows past the block's age; and
-// sessions, the chat layer's Reclaimer, which removes a chat session idle
-// past the block's age, neither saved nor under a live lease, and its
-// turns. The ingest submitter is a [Members] value, the runtime's durable
+// the published outbox rows past the block's age; and inbox_messages, its
+// inbox retention, which removes the handled inbox rows past the block's
+// age. The ingest submitter is a [Members] value, the runtime's durable
 // consumer, ingest, of mikoshi.item.created, which hands each event's data
 // to the ingest service's Submit with its inbox claim; it orders itself
 // after the schema, and has no member, logging that ingest is off, when the

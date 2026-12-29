@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	ai "github.com/standards-lab/go-ai"
@@ -31,7 +32,8 @@ import (
 // bytes of chunk text one call of the read tool returns; ExtractTextCap,
 // the most bytes of chunk text one extraction sends the model;
 // EventTextCap, the most bytes of answer text one turn's ChatTurnCommitted
-// carries; Reads, the default and most items one call of the list tool,
+// carries; SaidLimit, how long one statement of [Service.Said] may take;
+// Reads, the default and most items one call of the list tool,
 // and events one call of the history tool, returns; and the agent a
 // message is answered through: Agent, go-ai's client of the agent
 // endpoint, nil when none is configured, so [Service.Begin] refuses every
@@ -46,6 +48,7 @@ type Options struct {
 	ReadTextCap    int
 	ExtractTextCap int
 	EventTextCap   int
+	SaidLimit      time.Duration
 	Reads          web.Limits
 	Agent          *ai.Client
 	Model          string
@@ -84,7 +87,8 @@ type servedModel struct {
 // its appends emit their events through, and history, the event stream
 // the history tool reads, under its policy. It panics on a nil items or
 // search service or a nil history, a ReadTextCap, an
-// ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize
+// ExtractTextCap, or an EventTextCap below 1, a SaidLimit not positive,
+// Reads with a DefaultSize
 // below 1 or a MaxSize below it, or, with an Agent, an empty Model, a
 // MaxCalls or a MaxSubagents below 1, or a Lease not positive.
 // Construction compiles and binds the statements and performs no I/O.
@@ -102,6 +106,8 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 		panic("chat: New requires a positive ExtractTextCap")
 	case policy.EventTextCap < 1:
 		panic("chat: New requires a positive EventTextCap")
+	case policy.SaidLimit <= 0:
+		panic("chat: New requires a positive SaidLimit")
 	case policy.Reads.DefaultSize < 1 || policy.Reads.MaxSize < policy.Reads.DefaultSize:
 		panic("chat: New requires Reads with a positive DefaultSize and a MaxSize at least it")
 	case policy.Agent != nil && policy.Model == "":
@@ -118,13 +124,21 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 
 // Create creates a session under the context with the given id, with an
 // id the service mints, unsaved and with no turns, and returns it as the
-// read presents it. A malformed id is ErrValidation and an unknown
-// context ErrContextNotFound.
+// read presents it, emitting its ChatSessionCreated in the create's
+// transaction. A malformed id is ErrValidation and an unknown context
+// ErrContextNotFound.
 func (s *Service) Create(ctx context.Context, contextID string) (Session, error) {
 	if _, err := uuid.Parse(contextID); err != nil {
 		return Session{}, fmt.Errorf("%w: context id must be a UUID", ErrValidation)
 	}
-	return s.store.insert(ctx, contextID)
+	return s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Session, error) {
+		created, err := s.store.insertIn(ctx, tx, contextID)
+		if err != nil {
+			return Session{}, err
+		}
+		raiseSession(ctx, q, ChatSessionCreated, created)
+		return created, nil
+	}), nil)
 }
 
 // Sessions returns one page of the sessions of the context with the given
@@ -146,6 +160,83 @@ func (s *Service) Sessions(ctx context.Context, contextID string, q web.Query) (
 		return nil, web.Paging{}, err
 	}
 	return s.store.page(ctx, contextID, q)
+}
+
+// AllSessions returns one page of the sessions of every context, the
+// latest active first, each with its context's path and whether it waits
+// on a person's decision, and the read's paging, honoring the parsed
+// query's page or cursor and size. A session that becomes active while a
+// person pages moves ahead of the cursor, so no page repeats it and a read
+// from the start finds it.
+//
+// Two filters narrow it. "context", a context's id, leaves the sessions of
+// that context and of every one beneath it; a malformed id is
+// ErrValidation, and a context that does not exist ErrContextNotFound.
+// "q", at most 200 characters, leaves the sessions whose name and whose
+// contexts' names, the first of the path left out since every session has
+// it, together hold each of its words, in any case and with its accents as
+// they are, as the search's lexical ranking matches words. An empty value
+// is one left out. Any other filter, one with an operator or several
+// values, and a sort are ErrValidation. A cursor that did not come from
+// this read unwraps to query.ErrDirectives; it continues the read it came
+// from only with the same filters.
+func (s *Service) AllSessions(ctx context.Context, q web.Query) ([]ListedSession, web.Paging, error) {
+	if len(q.Sort) > 0 {
+		return nil, web.Paging{}, fmt.Errorf("%w: sessions are read latest active first and take no sort", ErrValidation)
+	}
+	f, err := sessionFilterOf(q.Filters)
+	if err != nil {
+		return nil, web.Paging{}, err
+	}
+	return s.store.pageAll(ctx, q, f)
+}
+
+type sessionFilter struct {
+	contextID string
+	words     []string
+}
+
+func (f sessionFilter) patterns() []string {
+	out := make([]string, len(f.words))
+	for i, word := range f.words {
+		out[i] = pattern(word)
+	}
+	return out
+}
+
+func pattern(word string) string { return "%" + literal.Replace(word) + "%" }
+
+var literal = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func sessionFilterOf(filters []web.Filter) (sessionFilter, error) {
+	var f sessionFilter
+	for _, by := range filters {
+		if by.Op != "" || len(by.Values) != 1 {
+			return sessionFilter{}, fmt.Errorf("%w: %s takes one value and no operator", ErrValidation, by.Field)
+		}
+		switch value := by.Values[0]; by.Field {
+		case "context":
+			if value == "" {
+				continue
+			}
+			id, err := uuid.Parse(value)
+			if err != nil {
+				return sessionFilter{}, fmt.Errorf("%w: context must be a UUID", ErrValidation)
+			}
+			f.contextID = id.String()
+		case "q":
+			if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+				return sessionFilter{}, fmt.Errorf("%w: q must be text", ErrValidation)
+			}
+			if utf8.RuneCountInString(value) > filterLength {
+				return sessionFilter{}, fmt.Errorf("%w: q must be at most %d characters", ErrValidation, filterLength)
+			}
+			f.words = strings.Fields(value)
+		default:
+			return sessionFilter{}, fmt.Errorf("%w: the filters are context and q alone", ErrValidation)
+		}
+	}
+	return f, nil
 }
 
 // Find returns the session with the given id, within the context with the
@@ -201,11 +292,84 @@ func citeTurns(turns []Turn) {
 	}
 }
 
+const (
+	openingLength = 80
+	nameLength    = 200
+	filterLength  = 200
+)
+
+func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
+
+func opening(text string) string {
+	line := []rune(oneLine(text))
+	if len(line) <= openingLength {
+		return string(line)
+	}
+	return strings.TrimRight(string(line[:openingLength-1]), " ") + "…"
+}
+
+// Rename names the session with the given id, within the context with the
+// given id, and returns it as the read presents it. A session's first
+// message to the main agent names it with its beginning, on one line, cut
+// to 80 characters; a name a person gives stands from then on, given
+// before that message too. The name is kept on one line, each run of white
+// space one space. Renaming leaves the session's last activity as it was.
+// A rename emits its ChatSessionRenamed in its transaction; one to the
+// name the session has returns the session and changes and emits nothing.
+// A malformed id, a blank name, and one of more than 200 characters
+// are ErrValidation, and a session that does not exist, belongs to
+// another context, or is a child session, ErrSessionNotFound.
+func (s *Service) Rename(ctx context.Context, contextID, id string, in RenameSession) (Session, error) {
+	if err := ids(contextID, id); err != nil {
+		return Session{}, err
+	}
+	name := oneLine(in.Name)
+	switch n := utf8.RuneCountInString(name); {
+	case n == 0:
+		return Session{}, fmt.Errorf("%w: name must not be blank", ErrValidation)
+	case n > nameLength:
+		return Session{}, fmt.Errorf("%w: name must be at most %d characters", ErrValidation, nameLength)
+	}
+	return s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (Session, error) {
+		renamed, changed, err := s.store.setNameIn(ctx, tx, contextID, id, name)
+		if err != nil {
+			return Session{}, err
+		}
+		if changed {
+			raiseSession(ctx, q, ChatSessionRenamed, renamed)
+		}
+		return renamed, nil
+	}), nil)
+}
+
+// Delete deletes the session with the given id, within the context with
+// the given id, saved or not, with its turns, queued messages, pending
+// calls, and sub-agents, as a context's delete does its sessions. The
+// analyses saved from it stay. The deletion emits its ChatSessionDeleted
+// in its transaction. A session an answer holds is
+// ErrSessionBusy, and the answer goes on; one whose answer waits on a
+// person's decision is held by none, and is deleted. A malformed id is
+// ErrValidation, and a session that does not exist, belongs to another
+// context, or is a child session, ErrSessionNotFound.
+func (s *Service) Delete(ctx context.Context, contextID, id string) error {
+	if err := ids(contextID, id); err != nil {
+		return err
+	}
+	_, err := s.store.db.Transact(ctx, s.events.Emit(ctx, func(tx *sqlate.Tx, q *event.Queue) (struct{}, error) {
+		if err := s.store.deleteIn(ctx, tx, contextID, id); err != nil {
+			return struct{}{}, err
+		}
+		raiseDeleted(ctx, q, contextID, id)
+		return struct{}{}, nil
+	}), nil)
+	return err
+}
+
 // Save marks the session with the given id, within the context with the
-// given id, saved, so expiry passes it over; saving leaves its last
-// activity as it was, and saving a saved session changes nothing. A
-// malformed id is ErrValidation, and a session that does not exist, or
-// belongs to another context, ErrSessionNotFound.
+// given id, saved, a mark a person sets on it that changes nothing else:
+// every session is kept until it is deleted, saved or not. A malformed id
+// is ErrValidation, and a session that does not exist, or belongs to
+// another context, ErrSessionNotFound.
 func (s *Service) Save(ctx context.Context, contextID, id string) error {
 	if err := ids(contextID, id); err != nil {
 		return err
@@ -214,8 +378,7 @@ func (s *Service) Save(ctx context.Context, contextID, id string) error {
 }
 
 // Unsave marks the session with the given id, within the context with the
-// given id, unsaved, and moves its last activity to now, so expiry
-// reclaims it once it is idle from the unsave. Its refusals are
+// given id, unsaved, and changes nothing else. Its refusals are
 // [Service.Save]'s.
 func (s *Service) Unsave(ctx context.Context, contextID, id string) error {
 	if err := ids(contextID, id); err != nil {
@@ -442,6 +605,9 @@ func (s *Service) commit(ctx context.Context, session string, turn agent.Turn, p
 		citations := cite(answerText(turn.Output), items)
 		if announce {
 			raiseCommitted(ctx, q, touched.ContextID, session, turn, model, citations, s.policy.EventTextCap)
+			if len(pending) > 0 {
+				raiseRequired(ctx, q, session, pending)
+			}
 		}
 		return citations, nil
 	}), nil)
@@ -498,28 +664,4 @@ func (s *Service) lookup(ctx context.Context) (string, bool) {
 		return native.Root, true
 	}
 	return "", true
-}
-
-// Reclaimer returns the sessions' reclaimer over the service's store,
-// which go-database's sweeper runs: it reclaims a session idle for more
-// than age.
-func (s *Service) Reclaimer(age time.Duration) *Reclaimer {
-	return &Reclaimer{store: s.store, age: age}
-}
-
-// Reclaimer is the sessions' reclaimer, a go-database sweep.Reclaimer,
-// which it satisfies structurally: each pass deletes the sessions idle
-// past its age, and by cascade their turns.
-type Reclaimer struct {
-	store *store
-	age   time.Duration
-}
-
-// Pass deletes at most budget sessions last active more than the age ago,
-// by the database's clock, the longest idle first, passing over a saved
-// session and one a lease that has not expired holds, and reports more
-// when it deleted budget of them, so a further pass may find more.
-func (r *Reclaimer) Pass(ctx context.Context, budget int) (more bool, err error) {
-	n, err := r.store.reclaim(ctx, r.age, budget)
-	return err == nil && n >= int64(budget), err
 }

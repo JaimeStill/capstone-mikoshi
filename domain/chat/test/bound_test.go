@@ -60,7 +60,7 @@ func target() sqltest.Response {
 }
 
 func childRow(id string) sqltest.Response {
-	return sqltest.Response{Columns: sessionColumns, Rows: [][]driver.Value{{id, targetID, false, stamp, stamp}}}
+	return sqltest.Response{Columns: sessionColumns, Rows: [][]driver.Value{{id, targetID, nil, false, stamp, stamp}}}
 }
 
 func childPending(parentCall, call string, p chat.Interaction) sqltest.Response {
@@ -130,6 +130,8 @@ func callTurn(seq int) sqltest.Response {
 func childStarted(id string) []sqltest.Response {
 	return []sqltest.Response{callTurn(1), childRow(id)}
 }
+
+func pausedRun() []sqltest.Response { return []sqltest.Response{affected(1), eventWritten()} }
 
 func childCommitted(id string, pending bool) []sqltest.Response {
 	out := []sqltest.Response{affected(1), childRow(id), affected(1)}
@@ -529,7 +531,7 @@ func stopBound(t *testing.T) (string, chat.Interaction) {
 	if got := callsTo(rec, "INSERT INTO chat_session"); len(got) != 0 {
 		t.Errorf("child sessions = %+v, want none before the approval", got)
 	}
-	turn := callsTo(rec, "INSERT INTO chat_turn")[0].Args[1].(string)
+	turn := callsTo(rec, appending)[0].Args[1].(string)
 	return turn, required[0]
 }
 
@@ -595,7 +597,7 @@ func TestAnswer_AnApprovalStartsTheChildAtOnceAndItsResultWakesTheParent(t *test
 	if got := callsTo(rec, "DELETE FROM chat_child_result"); len(got) != 1 || got[0].Args[0] != kept[0].Args[0] || got[0].Args[1] != sessionID {
 		t.Errorf("deliveries = %+v, want the result deleted once, with the turn taking it", got)
 	}
-	appends := callsTo(rec, "INSERT INTO chat_turn")
+	appends := callsTo(rec, appending)
 	if len(appends) != 4 || appends[0].Args[0] != sessionID || appends[1].Args[0] != sessionID || appends[2].Args[0] != childID || appends[3].Args[0] != sessionID {
 		t.Fatalf("appends = %+v, want the parent's decided call and answer, the child's turn, then the parent's next", appends)
 	}
@@ -1411,7 +1413,7 @@ func TestAnswer_AChildsAskPausesOnlyItWhileASiblingFinishesAndTheAnswerEndsListi
 		[]sqltest.Response{target(), allowBound()}, childStarted(childB), waiting(),
 		committed(queued(ownID, question)),
 		claimed(), []sqltest.Response{askReadInContext()}, stopped(),
-		[]sqltest.Response{askRead()}, childCommitted(childID, true), []sqltest.Response{affected(1)},
+		[]sqltest.Response{askRead()}, childCommitted(childID, true), pausedRun(),
 		childCommitted(childB, false), analysisSaved("meadow.md"), childEnded(),
 		[]sqltest.Response{affected(1)},
 	)...)
@@ -1659,7 +1661,7 @@ func TestAnswer_APausedChildAloneResumesWhileTheMainAgentWaitsForItsResult(t *te
 			if got := results(main[0]); len(got) != 1 || got[0].SubagentID != childID || got[0].Status != "finished" {
 				t.Errorf("results = %+v, want the child's", got)
 			}
-			if got := callsTo(rec, "INSERT INTO chat_turn"); len(got) != 3 || got[0].Args[0] != childID || got[1].Args[0] != childID || got[2].Args[0] != sessionID {
+			if got := callsTo(rec, appending); len(got) != 3 || got[0].Args[0] != childID || got[1].Args[0] != childID || got[2].Args[0] != sessionID {
 				t.Errorf("appends = %+v, want the child's decided turn and answer, then the main agent's", got)
 			}
 			var types []string
@@ -2025,7 +2027,7 @@ func TestAnswer_TwoResultsOfOneSubAgentHeldAcrossAStopAreBothDeliveredByTheNextA
 	mu.Unlock()
 
 	var turns []string
-	for _, c := range callsTo(rec, "INSERT INTO chat_turn") {
+	for _, c := range callsTo(rec, appending) {
 		if c.Args[0] == sessionID {
 			turns = append(turns, c.Args[1].(string))
 		}
@@ -2137,7 +2139,7 @@ func TestAnswer_APausedSubAgentFreesItsSlotAndTheRefusalNamesOnlyTheRunningOnes(
 		[]sqltest.Response{target(), allowBound()}, childStarted(childID), waiting(),
 		committed(queued(ownID, question)),
 		claimed(),
-		[]sqltest.Response{askRead()}, childCommitted(childID, true), []sqltest.Response{affected(1)},
+		[]sqltest.Response{askRead()}, childCommitted(childID, true), pausedRun(),
 		[]sqltest.Response{target(), allowBound()}, childStarted(childB), waiting(),
 		[]sqltest.Response{target(), allowBound()},
 		committed(),

@@ -39,7 +39,7 @@ const (
 
 var stamp = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
-var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
+var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, SaidLimit: 5 * time.Second, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
 
 func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
 	t.Helper()
@@ -71,6 +71,8 @@ func recorder(t *testing.T) *chat.Recorder {
 	return outboxtest.Stamped(ob.Sink())
 }
 
+const appending = "WITH turn AS (\n  INSERT INTO chat_turn"
+
 func sameOps(t *testing.T, rec *sqltest.Recorder, want ...sqltest.Op) {
 	t.Helper()
 	if got := rec.Ops(); !slices.Equal(got, want) {
@@ -92,12 +94,12 @@ func affected(n int64) sqltest.Response { return sqltest.Response{Affected: n} }
 
 func eventWritten() sqltest.Response { return sqltest.Response{Affected: 1} }
 
-var sessionColumns = []string{"id", "context_id", "saved", "created_at", "active_at"}
+var sessionColumns = []string{"id", "context_id", "name", "saved", "created_at", "active_at"}
 
 func sessionRows(ids ...string) sqltest.Response {
 	r := sqltest.Response{Columns: sessionColumns}
 	for _, id := range ids {
-		r.Rows = append(r.Rows, []driver.Value{id, contextID, false, stamp, stamp})
+		r.Rows = append(r.Rows, []driver.Value{id, contextID, nil, false, stamp, stamp})
 	}
 	return r
 }
@@ -134,7 +136,7 @@ func foreignKey(constraint string) sqltest.Response {
 }
 
 func TestService_CreateInsertsASessionUnderTheContext(t *testing.T) {
-	s, rec := service(t, sessionRows(sessionID))
+	s, rec := service(t, sessionRows(sessionID), eventWritten())
 	got, err := s.Create(t.Context(), contextID)
 	if err != nil {
 		t.Fatal(err)
@@ -192,6 +194,85 @@ func TestService_SessionsReadsTheContextThenPagesNewestFirst(t *testing.T) {
 	if !strings.Contains(page.SQL, "WHERE context_id = CAST($1 AS uuid)") || !strings.Contains(page.SQL, "ORDER BY q.id DESC") || page.Args[0] != contextID {
 		t.Errorf("page read = %+v, want the context's sessions by id, newest first", page)
 	}
+}
+
+func TestService_NoSessionExpiresSavedOrNot(t *testing.T) {
+	rows := sessionRows(sessionID, itemID)
+	rows.Rows[1][3] = true
+	s, _ := service(t, contextRow(), sqltest.WithTotal(rows, 2))
+	got, _, err := s.Sessions(t.Context(), contextID, web.Query{Page: 1, Size: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range got {
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"expires_at":null`) {
+			t.Errorf("session = %s, want its expires_at null", raw)
+		}
+	}
+}
+
+func TestService_TheFirstMessagesBeginningNamesTheSession(t *testing.T) {
+	long := strings.Repeat("é", 81)
+	for _, c := range []struct{ name, text, want string }{
+		{"a short message whole", "Where is the harbor?", "Where is the harbor?"},
+		{"lines and runs of space as one line", "  Where\n\tis   it?\n", "Where is it?"},
+		{"eighty characters whole", long[:160], long[:160]},
+		{"more cut between characters", long, strings.Repeat("é", 79) + "…"},
+		{"a cut after a space without it", strings.Repeat("a", 78) + " bcd", strings.Repeat("a", 78) + "…"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, rec := serviceWith(t, agentPolicy(t, 1, textReply(t, "never")), affected(1), affected(0), queuedRows(queued(queuedID, c.text)))
+			if _, _, err := s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: c.text}); err != nil {
+				t.Fatal(err)
+			}
+			if got := rec.Calls()[1].Args[0]; got != c.want {
+				t.Errorf("name = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestService_RenameRefusals(t *testing.T) {
+	s, rec := service(t)
+	for name, in := range map[string]struct{ context, id, name string }{
+		"a malformed context": {"harbor", sessionID, "Harbor"},
+		"a malformed session": {contextID, "one", "Harbor"},
+		"an empty name":       {contextID, sessionID, ""},
+		"a name of spaces":    {contextID, sessionID, " \n\t\u00a0"},
+		"a name too long":     {contextID, sessionID, strings.Repeat("é", 201)},
+	} {
+		if _, err := s.Rename(t.Context(), in.context, in.id, chat.RenameSession{Name: in.name}); !errors.Is(err, chat.ErrValidation) {
+			t.Errorf("Rename with %s = %v, want ErrValidation", name, err)
+		}
+	}
+	sameOps(t, rec)
+}
+
+func TestService_AllSessionsRefusesASortAndWhatIsNoFilterOfIt(t *testing.T) {
+	s, rec := service(t)
+	by := func(field, op string, values ...string) web.Query {
+		return web.Query{Filters: []web.Filter{{Field: field, Op: op, Values: values}}}
+	}
+	for name, q := range map[string]web.Query{
+		"sort":                     {Sort: []web.Sort{{Field: "id"}}},
+		"filter by another field":  by("saved", "", "true"),
+		"malformed context":        by("context", "", "harbor"),
+		"second context":           by("context", "", contextID, contextID),
+		"context with an operator": by("context", "eq", contextID),
+		"second q":                 by("q", "", "a", "b"),
+		"q too long":               by("q", "", strings.Repeat("é", 201)),
+		"q that is no text":        by("q", "", "\xff"),
+		"q with a NUL":             by("q", "", "a\x00"),
+	} {
+		if _, _, err := s.AllSessions(t.Context(), q); !errors.Is(err, chat.ErrValidation) {
+			t.Errorf("AllSessions with a %s = %v, want ErrValidation", name, err)
+		}
+	}
+	sameOps(t, rec)
 }
 
 func TestService_SessionsRefusals(t *testing.T) {
@@ -311,11 +392,11 @@ func TestService_AppendTouchesTheSessionThenInsertsTheTurnsItemsInOneTransaction
 		t.Errorf("touch = %+v, want the session's activity moved first", touch)
 	}
 	insert := calls[2]
-	if !strings.HasPrefix(insert.SQL, "INSERT INTO chat_turn") || insert.Args[0] != sessionID {
+	if !strings.HasPrefix(insert.SQL, appending) || insert.Args[0] != sessionID {
 		t.Fatalf("insert = %+v, want the turn under the session", insert)
 	}
-	if insert.Args[len(insert.Args)-1] != "model-a" {
-		t.Errorf("insert model = %v, want the served model, the turn's reported one with no agent", insert.Args[len(insert.Args)-1])
+	if insert.Args[2] != "model-a" {
+		t.Errorf("insert model = %v, want the served model, the turn's reported one with no agent", insert.Args[2])
 	}
 	var stored chat.Items
 	if err := json.Unmarshal([]byte(insert.Args[1].(string)), &stored); err != nil {
@@ -359,30 +440,6 @@ func TestService_ItemsOfAnUnknownSessionIsErrSessionNotFound(t *testing.T) {
 	s, _ := service(t, none())
 	if _, err := s.Items(t.Context(), sessionID); !errors.Is(err, chat.ErrSessionNotFound) {
 		t.Errorf("Items = %v, want ErrSessionNotFound", err)
-	}
-}
-
-func TestReclaimer_PassDeletesUpToTheBudgetOfIdleSessions(t *testing.T) {
-	cases := []struct {
-		name     string
-		affected int64
-		more     bool
-	}{
-		{"fewer than the budget", 2, false},
-		{"the budget", 5, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			s, rec := service(t, affected(c.affected))
-			more, err := s.Reclaimer(30*24*time.Hour).Pass(t.Context(), 5)
-			if err != nil || more != c.more {
-				t.Fatalf("Pass = %t, %v, want %t", more, err, c.more)
-			}
-			del := callsTo(rec, "DELETE FROM chat_session")
-			if len(del) != 1 || !slices.Contains(del[0].Args, any(30*24*time.Hour)) || !slices.Contains(del[0].Args, any(5)) {
-				t.Errorf("delete = %+v, want the age and the budget bound", del)
-			}
-		})
 	}
 }
 
