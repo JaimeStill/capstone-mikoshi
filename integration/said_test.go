@@ -178,7 +178,7 @@ func TestSaid_NeitherANewTurnNorAMigratedOneGivesASubAgentsWords(t *testing.T) {
 		userText(strings.Replace(result(child, "waned"), `{`, `{"extra":1,`, 1)),
 		userText(strings.Replace(result(child, "wended"), `"content"`, `"extra":"","content"`, 1)),
 		userText("(service) This message was sent to sub-agent " + child + ", which is polished:\n\nwandering"),
-		personParts(result(child, "wove"), "n"),
+		personParts(result(child, "wove")[:20], result(child, "wove")[20:]),
 		userText(result(child, `whispered "\" and`+"\x00\n\u2028<b>")),
 	}})
 	append1(t, s, session, agent.Turn{
