@@ -54,9 +54,80 @@ file beside the file. Every screen follows the native client's rules, in a layou
 
 context/handbook.md. Readiness test: run three times; last gaps mended.
 
+## Task brief · drawings
+
+**Problem**
+
+Five tasks will change nearly every screen of the web client, in two layouts. Four questions are open.
+
+**Behaviors**
+
+*In every drawing*
+
+1. Each is one page, with the page it frames beside it, that loads nothing from outside, asks one question, and switches between its answers, the layouts `standard` and `places`, the widths 390, 768 and 1280, light and dark, and its cases. It opens on the recommended answer, says what each costs, and lists apart what is already decided.
+2. The app stands in a frame of its own, as wide as chosen, with the client's real stylesheet, icons and accent and the real elements of web-components 0.16.
+3. What two drawings both show is the same in both: header, strip, tree, rows, bar of actions, dialogs, contexts and files.
+4. What matters to the question can be pressed, by pointer and by keyboard.
+5. All content is made up. It has a name of over 120 characters, a context path five deep, a list longer than its region, an empty place, a failure, and something that waits.
+6. In no answer, layout, width, scheme or case does anything reach out of the frame, is text cut without an ellipsis, or does the frame's page scroll. A planted overflow fails the check.
+
+*1 · Chats. In `standard`, where does a person open the list of all chats?*
+
+7. Answers: **as the native client** (recommended): T from anywhere, and "All chats" in a context's Chat tab, which keeps that context's own chats. Costs: nothing in the header shows it. **A header button**: one more where a phone has least room. **The tab is the list**, narrowed to the context: a context's tab can then show other contexts' chats. **A switch in the side pane**: `standard` becomes nearly `places`. In `places` the list always stands beside a chat, or alone on a narrow window.
+8. Shown: the list, its field, the choice of a context, a new chat, and an open chat with Citations, Answers, Rename, and Delete by itself.
+9. Typing finds by name and context at once. Conversations come below a moment later and move no row, each with its passage and who said it. A press opens the chat at that turn, with no words marked.
+10. Cases: loading, no chats, nothing found in the chosen context with the way to look in all, a failed read, a chat that waits for a decision, one with no name, more pages. Delete names the chat and what goes with it, and is refused while an answer runs. A refused message stands over the composer with its reason, Send again and Discard, in a new chat too.
+
+*2 · An approval. How does it say that it acts outside its chat's context?*
+
+11. Answers: **as the native client** (recommended): a sentence in the danger color under the tool's name, "target: …, outside …". Costs: long arguments push it far from the buttons. **That sentence just above the buttons**, with an icon: far from the name. **Two lines, "This chat" and "Acts in"**, on every call: the ordinary call shows it too. **A marked frame and a tag**: loudest, and may wear off.
+12. The order is fixed: tool, whose call, target, arguments, "Always allow" with the rule it adds, "Add a reason", what a press does, then Approve and Deny, equally strong.
+13. "A call arrives" plays the half second: Approve, Deny and "Always allow" look disabled and take no press until they have stood still, and again when anything but the person moves them.
+14. Cases: one call; three, where a press is kept, can be changed, and the last button says "and send all"; a target inside, outside, and not known; a call whose agent isn't known; a sub-agent's call while the answer runs; two calls with one name, for which nothing can be sent; a call that no longer waits; refused decisions, the choices kept.
+
+*3 · A file's details. How much of its history does Events show?*
+
+15. Answers: **the steps alone** (recommended, as the native client today), each with its state, how long it took, its attempt, and why it failed. Costs: an old file's single events are seen nowhere. **Steps that open to their events**: the app draws its own steps, and a long file has hundreds of events. **Steps, then a log of all events**: complete but hard to read.
+16. Details are closed until asked for, by a button or I: beside the content where both have room, a drawer where not, the whole window at 390. Escape, Close, or a press beside a drawer closes them, and the content stays where it was.
+17. The bar beside the name is Download, Details, and Delete by itself.
+18. Cases: read; being read; failed, with one line under the bar, "See why" and "Process again"; read in part; events partly gone; content that can't load; an analysis with its origin; a file in many contexts.
+
+*4 · Every screen. Which row do the app's lists have?*
+
+19. Answers: **the native client's row for every list the app fills** (recommended), items included: a line under each, the status directly after the name, one quiet line, an icon where kinds differ. Costs: the app draws its own list of items, and search results still differ. **The library's row for items, the native row for chats**: nothing to own, and two kinds of row. **The library's look for all**: the status stands at the far edge, and a chat's context has no place.
+20. Shown: the header giving way by its room, the strip, the side pane open, closed and as a drawer, a context's items with its bar, search with its filters, Upload, Notices, Settings, where choosing Layout changes the layout, Help with its new keys, and not found.
+21. Cases: the root; a query context; an empty context with its next step; deleting a context, which says that its chats go too; no matches; loading; a refused read; an upload that failed, in its own row.
+
+**Test seams**
+- The framed page, opened from its file in the pinned headless browser, where one interface, the same in all four, reaches every state; and the outer page once, to show that its switches reach the framed one.
+
+**Slices**
+
+No upgrade slice: nothing here merges, and `chats` moves the pins.
+
+1. The base: the frame and its switches, both layouts' shell, the shared parts and content, what makes the one file, and the check, shown on one context page. The lead publishes it first.
+2. Chats.
+3. An approval.
+4. A file's details.
+5. Every screen.
+
+Slices 2 to 5 can run at the same time: each needs only the base and writes its own files. What the base lacks goes to the lead. Then a fresh agent holds the four side by side, and says what can't be built.
+
+**Out of scope**
+- Any change to a repository.
+- How messages read, Signals, a viewer's own controls, and dialogs that don't change.
+- What only the native client has: Back, Forward, Undo, "Open a copy".
+
+**Door**
+
+Two-way: private pages.
+
 ## Progress
 
-drawings: planning
+drawings: slices 0/5 done, in `.agent/state/drawings/`, which git ignores
+- decided without the architect: the strip says "Contexts", as the goal's file does, where the
+  native client says "Files"; an opened chat stands at the turn found, with no words marked.
+- to ask at the checkpoint: whether the app draws its own rows for items, which the library draws.
 
 ## Decisions
 
