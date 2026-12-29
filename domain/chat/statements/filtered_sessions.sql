@@ -13,14 +13,15 @@
 -- ix_chat_session_recent, which the read of all is served by.
 --
 -- place holds the names of each context's path, walked down from the
--- context with no parent, which no cycle in the tree can be reached from;
--- it is empty without a pattern. down is the subtree, as the contexts'
--- own read walks it.
-WITH RECURSIVE place (id, names) AS (
-    SELECT c.id, CAST('' AS text) FROM context c
+-- context with no parent, its depth stopped as context_paths stops its
+-- own; it is empty without a pattern. down is the subtree, as the
+-- contexts' own read walks it.
+WITH RECURSIVE place (id, names, depth) AS (
+    SELECT c.id, CAST('' AS text), 0 FROM context c
     WHERE c.parent_id IS NULL AND CARDINALITY({{patterns:text ARRAY}}) > 0
   UNION ALL
-    SELECT c.id, p.names || ' ' || c.name FROM context c JOIN place p ON c.parent_id = p.id
+    SELECT c.id, p.names || ' ' || c.name, p.depth + 1 FROM context c JOIN place p ON c.parent_id = p.id
+    WHERE p.depth < (SELECT COUNT(*) FROM context)
 ), down (id) AS (
     SELECT c.id FROM context c WHERE c.id = {{context_id:uuid}}
   UNION

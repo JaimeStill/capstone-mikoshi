@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -178,7 +179,11 @@ func TestSessions_SayWhichWaitsOnAPersonsDecision(t *testing.T) {
 	pendingCall(t, db, insertChild(t, db, session(true), at, "c1", chat.ChildPaused))
 	pendingCall(t, db, insertChild(t, db, session(false), at, "c1", chat.ChildStopped))
 
-	for _, s := range listAll(t, c, "").Items {
+	all := listAll(t, c, "")
+	if filtered := listAll(t, c, "?context="+at); !reflect.DeepEqual(filtered, all) {
+		t.Errorf("sessions of their one context = %+v, want them as they are among all, %+v", filtered, all)
+	}
+	for _, s := range all.Items {
 		if s.NeedsDecision != want[s.ID] {
 			t.Errorf("needs_decision of %s = %t, want %t", s.ID, s.NeedsDecision, want[s.ID])
 		}
@@ -281,6 +286,13 @@ func TestSessions_FilteredByAContextAndByWordsOfTheirNames(t *testing.T) {
 	if want := []string{deep, at}; !slices.Equal(got, want) {
 		t.Errorf("sessions paged under a filter = %v, want %v", got, want)
 	}
+
+	first := listAll(t, c, "?size=1&q=harbor")
+	next := "&cursor=" + url.QueryEscape(first.Next)
+	if got, want := listedIDs(listAll(t, c, "?q=arif"+next)), []string{deep, at}; !slices.Equal(got, want) {
+		t.Errorf("sessions by another filter from a cursor = %v, want those after it that this filter leaves, %v", got, want)
+	}
+	_ = c.Get(t, allSessions+"?size=1"+next).Problem(t, http.StatusBadRequest)
 
 	c.Delete(t, sessionsOf(files.ID)+"/"+deep).Expect(t, http.StatusNoContent)
 	if got := listedIDs(listAll(t, c, "?q=a_b")); got != nil {

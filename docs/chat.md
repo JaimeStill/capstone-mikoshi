@@ -119,7 +119,7 @@ The routes mount under `/api`, beside the contexts routes. Every refusal is a pr
 | `GET` | `/api/contexts/{id}/sessions` | One page of the context's sessions, newest first |
 | `PUT` | `/api/contexts/{id}/sessions/{session}` | Rename the session, as `{"name"}`; 200 with the session ([The session's name](#the-sessions-name)) |
 | `DELETE` | `/api/contexts/{id}/sessions/{session}` | Delete the session, saved or not, with all it holds; 204 |
-| `GET` | `/api/sessions` | One page of every context's sessions, the latest active first ([Every context's sessions](#every-contexts-sessions)) |
+| `GET` | `/api/sessions` | One page of every context's sessions, the latest active first, or of those that `context` and `q` leave ([Every context's sessions](#every-contexts-sessions)) |
 | `GET` | `/api/contexts/{id}/sessions/{session}` | The session with its turns, oldest first, and its queued messages the answer holding its lease has not taken |
 | `GET` | `/api/contexts/{id}/sessions/{session}/children/{child}` | The sub-agent's transcript: the child as the session's `children` list it, with its turns, oldest first ([Sub-agents](#statuses-and-the-session-read)) |
 | `PUT` | `/api/contexts/{id}/sessions/{session}/saved` | Mark the session saved; 204 |
@@ -208,8 +208,12 @@ which narrow it together, the total counting what they leave:
   isn't among them, since every session has it, and a session with no name is found by its contexts'
   alone.
 
-An empty value is one left out. A cursor continues a read only under the filters it was read with. A
-session that becomes active while a person pages by cursor moves ahead of the cursor: no page
+An empty value is one left out. A cursor continues the read whose filters it is sent with. That they are
+those it was read with isn't checked: under others a page holds only sessions that they allow, and
+may miss some of the read's first. A cursor of the unfiltered read is a 400 under a filter, and the
+other way round.
+
+A session that becomes active while a person pages by cursor moves ahead of the cursor: no page
 repeats it, one that hadn't been reached yet is missing from the pages after, and the next read
 from the start gives it.
 
