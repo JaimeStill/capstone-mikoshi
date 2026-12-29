@@ -103,6 +103,7 @@ func TestSaid_FindsWordsAndPartsOfThemInWhatAPersonAndTheAgentSaid(t *testing.T)
 		{"of a haunted", "", []string{tells}},
 		{`HAUNTED house, tell null "X\Y a`, "", []string{tells}},
 		{`haunted house, tell null "x\y zz`, "", nil},
+		{"haunted tell zzz", "", nil},
 		{"00%", "", []string{costs}},
 		{"0%s", "", nil},
 		{"a_b", "", []string{haunts}},
