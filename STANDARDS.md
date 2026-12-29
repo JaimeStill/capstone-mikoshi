@@ -18,6 +18,7 @@ enforces. Each is one line; the architecture pages hold the reasoning.
 - `architecture/standards/web-elemental/principles/scroll-regions.md`: the page never scrolls; each
   view's fixed rows sit around its regions, and each dialog is a header, a scrolling body, and an
   action row.
+- `architecture/principles/interfaces.md`: the client's screens.
 - `architecture/standards/web-elemental/principles/focused-workspaces.md`: a view focuses one
   feature, and its other tools open on demand.
 
