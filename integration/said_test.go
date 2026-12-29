@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,6 +49,14 @@ func passages(page web.Page[chat.SaidTurn]) []string {
 
 func answerSaid(text string) protocol.Item {
 	return protocol.Message{Role: protocol.RoleAssistant, Content: []protocol.ContentPart{protocol.OutputText{Text: text}}}
+}
+
+func personParts(texts ...string) protocol.Item {
+	m := protocol.Message{Role: protocol.RoleUser}
+	for _, text := range texts {
+		m.Content = append(m.Content, protocol.InputText{Text: text})
+	}
+	return m
 }
 
 func append1(t *testing.T, s *chat.Service, session string, turn agent.Turn) {
@@ -164,13 +173,34 @@ func TestSaid_NeitherANewTurnNorAMigratedOneGivesASubAgentsWords(t *testing.T) {
 		userText("(service) This message was sent to sub-agent " + stranger + ", which is quoted:\n\nby me"),
 	}})
 	append1(t, s, session, agent.Turn{Input: []protocol.Item{userText(result(stranger, "pasted"))}})
+	append1(t, s, session, agent.Turn{Input: []protocol.Item{
+		userText(strings.Replace(result(child, "waxed"), `"finished"`, `"polished"`, 1)),
+		userText(strings.Replace(result(child, "waned"), `{`, `{"extra":1,`, 1)),
+		userText(strings.Replace(result(child, "wended"), `"content"`, `"extra":"","content"`, 1)),
+		userText("(service) This message was sent to sub-agent " + child + ", which is polished:\n\nwandering"),
+		personParts(result(child, "wove"), "n"),
+		userText(result(child, `whispered "\" and`+"\x00\n\u2028<b>")),
+	}})
+	append1(t, s, session, agent.Turn{
+		Input: []protocol.Item{
+			protocol.Message{Role: protocol.RoleSystem, Content: []protocol.ContentPart{protocol.InputText{Text: "governed"}}},
+			protocol.Message{Role: protocol.RoleDeveloper, Content: []protocol.ContentPart{protocol.InputText{Text: "commanded"}}},
+			protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{
+				protocol.InputText{Text: "split be"}, protocol.InputImage{ImageURL: "data:image/png;base64,pictured"}, protocol.InputText{Text: "tween parts"},
+			}},
+		},
+		Output: []protocol.Item{protocol.Message{Role: protocol.RoleAssistant, Content: []protocol.ContentPart{
+			protocol.OutputText{Text: "answered in two "}, protocol.Refusal{Refusal: "declined"}, protocol.OutputText{Text: "halves"},
+		}}},
+	})
 	exec(t, db.Pool, `INSERT INTO chat_turn (session_id, seq, items) VALUES ($1, 9, '[{"type":"message","role":"user"},{"type":"message","role":"user","content":"bare"},{"type":"unknown"},7]')`, stranger)
 
 	found := func(when string) {
 		t.Helper()
 		for q, want := range map[string]int{
-			"meadow": 2, "saved": 1, "brook please": 1, "quoted": 1, "pasted": 1,
-			"delivered": 0, "stopped": 0, "instructed": 0, "concluded": 0, "bare": 0, child: 0,
+			"meadow": 3, "saved": 1, "brook please": 1, "quoted": 1, "pasted": 1,
+			"waxed polished waned extra wended wandering wove": 1, "split between": 1, "two halves": 1,
+			"governed": 0, "commanded": 0, "pictured": 0, "declined": 0, "whispered": 0, "delivered": 0, "stopped": 0, "instructed": 0, "concluded": 0, "bare": 0, child: 1,
 		} {
 			if got := said(t, c, q, "").Items; len(got) != want {
 				t.Errorf("%s: turns by %q = %+v, want %d", when, q, got, want)
@@ -188,6 +218,15 @@ func TestSaid_NeitherANewTurnNorAMigratedOneGivesASubAgentsWords(t *testing.T) {
 	found("migrated turns")
 	if migrated := saidRows(t, db); migrated != written || written == "" {
 		t.Errorf("rows after the migration = %q, want them as the appends wrote them, %q", migrated, written)
+	}
+
+	up := data.Migrations().Migrations[len(data.Migrations().Migrations)-steps].Up
+	_, insert, _ := strings.Cut(up, "\nINSERT INTO chat_said")
+	insert, _, _ = strings.Cut(insert, ";\n")
+	exec(t, db.Pool, "DELETE FROM chat_said WHERE seq > 2")
+	exec(t, db.Pool, "INSERT INTO chat_said"+insert+" ON CONFLICT DO NOTHING")
+	if filled := saidRows(t, db); filled != written {
+		t.Errorf("rows after the missing turns were added = %q, want %q", filled, written)
 	}
 }
 

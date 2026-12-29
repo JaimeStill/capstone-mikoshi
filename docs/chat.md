@@ -279,10 +279,13 @@ characters takes 0.1 to 0.2 s, and the common word in a small context 0.5 to 0.8
 5 s, and one that takes longer is ended in the database, and answered with a 504 that says so.
 
 [`0043_chat_said`](../data/migrations/0043_chat_said.up.sql) fills the table from the turns there are, by
-the same rule. It runs before the service takes a request: 36 s for those 50,000 turns. Another instance
-that is up meanwhile reads the sessions, and a turn it appends waits until the migration has ended. If it is
-of an earlier version, that turn is stored and isn't searched, and so is each it appends after, so an
-earlier version is stopped first.
+the same rule. It runs before the service takes a request: 36 s for those 50,000 turns on two processors
+that did nothing else, and 102 s while other programs kept them busy. Another instance that is up
+meanwhile reads the sessions, and a turn it appends waits until the migration has ended. If it is of an
+earlier version, that turn is stored and isn't searched, and so is each it appends after, so an earlier
+version is stopped first. Where one wasn't, and has been since, the migration's own `INSERT`, with `ON
+CONFLICT DO NOTHING` in place of its last semicolon, adds the turns that are missing and leaves the
+others as they are.
 
 The index is of the `pg_trgm` extension, which PostgreSQL ships and trusts: the service installs it itself
 where its role owns the database or has `CREATE` on it, and needs no superuser, as pgvector does.

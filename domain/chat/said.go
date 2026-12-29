@@ -150,12 +150,11 @@ func sayings(items []protocol.Item) []saying {
 			one.text = answerText([]protocol.Item{m})
 		case protocol.RoleUser:
 			one.text = personText(m)
-			sent := present(m, func(id string) bool {
-				one.child = id
-				return true
-			})
-			if r, ok := sent.(RedirectedMessage); ok {
-				one.instead = personText(r.Message)
+			switch sent := present(m, func(string) bool { return true }).(type) {
+			case SubagentResult:
+				one.child = sent.SubagentID
+			case RedirectedMessage:
+				one.child, one.instead = sent.To, personText(sent.Message)
 			}
 		}
 		if one.text != "" {
@@ -204,8 +203,7 @@ func passage(said []saying, children, words []string) (protocol.Role, string) {
 			if from < 0 {
 				continue
 			}
-			near, held := []rune(lower[from:]), 0
-			window := string(near[:min(len(near), passageLength-passageLead)])
+			window, held := head(lower[from:], passageLength-passageLead), 0
 			for _, other := range words {
 				if strings.Contains(window, strings.ToLower(other)) {
 					held++
@@ -217,6 +215,16 @@ func passage(said []saying, children, words []string) (protocol.Role, string) {
 		}
 	}
 	return role, around([]rune(line), at)
+}
+
+func head(text string, n int) string {
+	for i := range text {
+		if n == 0 {
+			return text[:i]
+		}
+		n--
+	}
+	return text
 }
 
 func around(line []rune, at int) string {

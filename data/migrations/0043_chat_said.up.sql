@@ -37,7 +37,10 @@ CREATE TABLE chat_said (
 -- begins with the child session's id; a message that a person sent to a
 -- sub-agent which had ended stands behind a note of the service's, and
 -- only the person's words after it are taken. Both are known by the ids
--- of the session's own children. (jsonb's path queries and operators are
+-- of the session's own children, and by the form in which the service
+-- writes them: a message that is of neither form, as one with a status
+-- that no sub-agent has, is a person's, as the session's read shows it.
+-- (jsonb's path queries and operators and the regular expression are
 -- native forms of PostgreSQL; the lax path passes over an item without
 -- content instead of failing.)
 INSERT INTO chat_said (session_id, seq, said_at, said)
@@ -46,7 +49,7 @@ FROM (
   SELECT t.session_id, t.seq, t.created_at, (
     SELECT STRING_AGG(COALESCE(note.words, m.words), E'\n' ORDER BY m.at)
     FROM (
-      SELECT e.at, e.item ->> 'role' AS role, (
+      SELECT e.at, e.item ->> 'role' = 'user' AND JSONB_ARRAY_LENGTH(JSONB_PATH_QUERY_ARRAY(e.item, '$.content[*]')) = 1 AS may_be_sent, (
         SELECT STRING_AGG(p.part ->> 'text', '' ORDER BY p.at)
         FROM JSONB_PATH_QUERY(e.item, '$.content[*]') WITH ORDINALITY AS p (part, at)
         WHERE p.part ->> 'type' = CASE e.item ->> 'role' WHEN 'user' THEN 'input_text' WHEN 'assistant' THEN 'output_text' END
@@ -57,13 +60,15 @@ FROM (
     LEFT JOIN LATERAL (
       SELECT SUBSTR(m.words, STRPOS(m.words, E':\n\n') + 3) AS words
       FROM chat_session k
-      WHERE m.role = 'user' AND k.parent_session_id = t.session_id
+      WHERE m.may_be_sent AND k.parent_session_id = t.session_id
         AND STARTS_WITH(m.words, '(service) This message was sent to sub-agent ' || k.id || ', which is ')
+        AND m.words ~ '^[^,]*, which is (running|paused|finished|stopped|failed):\n\n'
     ) note ON true
     WHERE m.words <> '' AND NOT EXISTS (
       SELECT 1 FROM chat_session k
-      WHERE m.role = 'user' AND k.parent_session_id = t.session_id
+      WHERE m.may_be_sent AND k.parent_session_id = t.session_id
         AND STARTS_WITH(m.words, '{"subagent_id":"' || k.id || '",')
+        AND m.words ~ REPLACE('^{"subagent_id":<text>,"target":<text>,"name":<text>,"status":"(running|paused|finished|stopped|failed)"(,"item_id":<text>)?(,"content":<text>)?(,"error":<text>)?}$', '<text>', '"([^"\\]|\\.)*"')
     )
   ) AS said
   FROM chat_turn t JOIN chat_session s ON s.id = t.session_id
