@@ -151,14 +151,14 @@ is the parent's context.
 The routes refuse with:
 
 - 400: a malformed id or body; an empty or blank message; a message's `to` that is not a UUID; a
-  `sort` or `filter` on the read of sessions, or a cursor it did not issue; a saved answer's `seq`
-  below 1, or a turn with no answer text; a rule naming an unknown tool, an argument its tool does
+  `sort` on a read of sessions, a `filter` on one context's, or another than its two on every
+  context's, or a cursor it did not issue; a saved answer's `seq` below 1, or a turn with no answer text; a rule naming an unknown tool, an argument its tool does
   not declare, values without an argument, an argument with no values, or an effect other than
   `allow`, `deny`, or `ask`, the detail naming the rule; decisions that do not decide each pending
   call exactly once, a decision other than `approve` or `deny`, `always` on a denial, or `always`
   on a call that names no value of its tool's permission key.
-- 404: an unknown context; an unknown session, or a session of another context; a message's
-  `to`, or a transcript read's `{child}`, that names no sub-agent of the session; a turn the
+- 404: an unknown context, a filter's among them; an unknown session, or a session of another
+  context; a message's `to`, or a transcript read's `{child}`, that names no sub-agent of the session; a turn the
   session does not hold; an unknown rule, or a rule of another context.
 - 409: decisions for a session with nothing pending, or whose lease another answer holds; the
   deletion of a session whose lease an answer holds, the answer going on. A session whose answer waits
@@ -197,7 +197,18 @@ decided, its own or a paused sub-agent's.
  "needs_decision": true}
 ```
 
-It takes `size` and `page` or `cursor` as the other collection reads do, and no `sort` or `filter`. A
+It takes `size` and `page` or `cursor` as the other collection reads do, no `sort`, and two filters,
+which narrow it together, the total counting what they leave:
+
+- `context`, a context's id: the sessions of it and of every context beneath it. An id that no
+  context has is a 404.
+- `q`, at most 200 characters: the sessions whose name and whose contexts' names, taken together,
+  hold each of its words, in whatever case and with accents as they are, as the search's lexical
+  ranking takes them. Part of a word matches, and `%` and `_` stand for themselves. The root's name
+  isn't among them, since every session has it, and a session with no name is found by its contexts'
+  alone.
+
+An empty value is one left out. A cursor continues a read only under the filters it was read with. A
 session that becomes active while a person pages by cursor moves ahead of the cursor: no page
 repeats it, one that hadn't been reached yet is missing from the pages after, and the next read
 from the start gives it.
@@ -208,6 +219,11 @@ The page and its contexts' paths are two statements in one snapshot
 its contexts, not once for each session. [`0040_chat_session_recent`](../data/migrations/0040_chat_session_recent.up.sql)
 indexes the last activity of the sessions that are no child, and the calls pending a decision. Over 10,000 sessions with 36,000 decided calls, a page of 50 with
 its total takes about 2 ms in the database, wherever its cursor stands.
+
+A filtered read is a statement of its own
+([`filtered_sessions.sql`](../domain/chat/statements/filtered_sessions.sql)), so the read of all keeps
+its index. The filtered one goes through every session, with no index: over 10,000 in 400 contexts a page
+with its total takes 23 to 33 ms by words, however many, and 3 to 4 ms by a context.
 
 ## Messages and the queue
 

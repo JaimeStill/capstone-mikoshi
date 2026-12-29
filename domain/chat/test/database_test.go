@@ -250,11 +250,21 @@ func TestService_RenameRefusals(t *testing.T) {
 	sameOps(t, rec)
 }
 
-func TestService_AllSessionsRefusesASortAndAFilter(t *testing.T) {
+func TestService_AllSessionsRefusesASortAndWhatIsNoFilterOfIt(t *testing.T) {
 	s, rec := service(t)
+	by := func(field, op string, values ...string) web.Query {
+		return web.Query{Filters: []web.Filter{{Field: field, Op: op, Values: values}}}
+	}
 	for name, q := range map[string]web.Query{
-		"sort":   {Sort: []web.Sort{{Field: "id"}}},
-		"filter": {Filters: []web.Filter{{Field: "saved"}}},
+		"sort":                     {Sort: []web.Sort{{Field: "id"}}},
+		"filter by another field":  by("saved", "", "true"),
+		"malformed context":        by("context", "", "harbor"),
+		"second context":           by("context", "", contextID, contextID),
+		"context with an operator": by("context", "eq", contextID),
+		"second q":                 by("q", "", "a", "b"),
+		"q too long":               by("q", "", strings.Repeat("é", 201)),
+		"q that is no text":        by("q", "", "\xff"),
+		"q with a NUL":             by("q", "", "a\x00"),
 	} {
 		if _, _, err := s.AllSessions(t.Context(), q); !errors.Is(err, chat.ErrValidation) {
 			t.Errorf("AllSessions with a %s = %v, want ErrValidation", name, err)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -214,11 +215,82 @@ func TestSessions_PageByCursorPastTiesAndWhatBecomesActiveMeanwhile(t *testing.T
 	}
 }
 
+func TestSessions_FilteredByAContextAndByWordsOfTheirNames(t *testing.T) {
+	db := integration.Database(t)
+	c := integration.Start(t, integration.Options{Database: db}).Client()
+	harbor := createContext(t, c, explicit(contexts.Root, "Harbor"))
+	files := createContext(t, c, explicit(harbor.ID, "Überfahrt 100%"))
+	other := createContext(t, c, explicit(contexts.Root, "Elsewhere"))
+	named := func(at, name string) string {
+		id := createSession(t, c, at).ID
+		if name != "" {
+			c.Put(t, sessionsOf(at)+"/"+id, []byte(fmt.Sprintf(`{"name":%q}`, name))).Expect(t, http.StatusOK)
+		}
+		return id
+	}
+	top := named(contexts.Root, "Where the ships go")
+	at := named(harbor.ID, "Tariffs of 1906")
+	unnamed := named(files.ID, "")
+	deep := named(files.ID, "a_b tariffs")
+	away := named(other.ID, "The harbor's tariffs")
+	insertChild(t, db, at, harbor.ID, "c1", chat.ChildFinished)
+	for i, id := range []string{top, at, unnamed, deep, away} {
+		activeAgo(t, db, id, time.Duration(5-i)*time.Hour)
+	}
+
+	for _, f := range []struct {
+		q, context string
+		want       []string
+	}{
+		{"", "", []string{away, deep, unnamed, at, top}},
+		{"", harbor.ID, []string{deep, unnamed, at}},
+		{"", files.ID, []string{deep, unnamed}},
+		{"", contexts.Root, []string{away, deep, unnamed, at, top}},
+		{"HARBOR", "", []string{away, deep, unnamed, at}},
+		{" tariffs \t harbor ", "", []string{away, deep, at}},
+		{"tariffs", harbor.ID, []string{deep, at}},
+		{"arif", files.ID, []string{deep}},
+		{"überfahrt", "", []string{deep, unnamed}},
+		{"uberfahrt", "", nil},
+		{"%", "", []string{deep, unnamed}},
+		{"a_b", "", []string{deep}},
+		{"axb", "", nil},
+		{`\`, "", nil},
+		{"_", "", []string{deep}},
+		{"root", "", nil},
+		{"harborüber", "", nil},
+		{"tariffs nowhere", "", nil},
+		{"  ", "", []string{away, deep, unnamed, at, top}},
+	} {
+		page := listAll(t, c, "?"+url.Values{"q": {f.q}, "context": {f.context}}.Encode())
+		if got := listedIDs(page); !slices.Equal(got, f.want) || page.Total == nil || *page.Total != len(f.want) {
+			t.Errorf("sessions by q %q and context %q = %v of %v, want %v", f.q, f.context, got, page.Total, f.want)
+		}
+	}
+
+	filter := "?size=1&" + url.Values{"q": {"tariffs"}, "context": {harbor.ID}}.Encode()
+	page := listAll(t, c, filter)
+	got := listedIDs(page)
+	for page.More {
+		page = listAll(t, c, filter+"&cursor="+url.QueryEscape(page.Next))
+		got = append(got, listedIDs(page)...)
+	}
+	if want := []string{deep, at}; !slices.Equal(got, want) {
+		t.Errorf("sessions paged under a filter = %v, want %v", got, want)
+	}
+
+	c.Delete(t, sessionsOf(files.ID)+"/"+deep).Expect(t, http.StatusNoContent)
+	if got := listedIDs(listAll(t, c, "?q=a_b")); got != nil {
+		t.Errorf("sessions by a deleted one's words = %v, want none", got)
+	}
+}
+
 func TestSessions_ListRefusals(t *testing.T) {
 	c := integration.Start(t, integration.Options{}).Client()
-	for _, query := range []string{"?sort=active_at", "?filter[saved]=true", "?cursor=nonsense", "?size=0"} {
+	for _, query := range []string{"?sort=active_at", "?filter[saved]=true", "?cursor=nonsense", "?size=0", "?context=harbor", "?q[like]=a", "?q=%00"} {
 		_ = c.Get(t, allSessions+query).Problem(t, http.StatusBadRequest)
 	}
+	_ = c.Get(t, allSessions+"?context="+uuid.NewV7().String()).Problem(t, http.StatusNotFound)
 	if page := listAll(t, c, ""); page.Items == nil || len(page.Items) != 0 {
 		t.Errorf("page with no session = %+v, want an empty list", page)
 	}

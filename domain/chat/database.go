@@ -30,6 +30,7 @@ type store struct {
 	byID        query.Rows[Session]
 	sessions    query.Projection[Session]
 	allSessions query.Projection[ListedSession]
+	filtered    query.Projection[ListedSession]
 	pathsOf     query.Rows[pathStep]
 	create      query.Returning[Session]
 	rename      query.Returning[Session]
@@ -225,6 +226,7 @@ func newStore(db *data.Database) *store {
 		byID:        stmts.Statement("find_by_id").Scan(scan),
 		sessions:    stmts.Statement("sessions").Project(scan),
 		allSessions: stmts.Statement("all_sessions").Project(query.Scanner[ListedSession]()),
+		filtered:    stmts.Statement("filtered_sessions").Project(query.Scanner[ListedSession]()),
 		pathsOf:     stmts.Statement("context_paths").Scan(query.Scanner[pathStep]()),
 		create:      stmts.Statement("create").Returning(scan),
 		markSaved:   stmts.Statement("mark_saved"),
@@ -278,7 +280,7 @@ func newStore(db *data.Database) *store {
 // contracts against the live schema over sess, making the store a
 // query.Verifier.
 func (s *store) Verify(ctx context.Context, sess sqlate.Session) error {
-	return query.Verify(ctx, sess, s.stmts, s.sessions, s.allSessions)
+	return query.Verify(ctx, sess, s.stmts, s.sessions, s.allSessions, s.filtered)
 }
 
 func (s *store) insertIn(ctx context.Context, tx *sqlate.Tx, contextID string) (Session, error) {
@@ -295,11 +297,25 @@ func (s *store) page(ctx context.Context, contextID string, q web.Query) ([]Sess
 	return pageOf(ctx, s.db, s.sessions, d, q, query.Args{"context_id": contextID})
 }
 
-func (s *store) pageAll(ctx context.Context, q web.Query) ([]ListedSession, web.Paging, error) {
+func (s *store) pageAll(ctx context.Context, q web.Query, f sessionFilter) ([]ListedSession, web.Paging, error) {
 	d := query.Directives{Sort: []query.Sort{{Field: "active_at", Descending: true}, {Field: "id", Descending: true}}}
 	var paging web.Paging
 	page, err := s.db.Transact(ctx, func(tx *sqlate.Tx) ([]ListedSession, error) {
-		page, p, err := pageOf(ctx, tx, s.allSessions, d, q)
+		from, args := s.allSessions, []query.Args(nil)
+		if f.contextID != "" || len(f.patterns) > 0 {
+			from, args = s.filtered, []query.Args{{"context_id": nil, "patterns": f.patterns}}
+		}
+		if f.contextID != "" {
+			path, err := s.pathsOf.All(ctx, tx, query.Args{"context_ids": []string{f.contextID}})
+			if err != nil {
+				return nil, err
+			}
+			if len(path) == 0 {
+				return nil, fmt.Errorf("%w: %s", ErrContextNotFound, f.contextID)
+			}
+			args[0]["context_id"] = f.contextID
+		}
+		page, p, err := pageOf(ctx, tx, from, d, q, args...)
 		paging = p
 		if err != nil || len(page) == 0 {
 			return page, err

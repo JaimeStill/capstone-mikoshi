@@ -162,14 +162,68 @@ func (s *Service) Sessions(ctx context.Context, contextID string, q web.Query) (
 // on a person's decision, and the read's paging, honoring the parsed
 // query's page or cursor and size. A session that becomes active while a
 // person pages moves ahead of the cursor, so no page repeats it and a read
-// from the start finds it. The read takes no sort or filter, and a request
-// naming one is ErrValidation. A cursor that did not come from this read
-// unwraps to query.ErrDirectives.
+// from the start finds it.
+//
+// Two filters narrow it. "context", a context's id, leaves the sessions of
+// that context and of every one beneath it; a malformed id is
+// ErrValidation, and a context that does not exist ErrContextNotFound.
+// "q", at most 200 characters, leaves the sessions whose name and whose
+// contexts' names, the first of the path left out since every session has
+// it, together hold each of its words, in any case and with its accents as
+// they are, as the search's lexical ranking matches words. An empty value
+// is one left out. Any other filter, one with an operator or several
+// values, and a sort are ErrValidation. A cursor that did not come from
+// this read unwraps to query.ErrDirectives; it continues the read it came
+// from only with the same filters.
 func (s *Service) AllSessions(ctx context.Context, q web.Query) ([]ListedSession, web.Paging, error) {
-	if len(q.Sort) > 0 || len(q.Filters) > 0 {
-		return nil, web.Paging{}, fmt.Errorf("%w: sessions are read latest active first and take no sort or filter", ErrValidation)
+	if len(q.Sort) > 0 {
+		return nil, web.Paging{}, fmt.Errorf("%w: sessions are read latest active first and take no sort", ErrValidation)
 	}
-	return s.store.pageAll(ctx, q)
+	f, err := sessionFilterOf(q.Filters)
+	if err != nil {
+		return nil, web.Paging{}, err
+	}
+	return s.store.pageAll(ctx, q, f)
+}
+
+type sessionFilter struct {
+	contextID string
+	patterns  []string
+}
+
+var literal = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func sessionFilterOf(filters []web.Filter) (sessionFilter, error) {
+	f := sessionFilter{patterns: []string{}}
+	for _, by := range filters {
+		if by.Op != "" || len(by.Values) != 1 {
+			return sessionFilter{}, fmt.Errorf("%w: %s takes one value and no operator", ErrValidation, by.Field)
+		}
+		switch value := by.Values[0]; by.Field {
+		case "context":
+			if value == "" {
+				continue
+			}
+			id, err := uuid.Parse(value)
+			if err != nil {
+				return sessionFilter{}, fmt.Errorf("%w: context must be a UUID", ErrValidation)
+			}
+			f.contextID = id.String()
+		case "q":
+			if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+				return sessionFilter{}, fmt.Errorf("%w: q must be text", ErrValidation)
+			}
+			if utf8.RuneCountInString(value) > filterLength {
+				return sessionFilter{}, fmt.Errorf("%w: q must be at most %d characters", ErrValidation, filterLength)
+			}
+			for _, word := range strings.Fields(value) {
+				f.patterns = append(f.patterns, "%"+literal.Replace(word)+"%")
+			}
+		default:
+			return sessionFilter{}, fmt.Errorf("%w: sessions are filtered by context and q alone", ErrValidation)
+		}
+	}
+	return f, nil
 }
 
 // Find returns the session with the given id, within the context with the
@@ -228,6 +282,7 @@ func citeTurns(turns []Turn) {
 const (
 	openingLength = 80
 	nameLength    = 200
+	filterLength  = 200
 )
 
 func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
