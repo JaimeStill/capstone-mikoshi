@@ -262,9 +262,12 @@ func TestSessions_FilteredByAContextAndByWordsOfTheirNames(t *testing.T) {
 		{"tariffs nowhere", "", nil},
 		{"  ", "", []string{away, deep, unnamed, at, top}},
 	} {
-		page := listAll(t, c, "?"+url.Values{"q": {f.q}, "context": {f.context}}.Encode())
-		if got := listedIDs(page); !slices.Equal(got, f.want) || page.Total == nil || *page.Total != len(f.want) {
-			t.Errorf("sessions by q %q and context %q = %v of %v, want %v", f.q, f.context, got, page.Total, f.want)
+		page, total := listAll(t, c, "?"+url.Values{"q": {f.q}, "context": {f.context}}.Encode()), -1
+		if page.Total != nil {
+			total = *page.Total
+		}
+		if got := listedIDs(page); !slices.Equal(got, f.want) || total != len(f.want) {
+			t.Errorf("sessions by q %q and context %q = %v of %d, want %v", f.q, f.context, got, total, f.want)
 		}
 	}
 
