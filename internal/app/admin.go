@@ -50,7 +50,7 @@ func (n *Nodes) newSchema(s *graph.Scope) (*Schema, error) {
 	}
 	migrator, err := migrate.New(sql.DB, []migrate.Set{messagingSet, data.Migrations()}, migrate.Options{
 		Logger:     logger,
-		Extensions: []migrate.Extension{{Name: pgvector.Extension}},
+		Extensions: []migrate.Extension{{Name: pgvector.Extension}, {Name: "pg_trgm"}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)

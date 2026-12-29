@@ -174,13 +174,17 @@ func Routes(service *Service, limits web.Limits, stream web.EventStream, items s
 // SessionRoutes builds the route group /sessions, which the composition
 // root mounts beside the others: the paged read of every context's
 // sessions, the latest active first, a GET of the group's root under
-// limits, answering 200 with a page of [ListedSession]. A sort, a filter,
-// or a cursor the read did not issue is a 400.
+// limits, answering 200 with a page of [ListedSession]; and the paged
+// search of what was said in them, the latest first, a GET of /said,
+// answering 200 with a page of [SaidTurn], or 504 when it took too long.
+// A sort, a filter that isn't the read's, or a cursor the read did not
+// issue is a 400.
 func SessionRoutes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, limits: limits, logger: logger}
 	g := web.NewGroup("/sessions")
 	g.SetErrorWriter(web.NewErrorWriter(logger, status))
 	g.HandleErr("GET", "", h.listAll)
+	g.HandleErr("GET", "/said", h.said)
 	return g
 }
 
@@ -320,6 +324,18 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusOK, web.NewPage(sessions, q, paging))
+}
+
+func (h *handler) said(w http.ResponseWriter, r *http.Request) error {
+	q, err := web.ParseQuery(r.URL.Query(), h.limits)
+	if err != nil {
+		return err
+	}
+	turns, paging, err := h.service.Said(r.Context(), q)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, web.NewPage(turns, q, paging))
 }
 
 func (h *handler) listAll(w http.ResponseWriter, r *http.Request) error {
@@ -489,6 +505,8 @@ func status(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusConflict, Detail: ErrSessionBusy.Error()}, true
 	case errors.Is(err, ErrTurnNotFound):
 		return web.Problem{Status: http.StatusNotFound, Detail: ErrTurnNotFound.Error()}, true
+	case errors.Is(err, ErrSaidTooLong):
+		return web.Problem{Status: http.StatusGatewayTimeout, Detail: ErrSaidTooLong.Error()}, true
 	case errors.Is(err, ErrNoAgent):
 		return web.Problem{Status: http.StatusServiceUnavailable, Detail: ErrNoAgent.Error()}, true
 	case errors.Is(err, database.ErrNotReady), errors.Is(err, sqlate.ErrConnectionFailed):

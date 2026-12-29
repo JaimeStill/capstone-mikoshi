@@ -33,6 +33,10 @@ var (
 	// attached to the context named with it, a 404.
 	ErrRuleNotFound = errors.New("the rule does not exist")
 
+	// ErrSaidTooLong reports a search of what was said that the database
+	// ended at the policy's SaidLimit, a 504.
+	ErrSaidTooLong = errors.New("the search took too long and was ended")
+
 	// ErrNothingPending reports a response to a session that holds no
 	// call pending a decision, a 409.
 	ErrNothingPending = errors.New("the session holds no call awaiting a decision")

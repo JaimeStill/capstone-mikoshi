@@ -39,7 +39,7 @@ const (
 
 var stamp = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
-var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
+var policy = chat.Options{ReadTextCap: 1 << 10, ExtractTextCap: 1 << 10, EventTextCap: 1 << 10, SaidLimit: 5 * time.Second, Reads: web.Limits{DefaultSize: 2, MaxSize: 3}}
 
 func service(t *testing.T, responses ...sqltest.Response) (*chat.Service, *sqltest.Recorder) {
 	t.Helper()
@@ -70,6 +70,8 @@ func recorder(t *testing.T) *chat.Recorder {
 	}
 	return outboxtest.Stamped(ob.Sink())
 }
+
+const appending = "WITH turn AS (\n  INSERT INTO chat_turn"
 
 func sameOps(t *testing.T, rec *sqltest.Recorder, want ...sqltest.Op) {
 	t.Helper()
@@ -390,11 +392,11 @@ func TestService_AppendTouchesTheSessionThenInsertsTheTurnsItemsInOneTransaction
 		t.Errorf("touch = %+v, want the session's activity moved first", touch)
 	}
 	insert := calls[2]
-	if !strings.HasPrefix(insert.SQL, "INSERT INTO chat_turn") || insert.Args[0] != sessionID {
+	if !strings.HasPrefix(insert.SQL, appending) || insert.Args[0] != sessionID {
 		t.Fatalf("insert = %+v, want the turn under the session", insert)
 	}
-	if insert.Args[len(insert.Args)-1] != "model-a" {
-		t.Errorf("insert model = %v, want the served model, the turn's reported one with no agent", insert.Args[len(insert.Args)-1])
+	if insert.Args[2] != "model-a" {
+		t.Errorf("insert model = %v, want the served model, the turn's reported one with no agent", insert.Args[2])
 	}
 	var stored chat.Items
 	if err := json.Unmarshal([]byte(insert.Args[1].(string)), &stored); err != nil {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"time"
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-core/graph"
@@ -94,12 +95,15 @@ func (n *Nodes) newSearch(s *graph.Scope) (*search.Service, error) {
 	}), nil
 }
 
+const saidLimit = 5 * time.Second
+
 func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 	cfg := s.Use(n.Config)
 	return chat.New(s.Use(n.SQL), s.Use(n.Contexts), s.Use(n.Items), s.Use(n.Search), s.Use(n.Runtime).Recorder, s.Use(n.Broker), chat.Options{
 		ReadTextCap:    *cfg.Agent.ReadTextCap,
 		ExtractTextCap: *cfg.Agent.ExtractTextCap,
 		EventTextCap:   *cfg.Agent.EventTextCap,
+		SaidLimit:      saidLimit,
 		Reads:          cfg.Reads.Limits(),
 		Agent:          s.Use(n.Agent),
 		Model:          cfg.Agent.Model,

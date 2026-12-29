@@ -42,11 +42,13 @@ func TestAdmin_SchemaReportsTheSetsCurrentAndPgvector(t *testing.T) {
 			t.Errorf("set %d = %+v, want %s clean at version %d with nothing pending", i, set, want.Name, head)
 		}
 	}
-	if len(st.Extensions) != 1 {
-		t.Fatalf("extensions = %+v, want pgvector's status alone", st.Extensions)
+	if len(st.Extensions) != 2 {
+		t.Fatalf("extensions = %+v, want the two the service declares", st.Extensions)
 	}
-	if ext := st.Extensions[0]; ext.Name != pgvector.Extension || ext.Installed == "" || ext.Installed != ext.Default || ext.Pending {
-		t.Errorf("extension = %+v, want %s installed at the version the database offers", ext, pgvector.Extension)
+	for i, want := range []string{pgvector.Extension, "pg_trgm"} {
+		if ext := st.Extensions[i]; ext.Name != want || ext.Installed == "" || ext.Installed != ext.Default || ext.Pending {
+			t.Errorf("extension = %+v, want %s installed at the version the database offers", ext, want)
+		}
 	}
 
 	c.Post(t, "/admin/database/schema/verify", nil).Expect(t, http.StatusOK)

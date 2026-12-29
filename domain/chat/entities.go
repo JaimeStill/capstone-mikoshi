@@ -40,8 +40,30 @@ type ListedSession struct {
 	NeedsDecision bool          `json:"needs_decision"`
 }
 
-// ContextStep is one context of a [ListedSession]'s path: its id and its
-// name.
+// SaidTurn is one turn in which each word that was looked for was said,
+// as [Service.Said] presents it: its session, by its id, its context's,
+// its name, and its context's path; the turn, by its place in the session
+// and when it was committed; and Passage, a part of one message of the
+// turn, with Role saying whose, user for a person's and assistant for the
+// agent's. Of the turn's messages and their parts it is the one that
+// holds the most of the words: on one line, at most about 200 characters,
+// cut between words where it can be and never within a character, with an
+// ellipsis where the message goes on. The json tags are the scan
+// contract; no column fills Path, Role, and Passage, which the read takes
+// from the paths and the messages of its page.
+type SaidTurn struct {
+	SaidAt    time.Time     `json:"said_at"`
+	SessionID string        `json:"session_id"`
+	Seq       int           `json:"seq"`
+	ContextID string        `json:"context_id"`
+	Name      *string       `json:"name"`
+	Path      []ContextStep `json:"path"`
+	Role      protocol.Role `json:"role"`
+	Passage   string        `json:"passage"`
+}
+
+// ContextStep is one context of a path, as a [ListedSession]'s: its id
+// and its name.
 type ContextStep struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

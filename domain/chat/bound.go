@@ -673,21 +673,18 @@ func (r subagentResult) presented(item protocol.Item) SubagentResult {
 }
 
 func presentTurns(turns []Turn, children []Child) {
-	ids := make(map[string]bool, len(children))
-	for _, c := range children {
-		ids[c.ID] = true
-	}
-	if len(ids) == 0 {
+	if len(children) == 0 {
 		return
 	}
+	child := func(id string) bool { return slices.ContainsFunc(children, func(c Child) bool { return c.ID == id }) }
 	for i := range turns {
 		for j, item := range turns[i].Items {
-			turns[i].Items[j] = present(item, ids)
+			turns[i].Items[j] = present(item, child)
 		}
 	}
 }
 
-func present(item protocol.Item, children map[string]bool) protocol.Item {
+func present(item protocol.Item, child func(string) bool) protocol.Item {
 	m, ok := item.(protocol.Message)
 	if !ok || m.Role != protocol.RoleUser || len(m.Content) != 1 {
 		return item
@@ -697,24 +694,24 @@ func present(item protocol.Item, children map[string]bool) protocol.Item {
 		return item
 	}
 	var r subagentResult
-	if json.Unmarshal([]byte(t.Text), &r, json.RejectUnknownMembers(true)) == nil && children[r.SubagentID] && knownStatus(r.Status) {
+	if json.Unmarshal([]byte(t.Text), &r, json.RejectUnknownMembers(true)) == nil && knownStatus(r.Status) && child(r.SubagentID) {
 		return r.presented(item)
 	}
-	if to, text, ok := redirected(t.Text, children); ok {
+	if to, text, ok := redirected(t.Text, child); ok {
 		m.Content = []protocol.ContentPart{protocol.InputText{Text: text}}
 		return RedirectedMessage{Message: m, To: to}
 	}
 	return item
 }
 
-func redirected(text string, children map[string]bool) (to, person string, ok bool) {
+func redirected(text string, child func(string) bool) (to, person string, ok bool) {
 	note := strings.Split(redirectNote, "%s")
 	rest, ok := strings.CutPrefix(text, note[0])
 	if !ok {
 		return "", "", false
 	}
 	to, rest, ok = strings.Cut(rest, note[1])
-	if !ok || !children[to] {
+	if !ok || !child(to) {
 		return "", "", false
 	}
 	status, person, ok := strings.Cut(rest, note[2])

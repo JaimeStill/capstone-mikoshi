@@ -24,57 +24,60 @@ import (
 var files embed.FS
 
 type store struct {
-	db          *data.Database
-	stmts       *query.Statements
-	findRows    query.Rows[Session]
-	byID        query.Rows[Session]
-	sessions    query.Projection[Session]
-	allSessions query.Projection[ListedSession]
-	filtered    query.Projection[ListedSession]
-	pathsOf     query.Rows[pathStep]
-	create      query.Returning[Session]
-	rename      query.Returning[Session]
-	remove      query.Statement
-	markSaved   query.Statement
-	touch       query.Returning[Session]
-	appendTurn  query.Statement
-	turnRows    query.Rows[Turn]
-	answerRows  query.Rows[storedTurn]
-	chunks      query.Rows[chunkRow]
-	takeLease   query.Statement
-	renewLease  query.Statement
-	freeLease   query.Statement
-	lockSession query.Statement
-	queue       query.Returning[QueuedMessage]
-	queuedRows  query.Rows[queuedRow]
-	waitingRows query.Rows[QueuedMessage]
-	markTaken   query.Statement
-	dequeue     query.Statement
-	addRule     query.Returning[storedRule]
-	ruleRows    query.Rows[storedRule]
-	removeRule  query.Statement
-	pathRows    query.Rows[pathRule]
-	takeDecide  query.Statement
-	addPending  query.Statement
-	pendingRows query.Rows[pendingCall]
-	decideCall  query.Statement
-	createChild query.Returning[Session]
-	endRun      query.Statement
-	childRows   query.Rows[Child]
-	findChild   query.Rows[Child]
-	callTurn    query.Rows[callTurn]
-	subagent    query.Rows[subagentRow]
-	childRun    query.Rows[childRun]
-	resumeRun   query.Statement
-	pauseRun    query.Statement
-	continueRun query.Statement
-	deferRun    query.Statement
-	decidedRows query.Rows[decidedRow]
-	heldRows    query.Rows[heldRow]
-	cutRun      query.Statement
-	addResult   query.Statement
-	deliverRuns query.Statement
-	sessionIDs  query.Rows[sessionID]
+	db           *data.Database
+	stmts        *query.Statements
+	findRows     query.Rows[Session]
+	byID         query.Rows[Session]
+	sessions     query.Projection[Session]
+	allSessions  query.Projection[ListedSession]
+	filtered     query.Projection[ListedSession]
+	saidTurns    query.Projection[SaidTurn]
+	saidMessages query.Rows[saidMessages]
+	saidSettings query.Statement
+	pathsOf      query.Rows[pathStep]
+	create       query.Returning[Session]
+	rename       query.Returning[Session]
+	remove       query.Statement
+	markSaved    query.Statement
+	touch        query.Returning[Session]
+	appendTurn   query.Statement
+	turnRows     query.Rows[Turn]
+	answerRows   query.Rows[storedTurn]
+	chunks       query.Rows[chunkRow]
+	takeLease    query.Statement
+	renewLease   query.Statement
+	freeLease    query.Statement
+	lockSession  query.Statement
+	queue        query.Returning[QueuedMessage]
+	queuedRows   query.Rows[queuedRow]
+	waitingRows  query.Rows[QueuedMessage]
+	markTaken    query.Statement
+	dequeue      query.Statement
+	addRule      query.Returning[storedRule]
+	ruleRows     query.Rows[storedRule]
+	removeRule   query.Statement
+	pathRows     query.Rows[pathRule]
+	takeDecide   query.Statement
+	addPending   query.Statement
+	pendingRows  query.Rows[pendingCall]
+	decideCall   query.Statement
+	createChild  query.Returning[Session]
+	endRun       query.Statement
+	childRows    query.Rows[Child]
+	findChild    query.Rows[Child]
+	callTurn     query.Rows[callTurn]
+	subagent     query.Rows[subagentRow]
+	childRun     query.Rows[childRun]
+	resumeRun    query.Statement
+	pauseRun     query.Statement
+	continueRun  query.Statement
+	deferRun     query.Statement
+	decidedRows  query.Rows[decidedRow]
+	heldRows     query.Rows[heldRow]
+	cutRun       query.Statement
+	addResult    query.Statement
+	deliverRuns  query.Statement
+	sessionIDs   query.Rows[sessionID]
 }
 
 type queuedRow struct {
@@ -157,13 +160,13 @@ type callTurn struct {
 }
 
 type storedRule struct {
-	ID        string     `json:"id"`
-	ContextID string     `json:"context_id"`
-	Tool      string     `json:"tool"`
-	Argument  *string    `json:"argument"`
-	Values    ruleValues `json:"argument_values"`
-	Effect    string     `json:"effect"`
-	CreatedAt time.Time  `json:"created_at"`
+	ID        string    `json:"id"`
+	ContextID string    `json:"context_id"`
+	Tool      string    `json:"tool"`
+	Argument  *string   `json:"argument"`
+	Values    texts     `json:"argument_values"`
+	Effect    string    `json:"effect"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 func (r storedRule) rule() Rule {
@@ -180,14 +183,14 @@ type pathRule struct {
 	ID        *string    `json:"id"`
 	Tool      *string    `json:"tool"`
 	Argument  *string    `json:"argument"`
-	Values    ruleValues `json:"argument_values"`
+	Values    texts      `json:"argument_values"`
 	Effect    *string    `json:"effect"`
 	CreatedAt *time.Time `json:"created_at"`
 }
 
-type ruleValues []string
+type texts []string
 
-func (v *ruleValues) Scan(src any) error {
+func (v *texts) Scan(src any) error {
 	switch b := src.(type) {
 	case nil:
 		*v = nil
@@ -197,13 +200,20 @@ func (v *ruleValues) Scan(src any) error {
 	case string:
 		return json.Unmarshal([]byte(b), (*[]string)(v))
 	}
-	return fmt.Errorf("chat: cannot scan %T into a rule's values", src)
+	return fmt.Errorf("chat: cannot scan %T into texts", src)
 }
 
 type storedTurn struct {
 	Seq   int     `json:"seq"`
 	Items Items   `json:"items"`
 	Model *string `json:"model"`
+}
+
+type saidMessages struct {
+	SessionID string `json:"session_id"`
+	Seq       int    `json:"seq"`
+	Items     Items  `json:"items"`
+	Children  texts  `json:"children"`
 }
 
 type chunkRow struct {
@@ -220,57 +230,60 @@ func newStore(db *data.Database) *store {
 	stmts := db.Catalog.MustCompile(files, "statements", db.Dialect())
 	scan := query.Scanner[Session]()
 	s := &store{
-		db:          db,
-		stmts:       stmts,
-		findRows:    stmts.Statement("find").Scan(scan),
-		byID:        stmts.Statement("find_by_id").Scan(scan),
-		sessions:    stmts.Statement("sessions").Project(scan),
-		allSessions: stmts.Statement("all_sessions").Project(query.Scanner[ListedSession]()),
-		filtered:    stmts.Statement("filtered_sessions").Project(query.Scanner[ListedSession]()),
-		pathsOf:     stmts.Statement("context_paths").Scan(query.Scanner[pathStep]()),
-		create:      stmts.Statement("create").Returning(scan),
-		markSaved:   stmts.Statement("mark_saved"),
-		remove:      stmts.Statement("delete_session"),
-		rename:      stmts.Statement("rename_session").Returning(scan),
-		touch:       stmts.Statement("touch_session").Returning(scan),
-		appendTurn:  stmts.Statement("append_turn"),
-		turnRows:    stmts.Statement("turns").Scan(query.Scanner[Turn]()),
-		answerRows:  stmts.Statement("answer_turns").Scan(query.Scanner[storedTurn]()),
-		chunks:      stmts.Statement("item_chunks").Scan(query.Scanner[chunkRow]()),
-		takeLease:   stmts.Statement("take_lease"),
-		renewLease:  stmts.Statement("renew_lease"),
-		freeLease:   stmts.Statement("release_lease"),
-		lockSession: stmts.Statement("lock_session"),
-		queue:       stmts.Statement("queue_message").Returning(query.Scanner[QueuedMessage]()),
-		queuedRows:  stmts.Statement("queued_messages").Scan(query.Scanner[queuedRow]()),
-		waitingRows: stmts.Statement("waiting_messages").Scan(query.Scanner[QueuedMessage]()),
-		markTaken:   stmts.Statement("mark_taken"),
-		dequeue:     stmts.Statement("dequeue"),
-		addRule:     stmts.Statement("add_rule").Returning(query.Scanner[storedRule]()),
-		ruleRows:    stmts.Statement("rule").Scan(query.Scanner[storedRule]()),
-		removeRule:  stmts.Statement("remove_rule"),
-		pathRows:    stmts.Statement("path_rules").Scan(query.Scanner[pathRule]()),
-		takeDecide:  stmts.Statement("take_lease_to_decide"),
-		addPending:  stmts.Statement("add_interaction"),
-		pendingRows: stmts.Statement("pending_interactions").Scan(query.Scanner[pendingCall]()),
-		decideCall:  stmts.Statement("decide_interaction"),
-		createChild: stmts.Statement("create_child").Returning(scan),
-		endRun:      stmts.Statement("end_child"),
-		childRows:   stmts.Statement("children").Scan(query.Scanner[Child]()),
-		findChild:   stmts.Statement("find_child").Scan(query.Scanner[Child]()),
-		callTurn:    stmts.Statement("call_turn").Scan(query.Scanner[callTurn]()),
-		subagent:    stmts.Statement("subagent").Scan(query.Scanner[subagentRow]()),
-		childRun:    stmts.Statement("child").Scan(query.Scanner[childRun]()),
-		resumeRun:   stmts.Statement("resume_child"),
-		pauseRun:    stmts.Statement("pause_child"),
-		continueRun: stmts.Statement("continue_child"),
-		deferRun:    stmts.Statement("defer_child"),
-		decidedRows: stmts.Statement("decided_calls").Scan(query.Scanner[decidedRow]()),
-		heldRows:    stmts.Statement("held_results").Scan(query.Scanner[heldRow]()),
-		cutRun:      stmts.Statement("cut_child"),
-		addResult:   stmts.Statement("add_result"),
-		deliverRuns: stmts.Statement("deliver_results"),
-		sessionIDs:  stmts.Statement("context_sessions").Scan(query.Scanner[sessionID]()),
+		db:           db,
+		stmts:        stmts,
+		findRows:     stmts.Statement("find").Scan(scan),
+		byID:         stmts.Statement("find_by_id").Scan(scan),
+		sessions:     stmts.Statement("sessions").Project(scan),
+		allSessions:  stmts.Statement("all_sessions").Project(query.Scanner[ListedSession]()),
+		filtered:     stmts.Statement("filtered_sessions").Project(query.Scanner[ListedSession]()),
+		saidTurns:    stmts.Statement("said_turns").Project(query.Scanner[SaidTurn]()),
+		saidMessages: stmts.Statement("said_messages").Scan(query.Scanner[saidMessages]()),
+		saidSettings: stmts.Statement("said_settings"),
+		pathsOf:      stmts.Statement("context_paths").Scan(query.Scanner[pathStep]()),
+		create:       stmts.Statement("create").Returning(scan),
+		markSaved:    stmts.Statement("mark_saved"),
+		remove:       stmts.Statement("delete_session"),
+		rename:       stmts.Statement("rename_session").Returning(scan),
+		touch:        stmts.Statement("touch_session").Returning(scan),
+		appendTurn:   stmts.Statement("append_turn"),
+		turnRows:     stmts.Statement("turns").Scan(query.Scanner[Turn]()),
+		answerRows:   stmts.Statement("answer_turns").Scan(query.Scanner[storedTurn]()),
+		chunks:       stmts.Statement("item_chunks").Scan(query.Scanner[chunkRow]()),
+		takeLease:    stmts.Statement("take_lease"),
+		renewLease:   stmts.Statement("renew_lease"),
+		freeLease:    stmts.Statement("release_lease"),
+		lockSession:  stmts.Statement("lock_session"),
+		queue:        stmts.Statement("queue_message").Returning(query.Scanner[QueuedMessage]()),
+		queuedRows:   stmts.Statement("queued_messages").Scan(query.Scanner[queuedRow]()),
+		waitingRows:  stmts.Statement("waiting_messages").Scan(query.Scanner[QueuedMessage]()),
+		markTaken:    stmts.Statement("mark_taken"),
+		dequeue:      stmts.Statement("dequeue"),
+		addRule:      stmts.Statement("add_rule").Returning(query.Scanner[storedRule]()),
+		ruleRows:     stmts.Statement("rule").Scan(query.Scanner[storedRule]()),
+		removeRule:   stmts.Statement("remove_rule"),
+		pathRows:     stmts.Statement("path_rules").Scan(query.Scanner[pathRule]()),
+		takeDecide:   stmts.Statement("take_lease_to_decide"),
+		addPending:   stmts.Statement("add_interaction"),
+		pendingRows:  stmts.Statement("pending_interactions").Scan(query.Scanner[pendingCall]()),
+		decideCall:   stmts.Statement("decide_interaction"),
+		createChild:  stmts.Statement("create_child").Returning(scan),
+		endRun:       stmts.Statement("end_child"),
+		childRows:    stmts.Statement("children").Scan(query.Scanner[Child]()),
+		findChild:    stmts.Statement("find_child").Scan(query.Scanner[Child]()),
+		callTurn:     stmts.Statement("call_turn").Scan(query.Scanner[callTurn]()),
+		subagent:     stmts.Statement("subagent").Scan(query.Scanner[subagentRow]()),
+		childRun:     stmts.Statement("child").Scan(query.Scanner[childRun]()),
+		resumeRun:    stmts.Statement("resume_child"),
+		pauseRun:     stmts.Statement("pause_child"),
+		continueRun:  stmts.Statement("continue_child"),
+		deferRun:     stmts.Statement("defer_child"),
+		decidedRows:  stmts.Statement("decided_calls").Scan(query.Scanner[decidedRow]()),
+		heldRows:     stmts.Statement("held_results").Scan(query.Scanner[heldRow]()),
+		cutRun:       stmts.Statement("cut_child"),
+		addResult:    stmts.Statement("add_result"),
+		deliverRuns:  stmts.Statement("deliver_results"),
+		sessionIDs:   stmts.Statement("context_sessions").Scan(query.Scanner[sessionID]()),
 	}
 	db.Register("chat", stmts, s)
 	return s
@@ -280,7 +293,7 @@ func newStore(db *data.Database) *store {
 // contracts against the live schema over sess, making the store a
 // query.Verifier.
 func (s *store) Verify(ctx context.Context, sess sqlate.Session) error {
-	return query.Verify(ctx, sess, s.stmts, s.sessions, s.allSessions, s.filtered)
+	return query.Verify(ctx, sess, s.stmts, s.sessions, s.allSessions, s.filtered, s.saidTurns)
 }
 
 func (s *store) insertIn(ctx context.Context, tx *sqlate.Tx, contextID string) (Session, error) {
@@ -301,38 +314,22 @@ func (s *store) pageAll(ctx context.Context, q web.Query, f sessionFilter) ([]Li
 	d := query.Directives{Sort: []query.Sort{{Field: "active_at", Descending: true}, {Field: "id", Descending: true}}}
 	var paging web.Paging
 	page, err := s.db.Transact(ctx, func(tx *sqlate.Tx) ([]ListedSession, error) {
-		from, args := s.allSessions, []query.Args(nil)
-		if f.contextID != "" || len(f.patterns) > 0 {
-			from, args = s.filtered, []query.Args{{"context_id": nil, "patterns": f.patterns}}
+		in, err := s.contextIn(ctx, tx, f)
+		if err != nil {
+			return nil, err
 		}
-		if f.contextID != "" {
-			path, err := s.pathsOf.All(ctx, tx, query.Args{"context_ids": []string{f.contextID}})
-			if err != nil {
-				return nil, err
-			}
-			if len(path) == 0 {
-				return nil, fmt.Errorf("%w: %s", ErrContextNotFound, f.contextID)
-			}
-			args[0]["context_id"] = f.contextID
+		from, args := s.allSessions, []query.Args(nil)
+		if in != nil || len(f.words) > 0 {
+			from, args = s.filtered, []query.Args{{"context_id": in, "patterns": f.patterns()}}
 		}
 		page, p, err := pageOf(ctx, tx, from, d, q, args...)
 		paging = p
 		if err != nil || len(page) == 0 {
 			return page, err
 		}
-		var ids []string
-		for _, l := range page {
-			if !slices.Contains(ids, l.ContextID) {
-				ids = append(ids, l.ContextID)
-			}
-		}
-		steps, err := s.pathsOf.All(ctx, tx, query.Args{"context_ids": ids})
+		paths, err := pathsOver(ctx, s, tx, page, func(l ListedSession) string { return l.ContextID })
 		if err != nil {
 			return nil, err
-		}
-		paths := make(map[string][]ContextStep, len(ids))
-		for _, st := range steps {
-			paths[st.Of] = append(paths[st.Of], st.ContextStep)
 		}
 		for i, l := range page {
 			page[i].Path = paths[l.ContextID]
@@ -340,6 +337,35 @@ func (s *store) pageAll(ctx context.Context, q web.Query, f sessionFilter) ([]Li
 		return page, nil
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	return page, paging, err
+}
+
+func (s *store) contextIn(ctx context.Context, tx *sqlate.Tx, f sessionFilter) (any, error) {
+	if f.contextID == "" {
+		return nil, nil
+	}
+	path, err := s.pathsOf.All(ctx, tx, query.Args{"context_ids": []string{f.contextID}})
+	if err != nil {
+		return nil, err
+	}
+	if len(path) == 0 {
+		return nil, fmt.Errorf("%w: %s", ErrContextNotFound, f.contextID)
+	}
+	return f.contextID, nil
+}
+
+func pathsOver[T any](ctx context.Context, s *store, tx *sqlate.Tx, page []T, contextOf func(T) string) (map[string][]ContextStep, error) {
+	var ids []string
+	for _, one := range page {
+		if id := contextOf(one); !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	steps, err := s.pathsOf.All(ctx, tx, query.Args{"context_ids": ids})
+	paths := make(map[string][]ContextStep, len(ids))
+	for _, st := range steps {
+		paths[st.Of] = append(paths[st.Of], st.ContextStep)
+	}
+	return paths, err
 }
 
 func pageOf[T any](ctx context.Context, sess sqlate.Session, from query.Projection[T], d query.Directives, q web.Query, base ...query.Args) ([]T, web.Paging, error) {
@@ -522,7 +548,8 @@ func (s *store) callTurns(ctx context.Context, contextID, id, callID string) (in
 }
 
 func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn agent.Turn, model *string) (Session, error) {
-	raw, err := json.Marshal(Items(turn.Items()))
+	items := turn.Items()
+	raw, err := json.Marshal(Items(items))
 	if err != nil {
 		return Session{}, err
 	}
@@ -533,7 +560,7 @@ func (s *store) appendIn(ctx context.Context, tx *sqlate.Tx, id string, turn age
 	if err != nil {
 		return Session{}, err
 	}
-	args := query.Args{"session_id": id, "items": string(raw), "model": nil}
+	args := saidArgs(items).With("session_id", id).With("items", string(raw)).With("model", nil)
 	if model != nil {
 		args["model"] = *model
 	}

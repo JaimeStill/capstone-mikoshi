@@ -32,7 +32,8 @@ import (
 // bytes of chunk text one call of the read tool returns; ExtractTextCap,
 // the most bytes of chunk text one extraction sends the model;
 // EventTextCap, the most bytes of answer text one turn's ChatTurnCommitted
-// carries; Reads, the default and most items one call of the list tool,
+// carries; SaidLimit, how long one statement of [Service.Said] may take;
+// Reads, the default and most items one call of the list tool,
 // and events one call of the history tool, returns; and the agent a
 // message is answered through: Agent, go-ai's client of the agent
 // endpoint, nil when none is configured, so [Service.Begin] refuses every
@@ -47,6 +48,7 @@ type Options struct {
 	ReadTextCap    int
 	ExtractTextCap int
 	EventTextCap   int
+	SaidLimit      time.Duration
 	Reads          web.Limits
 	Agent          *ai.Client
 	Model          string
@@ -85,7 +87,8 @@ type servedModel struct {
 // its appends emit their events through, and history, the event stream
 // the history tool reads, under its policy. It panics on a nil items or
 // search service or a nil history, a ReadTextCap, an
-// ExtractTextCap, or an EventTextCap below 1, Reads with a DefaultSize
+// ExtractTextCap, or an EventTextCap below 1, a SaidLimit not positive,
+// Reads with a DefaultSize
 // below 1 or a MaxSize below it, or, with an Agent, an empty Model, a
 // MaxCalls or a MaxSubagents below 1, or a Lease not positive.
 // Construction compiles and binds the statements and performs no I/O.
@@ -103,6 +106,8 @@ func New(db *data.Database, tree *contexts.Service, scope *items.Service, finder
 		panic("chat: New requires a positive ExtractTextCap")
 	case policy.EventTextCap < 1:
 		panic("chat: New requires a positive EventTextCap")
+	case policy.SaidLimit <= 0:
+		panic("chat: New requires a positive SaidLimit")
 	case policy.Reads.DefaultSize < 1 || policy.Reads.MaxSize < policy.Reads.DefaultSize:
 		panic("chat: New requires Reads with a positive DefaultSize and a MaxSize at least it")
 	case policy.Agent != nil && policy.Model == "":
@@ -188,13 +193,23 @@ func (s *Service) AllSessions(ctx context.Context, q web.Query) ([]ListedSession
 
 type sessionFilter struct {
 	contextID string
-	patterns  []string
+	words     []string
 }
+
+func (f sessionFilter) patterns() []string {
+	out := make([]string, len(f.words))
+	for i, word := range f.words {
+		out[i] = pattern(word)
+	}
+	return out
+}
+
+func pattern(word string) string { return "%" + literal.Replace(word) + "%" }
 
 var literal = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 func sessionFilterOf(filters []web.Filter) (sessionFilter, error) {
-	f := sessionFilter{patterns: []string{}}
+	var f sessionFilter
 	for _, by := range filters {
 		if by.Op != "" || len(by.Values) != 1 {
 			return sessionFilter{}, fmt.Errorf("%w: %s takes one value and no operator", ErrValidation, by.Field)
@@ -216,11 +231,9 @@ func sessionFilterOf(filters []web.Filter) (sessionFilter, error) {
 			if utf8.RuneCountInString(value) > filterLength {
 				return sessionFilter{}, fmt.Errorf("%w: q must be at most %d characters", ErrValidation, filterLength)
 			}
-			for _, word := range strings.Fields(value) {
-				f.patterns = append(f.patterns, "%"+literal.Replace(word)+"%")
-			}
+			f.words = strings.Fields(value)
 		default:
-			return sessionFilter{}, fmt.Errorf("%w: sessions are filtered by context and q alone", ErrValidation)
+			return sessionFilter{}, fmt.Errorf("%w: the filters are context and q alone", ErrValidation)
 		}
 	}
 	return f, nil

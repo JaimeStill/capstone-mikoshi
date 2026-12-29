@@ -255,7 +255,7 @@ func wantTakenWithTheirTurns(t *testing.T, rec *sqltest.Recorder, want ...[]stri
 		if i < 2 || i+2 >= len(calls) || calls[i-2].Op != sqltest.OpBegin || c.Args[0] != sessionID ||
 			!strings.HasPrefix(calls[i-1].SQL, "UPDATE chat_session SET lease_expires_at") ||
 			!strings.HasPrefix(calls[i+1].SQL, "UPDATE chat_session SET active_at") ||
-			!strings.HasPrefix(calls[i+2].SQL, "INSERT INTO chat_turn") {
+			!strings.HasPrefix(calls[i+2].SQL, appending) {
 			t.Errorf("queue delete at call %d is not the turn's transaction: renew, delete, touch, append", i)
 		}
 	}
@@ -345,7 +345,7 @@ func TestAnswer_ToolRoundTripStreamsEventsAndCommitsATurnPerCall(t *testing.T) {
 			t.Errorf("%s holder = %v, want the take's %v", c.SQL, c.Args[len(c.Args)-1], holder)
 		}
 	}
-	appends := callsTo(rec, "INSERT INTO chat_turn")
+	appends := callsTo(rec, appending)
 	if len(appends) != 2 {
 		t.Fatalf("appends = %d, want one turn per model call", len(appends))
 	}
@@ -490,7 +490,7 @@ func TestAnswer_EndsWithAnErrorEvent(t *testing.T) {
 			if got := callsTo(rec, "DELETE FROM chat_queued_message"); len(got) != c.commits {
 				t.Errorf("queue deletes = %d, want one per committed turn that took a message, %d, and none for the call that did not commit", len(got), c.commits)
 			}
-			if got := callsTo(rec, "INSERT INTO chat_turn"); len(got) != c.commits {
+			if got := callsTo(rec, appending); len(got) != c.commits {
 				t.Errorf("appends = %d, want %d", len(got), c.commits)
 			}
 		})
@@ -525,7 +525,7 @@ func TestAnswer_CancelledMidCallAppendsNoTurnAndReleases(t *testing.T) {
 	if got := names(r.events); !reflect.DeepEqual(got, []string{chat.EventMessageStarted}) {
 		t.Errorf("events = %v, want message_started alone, nothing after the cancel", got)
 	}
-	if got := callsTo(rec, "INSERT INTO chat_turn"); len(got) != 0 {
+	if got := callsTo(rec, appending); len(got) != 0 {
 		t.Errorf("appends = %d, want none for the unfinished call", len(got))
 	}
 	if got := outboxtest.Writes(rec); len(got) != 0 {
@@ -608,7 +608,7 @@ func TestRoutes_MessageRefusals(t *testing.T) {
 func appended(t *testing.T, rec *sqltest.Recorder) []chat.Items {
 	t.Helper()
 	var out []chat.Items
-	for _, c := range callsTo(rec, "INSERT INTO chat_turn") {
+	for _, c := range callsTo(rec, appending) {
 		var items chat.Items
 		if err := json.Unmarshal([]byte(c.Args[1].(string)), &items); err != nil {
 			t.Fatal(err)
