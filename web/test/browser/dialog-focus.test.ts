@@ -19,7 +19,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import { SETTLED, launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { API, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
@@ -419,6 +419,7 @@ for (const width of [390, 1280]) {
       deltaX: 0,
       deltaY: -600,
     });
+    await page.evaluate(SETTLED);
     await until(page, `${logFrame}.scrollTop < ${end} - 300`);
     const after = await layout(page, "signals-events");
     assert.equal(after.frame?.scrolled, 0, "the wheel scrolls the log, not the frame around it");
