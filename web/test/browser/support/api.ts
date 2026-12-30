@@ -1612,6 +1612,21 @@ export const UNKNOWN_TARGET = "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3cff";
 const OWN_TOOLS = ["search", "list", "read", "history", "extract", "save_analysis"] as const;
 const EFFECTS = ["allow", "deny", "ask"] as const;
 
+/** LONG_TALK named by 200 characters in DEEP_CONTEXTS.relays, five deep, for a server's `chats`
+ * option: a chat as long as each of its parts goes. */
+export const LONG_CHAT: Chat = {
+  ...structuredClone(LONG_TALK),
+  session: {
+    ...LONG_TALK.session,
+    id: "e0000000-0000-4000-8000-000000000002",
+    context_id: DEEP_CONTEXTS.relays.id,
+    name: "Which of the carriers may still deliver to the northern quay? ".repeat(4).slice(0, 200),
+  },
+};
+
+/** A message as long as a composer shows, with a word wider than any field. */
+export const LONG_TEXT = `${"A long thought about the ghost tapes. ".repeat(20)}\n${"x".repeat(300)}`;
+
 /** Thirty rules on DEEP_CONTEXTS.shift, in the order added, among them start_subagent rules on
  * DEEP_CONTEXTS.findings, on UNKNOWN_TARGET, and on share/psyops, and rules on each of its four
  * ancestors, the root, tour, harbor, and cell. */

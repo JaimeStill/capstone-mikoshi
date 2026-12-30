@@ -3,11 +3,11 @@
 // each of which stays while it can't be used and says why, on a press too; where there is no room
 // the last two are in a menu, which the arrows go through and Escape closes without stopping an
 // answer. A name of 200 characters shows whole at either width, nothing past the pane sideways, and
-// nothing in sight moves as it arrives. Rename changes the heading and the list of all chats, and
-// says why it refuses a name. Delete names the chat and what goes with it, and deletes that chat
-// alone, its unsent message and its notice with it, then leaves for the context's Chat tab. It
-// deletes nothing when the chat changed, can't be read, or is answering, here or elsewhere, nor
-// once its dialog is closed.
+// nothing in sight moves as it arrives, and the actions' icons keep their size in any room. Rename
+// changes the heading and the list of all chats, and says why it refuses a name. Delete names the
+// chat and what goes with it, and deletes that chat alone, its unsent message and its notice with
+// it, then leaves for the context's Chat tab. It deletes nothing when the chat changed, can't be
+// read, or is answering, here or elsewhere, nor once its dialog is closed.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -248,6 +248,30 @@ describe("the heading", () => {
     assert.equal(await nameShown(page), "Which tapes came in?");
   });
 
+  test("keeps its icons' size in any room, its words giving way", async (t) => {
+    const page = await open(t, await serve(t, { chats: [longChat()] }), pathOf(longChat().session));
+    const forms = new Set<string>();
+    for (let width = 700; width >= 200; width -= 10) {
+      const { form, sizes }: { form: string; sizes: number[] } = await page.evaluate(`(async () => {
+        const head = ${HEAD};
+        head.style.inlineSize = "${width}px";
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return {
+          form: ${HEAD}.dataset.form,
+          sizes: [...${HEAD}.querySelectorAll(".chat-actions > button > svg")]
+            .filter((icon) => icon.checkVisibility())
+            .map((icon) => icon.getBoundingClientRect().width),
+        };
+      })()`);
+      forms.add(form);
+      assert.ok(
+        sizes.length > 0 && sizes.every((size) => size >= 14),
+        `${width}px, ${form}: ${sizes}`,
+      );
+    }
+    assert.deepEqual([...forms].slice(0, 2), ["words", "glyphs"]);
+  });
+
   for (const [width, scheme] of [
     [390, "light"],
     [390, "dark"],
@@ -266,9 +290,9 @@ describe("the heading", () => {
       });
       await until(page, `${COMPOSER} !== null`);
       const seen = () =>
-        page.evaluate(`[...${VIEW}.children]
+        page.evaluate(`[...${VIEW}.querySelector(".chat-rows").children, ...${VIEW}.children]
           .filter((part) => part.checkVisibility({ visibilityProperty: true }))
-          .map((part) => [part.className || part.localName, part.getBoundingClientRect().top])`);
+          .map((part) => [part.classList[0], part.getBoundingClientRect().top])`);
       const before = (await seen()) as [string, number][];
       answer();
       await until(page, `${NAME}.checkVisibility({ visibilityProperty: true })`);

@@ -69,7 +69,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import { SETTLED, launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import {
@@ -760,8 +760,8 @@ const layout = (page: Page): Promise<Layout> =>
     const style = getComputedStyle(main);
     const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     return {
-      parts: [...work.children]
-        .filter((part) => !part.hidden && part.localName !== "dialog")
+      parts: [...work.querySelector(".chat-rows").children, ...work.children]
+        .filter((part) => !part.hidden && !part.matches("dialog, .chat-over"))
         .map((part) => part.classList[0] ?? part.localName),
       headings: [...work.querySelectorAll("h1, h2, h3")].filter((heading) =>
         heading.checkVisibility()).length,
@@ -825,14 +825,7 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
   );
   assert.equal(stored.threadScrolls, true, "the thread scrolls on its own");
   const end: number = await page.evaluate(`${FRAME}.scrollTop`);
-  const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
-    const thread = ${THREAD}.getBoundingClientRect();
-    const shown = ${FRAME}.getBoundingClientRect();
-    const top = Math.max(thread.top, shown.top);
-    const bottom = Math.min(thread.bottom, shown.bottom);
-    return { x: thread.x + thread.width / 2, y: (top + bottom) / 2 };
-  })()`);
-  await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: -200 });
+  await wheel(page, -200);
   await until(page, `${FRAME}.scrollTop < ${end}`);
   assert.equal(
     await page.evaluate(`document.querySelector("main").scrollTop`),
@@ -922,6 +915,7 @@ async function wheel(page: Page, deltaY: number): Promise<void> {
     return { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
   })()`);
   await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY });
+  await page.evaluate(SETTLED);
 }
 
 test("sending brings the thread to its end, a streamed answer is followed while the reader is at the end, and a reader scrolled up keeps their place", async (t) => {
@@ -1342,9 +1336,11 @@ test("messages sent while an answer streams show as queued, then take their plac
   assert.equal(
     await page.evaluate(
       `(() => {
-        let next = ${SESSION_VIEW}.querySelector(".session-queued").nextElementSibling;
+        const over = ${SESSION_VIEW}.querySelector(".chat-over");
+        let next = over.nextElementSibling;
         while (next.hidden) next = next.nextElementSibling;
-        return next === ${composer(SESSION_VIEW)};
+        return over.querySelector(".chat-rows").lastElementChild.matches(".session-queued") &&
+          next === ${composer(SESSION_VIEW)};
       })()`,
     ),
     true,

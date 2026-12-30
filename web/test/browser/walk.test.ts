@@ -3,10 +3,10 @@
 // chats, and long unsent messages. At each the page stands in the table's cells
 // (src/arrangement.ts), with the list of all chats and a context's own parts where the table has
 // them; nothing shifts as it arrives; nothing goes past an edge or scrolls sideways, light or dark,
-// and the page itself doesn't scroll. Tab reaches the same controls in the same order in either
-// layout, but for those the table leaves out, each in sight as it takes the focus, and the rows and
-// the header's keys are the same. The eight keys that Help shows do the same in either layout. A
-// screen joins the walk by a line in ADDRESSES.
+// no text or control stands under anything, and the page itself doesn't scroll. Tab reaches the
+// same controls in the same order in either layout, but for those the table leaves out, each in
+// sight as it takes the focus, and the rows and the header's keys are the same. The eight keys that
+// Help shows do the same in either layout. A screen joins the walk by a line in ADDRESSES.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -23,11 +23,11 @@ import {
   DEEP_CONTEXTS,
   DEEP_FIXTURE,
   ITEMS,
-  LONG_TALK,
+  LONG_CHAT,
+  LONG_TEXT,
   manyChats,
   problem,
 } from "./support/api.ts";
-import type { Chat } from "./support/api.ts";
 import { mounted, openWith, press } from "./support/app.ts";
 import { boxes, reads, rowsOf, stands, tiles } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
@@ -39,18 +39,6 @@ interface Case {
 }
 
 const DEEP = DEEP_CONTEXTS.relays.id;
-
-const LONG: Chat = {
-  ...structuredClone(LONG_TALK),
-  session: {
-    ...LONG_TALK.session,
-    id: "99999999-0000-4000-8000-000000000005",
-    context_id: DEEP,
-    name: "Which of the carriers may still deliver to the northern quay? ".repeat(4).slice(0, 200),
-  },
-};
-
-const LONG_TEXT = `${"A long thought about the ghost tapes. ".repeat(20)}\n${"x".repeat(300)}`;
 
 const COMPOSER = `document.querySelector("main sl-composer")`;
 
@@ -92,7 +80,7 @@ const ADDRESSES: Address[] = [
   { name: "a new chat", path: `contexts/${DEEP}/chat`, tag: "app-chat", fill: writes },
   {
     name: "a chat",
-    path: `contexts/${DEEP}/chat/${LONG.session.id}`,
+    path: `contexts/${DEEP}/chat/${LONG_CHAT.session.id}`,
     tag: "app-session",
     fill: writes,
   },
@@ -124,7 +112,7 @@ before(async () => {
   app = await serveBuild({
     fixture: {
       ...DEEP_FIXTURE,
-      chats: [LONG, ...(manyChats(DEEP_CONTEXTS.relays).chats ?? [])],
+      chats: [LONG_CHAT, ...(manyChats(DEEP_CONTEXTS.relays).chats ?? [])],
       sending: () => ({ refused: problem(400, "the message is too long") }),
     },
   });
@@ -231,6 +219,65 @@ const past = (page: Page): Promise<string[]> =>
       .map((it) => it.localName + "." + it.className);
   })()`);
 
+const covered = (page: Page): Promise<string[]> =>
+  page.evaluate(
+    `(() => {
+    ${DEEPLY}
+    const under = (it) => it.assignedSlot ?? above(it);
+    const has = (outer, it) => {
+      for (let up = it; up; up = under(up)) if (up === outer) return true;
+      return false;
+    };
+    const cut = (it, { left, right, top, bottom }) => {
+      const box = { left, right, top, bottom };
+      for (let up = it; up; up = under(up)) {
+        if (getComputedStyle(up).overflowY === "visible") continue;
+        const edge = up.getBoundingClientRect();
+        box.left = Math.max(box.left, edge.left + up.clientLeft);
+        box.right = Math.min(box.right, edge.left + up.clientLeft + up.clientWidth);
+        box.top = Math.max(box.top, edge.top + up.clientTop);
+        box.bottom = Math.min(box.bottom, edge.top + up.clientTop + up.clientHeight);
+      }
+      return box;
+    };
+    const hit = (x, y) => {
+      let it = document.elementFromPoint(x, y);
+      while (it?.shadowRoot) {
+        const inner = it.shadowRoot.elementFromPoint(x, y);
+        if (!inner || inner === it) break;
+        it = inner;
+      }
+      return it;
+    };
+    const drawn = (it) => it.matches("a, button, input, select, textarea, summary")
+      ? [it.getBoundingClientRect()]
+      : [...it.childNodes].filter((node) => node.nodeType === 3 && node.data.trim())
+        .flatMap((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return [...range.getClientRects()];
+        });
+    const found = new Set();
+    for (const it of deeply(document.body)) {
+      if (within(it, "svg, option, .visually-hidden, [popover]")) continue;
+      if (getComputedStyle(it).pointerEvents === "none") continue;
+      for (const rect of drawn(it)) {
+        const { left, right, top, bottom } = cut(it, rect);
+        if (right - left < 2 * INSET || bottom - top < 2 * INSET) continue;
+        for (const x of [left + INSET, (left + right) / 2, right - INSET]) {
+          for (const y of [top + INSET, (top + bottom) / 2, bottom - INSET]) {
+            const over = hit(x, y);
+            if (over && (has(it, over) || has(over, it))) continue;
+            found.add(it.localName + "." + it.className + " under " +
+              (over ? over.localName + "." + over.className : "nothing"));
+          }
+        }
+      }
+    }
+    return [...found];
+  })()`.replaceAll("INSET", "3"),
+  );
+
 const LEFT_OUT = ".context-tabs nav, .context-chats, .own-chats";
 
 const scopes = (path: string, width: number): string[] => [
@@ -312,6 +359,7 @@ for (const address of ADDRESSES) {
               await scheme(page, value);
               assert.deepEqual(await past(page), [], `${at}, ${value}: past an edge`);
             }
+            assert.deepEqual(await covered(page), [], `${at}: covered`);
             assert.deepEqual(
               await page.evaluate(`[document.documentElement.scrollHeight <= innerHeight,
                 document.documentElement.scrollTop]`),

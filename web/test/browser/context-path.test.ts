@@ -1,9 +1,11 @@
 // The path over a context's views, in the built client over the fixture API. A view under a context
-// is drawn once the context's path is read, so nothing in it moves for a deep one, at 390px and at
-// 1280px. Once the page has read a path, the context's other views are drawn at once. A path that
-// can't be read, or not within a second, shows the context's id, and the view with it. A context
-// renamed or moved shows its new path over the view, whose composer stays where it is. A name wider
-// than its line, as in the side pane's rows, breaks after a hyphen rather than inside a word.
+// is drawn once the context's path is read, a line saying so until then, so nothing in it moves for
+// a deep one, at 390px and at 1280px. Once the page has read a path, the context's other views are
+// drawn at once. A path that can't be read, or not within a second, shows the context's id, and the
+// view with it. A context renamed or moved shows its new path over the view, whose composer stays
+// where it is. As the room over the composer runs out, the thread gives way first, then the unsent
+// messages, and then what is over them scrolls. A name wider than its line, as in the side pane's
+// rows, breaks after a hyphen rather than inside a word.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -67,6 +69,7 @@ async function open(
   answer: string,
   held = DEEP,
   served = app,
+  first = "",
 ): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -78,6 +81,7 @@ async function open(
     await page.cdp("Page.enable");
     await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
       source: `{
+        ${first}
         const read = window.fetch;
         const named = new Promise((resolve) => (window.nameIt = resolve));
         window.fetch = async (...request) => {
@@ -97,13 +101,16 @@ const PATH = `document.querySelector("main sl-context-path")`;
 const NAMED = `${PATH}?.matches(":state(named)")`;
 const LINK = `document.querySelector("main .context-tabs a")`;
 
+const UNTIMED = "AbortSignal.timeout = () => new AbortController().signal;";
+
 describe("a deep path is there as its view is drawn", () => {
   for (const width of [390, 1280]) {
     for (const [view, path] of VIEWS) {
       test(`at ${width}px, over ${view}`, async (t) => {
-        const page = await open(t, path, width, "await named;");
+        const page = await open(t, path, width, "await named;", undefined, undefined, UNTIMED);
         await until(page, `document.querySelector("sl-drawer sl-context-tree")?.nodes?.length > 0`);
-        assert.equal(await page.evaluate(`document.querySelector("main").childElementCount`), 0);
+        await until(page, `document.querySelector("main > .context-reading")`);
+        assert.equal(await page.evaluate(`document.querySelector("main").childElementCount`), 1);
         await page.evaluate(`{
           window.drawn = [];
           new MutationObserver(() => requestAnimationFrame(() => {
@@ -211,7 +218,15 @@ test("at 390px, under a deep path and a name of 200 characters, the unsent messa
   const held = { composer: true, over: true, hit: true };
   assert.deepEqual(await page.evaluate(STANDS), held);
   assert.equal(await page.evaluate(foot), before);
-  await page.evaluate(`document.querySelector("main").scrollTo(0, 10_000)`);
+  assert.ok(
+    await page.evaluate(`(() => {
+      const over = document.querySelector("main .chat-over");
+      over.scrollTo(0, 10_000);
+      document.querySelector("main").scrollTo(0, 10_000);
+      return over.scrollTop > 0 && document.querySelector("main").scrollTop === 0;
+    })()`),
+    "what is over them scrolls, and the pane doesn't",
+  );
   assert.deepEqual(await page.evaluate(STANDS), held);
   await reload(page);
   await until(page, `${STRIP}?.messages.length === 2 && ${NAMED}`);
@@ -221,6 +236,60 @@ test("at 390px, under a deep path and a name of 200 characters, the unsent messa
   );
   assert.deepEqual(await page.evaluate(STANDS), held);
   assert.equal(await page.evaluate(foot), before);
+});
+
+interface Room {
+  thread: number;
+  least: number;
+  strip: number;
+  whole: number;
+  scrolls: boolean;
+  foot: number;
+}
+
+const ROOM = `(() => {
+  const main = document.querySelector("main");
+  const thread = document.querySelector("main .session-thread");
+  const over = document.querySelector("main .chat-over");
+  return {
+    thread: thread.offsetHeight,
+    least: Math.round(parseFloat(getComputedStyle(thread).minBlockSize)),
+    strip: ${STRIP}.offsetHeight,
+    whole: Math.min(${STRIP}.scrollHeight, ${STRIP}.parentElement.offsetHeight / 2),
+    scrolls: over.scrollHeight > over.clientHeight,
+    foot: main.getBoundingClientRect().bottom - ${COMPOSER}.getBoundingClientRect().bottom,
+  };
+})()`;
+
+test("as a window gets shorter the thread gives way, then the unsent messages, then what is over them scrolls", async (t) => {
+  const app = await serveBuild({ fixture: FIXTURE });
+  t.after(() => app.stop());
+  const page = await open(t, `/chat/${CHAT.session.id}`, 768, "", undefined, app);
+  for (const count of [1, 2]) {
+    await send(page, "A long thought about the ghost tapes. ".repeat(20).trim());
+    await until(page, `${STRIP}.messages.length === ${count}`);
+  }
+  const stages = new Set<string>();
+  const feet = new Set<number>();
+  for (let height = 1100; height >= 480; height -= 20) {
+    await page.cdp("Emulation.setDeviceMetricsOverride", {
+      width: 768,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.evaluate(
+      `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`,
+    );
+    const { thread, least, strip, whole, scrolls, foot }: Room = await page.evaluate(ROOM);
+    const at = `${height}px: ${JSON.stringify({ thread, least, strip, whole, scrolls })}`;
+    feet.add(foot);
+    if (strip < whole - 1) assert.ok(Math.abs(thread - least) <= 1, at);
+    if (scrolls) assert.equal(strip, 96, at);
+    stages.add(scrolls ? "scrolls" : strip < whole - 1 ? "strip" : "thread");
+  }
+  assert.deepEqual([...stages], ["thread", "strip", "scrolls"]);
+  assert.equal(feet.size, 1, "the composer stays at the foot");
 });
 
 for (const what of ["rename", "move"] as const) {
