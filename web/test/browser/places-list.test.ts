@@ -29,13 +29,11 @@ import {
   problem,
 } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
-import { click, clickAt, mounted, openWith, press, reload } from "./support/app.ts";
+import { click, clickAt, mounted, press, reload } from "./support/app.ts";
+import { openIn, resize, settled } from "./support/arranged.ts";
+import type { Case, Opening } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
-
-interface Case {
-  after(fn: () => Promise<void>): void;
-}
 
 const LIST = `[...document.querySelectorAll("sl-chat-list")].find((it) => !it.own)`;
 const FIELD = `${LIST}.querySelector("input")`;
@@ -70,55 +68,12 @@ async function serve(t: Case, fixture: FixtureOptions = {}): Promise<Served> {
   return served;
 }
 
-interface Opening {
-  served?: Served;
-  width?: number;
-  scheme?: "light" | "dark";
-  layout?: string;
-  script?: string;
-}
-
-const resize = (page: Page, width: number): Promise<unknown> =>
-  page.cdp("Emulation.setDeviceMetricsOverride", {
-    width,
-    height: 720,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
-
-const settled = (page: Page): Promise<unknown> =>
-  until(
-    page,
-    `!navigation.transition &&
-      document.querySelector("main").firstElementChild?.localName.startsWith("app-") &&
-      ${C}.hasAttribute("aria-keyshortcuts") &&
-      document.querySelector("sl-drawer").matches(":state(docked), :state(drawer)")`,
-  );
-
 async function open(
   t: Case,
   path: string,
-  { served, width = 1280, scheme = "light", layout = "places", script = "" }: Opening = {},
+  { served, ...opening }: Opening & { served?: Served } = {},
 ): Promise<Page> {
-  const { origin, base } = served ?? (await serve(t));
-  const page = await openWith(browser, "about:blank", async (page) => {
-    await resize(page, width);
-    await page.cdp("Emulation.setEmulatedMedia", {
-      features: [{ name: "prefers-color-scheme", value: scheme }],
-    });
-    await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await page.cdp("Page.enable");
-    await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
-      source: `if (!sessionStorage.getItem("opened")) {
-        sessionStorage.setItem("opened", "yes");
-        localStorage.clear();
-        localStorage.setItem("mikoshi.layout", "${layout}");
-      }
-      ${script}`,
-    });
-  });
-  t.after(() => page.close());
-  await page.goto(`${origin}${base}${path}`);
+  const page = await openIn(t, browser, served ?? (await serve(t)), path, opening);
   await settled(page);
   return page;
 }
@@ -670,7 +625,6 @@ for (const width of [390, 768, 1280]) {
       const served = await serve(t, {
         ...DEEP_FIXTURE,
         ...manyChats(DEEP_CONTEXTS.findings),
-        listing: () => undefined,
       });
       const page = await open(t, `chats?context=${CONTEXTS.root.id}`, { served, width, scheme });
       await until(

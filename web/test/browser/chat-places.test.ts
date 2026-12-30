@@ -13,16 +13,13 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import type { Layout } from "../../src/arrangement.ts";
 import { CHATS, CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE, ITEMS, problem } from "./support/api.ts";
 import type { Chat, FixtureOptions } from "./support/api.ts";
-import { mounted, openWith, press } from "./support/app.ts";
+import { mounted, press } from "./support/app.ts";
+import { openIn } from "./support/arranged.ts";
+import type { Case, Opening } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
-
-interface Case {
-  after(fn: () => Promise<void>): void;
-}
 
 let browser: Browser;
 
@@ -55,38 +52,8 @@ async function serve(t: Case, fixture: FixtureOptions = {}): Promise<Served> {
   return app;
 }
 
-interface Opening {
-  width?: number;
-  scheme?: "light" | "dark";
-  layout?: Layout;
-}
-
-async function open(
-  t: Case,
-  app: Served,
-  path: string,
-  { width = 1280, scheme = "light", layout = "places" }: Opening = {},
-): Promise<Page> {
-  const page = await openWith(browser, "about:blank", async (page) => {
-    await page.cdp("Emulation.setDeviceMetricsOverride", {
-      width,
-      height: 720,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
-    await page.cdp("Emulation.setEmulatedMedia", {
-      features: [{ name: "prefers-color-scheme", value: scheme }],
-    });
-    await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await page.cdp("Page.enable");
-    await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
-      source: `try { localStorage.setItem("mikoshi.layout", "${layout}"); } catch {}`,
-    });
-  });
-  t.after(() => page.close());
-  await page.goto(`${app.origin}${app.base}${path}`);
-  return page;
-}
+const open = (t: Case, app: Served, path: string, opening?: Opening): Promise<Page> =>
+  openIn(t, browser, app, path, opening);
 
 const COMPOSER = `document.querySelector("main sl-composer")`;
 const HEADING = `document.querySelector("main .chat-name")`;
@@ -289,7 +256,6 @@ for (const width of [390, 768, 1280]) {
           await page.evaluate(`document.documentElement.scrollHeight <= innerHeight`),
           true,
         );
-        await page.evaluate(`localStorage.clear()`);
       }
     });
   }
