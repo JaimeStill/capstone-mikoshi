@@ -124,11 +124,15 @@ Two-way: private pages.
 
 ## Progress
 
-drawings: slices 1/5 done, in `.agent/state/drawings/`, which git ignores: its README says how a
+drawings: slices 5/5 done, in `.agent/state/drawings/`, which git ignores: its README says how a
 drawing is built and checked
 - the base is a private artifact, https://claude.ai/artifact/NU4bt8gJ1U5kivr6nGd7Pv
 - decided without the architect: the strip says "Contexts", as the goal's file does, where the
   native client says "Files"; an opened chat stands at the turn found, with no words marked.
+- decided without the architect: a sub-agent's waiting call says where it works, in each answer of the
+  drawing, where the native client names a call's target alone.
+- found: Mikoshi drops an item's single events after a week, so no answer to the third drawing shows
+  an old file's.
 - to ask at the checkpoint: whether the app draws its own rows for items, which the library draws.
 
 ## Decisions
@@ -168,6 +172,14 @@ drawing is built and checked
 - approvals: open for the architect, at the first checkpoint: whether the service also names each
   waiting call's agent, and takes decisions by the interaction's `id` with `call_id` still accepted.
   It is service code, which the goal brief leaves out.
+- chats: the list keeps room for its scroll bar, or its rows move as the conversations found arrive.
+  `sl-chat-thread` has no way to show a given turn, and `sl-composer` none to focus its field: both
+  are proposals to web-components, and the client doesn't reach into their shadow roots.
+- approvals: a message that ends the wait has to be sent as an interrupting one, or the service queues
+  it (`docs/chat.md`); today's client sends a plain one.
+- item-details: the service gives no page count. In the drawings the wheel doesn't scroll a long text,
+  since the viewer's region and the view's both contain it: check the real item view for the same.
+  `sl-stage-timeline` has no state for a step done in part: a proposal.
 
 ## Pending edits
 
