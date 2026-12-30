@@ -7,12 +7,14 @@
 // it is read until it shows the messages the answer gave back to its queue. The page's too is each
 // session's decisions on its pending calls, whose resumed answer streams into the session's answer
 // the same way once the service opens it. Each session's draft of its decisions, one choice per
-// call across every agent's calls, is the page's too, so it stays as views change, until its
-// decisions are sent. A session whose calls wait on decisions has a notice among the page's notices
-// (notices.ts), linking to its view: set when its answer ends with `interaction_required`, or its
-// view's read finds calls undecided, and cleared once its answer, or a read, holds none, as a
-// resumed answer does from its start. A session that a person deleted takes its notice, its draft,
-// and the unsent messages they were told of with it; one written to it since stays, to be copied.
+// call across every agent's calls, by the interaction's id, is the page's too
+// (sdk/kept-choices.ts), so it stays as views change, and once sent, until an answer that ended, or
+// a read, shows that the call no longer waits. A session whose calls wait on decisions has a notice
+// among the page's notices (notices.ts), linking to its view: set when its answer ends with
+// `interaction_required`, or its view's read finds calls undecided, and cleared once its answer, or
+// a read, holds none, as a resumed answer does from its start. A session that a person deleted
+// takes its notice, its draft, and the unsent messages they were told of with it; one written to it
+// since stays, to be copied.
 // See ../../docs/chat.md
 
 import { api } from "./api.ts";
@@ -22,6 +24,7 @@ import { chat, decisionKey, decisionNotice } from "./domains/chat.ts";
 import type { Message, SessionItem, Transcript } from "./domains/chat.ts";
 import { notices } from "./notices.ts";
 import type { Answer, SubAgent, Thread } from "./sdk/answer.ts";
+import { KeptChoices } from "./sdk/kept-choices.ts";
 import type { AnswerChangeDetail } from "./sdk/session-streams.ts";
 import { QUEUED, SessionStreams, refusalText } from "./sdk/session-streams.ts";
 import { readChat, unsent } from "./unsent.ts";
@@ -31,9 +34,7 @@ let shared: SessionStreams<SessionItem> | undefined;
 
 const contextOf = new Map<string, string>();
 
-const drafts = new Map<string, ReadonlyMap<string, Choice>>();
-
-const NO_CHOICES: ReadonlyMap<string, Choice> = new Map();
+const drafts = new KeptChoices<Choice>();
 
 /** Notes that session `session`'s calls `pending` wait on decisions, with its sub-agents
  * `subagents` and its thread's items `items`: with any call, the session's notice is set,
@@ -92,7 +93,12 @@ export function answers(): SessionStreams<SessionItem> {
     const context = contextOf.get(session);
     if (!answer || context === undefined) return;
     if (answer.status === "streaming") running.add(session);
-    else if (running.delete(session)) void readAfter(made, context, session);
+    else if (running.delete(session)) {
+      if (answer.status === "done" || answer.status === "asking") {
+        keepChoices(session, answer.pending);
+      }
+      void readAfter(made, context, session);
+    }
     if (answer.status === "streaming" && answer.pending.length > 0) return;
     noticeDecisions(context, session, answer.pending, answer.subagents, answer.items);
   });
@@ -100,14 +106,19 @@ export function answers(): SessionStreams<SessionItem> {
   return made;
 }
 
-/** Session `session`'s draft of its decisions: each call's choice so far, by its call's id. */
+/** Session `session`'s draft of its decisions: each call's choice so far, by the call's `id`. */
 export function decisionDraft(session: string): ReadonlyMap<string, Choice> {
-  return drafts.get(session) ?? NO_CHOICES;
+  return drafts.of(session);
 }
 
-/** Puts `choice` as call `callId`'s in session `session`'s draft of its decisions. */
-export function chooseDecision(session: string, callId: string, choice: Choice): void {
-  drafts.set(session, new Map([...decisionDraft(session), [callId, choice]]));
+/** Puts `choice` as that of the call with id `id` in session `session`'s draft of its decisions. */
+export function chooseDecision(session: string, id: string, choice: Choice): void {
+  drafts.choose(session, id, choice);
+}
+
+/** Keeps of session `session`'s draft only the choices on `pending`, the calls it waits on now. */
+export function keepChoices(session: string, pending: readonly PendingCall[]): void {
+  drafts.keepOnly(session, pending);
 }
 
 async function sendCopy(
@@ -180,8 +191,9 @@ export async function sendAgain(
 
 /** Sends `decisions` on session `session`'s pending calls, of context `context`, together. Once the
  * service opens the resumed answer, it streams into the page's answers from `thread`, waiting on
- * no call, and the session's draft is dropped. Resolves to the text of the problem that refused
- * the decisions, the draft kept, or undefined. */
+ * no call. The session's draft stays: the service takes the decisions only as the answer goes on,
+ * so a call can wait still once it stops. Resolves to the text of the problem that refused the
+ * decisions, or undefined. */
 export async function sendDecisions(
   context: string,
   session: string,
@@ -192,15 +204,13 @@ export async function sendDecisions(
   const problem = await answers().resume(session, { ...thread, pending: [] }, (signal) =>
     chat(api()).decide(context, session, decisions, signal),
   );
-  if (problem) return refusalText(problem);
-  drafts.delete(session);
-  return undefined;
+  return problem && refusalText(problem);
 }
 
 /** Session `session` was deleted, and the unsent messages `messages` with it. */
 export function forgetSession(session: string, messages: readonly string[]): void {
   notices().clear(decisionKey(session));
-  drafts.delete(session);
+  drafts.forget(session);
   contextOf.delete(session);
   unsent().forget(messages);
   unsent().lost(session);

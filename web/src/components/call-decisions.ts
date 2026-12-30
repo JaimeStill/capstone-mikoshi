@@ -11,6 +11,7 @@
 import { css, html, LitElement, nothing, type PropertyDeclarations } from "lit";
 import type { TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
+import { repeat } from "lit/directives/repeat.js";
 
 import elements from "@standards-lab/web-foundation/baseline/elements.css" with { type: "css" };
 import reset from "@standards-lab/web-foundation/baseline/reset.css" with { type: "css" };
@@ -19,7 +20,7 @@ import { define, emit } from "@standards-lab/web-foundation/dom.js";
 
 import { CodeLines } from "./code-lines.ts";
 import { alwaysLabel, argumentsText, whoseCall } from "./pending-calls.ts";
-import type { Choice, PendingCall } from "./pending-calls.ts";
+import type { Asker, Choice, PendingCall } from "./pending-calls.ts";
 
 export type { Choice, PendingCall } from "./pending-calls.ts";
 
@@ -32,9 +33,9 @@ export const SEND_LABEL = "Send decisions";
 /** What a call a paused sub-agent waits on says while the answer streams. */
 export const WAITING_NOTE = "Decidable once the answer stops.";
 
-/** `choose`'s detail: the call chosen on and its choice as it now stands. */
+/** `choose`'s detail: the `id` of the call chosen on and its choice as it now stands. */
 export interface ChooseDetail {
-  call_id: string;
+  id: string;
   choice: Choice;
 }
 
@@ -43,6 +44,8 @@ export interface WaitingAgent {
   name: string;
   href: string;
 }
+
+const byId = ({ id }: PendingCall): string => id;
 
 const UNCHOSEN: Choice = { note: "", always: false };
 
@@ -53,12 +56,12 @@ export const chosenText = (chosen: number, total: number): string => `${chosen} 
 export const waitingText = (name: string): string => `${name} still waits for your choices`;
 
 /**
- * The calls `calls`, in order, each an entry whose `data-call` is its call's id: the tool, whose
- * call it is (pending-calls.ts's `whoseCall`, the sub-agents named by `agents`, a start call's id
- * to its sub-agent's name), its arguments, indented, their long lines wrapping, or while the root's
- * `data-code-lines` is `scroll` staying whole and scrolling sideways in their own box, and Approve
- * and Deny, checked as `choices` holds the call's choice. An approval offers "always allow",
- * labelled with what it allows (`alwaysLabel`); a denial offers a note. Each change fires a
+ * The calls `calls`, in order, each an entry of its own whose `data-call` is the call's `id`, never
+ * taken over by another call: the tool, whose call it is (pending-calls.ts's `whoseCall`, the
+ * sub-agents those of `agents`), its arguments, indented, their long lines wrapping, or while the
+ * root's `data-code-lines` is `scroll` staying whole and scrolling sideways in their own box, and
+ * Approve and Deny, checked as `choices` holds the call's choice. An approval offers "always
+ * allow", labelled with what it allows (`alwaysLabel`); a denial offers a note. Each change fires a
  * bubbling, composed `choose` CustomEvent whose detail, a ChooseDetail, holds the call's choice as
  * it now stands; the host sets `choices` again to show it. Then the calls `waiting`, each an entry
  * marked `data-waiting`, its tool, whose call it is, and its arguments, with WAITING_NOTE in place
@@ -161,9 +164,9 @@ export class CallDecisions extends LitElement {
   declare calls: readonly PendingCall[];
   /** The calls a paused sub-agent waits on that can't be decided yet. */
   declare waiting: readonly PendingCall[];
-  /** Each sub-agent's name, by the id of the main agent's call that started it. */
-  declare agents: Readonly<Record<string, string>>;
-  /** The draft: each call's choice so far, by its call's id, across every agent's calls. */
+  /** The chat's sub-agents. */
+  declare agents: readonly Asker[];
+  /** The draft: each call's choice so far, by the call's `id`, across every agent's calls. */
   declare choices: ReadonlyMap<string, Choice>;
   /** How many calls, across every agent's, have a choice. */
   declare chosen: number;
@@ -179,7 +182,7 @@ export class CallDecisions extends LitElement {
     new CodeLines(this);
     this.calls = [];
     this.waiting = [];
-    this.agents = {};
+    this.agents = [];
     this.choices = new Map();
     this.chosen = 0;
     this.total = 0;
@@ -187,20 +190,20 @@ export class CallDecisions extends LitElement {
     this.busy = false;
   }
 
-  #choose(callId: string, choice: Partial<Choice>): void {
-    const chosen = { ...(this.choices.get(callId) ?? UNCHOSEN), ...choice };
-    emit<ChooseDetail>(this, "choose", { call_id: callId, choice: chosen });
+  #choose(id: string, choice: Partial<Choice>): void {
+    const chosen = { ...(this.choices.get(id) ?? UNCHOSEN), ...choice };
+    emit<ChooseDetail>(this, "choose", { id, choice: chosen });
   }
 
-  #call(call: PendingCall, index: number): TemplateResult {
-    const { call_id, name } = call;
-    const choice = this.choices.get(call_id) ?? UNCHOSEN;
-    const group = `decision-${index}`;
-    return html`<li data-call=${call_id}>
+  #call(call: PendingCall): TemplateResult {
+    const { id, name } = call;
+    const choice = this.choices.get(id) ?? UNCHOSEN;
+    const group = `decision-${id}`;
+    return html`<li data-call=${id}>
       <fieldset ?disabled=${this.busy}>
         <legend>
           <code class="tool">${name}</code>
-          <span class="whose">${whoseCall(call_id, this.agents)}</span>
+          <span class="whose">${whoseCall(call, this.agents)}</span>
         </legend>
         <pre class="arguments code-lines">${argumentsText(call.arguments)}</pre>
         <div class="choices">
@@ -210,7 +213,7 @@ export class CallDecisions extends LitElement {
               class="approve"
               name=${group}
               .checked=${live(choice.decision === "approve")}
-              @change=${() => this.#choose(call_id, { decision: "approve" })}
+              @change=${() => this.#choose(id, { decision: "approve" })}
             />
             Approve
           </label>
@@ -220,7 +223,7 @@ export class CallDecisions extends LitElement {
               class="deny"
               name=${group}
               .checked=${live(choice.decision === "deny")}
-              @change=${() => this.#choose(call_id, { decision: "deny" })}
+              @change=${() => this.#choose(id, { decision: "deny" })}
             />
             Deny
           </label>
@@ -233,7 +236,7 @@ export class CallDecisions extends LitElement {
                 class="always"
                 .checked=${live(choice.always)}
                 @change=${(event: Event) =>
-                  this.#choose(call_id, { always: (event.target as HTMLInputElement).checked })}
+                  this.#choose(id, { always: (event.target as HTMLInputElement).checked })}
               />
               ${alwaysLabel(call)}
             </label>`
@@ -248,7 +251,7 @@ export class CallDecisions extends LitElement {
                 rows="2"
                 .value=${live(choice.note)}
                 @input=${(event: Event) =>
-                  this.#choose(call_id, { note: (event.target as HTMLTextAreaElement).value })}
+                  this.#choose(id, { note: (event.target as HTMLTextAreaElement).value })}
               ></textarea>
             </label>`
             : nothing
@@ -258,12 +261,12 @@ export class CallDecisions extends LitElement {
   }
 
   #waiting(call: PendingCall): TemplateResult {
-    const { call_id, name } = call;
-    return html`<li data-call=${call_id} data-waiting>
+    const { id, name } = call;
+    return html`<li data-call=${id} data-waiting>
       <fieldset disabled>
         <legend>
           <code class="tool">${name}</code>
-          <span class="whose">${whoseCall(call_id, this.agents)}</span>
+          <span class="whose">${whoseCall(call, this.agents)}</span>
         </legend>
         <pre class="arguments code-lines">${argumentsText(call.arguments)}</pre>
         <p class="waiting-note">${WAITING_NOTE}</p>
@@ -288,8 +291,8 @@ export class CallDecisions extends LitElement {
       ${
         listed
           ? html`<ol class="calls">
-            ${this.calls.map((call, index) => this.#call(call, index))}
-            ${this.waiting.map((call) => this.#waiting(call))}
+            ${repeat(this.calls, byId, (call) => this.#call(call))}
+            ${repeat(this.waiting, byId, (call) => this.#waiting(call))}
           </ol>`
           : nothing
       }

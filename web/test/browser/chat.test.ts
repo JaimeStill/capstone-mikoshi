@@ -2164,7 +2164,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   await pick(page, survey.id);
   await asking(page, 1);
   const subCall: Asked = {
-    call: sub.call_id,
+    call: sub.id,
     tool: "extract",
     whose: `Sub-agent ${survey.name}, started by ${survey.call_id}`,
     args: pretty(sub.arguments),
@@ -2177,7 +2177,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   );
   assert.equal(
     await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-      ${callEntry(sub.call_id)}.querySelector(".waiting-note").textContent)`),
+      ${callEntry(sub.id)}.querySelector(".waiting-note").textContent)`),
     "Decidable once the answer stops.",
   );
   assert.deepEqual(await progress(page), { progress: null, elsewhere: null, sendable: null });
@@ -2201,7 +2201,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   release();
   await asking(page, 1);
   const mainCall: Asked = {
-    call: main.call_id,
+    call: main.id,
     tool: "start_subagent",
     whose: "The main agent",
     args: pretty(main.arguments),
@@ -2237,20 +2237,20 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   await asking(page, 1);
   assert.deepEqual(await asked(page), [mainCall], "read back, in the main thread");
 
-  await choose(page, `${callEntry(main.call_id)}.querySelector("input.approve")`);
+  await choose(page, `${callEntry(main.id)}.querySelector("input.approve")`);
   assert.equal(
     await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-      ${callEntry(main.call_id)}.querySelector("input.always").parentElement.textContent.trim())`),
+      ${callEntry(main.id)}.querySelector("input.always").parentElement.textContent.trim())`),
     `Always allow sub-agents on ${CONTEXTS.intelligence.id}`,
   );
-  await choose(page, `${callEntry(main.call_id)}.querySelector("input.deny")`);
+  await choose(page, `${callEntry(main.id)}.querySelector("input.deny")`);
   const note = "Not the signals yet.";
   await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-    ${callEntry(main.call_id)}.querySelector("textarea").focus())`);
+    ${callEntry(main.id)}.querySelector("textarea").focus())`);
   await page.cdp("Input.insertText", { text: note });
   await until(
     page,
-    `${callEntry(main.call_id)}.querySelector("textarea").value === ${JSON.stringify(note)}`,
+    `${callEntry(main.id)}.querySelector("textarea").value === ${JSON.stringify(note)}`,
   );
   assert.deepEqual(await progress(page), {
     progress: "1 of 2 chosen",
@@ -2267,13 +2267,13 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
     true,
     "the link switched to the sub-agent",
   );
-  await choose(page, `${callEntry(sub.call_id)}.querySelector("input.approve")`);
+  await choose(page, `${callEntry(sub.id)}.querySelector("input.approve")`);
   assert.equal(
     await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-      ${callEntry(sub.call_id)}.querySelector("input.always").parentElement.textContent.trim())`),
+      ${callEntry(sub.id)}.querySelector("input.always").parentElement.textContent.trim())`),
     "Always allow extract",
   );
-  await choose(page, `${callEntry(sub.call_id)}.querySelector("input.always")`);
+  await choose(page, `${callEntry(sub.id)}.querySelector("input.always")`);
   assert.deepEqual(await progress(page), {
     progress: "2 of 2 chosen",
     elsewhere: null,
@@ -2284,8 +2284,8 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   await asking(page, 1);
   assert.deepEqual(
     await page.evaluate(`${DECISIONS}.updateComplete.then(() => ({
-      denied: ${callEntry(main.call_id)}.querySelector("input.deny").checked,
-      note: ${callEntry(main.call_id)}.querySelector("textarea").value,
+      denied: ${callEntry(main.id)}.querySelector("input.deny").checked,
+      note: ${callEntry(main.id)}.querySelector("textarea").value,
     }))`),
     { denied: true, note },
     "switching agents keeps the draft",
@@ -2355,7 +2355,7 @@ test("a stored session asks only its undecided calls, each in its agent's thread
   const { held } = ASKING_AGENTS;
   assert.deepEqual(await asked(page), [
     {
-      call: waiting.call_id,
+      call: waiting.id,
       tool: "history",
       whose: "The main agent",
       args: pretty(waiting.arguments),
@@ -2378,14 +2378,14 @@ test("a stored session asks only its undecided calls, each in its agent's thread
     ] }),
   }).then((response) => response.text())`);
 
-  await choose(page, `${callEntry(waiting.call_id)}.querySelector("input.approve")`);
+  await choose(page, `${callEntry(waiting.id)}.querySelector("input.approve")`);
   await choose(page, `${DECISIONS}.shadowRoot.querySelector("a.elsewhere")`);
   await until(page, `location.href === ${JSON.stringify(heldHref)}`);
   await threadShows(page, "items.length === 2");
   await asking(page, 1);
   assert.deepEqual(await asked(page), [
     {
-      call: heldWaiting.call_id,
+      call: heldWaiting.id,
       tool: HELD_CALL.name,
       whose: `Sub-agent ${held.name}, started by ${held.call_id}`,
       args: pretty(HELD_CALL.arguments),
@@ -2397,18 +2397,18 @@ test("a stored session asks only its undecided calls, each in its agent's thread
     true,
     "slotted after the sub-agent's items, inside its frame",
   );
-  await choose(page, `${callEntry(heldWaiting.call_id)}.querySelector("input.deny")`);
+  await choose(page, `${callEntry(heldWaiting.id)}.querySelector("input.deny")`);
   await until(page, `!${sendButton}.disabled`);
   await choose(page, sendButton);
   await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
   assert.equal(
     await text(page, "main > app-session .session-problem"),
-    "Conflict: decisions: the session has no pending call",
+    "Conflict: the session holds no call awaiting a decision",
   );
   assert.deepEqual(
     await page.evaluate(`${DECISIONS}.updateComplete.then(() => ({
       hidden: ${DECISIONS}.closest("section").hidden,
-      denied: ${callEntry(heldWaiting.call_id)}.querySelector("input.deny").checked,
+      denied: ${callEntry(heldWaiting.id)}.querySelector("input.deny").checked,
       sendable: !${sendButton}.disabled,
     }))`),
     { hidden: false, denied: true, sendable: true },
@@ -2418,7 +2418,7 @@ test("a stored session asks only its undecided calls, each in its agent's thread
   await asking(page, 1);
   assert.equal(
     await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-      ${callEntry(waiting.call_id)}.querySelector("input.approve").checked)`),
+      ${callEntry(waiting.id)}.querySelector("input.approve").checked)`),
     true,
     "the main agent's call stays as chosen",
   );
@@ -2472,10 +2472,10 @@ test("a decision waiting is a page notice, announced and linked from the header 
   await asking(page, 1);
   assert.equal(await page.evaluate(`document.querySelector(".notices-live").textContent`), notice);
 
-  await choose(page, `${callEntry(ASKING.asked[0].call_id)}.querySelector("input.approve")`);
+  await choose(page, `${callEntry(ASKING.asked[0].id)}.querySelector("input.approve")`);
   await choose(page, `${DECISIONS}.shadowRoot.querySelector("a.elsewhere")`);
   await asking(page, 1);
-  await choose(page, `${callEntry(ASKING.asked[1].call_id)}.querySelector("input.approve")`);
+  await choose(page, `${callEntry(ASKING.asked[1].id)}.querySelector("input.approve")`);
   await until(page, `!${sendButton}.disabled`);
   await choose(page, sendButton);
   await until(page, `${NOTICES_BUTTON}.querySelector(".notices-count").hidden`);

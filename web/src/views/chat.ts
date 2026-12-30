@@ -67,31 +67,32 @@
 // each call is chosen it says how many are, links to an agent whose calls still wait, and holds
 // Send decisions, which then sends every decision together, their resumed answer streaming through
 // the page's answers as a message's does; a refusal shows its problem in the alert, the choices
-// kept. While the answer streams, a paused sub-agent's calls (`subagent_paused`) show in its thread
-// as waiting, not yet decidable. The view notes the calls its read finds undecided, and those it
-// finds none, to the page's notices of decisions waiting (answers.ts), and follows the `agent`
-// query parameter as the location changes, as a notice's link or the link to an agent still waiting
-// changes it. An answer that fails once it began shows its message in the alert above the composer;
-// a message the service refuses stands among those that weren't sent. The agent select, a native
-// select labelled Agent, always shown, has an option for the main agent, then one for each
-// sub-agent with its name, its target's path, and its status, as the answer's events or the
-// session's read give them, each agent with a decision waiting marked; its options change in place
-// as events arrive, so the one chosen and focus stay. The view shows one agent's thread at a time,
-// the one chosen kept in the `agent` query parameter so a reload shows it again. A sub-agent's
-// thread is built from its tagged events while the session's answer streams and, otherwise, from
-// its transcript, read again once the answer ends; its `[hN]` links and its citations point at
-// items under its target, and its saved analysis links to its item view under the target, at the
-// toolbar's end. The composer sends to the agent shown, a sub-agent's id as the message's `to`;
-// while the sub-agent shown has ended, the composer is disabled and a note says so. A queued
-// message sent to a sub-agent names it. Answers opens a modal dialog where sl-answer-saves lists
-// each turn the main agent committed with answer text, previewed as plain text, the turns numbered
-// from the session's read and from each committed turn the answer streams, and saves one as an
-// analysis under the name given or the service's default, then links to the analysis's item view
-// under the session's context; a refused save shows its problem in the dialog's alert. It opens on
-// the first unsaved answer's name field, or on its heading once every answer is saved; Citations
-// opens on its heading. Each dialog's header stays fixed over its body, which scrolls. Their routes
-// set the context's id as the `context` attribute, and a session's route its id as `session`. They
-// render into light DOM, as the context view does. Loaded on the first visit to either.
+// kept, as they are for each call that still waits once an answer stops. While the answer streams,
+// a paused sub-agent's calls (`subagent_paused`) show in its thread as waiting, not yet decidable.
+// The view notes the calls its read finds undecided, and those it finds none, to the page's notices
+// of decisions waiting (answers.ts), and follows the `agent` query parameter as the location
+// changes, as a notice's link or the link to an agent still waiting changes it. An answer that
+// fails once it began shows its message in the alert above the composer; a message the service
+// refuses stands among those that weren't sent. The agent select, a native select labelled Agent,
+// always shown, has an option for the main agent, then one for each sub-agent with its name, its
+// target's path, and its status, as the answer's events or the session's read give them, each agent
+// with a decision waiting marked; its options change in place as events arrive, so the one chosen
+// and focus stay. The view shows one agent's thread at a time, the one chosen kept in the `agent`
+// query parameter so a reload shows it again. A sub-agent's thread is built from its tagged events
+// while the session's answer streams and, otherwise, from its transcript, read again once the
+// answer ends; its `[hN]` links and its citations point at items under its target, and its saved
+// analysis links to its item view under the target, at the toolbar's end. The composer sends to the
+// agent shown, a sub-agent's id as the message's `to`; while the sub-agent shown has ended, the
+// composer is disabled and a note says so. A queued message sent to a sub-agent names it. Answers
+// opens a modal dialog where sl-answer-saves lists each turn the main agent committed with answer
+// text, previewed as plain text, the turns numbered from the session's read and from each committed
+// turn the answer streams, and saves one as an analysis under the name given or the service's
+// default, then links to the analysis's item view under the session's context; a refused save shows
+// its problem in the dialog's alert. It opens on the first unsaved answer's name field, or on its
+// heading once every answer is saved; Citations opens on its heading. Each dialog's header stays
+// fixed over its body, which scrolls. Their routes set the context's id as the `context` attribute,
+// and a session's route its id as `session`. They render into light DOM, as the context view does.
+// Loaded on the first visit to either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";
@@ -107,6 +108,7 @@ import {
   decisionDraft,
   beginSession,
   isBeforeReturn,
+  keepChoices,
   noticeDecisions,
   sendAgain,
   sendDecisions,
@@ -127,14 +129,13 @@ import {
   agentCalls,
   chosenCount,
   decisionsOf,
-  parentCall,
+  threadOf,
   unchosenAgents,
 } from "../components/pending-calls.ts";
 import {
   AGENT_PARAM,
   MAIN_AGENT,
   TURN_PARAM,
-  agentNames,
   agentOption,
   chat,
   chatName,
@@ -1055,7 +1056,7 @@ class AppSession extends HTMLElement {
     decisions.addEventListener(
       "choose",
       (event) => {
-        chooseDecision(session, event.detail.call_id, event.detail.choice);
+        chooseDecision(session, event.detail.id, event.detail.choice);
         render();
       },
       { signal: listening.signal },
@@ -1158,6 +1159,7 @@ class AppSession extends HTMLElement {
     const subagents = subagentsOf(children);
     const items = threadItems(turns);
     noticeDecisions(context, session, asked, subagents, items);
+    keepChoices(session, asked);
     return {
       items,
       turns: turnMarks(turns),
@@ -1184,26 +1186,19 @@ class AppSession extends HTMLElement {
       const href = sessionHref(context, session);
       return id === undefined ? href : `${href}?${new URLSearchParams({ [AGENT_PARAM]: id })}`;
     };
-    const agentOf = (start: string | undefined): WaitingAgent | undefined => {
-      if (start === undefined) return { name: MAIN_AGENT, href: hrefOf(undefined) };
-      const sub = subagents.find(({ call_id }) => call_id === start);
-      return sub && { name: sub.name, href: hrefOf(sub.agent) };
-    };
-    const shownStart = agent?.call_id;
-    const others = unchosenAgents(open, draft).filter((start) => start !== shownStart);
-    decisions.calls = agentCalls(open, shownStart);
+    const agentOf = (id: string | undefined): WaitingAgent => ({
+      name: subagents.find((sub) => sub.agent === id)?.name ?? MAIN_AGENT,
+      href: hrefOf(id),
+    });
+    const others = unchosenAgents(open, draft, subagents).filter((id) => id !== agent?.agent);
+    decisions.calls = agentCalls(open, agent?.agent, subagents);
     decisions.waiting = streaming ? (agent?.waiting ?? []) : [];
-    decisions.agents = agentNames(subagents);
+    decisions.agents = subagents;
     decisions.choices = draft;
     decisions.chosen = chosenCount(open, draft);
     decisions.total = open.length;
     decisions.elsewhere = others.length === 0 ? undefined : agentOf(others[0]);
-    const waiting = new Set<string>();
-    for (const { call_id } of open) {
-      const start = parentCall(call_id);
-      const id = start === undefined ? "" : subagents.find((sub) => sub.call_id === start)?.agent;
-      if (id !== undefined) waiting.add(id);
-    }
+    const waiting = new Set(open.map((call) => threadOf(call, subagents) ?? ""));
     if (streaming) {
       for (const sub of subagents) if ((sub.waiting?.length ?? 0) > 0) waiting.add(sub.agent);
     }
