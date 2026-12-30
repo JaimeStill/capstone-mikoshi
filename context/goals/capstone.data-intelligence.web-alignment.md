@@ -160,11 +160,109 @@ goes as soon as a chat opens. The architect chose a second layout, `places`, bes
 
 Two-way: nothing is released, no address changes, and all that is new in storage is the choice.
 
+## Task brief · approvals
+
+**Problem**
+
+An approval doesn't say where a call acts, and a choice is kept and sent by a name that the model made
+up, which two waiting calls can share: one approval then covers both. A press can also land on a button
+that has only just come to stand there.
+
+**Behaviors**
+
+*The service*
+
+1. Each waiting call has `agent`: the sub-agent's id, or `null` for the main agent. It stands in the
+   chat's read and in the events `interaction_required` and `subagent_paused`. `call_id` stays as it is.
+2. A decision names its call by `id` or by `call_id`. With neither, or with two that name different
+   calls, the answer is 400. Decisions by `id` tell apart any two calls of different agents.
+3. A `call_id` that two waiting calls share decides neither: 400, which says to decide by `id`. So is a
+   call decided twice, once by each name. After any refusal every call still waits.
+4. Two waiting calls of one agent with one `call_id` can't be told apart once they run. Approving either
+   is refused with 400. Denying both, by `id` or by an interrupting message, denies both and goes on.
+5. An older client, which sends `call_id` alone, works as before, but for the shared name in 3 and 4. No
+   migration, and no event on the bus changes.
+
+*Where a call acts*
+
+6. A call acts in the context it targets, or in that of the sub-agent it names, or else in that of the
+   agent that asks. If that is neither the chat's context nor beneath it, the call has a red frame, a tag
+   beside the tool's name, "Acts outside <the chat's path>", and the place's path under the name.
+7. While a path is being read, or if it can't be, the tag says "May act outside …". A call whose agent
+   the chat doesn't list says "It can't be told which agent asks", and stands in the main agent's thread.
+8. Contexts are named by paths, in "Always allow" too, which says what rule it adds, and where. It can't
+   be ticked while that isn't known. A call stands at the end of its agent's thread, as now.
+
+*A press*
+
+9. One press on Approve or Deny decides, and "Send decisions" goes. With several waiting, in any thread,
+   a press is kept and can be changed. The last says "Approve and send all" or "Deny and send all", over
+   a line that counts the choices it sends and those out of view. "Always allow" and the reason come
+   before.
+10. Approve, Deny, and "Always allow" take no press, and look disabled, until they have stood whole in
+    view, uncovered, for half a second. It starts again when anything but the person's own scrolling, or
+    their opening the reason, moves them, and when what a press would do or where it acts changes. So
+    after a change of layout, width, or agent, and when the page was out of sight.
+11. The half second counts drawn frames by a clock that only runs forward, a gap as 0.1 s at most, so a
+    stalled page is no head start. Reduced motion changes nothing: no animation tells of it.
+12. A press counts if it began and ended on one button that was ready both times. A held Enter or Space
+    does nothing, nor does one that began elsewhere. A second press decides no other call.
+13. Each button's description gives a screen reader the tool, who asks, where it acts, and the line above
+    it. A waiting call is announced once, and takes no focus. A press by such a tool is held as any
+    other.
+
+*What happens meanwhile*
+
+14. Decisions go by `id`, once. Until the service answers, nothing can be pressed. If they are refused,
+    no answer comes, or the answer stops before the choices are kept, the chat is read again. What still
+    waits keeps its choices, but the one pressed last is open again and says why, and, after a stop, that
+    a call may have run already. Nothing is sent again by itself.
+15. A call decided elsewhere, as in another tab, keeps its room and says "This call no longer waits." If
+    all that is left is chosen, the last is asked again. The chat is read anew when the page comes back
+    into sight. A new call never takes an old one's choice.
+16. A message sent while calls wait is queued, and says so. With two calls as in 4 there are no buttons:
+    the card says that sending a message ends the wait and denies every call, and it interrupts.
+17. At 390, 768, and 1280 wide, light and dark, in both layouts, by keyboard alone, nothing scrolls
+    sideways or shifts: a path five deep, a name of 200 characters, a long call, three calls.
+
+**Test seams**
+- The routes over the scripted store, and the integration suite with a scripted model: a main agent's
+  call named like a sub-agent's, both waiting, one approved and one denied; two sub-agents' the same.
+- The built client in the pinned browser over the fixture API, pressed by real pointer and key input. The
+  half second also as a unit: random orders of moves, frames, and presses.
+
+**Slices**
+1. **Upgrade** the three `aws-sdk-go-v2` pins (`go.mod`, `go.sum`); air's comes with `places`. Now.
+2. **The service** (1 to 5): `domain/chat/`, its tests, `integration/bound_test.go` and
+   `interactions_test.go`, `docs/chat.md`. Now, after 1, beside `places`.
+3. **The half second** (10 to 12), as new files alone: a controller in `web/src/components/`, its unit
+   and browser tests. Now, beside 2.
+4. **Choices by `id`, agents by `agent`:** `answers.ts`, `sdk/answer.ts`, `domains/chat.ts`,
+   `components/pending-calls.ts`, `views/chat.ts`, the fixture API, their tests. After 2 and `places`.
+5. **The card** (6 to 9, 13): a new element, tag `sl-waiting-calls`, for `call-decisions.ts`, which goes;
+   `views/chat.ts`, `answers.ts`, `app.css`, browser tests. The guards' successors come first. After 3,
+   4.
+6. **What happens meanwhile** (14 to 16): `answers.ts`, `views/chat.ts`, the card, their tests. After 5.
+7. **The walk, captures, and documents** (17): `layouts.test.ts`, the screenshots, `docs/client.md`,
+   `web/README.md`, the handbook's row; one approval outside, on the real service. After 6.
+
+**Out of scope**
+- `sdk/`, any migration, and the library's card. Sending a message twice safely.
+- Reading a chat anew at each event of the bus. Text in a reason, over a reload.
+
+**Door**
+
+Two-way: nothing is released or stored anew. `agent` and `id` are additions to the wire.
+
 ## Progress
 
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
 places: slices 4/6, on `places` in `.agent/worktrees/places/`; 5 is being built
+approvals: slices 0/7; 1 and 2 on `approvals-service` in `.agent/worktrees/approvals-service/`, 3 on
+`approvals-still` in `.agent/worktrees/approvals-still/`, both from main, beside `places`
+- asked of the architect: whether the service may also deny two waiting calls of one agent that share a
+  `call_id` (behaviors 4 and 16). Until then they are refused, as today, and nothing else waits for it.
 - decided without the architect: text typed and not sent is kept, while the page is open, for each chat;
   T always leads to the list of all chats, as drawn, where the native code now goes to the last chat.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat.
@@ -253,3 +351,5 @@ places: slices 4/6, on `places` in `.agent/worktrees/places/`; 5 is being built
   what `screens` has built.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose that the service's refusals that
   a person reads say "chat", not "session".
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose in `sdk/` that an allowed call
+  and a waiting call of one turn with the same id are told apart: today the allowed one runs again.
