@@ -1,14 +1,19 @@
 // mise run screenshots' capture description, which web-tooling's web-screenshots bin runs: each
 // route's page, the root context's view at the base and, for the fixture API's share/psyops, a
-// context's view, its search, its chat sessions, a file's item view, and an analysis's, then two
-// session views and the signal-flow view, each at 390px and at 1280px, text at 100%, served by the
-// browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/ from
-// fixtures, with no service. The `search` page searches share/psyops for "ghost" under a filter on
-// the items' creation, its matches named and its filter summed up, and adds viewport captures at
-// each width of its Filters dialog open on that filter and whole-page captures at each width of
-// share's search for ghost, which the server's fixture answers lexical-only. The `session` page is
-// share/psyops's named session: its turns with their tool calls, the answer's citations, and its
-// answer to save. The `session-agents` page is share/intelligence's session that waits on
+// context's view, its search, its chat sessions, a file's item view, and an analysis's, then the
+// list of all chats, session views, and the signal-flow view, each at 390px and at 1280px, text at
+// 100%, served by the browser tier's shell server, which renders NewClient's shell over dist/ and
+// answers /api/ from fixtures, with no service. The `search` page searches share/psyops for "ghost"
+// under a filter on the items' creation, its matches named and its filter summed up, and adds
+// viewport captures at each width of its Filters dialog open on that filter and whole-page captures
+// at each width of share's search for ghost, which the server's fixture answers lexical-only. The
+// `session` page is share/psyops's named session: its turns with their tool calls, the answer's
+// citations, and its answer to save. The `chats` page is the list of all chats, one named by 200
+// characters and one in a context five deep among them, and the `chats-said` page the same list
+// narrowed to share and to "tapes", what was said beneath the names. The `session-unsent` page is a
+// session's view over which two messages stand that the service refused, the first a long one,
+// viewport captures at each width, whose copies leave the storage once they show, so no later
+// capture has them. The `session-agents` page is share/intelligence's session that waits on
 // decisions: the agent select naming its paused sub-agents and its main agent's call to decide at
 // the end of the main thread; the `session-subagent-decisions` page is the same session showing its
 // held sub-agent's thread, that sub-agent's call to decide at its end; and the `notices` page is
@@ -56,8 +61,11 @@ import {
   ITEMS,
   LONG_NAMED,
   WIDELY_PLACED,
+  manyChats,
+  problem,
 } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
+import { COPY_KEY } from "../src/sdk/unsent-messages.ts";
 import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "../test/browser/support/relay.ts";
 
 const REGISTERED_PROFILES = `(() => {
@@ -138,6 +146,36 @@ const headingOpen =
     await until(page, `${dialog}.open && !${dialog}.querySelector("[type=submit]").disabled`);
     await page.evaluate(SETTLED);
   };
+
+const UNSENT = new Map([
+  [
+    `Write me a table of every record we keep, and who keeps it now. ${"Say where each one lies. ".repeat(20)}`,
+    problem(400, "the message is too long"),
+  ],
+  ["And which of them came in this week?", problem(409, "another answer holds the session")],
+]);
+
+const unsentShown: Step = async (page) => {
+  await shown(page);
+  const composer = `document.querySelector("main sl-composer")`;
+  const strip = `document.querySelector("main sl-unsent-messages")`;
+  for (const [at, text] of [...UNSENT.keys()].entries()) {
+    await until(page, `!${composer}.disabled && !${composer}.busy`);
+    await page.evaluate(`(async () => {
+      const composer = ${composer};
+      composer.value = ${JSON.stringify(text)};
+      await composer.updateComplete;
+      composer.send();
+    })()`);
+    await until(page, `${strip}.shadowRoot?.querySelectorAll("li").length === ${at + 1}`);
+  }
+  await page.evaluate(`(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(${JSON.stringify(COPY_KEY)})) localStorage.removeItem(key);
+    }
+  })()`);
+  await page.evaluate(SETTLED);
+};
 
 const noticesOpen: Step = async (page) => {
   await shown(page);
@@ -461,6 +499,7 @@ const layoutStates = (name: string, caption: string): DescribedState[] => [
 
 const CONTEXT = CONTEXTS.psyops.id;
 const SESSION = CHATS.psyops.session.id;
+const QUIET = CHATS.quiet.session;
 const ASKING = CHATS.asking.session;
 const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
@@ -469,6 +508,7 @@ const ANALYSIS = ITEMS.brief.item.id;
 type Kind =
   | "search"
   | "session"
+  | "unsent"
   | "notices"
   | "rules"
   | "signals"
@@ -489,6 +529,18 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ],
   ["chat", "a context's chat sessions", `contexts/${CONTEXT}/chat`],
   ["session", "a chat session", `contexts/${CONTEXT}/chat/${SESSION}`, "session"],
+  ["chats", "the list of all chats", "chats"],
+  [
+    "chats-said",
+    "the chats of a context found by a word, what was said beneath their names",
+    `chats?q=tapes&context=${CONTEXTS.share.id}`,
+  ],
+  [
+    "session-unsent",
+    "a chat session with two messages that weren't sent",
+    `contexts/${QUIET.context_id}/chat/${QUIET.id}`,
+    "unsent",
+  ],
   [
     "session-agents",
     "a chat session with sub-agents, its main agent's call waiting on a decision",
@@ -576,8 +628,8 @@ const description: Description = {
             ? signalsStates(name, caption)
             : kind === "stages"
               ? stagesStates(name, caption)
-              : kind === "retry"
-                ? viewportStates(name, caption, retryShown)
+              : kind === "retry" || kind === "unsent"
+                ? viewportStates(name, caption, kind === "retry" ? retryShown : unsentShown)
                 : kind === "retried"
                   ? viewportStates(name, caption, retriedShown)
                   : kind === "delete"
@@ -617,6 +669,8 @@ const description: Description = {
         longIngest: true,
         retryOutcome: "failed",
         items: [LONG_NAMED, WIDELY_PLACED],
+        chats: manyChats(DEEP_CONTEXTS.findings).chats?.slice(0, 2),
+        sending: (_, text) => ({ refused: UNSENT.get(text) }),
       },
     });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };

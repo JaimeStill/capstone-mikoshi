@@ -203,16 +203,20 @@ creation, its matches named and its filter summed up. The `item` page is the ite
 file in `share/psyops`, and the `analysis` page the item view of a bound analysis there. The `chat`
 page is `share/psyops`'s chat sessions view, its own sessions over the composer. The `session` page
 is its named session: its turns, their tool calls, the answer's citations, and the answer to save.
-The `session-agents` page is `share/intelligence`'s session waiting on decisions, its agent select
-naming the paused sub-agents, each with a decision waiting marked, and the main agent's call to
-decide at the end of its thread. The `session-subagent-decisions` page is the same session showing a
-paused sub-agent's thread, its call to decide at the thread's end, and the `notices` page the same
-session with the header's notices popover open, listing the decision waiting. The `session-results`
-page is `share/intelligence`'s reported session, its main thread holding a finished sub-agent's
-result line with its analysis, a failed one's with its error, and a message redirected from the
-ended one. The `session` page adds viewport captures at each width of its dialogs open:
-`-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px` and
-`-answers-wide`, the Answers dialog; `-rename-390px` and `-rename-wide`, the Rename dialog; and
+The `chats` page is the list of all chats, one named by 200 characters and one in a context five
+deep among them, and the `chats-said` page the same list narrowed to `share` and to "tapes", what
+was said beneath the names. The `session-unsent` page, viewport captures, is a session's view with
+two messages that weren't sent over its composer, the first a long one, which the server's fixture
+refuses through `sending`. The `session-agents` page is `share/intelligence`'s session waiting on
+decisions, its agent select naming the paused sub-agents, each with a decision waiting marked, and
+the main agent's call to decide at the end of its thread. The `session-subagent-decisions` page is
+the same session showing a paused sub-agent's thread, its call to decide at the thread's end, and
+the `notices` page the same session with the header's notices popover open, listing the decision
+waiting. The `session-results` page is `share/intelligence`'s reported session, its main thread
+holding a finished sub-agent's result line with its analysis, a failed one's with its error, and a
+message redirected from the ended one. The `session` page adds viewport captures at each width of
+its dialogs open: `-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px`
+and `-answers-wide`, the Answers dialog; `-rename-390px` and `-rename-wide`, the Rename dialog; and
 `-delete-390px` and `-delete-wide`, the Delete dialog. The `search` page adds `-filters-390px` and
 `-filters-wide`, viewport captures of the Filters dialog open on its filter, and `-lexical-390px`
 and `-lexical-wide`, full-page captures of `share`'s search for "ghost", which the screenshot
