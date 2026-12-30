@@ -266,17 +266,22 @@ entries scroll inside it, and its summary, status line, and page controls stay i
 uploaded from the header's [Upload dialog](#the-upload-dialog).
 
 - **The items.** The app maps each item to the list's `DocumentItem` and renames nothing in the
-  API: its `media_type` is the content type and its `ingest` the status. The status's tone follows
-  the state: `running` shows as `active`, `completed` as `complete`, `incomplete` and `failed` as
-  themselves, and `pending` and `cancelled` muted.
+  API: its `media_type` is the content type, which chooses its icon, and its `ingest` the status.
+  The row shows the type in words, such as "Word" or "Audio", where `typeLabel` has them, and
+  otherwise the media type. The status's tone follows the state: `running` shows as `active`,
+  `completed` as `complete`, `incomplete` and `failed` as themselves, and `pending` and `cancelled`
+  muted.
 - **The mark.** An item placed not in the viewed context but in a context under it is marked
   with that placement's path, as "in share/psyops": the names from the root's child down to the
   first context in the item's `contexts` whose path passes through the viewed context. The list
   of a context the item is placed in marks nothing, and neither does a list that covers the item
-  only through a query context's filter. `DocumentItem` has no field for a note, so the mark
-  follows the media type on the entry's meta line, `audio/ogg · in share/psyops`. The view reads
-  each placement's path through `GET /api/contexts/{id}/path` once, and shows a page once its
-  marks are read; a path that can't be read marks nothing.
+  only through a query context's filter. The mark is one of `DocumentItem`'s `details`, after the
+  type on the row's quiet line, `Audio · in share/psyops`. The view reads each placement's
+  path through `GET /api/contexts/{id}/path` once, and shows a page once its marks are read; a path
+  that can't be read marks nothing.
+- **The rows.** The list runs to the main pane's edges, and its `--row-inset` is the pane's padding,
+  so the rows' lines cross the pane and what they hold lines up with the view's heading. The search
+  view's matches do the same.
 - **The pages.** The first page is read at the service's default size, in creation order. The
   list's step buttons, page number, and page size each read the page asked for. The list offers
   the service's default size and 10, 20, 50, and 100.
@@ -432,10 +437,11 @@ inside it. The view's logic is in [`web/src/domains/search.ts`](../web/src/domai
 - **The matches.** Each hit becomes one match per distinct item it occurs in. The match's id is
   `<text_sha256>/<item_id>`, and its field is `content`. Its name is the item's name: the view
   reads each distinct item once (`GET /api/items/{id}`), names an item whose read fails by its id,
-  and shows the matches once the names are read. Its snippet is about 200 characters of the hit's
-  text, whitespace collapsed, around the query's first occurrence, found case-insensitively, or
-  from the text's start when the query doesn't occur. The snippet is cut at word edges, with an
-  ellipsis at each cut end. Opening a match opens its item's view under the context.
+  takes the icon from the item's media type, and shows the matches once the items are read. Its
+  snippet is about 200 characters of the hit's text, whitespace collapsed, around the query's first
+  occurrence, found case-insensitively, or from the text's start when the query doesn't occur. The
+  snippet is cut at word edges, with an ellipsis at each cut end. Opening a match opens its item's
+  view under the context.
 - **Lexical only.** When the semantic ranking didn't run, the lexical-only row names why, in one
   plain phrase per reason code, such as "Lexical only: no embedding endpoint". Otherwise the row
   is empty.

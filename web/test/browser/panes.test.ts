@@ -4,8 +4,8 @@
 // end; frameless, the docked side pane shows no frame and no heading, its heading still its name.
 // At 390px the drawer is a modal dialog the header's Contexts button opens and Escape closes, focus
 // back on the button, its heading shown, and the main pane fills the row, and nothing reaches past
-// the viewport. At either width the main pane, the router's outlet, holds the view across its whole
-// width inside its own padding, not the 80ch reading column, and Help and Settings still open on ?
+// the viewport. At either width the main pane, the router's outlet, holds the view's head across its
+// whole width inside its own padding, not the 80ch reading column, and Help and Settings still open on ?
 // and S. The page itself never scrolls, and the side pane's tree scrolls in its own region under
 // the header and the selected path and actions, which stay in place. Docked, the Contexts button
 // and T collapse the side pane, the main pane taking its width, and show it again, and C does
@@ -102,7 +102,7 @@ interface Layout {
   drawer: Box & { display: string };
   main: Box;
   inside: { left: number; right: number };
-  view: { left: number; right: number };
+  head: { left: number; right: number };
   opener: string;
   expanded: string | null;
   popup: string | null;
@@ -134,7 +134,7 @@ const layout = (page: Page): Promise<Layout> =>
         left: start + parseFloat(padding.paddingLeft),
         right: start + main.clientWidth - parseFloat(padding.paddingRight),
       },
-      view: box(document.querySelector("main > app-context")),
+      head: box(document.querySelector("main > app-context > .context-tabs")),
       opener: getComputedStyle(opener).display,
       expanded: opener.getAttribute("aria-expanded"),
       popup: opener.getAttribute("aria-haspopup"),
@@ -160,12 +160,12 @@ async function docked(page: Page, shown: boolean): Promise<void> {
 }
 
 async function inset(page: Page): Promise<void> {
-  const { inside, main, view } = await layout(page);
+  const { inside, main, head } = await layout(page);
   assert.ok(inside.left > main.left, "the main pane pads its content off its start");
-  near(view.left, inside.left, "the view starts inside the main pane's padding");
+  near(head.left, inside.left, "the view's head starts inside the main pane's padding");
   assert.ok(
-    Math.abs(view.right - inside.right) < 1,
-    "the view spans the main pane inside its padding and scrollbar",
+    Math.abs(head.right - inside.right) < 1,
+    "the view's head spans the main pane inside its padding and scrollbar",
   );
 }
 

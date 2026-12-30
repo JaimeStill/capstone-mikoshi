@@ -1,7 +1,7 @@
 // The search view, at 390px and at 1280px, over the fixture API's search: a search of share/psyops
 // for "ghost" shows only the matches of the items psyops covers, one per item each hit occurs in,
-// in the hits' order, each named by its item's name, each distinct item read once, and sends no
-// size; a filter in the URL narrows them, its count over the Filters button and its summary on its
+// in the hits' order, each with its item's name and media type, each distinct item read once, and
+// sends no size; a filter in the URL narrows them, its count over the Filters button and its summary on its
 // row. An item whose read fails is named by its id. Opening a match goes to its item's view under
 // the context. With no query the results prompt and nothing is searched, the Filters button
 // enabled. A lexical-only answer names its reason on its row, which is one line tall whatever it
@@ -115,6 +115,11 @@ for (const width of [390, 1280]) {
         matches.map(({ name }) => name),
         PSYOPS_GHOST.map(({ item }) => item.name),
       );
+      assert.deepEqual(
+        await page.evaluate(`${RESULTS}.items.map(({ content_type }) => content_type)`),
+        PSYOPS_GHOST.map(({ item }) => item.media_type),
+        "each match's media type its item's, which chooses its icon",
+      );
       assert.equal(await page.evaluate(`${RESULTS}.total`), 4);
       const [sent] = searches(requests);
       assert.deepEqual([...new URL(sent).searchParams], [["q", "ghost"]], "no size, no filter");
@@ -159,7 +164,7 @@ for (const width of [390, 1280]) {
     test("opening a match goes to its item's view under the context", async (t) => {
       const { page } = await open(width, `${SEARCH}?q=ghost`, t);
       await until(page, `${READY} && ${RESULTS}.items.length > 0`);
-      await clickAt(page, `${RESULTS}.shadowRoot.querySelectorAll("button.match")[1]`);
+      await clickAt(page, `${RESULTS}.shadowRoot.querySelectorAll(".row-main")[1]`);
       await until(
         page,
         `location.pathname === ${JSON.stringify(`${app.base}contexts/${CONTEXT}/items/${ITEMS.brief.item.id}`)}`,

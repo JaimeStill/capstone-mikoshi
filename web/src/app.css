@@ -18,7 +18,8 @@
  * by the page module, before its own module loads with the entry, and is kept out of sight until it
  * is defined: its track held wide, its children hidden narrow. The main pane, the router's outlet,
  * places every view on the layout's full line, the whole width inside its padding, not the 80ch
- * reading column, its sections' headings --space-m apart, but a heading after the tab row, first
+ * reading column, but a view of rows, .context-items or .search-results, whose list runs over that
+ * padding to the pane's edges; its sections' headings --space-m apart, but a heading after the tab row, first
  * in a region, or in a search view's toolbar.
  *
  * Custom properties:
@@ -65,7 +66,9 @@
  *                   clips a focused control's outline.
  *   .context-items  a context view's sl-document-list of the items it covers, the view's region:
  *                   it takes the height the fixed rows leave it, its entries scrolling inside, a
- *                   space below it.
+ *                   space below it. Its view runs over the main pane's padding to the pane's edges,
+ *                   the fixed rows inset by that padding and the list's rows by --row-inset, so the
+ *                   rows' lines cross the pane and what they hold lines up with the view's heading.
  *   .search-toolbar a search view's toolbar, a wrapping row: its heading at its inline start and
  *                   the Filters button, .search-filters, at its inline end, the count of the
  *                   applied filters, .search-filters-count, drawn as the Notices button's count is,
@@ -75,7 +78,8 @@
  *   .search-lexical a search view's lexical-only row, a status line one line tall whatever it
  *                   says, cut with an ellipsis.
  *   .search-results a search view's sl-search-results, the view's region: it takes the height the
- *                   fixed rows leave it, its matches scrolling inside, a space below it.
+ *                   fixed rows leave it, its matches scrolling inside, a space below it, and runs
+ *                   to the pane's edges as .context-items does.
  *   .signals-head   the signal-flow view's head, a wrapping row: its heading at its inline start
  *                   and the Events button at its inline end.
  *   .signals-choice the signal-flow view's job row, a wrapping row: the Job select's label, the
@@ -535,6 +539,15 @@
 
   .search-lexical {
     margin: 0;
+  }
+
+  .fixed-rows:has(> :is(.context-items, .search-results)) {
+    --row-inset: var(--page-gutter);
+    margin-inline: calc(-1 * var(--page-gutter));
+
+    & > :not(.context-items, .search-results, dialog) {
+      margin-inline: var(--page-gutter);
+    }
   }
 
   .search-results {

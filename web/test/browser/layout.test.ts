@@ -9,7 +9,9 @@
 // session's thread, with messages sent through the fixture API, its agent row, status line, and
 // composer around it; and a context's search, its answer and item reads replaced with many matches
 // of long names and long snippets under long filters, its path and tabs, toolbar, filters' summary,
-// lexical-only row, and the results' status line around it, nothing scrolling sideways. A long
+// lexical-only row, and the results' status line around it, nothing scrolling sideways. A context's
+// items and a search's matches reach the main pane's edges, what their rows hold in line with the
+// view's heading. A long
 // thread that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport,
 // leaves the page the viewport, its header at the top and its panes at the foot, whether the thread
 // follows to its end or is scrolled back to its start. The header holds the search field, at 390px
@@ -566,6 +568,47 @@ for (const width of [390, 1280]) {
         "the page controls": `${PAGINATION}.querySelector(".pagination")`,
       });
     });
+
+    for (const { name, path, tag, ready, list, row, heading } of [
+      {
+        name: "a context's items",
+        path: `contexts/${CONTEXT}`,
+        tag: "app-context",
+        ready: `${LIST}?.getAttribute("state") === "ready"`,
+        list: LIST,
+        row: `${LIST}.shadowRoot.querySelector("sl-entry").shadowRoot.querySelector(".row")`,
+        heading: `document.querySelector("main > app-context > h2")`,
+      },
+      {
+        name: "a search's matches",
+        path: `contexts/${CONTEXT}/search?q=ghost`,
+        tag: "app-search",
+        ready: `${RESULTS}?.getAttribute("state") === "ready" && ${RESULTS}.items.length > 0`,
+        list: RESULTS,
+        row: `${RESULTS}.shadowRoot.querySelector(".row")`,
+        heading: `document.querySelector("main .search-toolbar > h2")`,
+      },
+    ]) {
+      test(`the list of ${name} reaches the main pane's edges, what its rows hold in line with the heading`, async (t) => {
+        const page = await open(width, path, tag, t);
+        await until(page, `${ready} && ${row} != null`);
+        const { sides, pane, rowStart, icon, headingStart } = await page.evaluate(`(() => {
+          const row = ${row};
+          const main = document.querySelector("main");
+          const start = main.getBoundingClientRect().left + main.clientLeft;
+          return {
+            rowStart: row.getBoundingClientRect().left,
+            sides: [${list}.getBoundingClientRect().left, ${list}.getBoundingClientRect().right],
+            icon: row.querySelector(".row-icon").getBoundingClientRect().left,
+            pane: [start, start + main.clientWidth],
+            headingStart: ${heading}.getBoundingClientRect().left,
+          };
+        })()`);
+        assert.deepEqual(sides, pane);
+        assert.equal(rowStart, pane[0]);
+        assert.equal(icon, headingStart);
+      });
+    }
 
     test("many long search matches scroll inside the results, the toolbar and rows in view and in place, nothing sideways", async (t) => {
       const page = await openWith(browser, "about:blank", async (page) => {

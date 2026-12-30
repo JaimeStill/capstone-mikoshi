@@ -6,8 +6,8 @@
 // URL's `q` and the filters its `field[op]=value` parameters, read again on each change of the
 // history's entry. With no query, nothing is searched and the results prompt; with one, the
 // context's search is read with the query and the filters at the service's default size,
-// abandoning a read still running, then the name of each distinct item its hits occur in, each
-// read once, and the matches show, one per item a hit occurs in. A refused search shows its
+// abandoning a read still running, then each distinct item its hits occur in, for its name and
+// media type, each read once, and the matches show, one per item a hit occurs in. A refused search shows its
 // problem's detail. Opening a match navigates to its item's view under the context.
 //
 // The Filters button opens the Filters dialog, the foundation's dialog column: its heading and
@@ -28,7 +28,7 @@ import "../components/filter-editor.ts";
 
 import type { FilterEditor } from "../components/filter-editor.ts";
 import { api, problemText } from "../api.ts";
-import { itemNames, items } from "../domains/items.ts";
+import { items, itemsById } from "../domains/items.ts";
 import {
   draftsOf,
   filterChanges,
@@ -198,9 +198,9 @@ class AppSearch extends HTMLElement {
       return;
     }
     const { hits, semantic } = answer.data;
-    const names = await itemNames(items(api()), hitItems(hits), read.signal);
+    const found = await itemsById(items(api()), hitItems(hits), read.signal);
     if (read.signal.aborted) return;
-    const matches = matchesOf(hits, query, names);
+    const matches = matchesOf(hits, query, found);
     results.items = matches;
     results.total = matches.length;
     results.state = "ready";
