@@ -258,7 +258,7 @@ Two-way: nothing is released or stored anew. `agent` and `id` are additions to t
 
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
-places: slices 4/6, on `places` in `.agent/worktrees/places/`; 5 is being built
+places: slices 5/6, on `places` in `.agent/worktrees/places/`; 6 is being built
 approvals: slices 3/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 4 to 7 wait for
 `places`
 - decided without the architect: the service also refuses to approve a call whose `call_id` another call of
@@ -314,6 +314,8 @@ approvals: slices 3/7, on `approvals-service` in `.agent/worktrees/approvals-ser
   are taken by the interaction's `id`, with `call_id` still accepted (2026-12-30).
 - approvals: the service may also accept that every waiting call of one agent with the same `call_id` is
   denied, by `id` or by an interrupting message, so that the chat goes on (the architect, 2026-12-30).
+- screens: at 768, the tree's names break inside words from four deep, beside "explicit". On a cold load
+  of a deep path the side pane's head and tree move, and an item's viewer moves as its head arrives.
 - approvals: "I actually like the 'A marked frame and a tag' variant": a red frame, and a tag beside
   the tool's name that says which context the call acts outside of (2026-12-30).
 - item-details: Events shows the five steps alone (2026-12-30).
