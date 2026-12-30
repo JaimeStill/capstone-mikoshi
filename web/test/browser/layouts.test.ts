@@ -21,9 +21,10 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { ARRANGEMENTS, LAYOUTS } from "../../src/arrangement.ts";
-import type { Arrangement, Layout, Part } from "../../src/arrangement.ts";
+import type { Arrangement, Layout } from "../../src/arrangement.ts";
 import { CHATS, CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE, ITEMS, manyChats } from "./support/api.ts";
 import type { Chat, FixtureOptions, Meeting } from "./support/api.ts";
+import { boxes, reads, rowsOf, stands, tiles } from "./support/arranged.ts";
 import { click, clickAt, mounted, openWith, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -130,64 +131,6 @@ const goes = async (page: Page, path: string): Promise<void> => {
     .finished.then(() => undefined)`);
   await settled(page);
 };
-
-const PARTS: Record<Part, string> = {
-  header: "body > header",
-  strip: "body > .strip",
-  pane: "sl-drawer .side-pane",
-  view: "body > main",
-};
-
-interface Box {
-  part: Part;
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
-const boxes = (page: Page): Promise<Box[]> =>
-  page.evaluate(`Object.entries(${JSON.stringify(PARTS)}).flatMap(([part, selector]) => {
-    const element = document.querySelector(selector);
-    const { left, right, top, bottom, width, height } =
-      (part === "pane" ? element.closest("sl-drawer") : element).getBoundingClientRect();
-    return element.checkVisibility({ visibilityProperty: true }) && width > 0 && height > 0
-      ? [{ part, left, right, top, bottom }]
-      : [];
-  })`);
-
-function rowsOf(parts: Box[]): Box[][] {
-  const rows = Map.groupBy(parts, ({ top }) => Math.round(top));
-  return [...rows.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([, row]) => row.sort((a, b) => a.left - b.left));
-}
-
-function tiles(rows: Box[][], width: number, at: string): void {
-  let foot = 0;
-  for (const row of rows) {
-    let edge = 0;
-    for (const { part, left, right, top, bottom } of row) {
-      assert.ok(Math.abs(left - edge) < 0.5, `${at}: ${part} meets what is before it`);
-      assert.ok(Math.abs(top - foot) < 0.5, `${at}: ${part} meets what is over it`);
-      assert.ok(Math.abs(bottom - row[0].bottom) < 0.5, `${at}: ${part} is as tall as its row`);
-      edge = right;
-    }
-    assert.ok(Math.abs(edge - width) < 0.5, `${at}: the row reaches the viewport's edge`);
-    foot = row[0].bottom;
-  }
-  assert.ok(Math.abs(foot - 720) < 0.5, `${at}: the rows reach the viewport's foot`);
-}
-
-const stands = (page: Page, selector: string): Promise<boolean> =>
-  page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})]
-    .some((part) => part.checkVisibility({ visibilityProperty: true }))`);
-
-async function reads(page: Page, name: string): Promise<boolean> {
-  const { nodes }: { nodes: { role?: { value: string }; name?: { value: string } }[] } =
-    await page.cdp("Accessibility.getFullAXTree");
-  return nodes.some((node) => node.role?.value === "navigation" && node.name?.value === name);
-}
 
 describe("the page stands as the table says", () => {
   for (const layout of LAYOUTS) {
