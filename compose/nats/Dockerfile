@@ -1,6 +1,6 @@
 # NATS with JetStream on /data, Mikoshi's broker.
 # See architecture/standards/go-elemental/principles/release-and-ci.md
-FROM nats:2.15.3-alpine
+FROM nats:2.15.4-alpine
 
 COPY nats-server.conf /etc/nats/nats-server.conf
 
