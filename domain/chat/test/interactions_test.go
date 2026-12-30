@@ -1,6 +1,7 @@
 package chat_test
 
 import (
+	"context"
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
@@ -63,16 +64,16 @@ func callItem(id, name, args string) map[string]any {
 }
 
 func TestService_ResumeMatchesAChildsCallUnderItsParentsCallApartFromTheParentsOwn(t *testing.T) {
-	childCall := func(parentCall string, p chat.Interaction) []driver.Value {
-		return []driver.Value{p.ID, "c1", p.Name, p.Arguments, childID, targetID, parentCall}
+	childCall := func(child, parentCall string, p chat.Interaction) []driver.Value {
+		return []driver.Value{p.ID, "c1", p.Name, p.Arguments, child, targetID, parentCall}
 	}
 	pending := func() sqltest.Response {
 		return sqltest.Response{
 			Columns: []string{"id", "call_id", "name", "arguments", "session_id", "context_id", "parent_call_id"},
 			Rows: [][]driver.Value{
 				{asked.ID, "c1", asked.Name, asked.Arguments, sessionID, contextID, nil},
-				childCall("b1", chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b2", Name: "read", Arguments: asked.Arguments}),
-				childCall("b2", chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b3", Name: "read", Arguments: asked.Arguments}),
+				childCall(childID, "b1", chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b2", Name: "read", Arguments: asked.Arguments}),
+				childCall(childB, "b2", chat.Interaction{ID: "0190a5d1-7a2b-7c3d-8e4f-0000000000b3", Name: "read", Arguments: asked.Arguments}),
 			},
 		}
 	}
@@ -131,6 +132,7 @@ func TestRoutes_DecisionsRefusals(t *testing.T) {
 		"unknown field":      {nil, `{"decision":[]}`, http.StatusBadRequest},
 		"unknown decision":   {nil, `{"decisions":[{"call_id":"c1","decision":"later"}]}`, http.StatusBadRequest},
 		"always on a denial": {nil, `{"decisions":[{"call_id":"c1","decision":"deny","always":true}]}`, http.StatusBadRequest},
+		"no name":            {nil, `{"decisions":[{"decision":"deny"}]}`, http.StatusBadRequest},
 		"undecided call":     {[]sqltest.Response{affected(1), pendingRows(asked)}, `{"decisions":[]}`, http.StatusBadRequest},
 		"nothing pending":    {[]sqltest.Response{affected(1), pendingRows()}, `{"decisions":[{"call_id":"c1","decision":"deny"}]}`, http.StatusConflict},
 		"held lease":         {[]sqltest.Response{affected(1), pendingRows(asked), affected(0)}, `{"decisions":[{"call_id":"c1","decision":"deny"}]}`, http.StatusConflict},
@@ -602,5 +604,217 @@ func TestAnswer_AnApprovedSearchCallWithFacetsIsRefusedAsAnUnknownArgumentAndThe
 	}
 	if got := callsTo(rec, "WITH RECURSIVE down"); len(got) != 0 {
 		t.Errorf("subtree walks = %d, want none: the refused search never runs", len(got))
+	}
+}
+
+func besideAChilds(own chat.Interaction) sqltest.Response {
+	r := sqltest.Response{Columns: []string{"id", "call_id", "name", "arguments", "session_id", "context_id", "parent_call_id"}}
+	r.Rows = [][]driver.Value{
+		{own.ID, own.CallID, own.Name, own.Arguments, sessionID, contextID, nil},
+		{childAskID, "k1", "read", readArgs, childID, targetID, "c1"},
+	}
+	return r
+}
+
+const twinAskID = "0190a5d1-7a2b-7c3d-8e4f-0000000000bc"
+
+func byID(id, decision, note string) chat.Decision {
+	return chat.Decision{ID: id, Decision: decision, Note: note}
+}
+
+func decisionsBody(t *testing.T, decisions ...chat.Decision) string {
+	t.Helper()
+	b, err := json.Marshal(chat.Decisions{Decisions: decisions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestRoutes_ADecisionNamesOneCallOrIsRefusedWithEveryCallStillWaiting(t *testing.T) {
+	likeAChilds := asking{id: ownAskID, call: "c1/k1", session: sessionID, context: contextID}
+	startedAlike := asking{id: childBAskID, call: "k1", session: childB, context: targetID, parent: "c1"}
+	twin := asking{id: twinAskID, call: "m1", session: sessionID, context: contextID}
+	childTwin := asking{id: twinAskID, call: "k1", session: childID, context: targetID, parent: "c1"}
+	const approve, deny = chat.DecisionApprove, chat.DecisionDeny
+	inseparable := func(id, callID string) string {
+		return `call "` + id + `" can't be approved, because another pending call of its agent has the same call_id, "` + callID + `"; deny each by its id`
+	}
+	for name, c := range map[string]struct {
+		pending   []asking
+		decisions []chat.Decision
+		detail    string
+	}{
+		"a shared call_id": {[]asking{likeAChilds, harborAsk}, []chat.Decision{{CallID: "c1/k1", Decision: approve}},
+			`2 pending calls share the call_id "c1/k1"; decide each by its id`},
+		"a shared call_id beside an id": {[]asking{likeAChilds, harborAsk}, []chat.Decision{byID(ownAskID, deny, ""), {CallID: "c1/k1", Decision: approve}},
+			`2 pending calls share the call_id "c1/k1"; decide each by its id`},
+		"two sub-agents' shared call_id": {[]asking{harborAsk, startedAlike}, []chat.Decision{{CallID: "c1/k1", Decision: deny}},
+			`2 pending calls share the call_id "c1/k1"; decide each by its id`},
+		"one of two that share": {[]asking{likeAChilds, harborAsk}, []chat.Decision{byID(ownAskID, approve, "")},
+			`calls ` + childAskID + ` are undecided`},
+		"two names of two calls": {[]asking{ownAsk, harborAsk}, []chat.Decision{{ID: ownAskID, CallID: "c1/k1", Decision: approve}, byID(childAskID, deny, "")},
+			`id "` + ownAskID + `" and call_id "c1/k1" name different calls`},
+		"a call by each of its names": {[]asking{ownAsk, harborAsk}, []chat.Decision{byID(ownAskID, approve, ""), {CallID: "m1", Decision: deny}},
+			`call "m1" is decided twice`},
+		"an id that waits no longer": {[]asking{ownAsk}, []chat.Decision{{ID: twinAskID, CallID: "m1", Decision: approve}},
+			`call "` + twinAskID + `" is not pending`},
+		"one agent's pair approved": {[]asking{ownAsk, twin}, []chat.Decision{byID(ownAskID, approve, ""), byID(twinAskID, approve, "")},
+			inseparable(ownAskID, "m1")},
+		"one agent's pair decided apart": {[]asking{ownAsk, twin}, []chat.Decision{byID(ownAskID, deny, ""), byID(twinAskID, approve, "")},
+			inseparable(twinAskID, "m1")},
+		"one of a pair approved, the other undecided": {[]asking{ownAsk, twin}, []chat.Decision{byID(twinAskID, approve, "")},
+			inseparable(twinAskID, "m1")},
+		"one of a pair denied, the other undecided": {[]asking{ownAsk, twin}, []chat.Decision{byID(ownAskID, deny, "")},
+			`calls ` + twinAskID + ` are undecided`},
+		"a pair denied by its call_id": {[]asking{ownAsk, twin}, []chat.Decision{{CallID: "m1", Decision: deny}},
+			`2 pending calls share the call_id "m1"; decide each by its id`},
+		"a sub-agent's pair decided apart": {[]asking{harborAsk, childTwin}, []chat.Decision{byID(childAskID, approve, ""), byID(twinAskID, deny, "")},
+			inseparable(childAskID, "c1/k1")},
+	} {
+		h, rec := routesWith(t, agentPolicy(t, 1, textReply(t, "never")), affected(1), asks(c.pending...))
+		res := serveJSON(h, http.MethodPost, decisionsPath, decisionsBody(t, c.decisions...))
+		var got struct {
+			Detail string `json:"detail"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != http.StatusBadRequest || !strings.HasSuffix(got.Detail, ": "+c.detail) {
+			t.Errorf("%s: %d %q (%v), want 400 and %q", name, res.Code, got.Detail, err, c.detail)
+		}
+		sameOps(t, rec, sqltest.OpBegin, sqltest.OpExec, sqltest.OpQuery, sqltest.OpRollback)
+	}
+}
+
+func TestService_DecisionsByIDTellApartCallsOfTwoAgentsThatShareACallID(t *testing.T) {
+	likeAChilds := asking{id: ownAskID, call: "c1/k1", session: sessionID, context: contextID}
+	startedAlike := asking{id: childBAskID, call: "k1", session: childB, context: targetID, parent: "c1"}
+	for name, c := range map[string]struct {
+		pending   []asking
+		decisions []chat.Decision
+	}{
+		"the main agent's and a sub-agent's": {[]asking{likeAChilds, harborAsk}, []chat.Decision{byID(ownAskID, chat.DecisionApprove, ""), byID(childAskID, chat.DecisionDeny, "")}},
+		"two sub-agents'":                    {[]asking{harborAsk, startedAlike}, []chat.Decision{byID(childBAskID, chat.DecisionApprove, ""), byID(childAskID, chat.DecisionDeny, "")}},
+		"with both names":                    {[]asking{likeAChilds, harborAsk}, []chat.Decision{{ID: ownAskID, CallID: "c1/k1", Decision: chat.DecisionDeny}, {ID: childAskID, CallID: "c1/k1", Decision: chat.DecisionApprove}}},
+	} {
+		s, _ := serviceWith(t, agentPolicy(t, 1, textReply(t, "never")), affected(1), asks(c.pending...), affected(1))
+		if a, err := s.Resume(t.Context(), contextID, sessionID, chat.Decisions{Decisions: c.decisions}); err != nil || a == nil {
+			t.Errorf("%s: Resume = %v, %v, want an answer", name, a, err)
+		}
+	}
+}
+
+func wantDenied(t *testing.T, events []chat.Event, agentID, callID, note string) {
+	t.Helper()
+	want := `{"error":"the person denied the call"}`
+	if note != "" {
+		b, err := json.Marshal(note)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = `{"error":"the person denied the call","note":` + string(b) + `}`
+	}
+	n := 0
+	for _, e := range events {
+		if r, ok := e.Data.(chat.ToolResult); ok && r.Agent == agentID && r.CallID == callID {
+			n++
+			if r.Output != want {
+				t.Errorf("output of %s = %s, want %s: neither call runs", callID, r.Output, want)
+			}
+		}
+	}
+	if n != 2 {
+		t.Errorf("outputs of %s = %d, want one for each of the two calls", callID, n)
+	}
+}
+
+func TestAnswer_TwoCallsOfTheMainAgentWithOneCallIDAreDeniedTogetherAndTheAnswerGoesOn(t *testing.T) {
+	const text = "neither of them"
+	twin := asking{id: twinAskID, call: "m1", session: sessionID, context: contextID}
+	pair := []sqltest.Response{affected(1), asks(ownAsk, twin), affected(1)}
+	turn := turnJSON(t, userItem(question), callItem("m1", "read", readArgs), callItem("m1", "read", readArgs))
+	for name, c := range map[string]struct {
+		opening   []sqltest.Response
+		decisions []chat.Decision
+		message   []chat.QueuedMessage
+		notes     []any
+		want      string
+	}{
+		"different notes": {pair, []chat.Decision{byID(ownAskID, chat.DecisionDeny, "not this"), byID(twinAskID, chat.DecisionDeny, "nor this")}, nil, []any{"not this", "nor this"}, "not this\nnor this"},
+		"one note twice":  {pair, []chat.Decision{byID(ownAskID, chat.DecisionDeny, "no"), byID(twinAskID, chat.DecisionDeny, "no")}, nil, []any{"no", "no"}, "no"},
+		"one note":        {pair, []chat.Decision{byID(ownAskID, chat.DecisionDeny, ""), byID(twinAskID, chat.DecisionDeny, "no")}, nil, []any{nil, "no"}, "no"},
+		"no note":         {pair, []chat.Decision{byID(ownAskID, chat.DecisionDeny, ""), byID(twinAskID, chat.DecisionDeny, "")}, nil, []any{nil, nil}, ""},
+		"an interrupting message": {
+			[]sqltest.Response{affected(1), affected(0), asks(ownAsk, twin), affected(1), queuedRows(interrupting(ownID, text))},
+			nil, []chat.QueuedMessage{interrupting(ownID, text)}, []any{text, text}, text,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, rec := serviceWith(t, agentPolicy(t, 2, textReply(t, "Not read.")), script(
+				c.opening, read(turn),
+				[]sqltest.Response{affected(1), affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
+				claimed(c.message...), committed(c.message...), released(),
+			)...)
+			var a *chat.Answer
+			if c.decisions != nil {
+				a = resumeAnswer(t, s, c.decisions...)
+			} else {
+				var err error
+				if a, _, err = s.Begin(t.Context(), contextID, sessionID, chat.SendMessage{Text: text, Interrupt: true}); err != nil || a == nil {
+					t.Fatalf("Begin = %v, %v, want an answer", a, err)
+				}
+			}
+			events, err := answer(t.Context(), a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := names(events); got[len(got)-1] != chat.EventDone {
+				t.Fatalf("events = %v, want the answer done", got)
+			}
+			wantDenied(t, events, "", "m1", c.want)
+			decided := callsTo(rec, "UPDATE chat_interaction")
+			if len(decided) != 2 || decided[0].Args[6] != ownAskID || decided[1].Args[6] != twinAskID {
+				t.Fatalf("decisions = %+v, want each call's", decided)
+			}
+			for i, d := range decided {
+				if d.Args[0] != "deny" || d.Args[1] != c.notes[i] {
+					t.Errorf("decision %d = %v, want a denial with its own note, %v", i, d.Args, c.notes[i])
+				}
+			}
+			if got := callsTo(rec, "WITH RECURSIVE down"); len(got) != 0 {
+				t.Errorf("subtree walks = %d, want none: neither read runs", len(got))
+			}
+		})
+	}
+}
+
+func TestAnswer_TwoCallsOfASubAgentWaitingForASlotWithOneCallIDAreDeniedTogether(t *testing.T) {
+	g := newAgents(
+		[]aitest.Reply{textReply(t, "Waiting."), textReply(t, "Done.")},
+		map[string][]aitest.Reply{harborTask: {textReply(t, findings)}},
+	)
+	g.after[1] = harborTask
+	opts := g.policy(t, 4)
+	opts.MaxSubagents = 1
+	recorded := sqltest.Response{Columns: []string{"call_id", "decision", "note"}, Rows: [][]driver.Value{{"k1", "deny", "not this"}, {"k1", "deny", "nor this"}}}
+	s, rec := serviceWith(t, opts, script(
+		begun(),
+		[]sqltest.Response{sessionRows(sessionID), turnRows(), heldRows(held{id: childID, status: chat.ChildPaused, decision: decisionID})},
+		[]sqltest.Response{recorded, childRun(chat.ChildPaused, "", false), childRow(childID),
+			turnRows(turnJSON(t, userItem(harborTask), callItem("k1", "read", readArgs), callItem("k1", "read", readArgs)))},
+		claimed(queued(ownID, question)),
+		[]sqltest.Response{affected(1)},
+		childCommitted(childID, false), []sqltest.Response{affected(1), queuedRows()},
+		committed(queued(ownID, question)),
+		childCommitted(childID, false), analysisSaved("harbor.md"), childEnded(),
+		claimed(), delivering(), released(),
+	)...)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	events, err := answerWith(ctx, beginAnswer(t, s), g.openAfter(map[int]string{1: harborTask}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDenied(t, events, childID, "k1", "not this\nnor this")
+	if got := callsTo(rec, "UPDATE chat_session SET status = CAST"); len(got) != 1 || got[0].Args[0] != "finished" {
+		t.Errorf("child ends = %+v, want the sub-agent finished: it takes its denials and goes on", got)
 	}
 }

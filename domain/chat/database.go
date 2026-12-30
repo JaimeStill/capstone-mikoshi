@@ -771,7 +771,11 @@ func (s *store) pendingIn(ctx context.Context, tx *sqlate.Tx, id string) ([]pend
 	}
 	for i, p := range pending {
 		pending[i].call = p.CallID
-		if p.SessionID != id && p.ParentCallID != nil {
+		if p.SessionID == id {
+			continue
+		}
+		pending[i].Agent = new(p.SessionID)
+		if p.ParentCallID != nil {
 			pending[i].CallID = childCall(*p.ParentCallID, p.CallID)
 		}
 	}

@@ -205,15 +205,16 @@
 // stored in its transaction, its id minted, under the session, the turn,
 // its call id, tool, and arguments; the lease is released, and the
 // stream ends with interaction_required, {"interactions": [{"id": "...",
-// "call_id": "...", "name": "...", "arguments": "..."}]}. The session read
-// lists the pending calls as pending. A pending call outlives a restart,
-// on any replica, and is deleted with its session. While calls are
-// pending, a message answers 202 and stays queued. A person responds with
+// "call_id": "...", "agent": null, "name": "...", "arguments":
+// "..."}]}, agent the id of the sub-agent that asks, or null for the main
+// agent. The session read lists the pending calls as pending. A pending
+// call outlives a restart, on any replica, and is deleted with its
+// session. While calls are pending, a message answers 202 and stays queued. A person responds with
 // a POST of /api/contexts/{id}/sessions/{session}/decisions with a
-// [Decisions] body, {"decisions": [{"call_id": "...", "decision":
-// "approve", "note": "...", "always": false}]}, one decision per pending
-// call, approve or deny; a response that leaves a pending call undecided
-// is refused whole, and nothing resumes. [Service.Resume] takes the
+// [Decisions] body, {"decisions": [{"id": "...", "decision": "approve",
+// "note": "...", "always": false}]}, one decision per pending call,
+// approve or deny, naming it by id, by call_id, or by both; a response
+// that leaves a pending call undecided is refused whole, and nothing resumes. [Service.Resume] takes the
 // session's lease and
 // the route answers 200 with the resumed answer's stream, its events and
 // endings the message route's: each decided call's tool_result, an
@@ -231,9 +232,11 @@
 // turn's ChatTurnCommitted, with no served model; a response whose
 // approved calls' tools all suspend them again appends no turn, and
 // records its decisions in a transaction of their own. Decisions that do not
-// decide each pending call exactly once, a decision other than approve or
-// deny, and always on a denial are a 400; a session with nothing pending,
-// or whose lease another answer holds, a 409.
+// decide each pending call exactly once, a call_id that two pending calls
+// share, an approval of either of two pending calls of one agent with one
+// call_id, which can only be denied together, a decision other than
+// approve or deny, and always on a denial are a 400; a session with
+// nothing pending, or whose lease another answer holds, a 409.
 //
 // The start_subagent tool takes a target context, by id or by its path of
 // names from the root, an instruction, and a name. Its normalizing step

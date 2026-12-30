@@ -77,7 +77,7 @@ func TestRoutes_ListAnswersAPageOfSessions(t *testing.T) {
 }
 
 func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
-	h, _ := routes(t, sessionRows(sessionID), turnRows(`[{"type":"function_call_output","call_id":"c","output":"x"}]`), queuedRows(queued(queuedID, "next")), pendingRows(asked), childList(finishedChild, runningChild))
+	h, _ := routes(t, sessionRows(sessionID), turnRows(`[{"type":"function_call_output","call_id":"c","output":"x"}]`), queuedRows(queued(queuedID, "next")), besideAChilds(asked), childList(finishedChild, runningChild))
 	res := serve(h, http.MethodGet, sessionsPath+"/"+sessionID)
 	if res.Code != http.StatusOK {
 		t.Fatalf("status = %d (body %s), want 200", res.Code, res.Body)
@@ -97,7 +97,8 @@ func TestRoutes_FindAnswersTheSessionWithItsTurns(t *testing.T) {
 	if string(got["queued"]) != wantQueued {
 		t.Errorf("queued = %s, want %s", got["queued"], wantQueued)
 	}
-	wantPending := `[{"id":"` + interactionID + `","call_id":"c1","name":"read","arguments":"{\"item_id\":\"` + itemID + `\"}"}]`
+	wantPending := `[{"id":"` + interactionID + `","call_id":"c1","agent":null,"name":"read","arguments":"{\"item_id\":\"` + itemID + `\"}"},` +
+		`{"id":"` + childAskID + `","call_id":"c1/k1","agent":"` + childID + `","name":"read","arguments":"{\"item_id\":\"` + itemID + `\"}"}]`
 	if string(got["pending"]) != wantPending {
 		t.Errorf("pending = %s, want %s", got["pending"], wantPending)
 	}

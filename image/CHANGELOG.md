@@ -30,6 +30,9 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   submission and each retry, with ingest off too.
 - The events `mikoshi.chat.session.created`, `.renamed`, and `.deleted`, and
   `mikoshi.chat.interaction.required`, a session that began to wait on a decision.
+- A call that waits on a decision has `agent`, the id of the sub-agent that asks or `null` for the main
+  agent, in the session read's `pending`, `interaction_required`, and `subagent_paused`.
+- A decision names its call by `id`, beside `call_id`, which still works.
 - The settings dialog's Code lines row, wrap or scroll, through web-components v0.17.0.
 
 ### Changed
@@ -37,6 +40,9 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - The first start migrates the database, once for all stored turns, and installs the `pg_trgm`
   extension, for which the service's role must own the database or have `CREATE` on it. Stop every
   earlier version first, and take a dump: v0.2.0 refuses to start on the migrated schema.
+- A decision whose `call_id` two waiting calls share is refused with a 400 that says to decide by
+  `id`, where it decided both. Two waiting calls of one agent with one `call_id` can't be approved, only
+  denied, both of them.
 - The key `c` shows and hides the contexts, in place of `t`.
 - A context's Chat tab lists its own chats by when they were last active, marks those where a decision
   waits, and has its message field under them.

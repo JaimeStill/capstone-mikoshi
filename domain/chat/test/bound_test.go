@@ -1443,6 +1443,9 @@ func TestAnswer_AChildsAskPausesOnlyItWhileASiblingFinishesAndTheAnswerEndsListi
 	if len(required) != 2 || required[0].CallID != "m1" || required[1].CallID != "c1/k1" || required[1].Name != "read" || required[1].Arguments != readArgs {
 		t.Fatalf("interactions = %+v, want the main agent's read, then the child's as c1/k1", required)
 	}
+	if required[0].Agent != nil || required[1].Agent == nil || *required[1].Agent != childID {
+		t.Errorf("agents = %v, %v, want none for the main agent's read and the child's id for its own", required[0].Agent, required[1].Agent)
+	}
 	for _, e := range events {
 		if d, ok := e.Data.(chat.SubagentPaused); ok && (d.Agent != childID || len(d.Interactions) != 1 || d.Interactions[0] != required[1]) {
 			t.Errorf("subagent_paused = %+v, want the child and its ask as interaction_required lists it", d)
@@ -2364,8 +2367,8 @@ func TestService_ADecidedCallWaitingForASlotIsListedWithItsDecisionAndNeverAsked
 		t.Fatal(err)
 	}
 	want := []chat.Interaction{
-		{ID: childAskID, CallID: "c1/k1", Name: "read", Arguments: readArgs},
-		{ID: childBAskID, CallID: "c2/k2", Name: "read", Arguments: readArgs, Decision: chat.DecisionApprove},
+		{ID: childAskID, CallID: "c1/k1", Agent: new(childID), Name: "read", Arguments: readArgs},
+		{ID: childBAskID, CallID: "c2/k2", Agent: new(childB), Name: "read", Arguments: readArgs, Decision: chat.DecisionApprove},
 	}
 	if !reflect.DeepEqual(got.Pending, want) {
 		t.Errorf("pending = %+v, want the undecided call, then the decided one waiting for a slot with its decision", got.Pending)
