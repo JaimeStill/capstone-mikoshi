@@ -1,7 +1,7 @@
 // The lint the check runs: the recommended rules over the code, a description on every ESLint and
 // TypeScript directive, the browser's globals in src/, and node's in the config, the scripts, the
-// tests, and the agent area, and the layers' imports in src/. test/unit/layers.test.ts runs it over
-// test/unit/layers-tree.ts.
+// tests, and the agent area, and in src/ the layers' imports and which modules may import a layout.
+// test/unit/layers.test.ts runs it over test/unit/layers-tree.ts.
 // See README.md
 
 import { readFileSync } from "node:fs";
@@ -65,6 +65,19 @@ const declarations = {
     "from it with `export type`), never as a value, a side effect, or an import().",
 };
 
+const layouts = ["src/arrangement.ts", "src/arrangement.css", "src/layout.ts"];
+
+const arranged = [
+  {
+    disallow: { to: { file: { path: layouts } } },
+    message: "Only the page module and the entry may know of a layout: arrangement.css draws it.",
+  },
+  {
+    from: { file: { path: ["src/page.ts", "src/main.ts", ...layouts] } },
+    allow: { to: { file: { path: layouts } } },
+  },
+];
+
 export default defineConfig([
   globalIgnores(["dist/", ".agent/state/"]),
   { files: code, extends: [js.configs.recommended, tseslint.configs.recommended] },
@@ -111,7 +124,7 @@ export default defineConfig([
           checkAllOrigins: true,
           checkUnknownLocals: true,
           checkInternals: true,
-          policies: [...policies, declarations],
+          policies: [...policies, ...arranged, declarations],
         },
       ],
     },

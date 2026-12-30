@@ -75,6 +75,7 @@ export class ChatHead {
     this.#press = press;
     this.element.className = "chat-head";
     this.#name.className = "chat-name";
+    this.#name.tabIndex = -1;
     this.#actions.className = "chat-actions";
     this.#actions.setAttribute("role", "group");
     this.#actions.setAttribute("aria-label", "Chat actions");

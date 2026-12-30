@@ -192,14 +192,14 @@ then the service, and restarts it.
 capture description, [`scripts/screenshots.config.ts`](scripts/screenshots.config.ts). The bin
 captures each route's page at 390px and at 1280px, text at 100%, light and dark, at the six profiles
 of web-foundation's `--all`: zen with regular space and mono type (the default), github, catppuccin,
-everforest, compact, and sans. The browser tier's shell server, `test/browser/support/build.ts`,
-serves the pages and the fixture API, so a run needs no Go, service, or stack. Each capture waits
-until the page's context paths show, the side pane's context tree has finished reading and expanded
-down to the selected context, a context view's list has read its first page, an item view has read
-its content and labelled its origin's links, a search view shows its matches, named, and a chat view
-has read its sessions or its session, its citations naming their items and its agent select its
-targets. The captures go to `screenshots/`, which git ignores. The check never runs the
-screenshots.
+everforest, compact, and sans. The `layouts-*` pages are captured at 768px too. The browser tier's
+shell server, `test/browser/support/build.ts`, serves the pages and the fixture API, so a run needs
+no Go, service, or stack. Each capture waits until the page's context paths show, the side pane's
+context tree has finished reading and expanded down to the selected context, a context view's list
+has read its first page, an item view has read its content and labelled its origin's links, a search
+view shows its matches, named, and a chat view has read its sessions or its session, its citations
+naming their items and its agent select its targets. The captures go to `screenshots/`, which git
+ignores. The check never runs the screenshots.
 
 A capture is of the full page, or, where marked *viewport*, of the viewport at each width. The pages
 beyond `root` and `context` are:
@@ -221,6 +221,10 @@ beyond `root` and `context` are:
   popover open. `session-results` is
   `share/intelligence`'s reported session: a finished sub-agent's result with its analysis, a failed
   one's with its error, and a message redirected from the ended one.
+- **The layouts** (*viewport*), each page in `standard` and in `places`, at 390, 768, and 1280px:
+  `layouts-context`, a context five deep; `layouts-search`; `layouts-item`; `layouts-chats`, the list
+  of all chats; `layouts-settings`; and, with two long messages that weren't sent over a long draft,
+  `layouts-new-chat` and `layouts-chat`, a chat named by 200 characters.
 - **Items.** `item` is an audio file's item view in `share/psyops`, and `analysis` a bound analysis's
   there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping beside the Delete
   glyph, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
@@ -236,7 +240,7 @@ beyond `root` and `context` are:
   dialog open, holding over two hundred events.
 
 The screenshot server turns on the fixture options these need: `busyRelay`, `longIngest`,
-`retryOutcome`, `items`, `sending`, `lexicalIn`, and `DEEP_FIXTURE`.
+`retryOutcome`, `items`, `chats`, `sending`, `lexicalIn`, and `DEEP_FIXTURE`.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -379,25 +383,28 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
   `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,
   the popover's list of links, and the page's one polite live region, which says each new notice.
-- The page is two panes under the header, held to the viewport
-  ([Client](../docs/client.md#the-layout) says how they scroll and collapse). The side pane is
-  web-components' `sl-drawer`, labelled Contexts and `frameless`, docked at 48rem and wider and a
-  modal drawer below; docked, it meets the viewport's edge, the header, and the main pane with no
-  gap, and `frameless` takes its frame and visible heading away, the label still naming it for
-  assistive technology. `src/side-pane.ts` answers the Contexts button's custom invoker command
-  `--toggle`. The collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`),
-  which the page module applies before first paint. The drawer's module loads with the entry, so
-  `src/app.css` hides the drawer until it is defined. The main pane is `<main>`, where the router
-  mounts each view. It spans the whole width inside its own padding, the page's gutter, not the
-  80ch reading column.
+- The page is the header, a strip of links to the two areas, the side pane, and the main pane, held
+  to the viewport ([Client](../docs/client.md#the-layout) says how they scroll and collapse).
+  `src/arrangement.ts` is the table of where each stands in each layout, `src/arrangement.css`
+  applies it, and `src/layout.ts` stores the layout chosen. `src/areas.ts` decides where the strip's
+  links lead. The side pane is web-components' `sl-drawer`, labelled Contexts and `frameless`,
+  docked at 48rem and wider and a modal drawer below; docked, it meets the viewport's edge, the
+  header, and the main pane with no gap, and `frameless` takes its frame and visible heading away,
+  the label still naming it for assistive technology. `src/side-pane.ts` answers the Contexts
+  button's custom invoker command `--toggle`. The collapsed state is a stored flag over
+  `localStorage` (`src/sdk/stored-flag.ts`), which the page module applies before first paint. The
+  drawer's module loads with the entry, so `src/app.css` hides the drawer until it is defined. The
+  main pane is `<main>`, where the router mounts each view. It spans the whole width inside its own
+  padding, the page's gutter, not the 80ch reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
-  context and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
-  context's path too. The paths come from `GET /api/contexts/{id}/path` through the contexts
-  service, `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the
-  config's `apiBase`. The page calls it as `src/page-contexts.ts`, which keeps the paths it has met. The path shows in `sl-context-path`, a lit
-  element in `src/components`: "root" for the root context, and the id for a context whose path
-  can't be read. A line breaks it only after a `/`: a hyphen and the letter after it share a
-  `nowrap` span, so a hyphenated name stays whole unless it alone outgrows the line.
+  context and chat views (`src/views/context-tabs.ts`); the side pane shows the selected context's
+  path too. The paths come from `GET /api/contexts/{id}/path` through the contexts service,
+  `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the config's
+  `apiBase`. The page's one instance is in `src/page-contexts.ts`, with the paths the page has met.
+  The path shows in `sl-context-path`, a lit element in `src/components`: "root" for the root
+  context, and the id for a context whose path can't be read. Each name is an inline block, so a
+  line breaks the path after a `/`, and a name only when it alone outgrows the line, after a hyphen
+  if it can.
 - Each placeholder, `src/placeholder.ts`, names its view or pane, the later client task that
   fills it, and the elements that task uses.
 - The side pane's context tree ([Client](../docs/client.md#the-context-tree)) is
@@ -463,21 +470,21 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   context's sessions and a session's turns through the chat service, `src/domains/chat.ts`, and
   show the turns in web-components' `sl-chat-thread` with an `sl-composer`. Their own elements, in
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
-  - **The lists.** The list of all chats (`src/views/chats.ts`) and a context's Chat tab show their
-    sessions in `sl-chat-list` (`src/components/chat-list.ts`). It draws into the page's own tree, so
+  - **The lists.** The page's one list of all chats (`src/all-chats.ts`), which stands in the side
+    pane or in its view (`src/views/chats.ts`), and a context's Chat tab show their sessions in
+    `sl-chat-list` (`src/components/chat-list.ts`). It draws into the page's own tree, so
     web-components' `row.css`, which `src/main.ts` links, styles its rows. The sessions are read
     through the sessions service, `src/domains/sessions.ts`, by a `ChatFinder`, and what was said
-    beside them by a `ChatSearch` (`src/sdk/chat-finder.ts`). When each looks, and which answer shows,
-    is logic the unit tier tests with a clock and a service of its own.
-  - **Layout and keys.** A session's view is a `.fixed-rows` column the main pane's height
-    (`.session-work` in `src/app.css`). It stacks the heading
-    (`src/views/chat-head.ts`), the toolbar, the thread (`.session-thread`), held to the height left
-    it so its frame is the view's only region, the status bar, the queued strip, the messages that
-    weren't sent, and the composer. The agent's decisions sit in the thread's
-    `after` slot, and the thread follows its own end. The citations and the answers to save open
-    in dialogs from the heading. `sl-composer` binds no key, so the views bind Enter, Shift+Enter,
-    Ctrl+Enter (⌘+Enter on macOS), and Escape on it (`bindComposerKeys` in `src/views/chat.ts`),
-    passing over a key an input method composes.
+    beside them by a `ChatSearch` (`src/sdk/chat-finder.ts`). When each looks, and which answer
+    shows, is logic the unit tier tests with a clock and a service of its own.
+  - **Layout and keys.** A chat view is a `.fixed-rows` column the main pane's height (`.chat-view`
+    in `src/app.css`): its rows in a frame (`.chat-over`), the messages that weren't sent, and the
+    composer. A session's rows (`.session-work`) are the heading (`src/views/chat-head.ts`), the
+    toolbar, the thread (`.session-thread`), the status bar, and the queued strip. The agent's
+    decisions sit in the thread's `after` slot, and the thread follows its own end. The citations
+    and the answers to save open in dialogs from the heading. `sl-composer` binds no key, so the
+    views bind Enter, Shift+Enter, Ctrl+Enter (⌘+Enter on macOS), and Escape on it
+    (`bindComposerKeys` in `src/views/chat.ts`), passing over a key an input method composes.
   - **Answers.** A message's answer streams through `src/answers.ts`, which keeps one
     `SessionStreams` (`src/sdk/session-streams.ts`) for the page, so an answer goes on while
     another view shows. `SessionStreams` folds each of the stream's events into the answer's items
@@ -574,17 +581,20 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - Prettier formats the code, the JSON, and the CSS alone; its default run would also rewrite the
   Markdown, the YAML, and `pnpm-lock.yaml`.
 - The lint requires a description on every ESLint and TypeScript directive.
-- `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one
-  direction. `src/components/` holds elements bound for web-components, among them the context
-  tree, the filter editor, the chat's elements, and the latency waterfall, `sl-waterfall`, and
-  imports only itself, lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client
-  services bound for web-app-sdk, among them the stored queue of unfinished uploads, the side
-  pane's stored collapse flag, the page's chat answers, its unsent messages and their locks, the
-  finder of chats, the page's notices, and the views' event feeds (`event-feed.ts`), and imports
-  only itself. The app, the rest of `src/`, among it the domains in `src/domains/`, from
-  `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`, imports itself, both layers, and the
-  dependencies `package.json` declares. The `layers` table in `eslint.config.js` defines the rule,
-  and `test/unit/layers.test.ts` proves it by linting a tree of allowed and forbidden imports.
+- `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one direction.
+  `src/components/` holds elements bound for web-components, among them the context tree, the filter
+  editor, the chat's elements, and the latency waterfall, `sl-waterfall`, and imports only itself,
+  lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
+  web-app-sdk, among them the stored queue of unfinished uploads, the side pane's stored collapse
+  flag, the stored choice of a layout, the page's chat answers, the texts typed and not sent, the
+  unsent messages and their locks, the finder of chats, the page's notices, and the views' event
+  feeds (`event-feed.ts`), and imports only itself. The app, the rest of `src/`, among it the
+  domains in `src/domains/`, from `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`,
+  imports itself, both layers, and the dependencies `package.json` declares. A view never asks which
+  layout it is in: of the app, only the page module and the entry import `arrangement.ts`,
+  `arrangement.css`, and `layout.ts`. The `layers` table and the `layouts` list in
+  `eslint.config.js` define the rules, and `test/unit/layers.test.ts` proves them by linting a tree
+  of allowed and forbidden imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's
   sha256 and size from its download by hand. mise caches downloads by checksum, so a bump that
   keeps the old sha256 installs the old build; the browser tier refuses a binary whose version

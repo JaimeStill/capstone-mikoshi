@@ -7,41 +7,48 @@
 // (answers.ts), and opens the session's view, where its answer streams. In both views the messages
 // that weren't sent, or may not have been, stand directly over the composer, whose text they never
 // touch (sl-unsent-messages, unsent.ts), each to send again, to copy, or to discard: in the
-// sessions view the first messages whose session was never made, and in a session's view its own. A
-// session's view is a column of fixed rows filling the main pane, .session-work: the path and tab
-// row, then its heading, its name with what can be done with it (chat-head.ts), then a toolbar, the
+// sessions view the first messages whose session was never made, and in a session's view its own.
+// What is typed in a composer and not sent yet is there again when the person comes back to it, a
+// session's own and one for a new session of the context (page-texts.ts), until it is sent. The
+// sessions view has as well what stands where it isn't a context's tab (arrangement.css): the
+// heading New chat and a line that says what to do. Each view is a column filling the main pane:
+// its rows, in a frame that scrolls once there is no room for them (rowsOver), then the messages
+// that weren't sent, then the composer. A session's rows, .session-work, are the path and tab row,
+// then its heading, its name with what can be done with it (chat-head.ts), then a toolbar, the
 // agent select at its start and a sub-agent's saved analysis at its end, then the session's turns
 // in sl-chat-thread, verbose, so each tool call and its output shows, taking the rest of the pane's
 // height, its frame the view's one region, which the thread follows while the reader is at its end
-// and brings there for a message sent, the agent's calls waiting on decisions slotted after its
-// items, and each sub-agent's result its line, its analysis linked under its target by the
-// analysis's name once read, and its content or error as the session's read gives it, read again
-// once an answer that ends holds a result with neither; under the thread the status bar,
-// .session-bar, one line tall in every state, the answer's state at its start, in the status line,
-// cut to the line with the whole text announced, and at its end the slot for the context's usage,
-// .session-usage, empty for now; and at its foot the composer, which sends a message whose answer
-// streams after them. The views bind a composer's keys, since sl-composer binds none: in either,
-// Enter sends and Shift+Enter adds a newline, and a key pressed while an input method composes does
-// neither. While a session's answer streams, the composer's control is Stop and its placeholder
-// names the keys: Enter queues the composer's text as a plain message, Ctrl+Enter, ⌘+Enter on
-// macOS, sends it as an interrupting one, and Escape cancels the answer. A message the service
-// queues shows in the strip of queued messages directly above the composer, an interrupting one
-// marked, until the answer's `message_started` takes it into the thread; the session's read lists
-// its queued messages the same way, so they show after a reload. Each `[hN]` an answer cites links
-// to the view of the item of the handle's first occurrence, under the session's context. The
-// heading's actions are Citations, Answers, Rename, and, apart, Delete, each of which stays and
-// says why while it can't be used: Citations while the agent shown cites nothing, Answers while the
-// main agent has committed no answer text or a sub-agent shows, Delete while an answer streams, and
-// all of them until the session is read. Rename and Delete open the page's dialogs
-// (chat-actions.ts); a rename shows at once, and a deleted session's view gives way to its
-// context's chat sessions. The name is the session's as last read, or, while its first message
-// goes, the beginning of that message, which will name it, or its time while it has none. Until the
-// first read ends, the heading, the toolbar, and the thread keep out of sight, so nothing in sight
-// moves as the name arrives. The `turn` query parameter, which a press on something said in the
-// list of all chats gives, opens the main agent's thread at that turn in place of its end, once
-// what stands under its items is drawn; a turn that the session doesn't hold, and one looked for
-// while a sub-agent shows, is said in the alert, the thread at its end. A message sent and another
-// agent chosen drop the parameter, so a reload doesn't go back to the turn. Citations opens a modal
+// and brings there for a message sent, and which keeps its end, or the line being read, as its room
+// changes (kept-place.ts), the agent's calls waiting on decisions slotted after its items, and each
+// sub-agent's result its line, its analysis linked under its target by the analysis's name once
+// read, and its content or error as the session's read gives it, read again once an answer that
+// ends holds a result with neither; under the thread the status bar, .session-bar, one line tall in
+// every state, the answer's state at its start, in the status line, cut to the line with the whole
+// text announced, and at its end the slot for the context's usage, .session-usage, empty for now;
+// and at the view's foot the composer, which sends a message whose answer streams after them. The
+// views bind a composer's keys, since sl-composer binds none: in either, Enter sends and
+// Shift+Enter adds a newline, and a key pressed while an input method composes does neither. While
+// a session's answer streams, the composer's control is Stop and its placeholder names the keys:
+// Enter queues the composer's text as a plain message, Ctrl+Enter, ⌘+Enter on macOS, sends it as an
+// interrupting one, and Escape cancels the answer. A message the service queues shows in the strip
+// of queued messages, the last of the rows, an interrupting one marked, until the answer's
+// `message_started` takes it into the thread; the session's read lists its queued messages the same
+// way, so they show after a reload. Each `[hN]` an answer cites links to the view of the item of
+// the handle's first occurrence, under the session's context. The heading's actions are Citations,
+// Answers, Rename, and, apart, Delete, each of which stays and says why while it can't be used:
+// Citations while the agent shown cites nothing, Answers while the main agent has committed no
+// answer text or a sub-agent shows, Delete while an answer streams, and all of them until the
+// session is read. Rename and Delete open the page's dialogs (chat-actions.ts); a rename shows at
+// once, and a deleted session's view gives way to its context's chat sessions. The name is the
+// session's as last read, or, while its first message goes, the beginning of that message, which
+// will name it, or its time while it has none. Until the first read ends, the heading, the toolbar,
+// and the thread keep out of sight, so nothing in sight moves as the name arrives. The `turn` query
+// parameter, which a press on something said in the list of all chats gives, opens the main agent's
+// thread at that turn in place of its end, once what stands under its items is drawn, and any
+// navigation to a turn shows it, one to the turn already in the address too; a turn that the
+// session doesn't hold, read again when the view was open before, and one looked for while a
+// sub-agent shows, is said in the alert, the thread at its end. A message sent and another agent
+// chosen drop the parameter, so a reload doesn't go back to the turn. Citations opens a modal
 // dialog where sl-citations lists each handle the agent's answers cite with its occurrences, each
 // item named as its read arrives and linked to its view, from the turns' citations once the session
 // is read and from each committed turn's as the answer streams, then the placeholder that stands
@@ -145,10 +152,12 @@ import {
 } from "../domains/chat.ts";
 import type { Message, Session, SessionItem, Transcript as SessionRead } from "../domains/chat.ts";
 import { contextsService } from "../page-contexts.ts";
+import { typedTexts } from "../page-texts.ts";
 import { pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
 import { chatRow, ownSessions } from "../domains/sessions.ts";
 import type { ListedSession } from "../domains/sessions.ts";
+import { KeptPlace } from "../kept-place.ts";
 import { go } from "../navigate.ts";
 import { placeholder } from "../placeholder.ts";
 import { queryParam, setQuery } from "../route-query.ts";
@@ -174,6 +183,12 @@ export const chatTag = "app-chat";
 
 /** One chat session's view's tag, which the router mounts. */
 export const sessionTag = "app-session";
+
+/** What the heading of a view that begins a chat says. */
+export const NEW_CHAT = "New chat";
+
+/** What it says under the heading. */
+export const NEW_CHAT_ASK = "Ask below about what this context holds.";
 
 /** What a session's status line says while its answer streams. */
 export const ANSWERING = "Answering…";
@@ -323,6 +338,25 @@ function sessionDialog(
 
 const names = new Map<string, string>();
 
+function keepTyped(
+  home: Home,
+  composer: HTMLElementTagNameMap["sl-composer"],
+  signal: AbortSignal,
+): void {
+  composer.value = typedTexts.at(home);
+  composer.addEventListener("input", () => typedTexts.keep(home, composer.value), { signal });
+}
+
+function rowsOver(...rows: Node[]): [HTMLElement, HTMLElement] {
+  const over = document.createElement("div");
+  over.className = "chat-over scroll-frame scroll-y";
+  const column = document.createElement("div");
+  column.className = "chat-rows fixed-rows";
+  column.append(...rows);
+  over.append(column);
+  return [over, column];
+}
+
 type NotSent = HTMLElementTagNameMap["sl-unsent-messages"];
 
 function notSentStrip(
@@ -332,7 +366,7 @@ function notSentStrip(
   signal: AbortSignal,
 ): [NotSent, (names?: ReadonlyMap<string, string>) => void] {
   const strip = document.createElement("sl-unsent-messages");
-  strip.className = "chat-unsent scroll-frame";
+  strip.className = "chat-unsent scroll-frame scroll-y";
   let named: ReadonlyMap<string, string> = new Map();
   const show = async (names = named) => {
     named = names;
@@ -348,18 +382,7 @@ function notSentStrip(
   strip.addEventListener("again", (event) => again(event.detail.id), { signal });
   strip.addEventListener("discard", (event) => void messages.discard(event.detail.id), { signal });
   strip.addEventListener("restore", (event) => messages.restore(event.detail.id), { signal });
-  const sized = new ResizeObserver(() => {
-    strip.style.setProperty("--composer-size", `${composer.offsetHeight}px`);
-  });
-  sized.observe(composer);
-  signal.addEventListener(
-    "abort",
-    () => {
-      sized.disconnect();
-      messages.leave(home);
-    },
-    { once: true },
-  );
+  signal.addEventListener("abort", () => messages.leave(home), { once: true });
   void show();
   return [strip, (names) => void show(names)];
 }
@@ -371,18 +394,32 @@ class AppChat extends HTMLElement {
   connectedCallback() {
     const id = this.getAttribute("context") ?? ROOT;
     const heading = document.createElement("h2");
-    heading.className = "visually-hidden";
+    heading.className = "visually-hidden chat-tab-title";
     heading.textContent = "Chat";
+    const title = document.createElement("h2");
+    title.className = "chat-name";
+    title.tabIndex = -1;
+    title.textContent = NEW_CHAT;
+    const head = document.createElement("div");
+    head.className = "chat-head chat-new";
+    head.append(title);
+    const ask = document.createElement("p");
+    ask.textContent = NEW_CHAT_ASK;
+    const region = document.createElement("div");
+    region.className = "chat-new chat-new-ask";
+    region.append(ask);
     const composer = document.createElement("sl-composer");
-    composer.className = "chat-composer";
+    composer.className = "chat-composer scroll-y";
     composer.label = "Message";
     composer.placeholder = "Ask about this context";
     const listening = new AbortController();
     this.#listening = listening;
+    keepTyped({ context: id }, composer, listening.signal);
     composer.addEventListener(
       "send",
       (event) => {
         const { text } = (event as CustomEvent<SendDetail>).detail;
+        typedTexts.clear({ context: id });
         void this.#start(id, composer, text, listening.signal);
       },
       { signal: listening.signal },
@@ -404,6 +441,7 @@ class AppChat extends HTMLElement {
     );
     const list = document.createElement("sl-chat-list");
     list.own = true;
+    list.className = "own-chats";
     const finder = new ChatFinder(ownSessions(api(), id), () => () => {});
     this.#finder = finder;
     const on = (type: string, answer: (event: Event) => void) =>
@@ -425,8 +463,9 @@ class AppChat extends HTMLElement {
     );
     on("more", () => void finder.more());
     on("again", () => finder.again());
-    this.classList.add("fixed-rows");
-    this.replaceChildren(contextTabs(id, "chat"), heading, allChats(), list, notSent, composer);
+    const [over] = rowsOver(contextTabs(id, "chat"), heading, head, region, allChats(), list);
+    this.classList.add("fixed-rows", "chat-view");
+    this.replaceChildren(over, notSent, composer);
     finder.look({ words: "", within: id });
   }
 
@@ -488,6 +527,8 @@ const NOT_FOUND = 404;
 
 const isOlder = (read: SessionRead, than: SessionRead | undefined): boolean =>
   than !== undefined && Date.parse(read.active_at) < Date.parse(than.active_at);
+
+const lastSeq = (turns: readonly { seq: number }[]): number => turns.at(-1)?.seq ?? 0;
 
 const untold = (items: readonly SessionItem[]): boolean =>
   items.some(
@@ -597,7 +638,10 @@ class AppSession extends HTMLElement {
     usage.className = "session-usage";
     const bar = document.createElement("div");
     bar.className = "session-bar";
-    bar.append(status, usage);
+    const reading = document.createElement("p");
+    reading.className = "session-reading";
+    reading.setAttribute("role", "status");
+    bar.append(status, usage, reading);
     const alert = document.createElement("p");
     alert.className = "session-problem";
     alert.setAttribute("role", "alert");
@@ -606,12 +650,13 @@ class AppSession extends HTMLElement {
     ended.textContent = AGENT_ENDED;
     ended.hidden = true;
     const composer = document.createElement("sl-composer");
-    composer.className = "session-composer";
+    composer.className = "session-composer scroll-y";
     composer.label = "Message";
     composer.placeholder = FOLLOW_UP;
     composer.disabled = true;
     const listening = new AbortController();
     this.#listening = listening;
+    keepTyped({ context, chat: session }, composer, listening.signal);
     const shared = answers();
     const actions = new ChatActions(
       context,
@@ -629,14 +674,19 @@ class AppSession extends HTMLElement {
       else if (known && action === "rename") actions.rename(known.name);
       else if (known) actions.delete(chatName(known));
     }, listening.signal);
+    let kept: KeptPlace | undefined;
+    void thread.updateComplete.then(() => {
+      const frame = thread.renderRoot.firstElementChild;
+      if (listening.signal.aborted || !frame) return;
+      kept = new KeptPlace(frame, { followsEnd: true }, listening.signal);
+    });
     const [notSent, showNotSent] = notSentStrip(
       { context, chat: session },
       composer,
       (message) => void sendAgain(message, startingFrom),
       listening.signal,
     );
-    this.classList.add("fixed-rows", "session-work");
-    this.replaceChildren(
+    const [over, work] = rowsOver(
       contextTabs(context, "chat"),
       head.element,
       toolbar,
@@ -645,11 +695,10 @@ class AppSession extends HTMLElement {
       alert,
       ended,
       waiting,
-      notSent,
-      composer,
-      cited,
-      answered,
     );
+    work.classList.add("session-work");
+    this.classList.add("fixed-rows", "chat-view");
+    this.replaceChildren(over, notSent, composer, cited, answered);
     this.#thread = EMPTY;
     this.#latest = undefined;
     this.#named = new Set();
@@ -834,17 +883,24 @@ class AppSession extends HTMLElement {
       if (alert.textContent === missed) alert.textContent = text;
       missed = text;
     };
-    const toTurn = async () => {
+    const toTurn = async (isOpen = false) => {
       miss("");
       if (turn === undefined) return;
       if (shownAgent() !== undefined) return miss(TURN_ELSEWHERE);
       const sought = turn;
+      const isLeft = () =>
+        listening.signal.aborted || turn !== sought || shownAgent() !== undefined;
+      if (isOpen && turnSpan(this.#thread.turns, Number(sought)) === undefined) {
+        const read = await readChat(context, session);
+        if (isLeft()) return;
+        if (!read.ok) return miss(read.trouble.text);
+      }
       const span = turnSpan(this.#thread.turns, Number(sought));
       if (span === undefined) return miss(TURN_GONE);
       await Promise.all([decisions.updateComplete, notSent.updateComplete]);
-      if (listening.signal.aborted || turn !== sought || shownAgent() !== undefined) return;
+      if (isLeft()) return;
       for (let index = span.start; index < span.end; index += 1) {
-        if (thread.showItem(index)) return;
+        if (thread.showItem(index)) return kept?.moved();
       }
     };
     const display: Display = (shown, now = false) => {
@@ -858,15 +914,15 @@ class AppSession extends HTMLElement {
     };
     navigation.addEventListener(
       "currententrychange",
-      () => {
+      ({ navigationType }) => {
+        if (navigationType === null) return;
         const agent = queryParam(AGENT_PARAM) ?? "";
-        const before = turn;
         turn = queryParam(TURN_PARAM);
         if (agent !== this.#agent) {
           this.#agent = agent;
           render();
-        } else if (turn === before) return;
-        if (ready) void toTurn();
+        }
+        if (ready) void toTurn(true);
       },
       { signal: listening.signal },
     );
@@ -884,7 +940,10 @@ class AppSession extends HTMLElement {
     );
     const stop = () => shared.abort(session);
     const place = (isPlaced: boolean) => {
-      for (const part of [toolbar, thread]) part.classList.toggle("session-unplaced", !isPlaced);
+      for (const part of [toolbar, thread, bar]) {
+        part.classList.toggle("session-unplaced", !isPlaced);
+      }
+      reading.textContent = isPlaced ? "" : "Reading the chat…";
     };
     const opened = (failed?: string) => {
       ready = failed === undefined;
@@ -944,7 +1003,8 @@ class AppSession extends HTMLElement {
         if (answer?.status === "streaming") return;
         if (following && answer && isBeforeReturn(transcript, answer)) return;
         const isWhole = answer?.status === "done" || answer?.status === "asking";
-        if (following && isWhole && !untold(answer.items)) return;
+        const isBehind = lastSeq(transcript.turns) > lastSeq(this.#thread.turns);
+        if (following && isWhole && !isBehind && !untold(answer.items)) return;
         this.#read?.abort();
         display(this.#shownOf(context, session, transcript));
       },
@@ -964,6 +1024,7 @@ class AppSession extends HTMLElement {
       return { ...this.#thread, threads: { ...this.#thread.threads, ...Object.fromEntries(read) } };
     };
     const send = async (message: Message) => {
+      typedTexts.clear({ context, chat: session });
       alert.textContent = missed = "";
       if (turn !== undefined) setQuery({ [TURN_PARAM]: undefined });
       const to = shownAgent()?.agent;
@@ -1070,11 +1131,9 @@ class AppSession extends HTMLElement {
     const read = new AbortController();
     this.#read = read;
     thread.setAttribute("aria-busy", "true");
-    status.textContent = "Reading the chat…";
     const result = await readChat(context, session);
     if (read.signal.aborted) return;
     thread.removeAttribute("aria-busy");
-    status.textContent = "";
     if (!result.ok) {
       alert.textContent = result.trouble.text;
       const isGone = result.trouble.status === NOT_FOUND;

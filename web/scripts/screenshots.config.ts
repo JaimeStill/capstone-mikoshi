@@ -37,16 +37,19 @@
 // shown again, the Stages opened and the metadata scrolled to the top; viewport captures at each
 // width. The `delete` page is the same long-named file's item view, its name wrapping beside the
 // Delete glyph, and the same view with its Delete dialog open, and the `delete-placed` page a
-// file's Delete dialog open, the file placed in five contexts; viewport captures at each width.
-// Each capture waits for every context path in the side pane and the main pane to show, for the
-// side pane's context tree to finish reading, expanded down to the selected context, for a context
-// view's list of items to finish reading its first page, for an item view's content to finish
-// reading and its origin's links to show their labels, for a search's matches to show, named, for a
-// chat sessions view's first page of sessions and a session view's turns to finish reading, its
-// citations' links to show their items' names, and its agent select to name each target. The facets
-// are the foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes
-// the four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
-// schemes, and output.
+// file's Delete dialog open, the file placed in five contexts; viewport captures at each width. The
+// `layouts-*` pages are the screens that a layout arranges, viewport captures in each layout at
+// 390px, 768px, and 1280px: a context five deep, a search, a file, the list of all chats, Settings,
+// and a new chat and a chat named by 200 characters, each with two long messages that weren't sent
+// over a long draft. Each capture waits for every context path in the side pane and the main pane
+// to show, for the side pane's context tree to finish reading, expanded down to the selected
+// context, for a context view's list of items to finish reading its first page, for an item view's
+// content to finish reading and its origin's links to show their labels, for a search's matches to
+// show, named, for a chat sessions view's first page of sessions and a session view's turns to
+// finish reading, its citations' links to show their items' names, and its agent select to name
+// each target. The facets are the foundation's, palette, space, and type, at zen, regular, and mono
+// by default; --all takes the four palettes, compact space, and sans type. The bin's flags choose
+// the profiles, pages, schemes, and output.
 // See README.md
 
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
@@ -59,12 +62,16 @@ import {
   DEEP_CONTEXTS,
   DEEP_FIXTURE,
   ITEMS,
+  LONG_CHAT,
   LONG_NAMED,
+  LONG_TEXT,
   WIDELY_PLACED,
   manyChats,
   problem,
 } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
+import { LAYOUTS } from "../src/arrangement.ts";
+import type { Layout } from "../src/arrangement.ts";
 import { COPY_KEY } from "../src/sdk/unsent-messages.ts";
 import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "../test/browser/support/relay.ts";
 
@@ -147,26 +154,30 @@ const headingOpen =
     await page.evaluate(SETTLED);
   };
 
+const TOO_LONG = problem(400, "the message is too long");
+
 const UNSENT = new Map([
   [
     `Write me a table of every record we keep, and who keeps it now. ${"Say where each one lies. ".repeat(20)}`,
-    problem(400, "the message is too long"),
+    TOO_LONG,
   ],
   ["And which of them came in this week?", problem(409, "another answer holds the session")],
 ]);
 
-const unsentShown: Step = async (page) => {
-  await shown(page);
-  const composer = `document.querySelector("main sl-composer")`;
+const COMPOSER = `document.querySelector("main sl-composer")`;
+
+const writes = (text: string, then = "") => `(async () => {
+  const composer = ${COMPOSER};
+  composer.value = ${JSON.stringify(text)};
+  await composer.updateComplete;
+  ${then}
+})()`;
+
+const unsentOver = async (page: Parameters<Step>[0], texts: string[]): Promise<void> => {
   const strip = `document.querySelector("main sl-unsent-messages")`;
-  for (const [at, text] of [...UNSENT.keys()].entries()) {
-    await until(page, `!${composer}.disabled && !${composer}.busy`);
-    await page.evaluate(`(async () => {
-      const composer = ${composer};
-      composer.value = ${JSON.stringify(text)};
-      await composer.updateComplete;
-      composer.send();
-    })()`);
+  for (const [at, text] of texts.entries()) {
+    await until(page, `!${COMPOSER}.disabled && !${COMPOSER}.busy`);
+    await page.evaluate(writes(text, "composer.send();"));
     await until(page, `${strip}.shadowRoot?.querySelectorAll("li").length === ${at + 1}`);
   }
   await page.evaluate(`(() => {
@@ -174,7 +185,41 @@ const unsentShown: Step = async (page) => {
       if (key.startsWith(${JSON.stringify(COPY_KEY)})) localStorage.removeItem(key);
     }
   })()`);
+};
+
+const unsentShown: Step = async (page) => {
+  await shown(page);
+  await unsentOver(page, [...UNSENT.keys()]);
   await page.evaluate(SETTLED);
+};
+
+const inLayout =
+  (layout: Layout, then: Step = async () => {}): Step =>
+  async (page) => {
+    await shown(page);
+    await page.evaluate(`(() => {
+      document.querySelector('.layout-choice input[value="${layout}"]').click();
+      localStorage.removeItem("mikoshi.layout");
+    })()`);
+    await until(page, `document.documentElement.dataset.layout === "${layout}"`);
+    await until(
+      page,
+      `[...document.querySelectorAll("sl-drawer sl-chat-list")].every((list) =>
+        !list.checkVisibility() || list.state === "ready")`,
+    );
+    await shown(page);
+    await then(page);
+    await page.evaluate(SETTLED);
+  };
+
+const overflowing: Step = async (page) => {
+  await unsentOver(page, [LONG_TEXT, LONG_TEXT]);
+  await until(page, `!${COMPOSER}.disabled`);
+  await page.evaluate(writes(LONG_TEXT));
+};
+
+const settingsOpen: Step = async (page) => {
+  await page.evaluate(`document.querySelector("#settings").showModal()`);
 };
 
 const noticesOpen: Step = async (page) => {
@@ -315,6 +360,7 @@ const rulesTarget: Step = async (page) => {
 };
 
 const narrow = { width: 390, height: 720 };
+const docked = { width: 768, height: 720 };
 const wide = { width: 1280, height: 720 };
 
 const sessionStates = (name: string, caption: string): DescribedState[] => [
@@ -480,6 +526,17 @@ const viewportStates = (name: string, caption: string, open: Step): DescribedSta
   },
 ];
 
+const arrangedStates = (name: string, caption: string, then?: Step): DescribedState[] =>
+  LAYOUTS.flatMap((layout) =>
+    [narrow, docked, wide].map((viewport) => ({
+      name: `${name}-${layout}-${viewport.width}px`,
+      caption: `${caption}, the layout ${layout}, ${viewport.width}px`,
+      viewport,
+      full: false,
+      open: inLayout(layout, then),
+    })),
+  );
+
 const layoutStates = (name: string, caption: string): DescribedState[] => [
   {
     name: `${name}-390px`,
@@ -516,7 +573,10 @@ type Kind =
   | "retry"
   | "retried"
   | "delete"
-  | "delete-placed";
+  | "delete-placed"
+  | "arranged"
+  | "arranged-overflowing"
+  | "arranged-settings";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["root", "the root context's view", "."],
@@ -612,7 +672,35 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
     `contexts/${DEEP_CONTEXTS.shift.id}`,
     "rules",
   ],
+  [
+    "layouts-context",
+    "a context five deep",
+    `contexts/${LONG_CHAT.session.context_id}`,
+    "arranged",
+  ],
+  ["layouts-search", "a search", `contexts/${CONTEXT}/search?q=ghost`, "arranged"],
+  ["layouts-item", "a file", `contexts/${CONTEXT}/items/${ITEM}`, "arranged"],
+  ["layouts-chats", "the list of all chats", "chats", "arranged"],
+  [
+    "layouts-new-chat",
+    "a new chat, long messages that weren't sent over a long draft",
+    `contexts/${LONG_CHAT.session.context_id}/chat`,
+    "arranged-overflowing",
+  ],
+  [
+    "layouts-chat",
+    "a chat named by 200 characters, long messages that weren't sent over a long draft",
+    `contexts/${LONG_CHAT.session.context_id}/chat/${LONG_CHAT.session.id}`,
+    "arranged-overflowing",
+  ],
+  ["layouts-settings", "Settings, its row Layout first", ".", "arranged-settings"],
 ];
+
+const ARRANGED: Partial<Record<Kind, Step | undefined>> = {
+  arranged: undefined,
+  "arranged-overflowing": overflowing,
+  "arranged-settings": settingsOpen,
+};
 
 const description: Description = {
   pages: pages.map(([name, caption, path, kind]) => ({
@@ -620,34 +708,36 @@ const description: Description = {
     caption,
     path,
     states:
-      kind === "notices"
-        ? noticesStates(name, caption)
-        : kind === "rules"
-          ? rulesStates(name, caption)
-          : kind === "signals"
-            ? signalsStates(name, caption)
-            : kind === "stages"
-              ? stagesStates(name, caption)
-              : kind === "retry" || kind === "unsent"
-                ? viewportStates(name, caption, kind === "retry" ? retryShown : unsentShown)
-                : kind === "retried"
-                  ? viewportStates(name, caption, retriedShown)
-                  : kind === "delete"
-                    ? [
-                        ...viewportStates(name, caption, deleteShown),
-                        ...viewportStates(
-                          `${name}-dialog`,
-                          `${caption}, its Delete dialog open`,
-                          deleteOpen,
-                        ),
-                      ]
-                    : kind === "delete-placed"
-                      ? viewportStates(name, caption, deleteOpen)
-                      : [
-                          ...layoutStates(name, caption),
-                          ...(kind === "session" ? sessionStates(name, caption) : []),
-                          ...(kind === "search" ? searchStates(name, caption) : []),
-                        ],
+      kind !== undefined && kind in ARRANGED
+        ? arrangedStates(name, caption, ARRANGED[kind])
+        : kind === "notices"
+          ? noticesStates(name, caption)
+          : kind === "rules"
+            ? rulesStates(name, caption)
+            : kind === "signals"
+              ? signalsStates(name, caption)
+              : kind === "stages"
+                ? stagesStates(name, caption)
+                : kind === "retry" || kind === "unsent"
+                  ? viewportStates(name, caption, kind === "retry" ? retryShown : unsentShown)
+                  : kind === "retried"
+                    ? viewportStates(name, caption, retriedShown)
+                    : kind === "delete"
+                      ? [
+                          ...viewportStates(name, caption, deleteShown),
+                          ...viewportStates(
+                            `${name}-dialog`,
+                            `${caption}, its Delete dialog open`,
+                            deleteOpen,
+                          ),
+                        ]
+                      : kind === "delete-placed"
+                        ? viewportStates(name, caption, deleteOpen)
+                        : [
+                            ...layoutStates(name, caption),
+                            ...(kind === "session" ? sessionStates(name, caption) : []),
+                            ...(kind === "search" ? searchStates(name, caption) : []),
+                          ],
   })),
   facets: [
     { flag: "palette", attribute: "data-palette", default: "zen" },
@@ -669,8 +759,11 @@ const description: Description = {
         longIngest: true,
         retryOutcome: "failed",
         items: [LONG_NAMED, WIDELY_PLACED],
-        chats: manyChats(DEEP_CONTEXTS.findings).chats?.slice(0, 2),
-        sending: (_, text) => ({ refused: UNSENT.get(text) }),
+        chats: [LONG_CHAT, ...(manyChats(DEEP_CONTEXTS.findings).chats?.slice(0, 2) ?? [])],
+        sending: (request, text) => ({
+          refused:
+            UNSENT.get(text) ?? (request === "create" || text === LONG_TEXT ? TOO_LONG : undefined),
+        }),
       },
     });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };

@@ -2,7 +2,9 @@
 // words wait until the typing stops, a context doesn't; the newest look alone is shown, whichever
 // answers last; the rows found stay while newer words are looked for, but not once that is slow or
 // the context is another; a page more is added after those read; and a failure of either can be
-// tried again. The search of what was said waits longer, asks only for words that its service
+// tried again. The rows can be read again, as many as are shown, which stay until the answer is
+// there and when it is a refusal, and edited where they stand, what is read meanwhile read anew.
+// The search of what was said waits longer, asks only for words that its service
 // takes, shows once the names answer the same words, and fails or holds apart from them.
 
 import assert from "node:assert/strict";
@@ -219,6 +221,103 @@ test("a first page that fails says why, and again looks for the same", async () 
   assert.equal(finder.state, "ready");
 });
 
+test("read again, the rows stay until as many are there, in one change", async () => {
+  const { finder, asked } = await found(["a", "b"], "after:b");
+  void finder.more();
+  await asked[1].answer(page(["c", "d"], "after:d"));
+  let changes = 0;
+  finder.addEventListener("change", () => (changes += 1));
+  void finder.refresh();
+  assert.equal(asked[2].query.cursor, undefined);
+  await asked[2].answer(page(["d", "a"], "after:a"));
+  assert.equal(asked[3].query.cursor, "after:a");
+  assert.equal(changes, 0);
+  assert.equal(finder.state, "ready");
+  assert.equal(finder.rest, "more");
+  assert.deepEqual(finder.items, ["a", "b", "c", "d"]);
+  await asked[3].answer(page(["b", "c"], "after:c"));
+  assert.equal(asked.length, 4);
+  assert.equal(changes, 1);
+  assert.deepEqual(finder.items, ["d", "a", "b", "c"]);
+  void finder.more();
+  assert.equal(asked[4].query.cursor, "after:c");
+});
+
+test("a refresh that is refused leaves the rows as they are", async () => {
+  const { finder, asked } = await found(["a"], "after:a");
+  void finder.refresh();
+  await asked[1].answer(refused("unreachable"));
+  assert.deepEqual([finder.state, finder.rest, finder.problem], ["ready", "more", undefined]);
+  assert.deepEqual(finder.items, ["a"]);
+});
+
+test("a page more asked for while the rows are read again comes with them", async () => {
+  const { finder, asked } = await found(["a"], "after:a");
+  void finder.refresh();
+  void finder.more();
+  assert.equal(finder.rest, "reading");
+  await asked[1].answer(page(["z"], "after:z"));
+  await asked[2].answer(page(["a"], "after:a"));
+  assert.equal(asked.length, 3);
+  assert.deepEqual(finder.items, ["z", "a"]);
+  assert.equal(finder.rest, "more");
+  void finder.refresh();
+  void finder.more();
+  await asked[3].answer(refused("too slow"));
+  assert.deepEqual([finder.rest, finder.problem], ["failed", "too slow"]);
+});
+
+test("a page more under way as the rows are read again isn't lost", async () => {
+  const { finder, asked } = await found(["a"], "after:a");
+  void finder.more();
+  void finder.refresh();
+  assert.equal(asked[1].signal.aborted, true);
+  await asked[2].answer(page(["a"], "after:a"));
+  await asked[3].answer(page(["b"]));
+  assert.deepEqual(finder.items, ["a", "b"]);
+  assert.equal(finder.rest, "none");
+});
+
+test("newer words win over a refresh, and one while they are looked for asks for them", async () => {
+  const { finder, asked, pass } = await found(["a"]);
+  void finder.refresh();
+  finder.look({ words: "crane" });
+  assert.equal(asked[1].signal.aborted, true);
+  pass(FIND_DELAY);
+  void finder.refresh();
+  assert.equal(asked[2].signal.aborted, true);
+  assert.equal(asked[3].query.words, "crane");
+  assert.deepEqual(finder.items, ["a"]);
+  await asked[3].answer(page(["c"]));
+  assert.deepEqual(finder.items, ["c"]);
+  assert.equal(finder.found.words, "crane");
+});
+
+test("a row edited stays in its place, one taken away counts no more, and nothing changed isn't told", async () => {
+  const { finder, asked } = await found(["a", "b", "c"]);
+  let changes = 0;
+  finder.addEventListener("change", () => (changes += 1));
+  finder.edit((row) => (row === "b" ? "B" : row));
+  assert.deepEqual(finder.items, ["a", "B", "c"]);
+  finder.edit((row) => row);
+  assert.equal(changes, 1);
+  finder.edit((row) => (row === "a" ? undefined : row));
+  assert.deepEqual(finder.items, ["B", "c"]);
+  assert.equal(finder.total, 8);
+  assert.equal(asked.length, 1);
+});
+
+test("rows being read as one is edited are read anew, since they may not have the change", async () => {
+  const { finder, asked } = await found(["a", "b"]);
+  void finder.refresh();
+  finder.edit((row) => (row === "a" ? undefined : row));
+  assert.equal(asked[1].signal.aborted, true);
+  await asked[1].answer(page(["a", "b"]));
+  assert.deepEqual(finder.items, ["b"]);
+  await asked[2].answer(page(["b"]));
+  assert.deepEqual(finder.items, ["b"]);
+});
+
 test("stopped, it drops the read and what it waits for", async () => {
   const { finder, asked, pass, waiting } = await found();
   finder.look({ words: "crane" });
@@ -346,6 +445,18 @@ test("what was said holds when the names fail", async () => {
   await names[2].answer(page(["a"]));
   assert.equal(search.saidState, "ready");
   assert.equal(said.length, 1);
+});
+
+test("both are read again, what is shown of each staying", async () => {
+  const { search, names, said } = await searched();
+  await names[1].answer(page(["a"]));
+  await said[0].answer(page(["turn"]));
+  search.refresh();
+  assert.equal(search.saidState, "ready");
+  assert.deepEqual([search.names.items, search.said.items], [["a"], ["turn"]]);
+  await names[2].answer(page(["b"]));
+  await said[1].answer(page(["newer"]));
+  assert.deepEqual([search.names.items, search.said.items], [["b"], ["newer"]]);
 });
 
 test("stopped, both halves drop what they read, and each change of either is told", async () => {

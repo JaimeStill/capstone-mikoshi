@@ -1,7 +1,7 @@
 // Where focus lands as each dialog opens, and how a long dialog lays out. Each of the fifteen
 // dialogs, opened as a person opens it, focuses its first control that edits or chooses, or else
 // its heading, held out of the Tab order, and never its Close: Help its heading, Settings
-// sl-settings' checked colour, Upload its target tree's current row, New context and Rename their
+// its checked layout, Upload its target tree's current row, New context and Rename their
 // Name field, Move its tree's current row, Delete its heading, Tool rules its Tool select, a
 // session's Citations its heading, Answers its first unsaved answer's name field, Rename its Name
 // field, Delete its heading, a search's Filters its first condition's field select, or Add
@@ -19,7 +19,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import { SETTLED, launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { API, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
@@ -79,7 +79,7 @@ const ACTIVE = `(() => {
       (active.getAttribute("tabindex") === "0" ? ", current" : ", not current");
   }
   if (active.matches("input[type=radio]")) {
-    return "radio " + active.closest("[data-section]")?.dataset.section +
+    return "radio " + active.name +
       (active.checked ? ", checked" : ", unchecked");
   }
   if (active.matches("input.name")) return "name " + active.closest("li").dataset.seq;
@@ -126,7 +126,7 @@ describe("each dialog opens on its first control that edits or chooses, or else 
     const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t);
     for (const [id, focus] of [
       ["help", "heading #help-title, held"],
-      ["settings", "radio color, checked"],
+      ["settings", "radio layout, checked"],
       ["upload", "row of Target context, current"],
     ]) {
       await lands(page, id, () => click(page, opener(id)), focus);
@@ -419,6 +419,7 @@ for (const width of [390, 1280]) {
       deltaX: 0,
       deltaY: -600,
     });
+    await page.evaluate(SETTLED);
     await until(page, `${logFrame}.scrollTop < ${end} - 300`);
     const after = await layout(page, "signals-events");
     assert.equal(after.frame?.scrolled, 0, "the wheel scrolls the log, not the frame around it");

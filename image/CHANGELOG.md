@@ -14,6 +14,11 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   `MIKOSHI_BUNREI_NATS_`, through go-messaging's `nats` v0.11.0.
 - The list of all chats, `/chats`, bound to `t`: every context's chats, the latest active first, found by
   name, by context, and by what was said in them. A press on something said opens the chat at that turn.
+- Two layouts, chosen in Settings and stored per browser: `standard`, the default, and `places`. `places`
+  adds a strip of links to Contexts and Chats, at the side in a wide window and at the foot in a narrow one,
+  each leading back to where the person last was there. In a wide window it shows the list of all chats in the
+  side pane, beside the open chat.
+- Text typed in a chat and not sent is kept until the page is reloaded.
 - Rename and Delete for a chat, beside its name at the top of its view.
 - A message that wasn't sent, or may not have been, is kept in the browser until the service has it or the
   person discards it. It stands over the chat's message field with its reason, Send again, Copy, and

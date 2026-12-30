@@ -11,11 +11,14 @@
 import { actionDialog, paragraph } from "./action-dialog.ts";
 import { forgetSession } from "./answers.ts";
 import { api, problemText } from "./api.ts";
+import { tellChat } from "./chat-changes.ts";
 import { ChatDeletion } from "./chat-deletion.ts";
 import type { ChatContents, ChatDeletionState } from "./chat-deletion.ts";
 import { NAME_LENGTH, chat, chatName, oneLine, undecided } from "./domains/chat.ts";
 import type { Session } from "./domains/chat.ts";
 import { find } from "./find.ts";
+import { areas } from "./page-areas.ts";
+import { typedTexts } from "./page-texts.ts";
 import type { Asked } from "./sdk/unsent-messages.ts";
 import { readChat, unsent } from "./unsent.ts";
 
@@ -150,6 +153,9 @@ export class ChatActions {
         void chat(api())
           .rename(this.#context, this.#session, name)
           .then((result) => {
+            if (result.ok) {
+              tellChat({ change: "renamed", chat: this.#session, name: result.data.name });
+            }
             if (this.#signal.aborted) return;
             if (result.ok) this.#host.renamed(result.data);
             if (opened !== this.#opened) return;
@@ -186,6 +192,9 @@ export class ChatActions {
         void deletion.delete().then((gone) => {
           if (!gone) return;
           forgetSession(this.#session, gone.unsent);
+          areas.gone(this.#session);
+          tellChat({ change: "deleted", chat: this.#session });
+          typedTexts.drop(({ chat }) => chat === this.#session);
           if (this.#signal.aborted) return;
           dialog.close();
           this.#host.deleted();

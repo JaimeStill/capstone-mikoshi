@@ -14,13 +14,14 @@
  * viewport's inline start, under the header, and beside the main pane, no gap between them, a
  * hairline of the border color at its inline end, unless the body has the class side-collapsed,
  * when the side pane takes no room and the main pane fills the row; below 48rem the drawer is a
- * modal dialog, the side pane takes no room, and the main pane fills the row. The drawer is drawn
- * by the page module, before its own module loads with the entry, and is kept out of sight until it
- * is defined: its track held wide, its children hidden narrow. The main pane, the router's outlet,
- * places every view on the layout's full line, the whole width inside its padding, not the 80ch
- * reading column, but a view of rows, .context-items, .search-results, or sl-chat-list, whose list
- * runs over that padding to the pane's edges; its sections' headings --space-m apart, but a heading
- * after the tab row, first in a region, or in a search view's toolbar.
+ * modal dialog, the side pane takes no room, and the main pane fills the row. Where each stands,
+ * and the strip beside or under them, is the layout's: arrangement.css has the page's grid. The
+ * drawer is drawn by the page module, before its own module loads with the entry, and is kept out
+ * of sight until it is defined: its track held wide, its children hidden narrow. The main pane, the
+ * router's outlet, places every view on the layout's full line, the whole width inside its padding,
+ * not the 80ch reading column, but a view of rows, .context-items, .search-results, or sl-chat-
+ * list, whose list runs over that padding to the pane's edges; its sections' headings --space-m
+ * apart, but a heading after the tab row, first in a region, or in a search view's toolbar.
  *
  * Custom properties:
  *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
@@ -47,6 +48,9 @@
  *   .side-collapsed the body's class while the docked side pane is collapsed (side-pane.ts).
  *   .side-pane      the side pane's content, a .fixed-rows column as tall as the drawer's body:
  *                   its head over the context tree.
+ *   .side-chats     the side pane's content while the list of all chats has the tree's place: the
+ *                   list alone, over the pane's whole height. Else that list, while it is kept in
+ *                   the side pane, is out of sight.
  *   .side-head      the side pane's head, inset as the tree's rows inset their names: the
  *                   selected context's path of names, .context-selected, an sl-context-path the
  *                   entry fills, a row of the head's whole width, breaking after a "/", kept out of
@@ -58,13 +62,16 @@
  *   .context-actions-note
  *                   why New context is unavailable, under the head, inset as the head is.
  *   .side-tree      the side pane's sl-context-tree, a .scroll-frame, the column's one region.
+ *   .layout-choice  Settings' first row, the layouts: its legend, then a radio for each, unframed.
  *   .context-tabs   a context view's head: its path, .context-path, over the tab row, a nav of
  *                   links, the current one, aria-current="page", underlined in the accent hook,
  *                   var(--color-accent), a space below it; a fixed row of its view.
  *   .context-chats  the way to the list of all chats, a row under a Chat tab's tabs, and its key at
  *                   48rem and wider.
  *   .chats-title    the list of all chats' heading, first in its view, which the view opens on: no
- *                   control, so no outline shows its focus.
+ *                   control, so no outline shows its focus, nor any view's heading's. While the
+ *                   list stands in the side pane it is there for a screen reader alone, over
+ *                   .chats-choose, what to do with the list, in the muted text color.
  *   .chat-list-*    the parts of sl-chat-list, which has no sheet of its own: its head,
  *                   .chat-list-head, the field, .chat-list-find, with the button that clears it
  *                   inside its box, and New chat, .chat-list-new, its words left out where the head
@@ -128,20 +135,29 @@
  *   .item-stages    an item view's Stages disclosure, a space below it.
  *   .item-content   an item view's sl-artifact-viewer, a space below it.
  *   .item-origin    an item view's section of an analysis's origin, a space above it.
- *   .session-work   a session view, a .fixed-rows column filling the main pane: the path and tab
- *                   row, the heading, .chat-head, the toolbar, the thread, .session-thread,
- *                   taking the rest of the height,
- *                   then the status bar, the alert, the ended agent's note, the queued strip, and
- *                   the composer at the foot, --space-2xs apart, the status bar --space-3xs from
- *                   its neighbours, and its dialogs, out of the column; a note or alert with
- *                   nothing to say takes no room; where those leave the thread less than four lines
- *                   the column overflows the pane, and the pane scrolls. What its first read
- *                   fills, .session-unplaced, is out of sight until then.
+ *   .chat-view      a chat view, a .fixed-rows column filling the main pane, its parts --space-2xs
+ *                   apart: .chat-over, then the messages that weren't sent, .chat-unsent, then the
+ *                   composer, which stays at the foot. As the room runs out what stands over the
+ *                   composer gives way in this order: the thread, or the context's own chats, down
+ *                   to four lines; .chat-unsent down to 6rem; then .chat-over scrolls. Each of the
+ *                   three is a .scroll-y, so their contents end on one line, and a scroll bar that
+ *                   comes moves nothing.
+ *   .chat-over      what stands over the composer but for .chat-unsent, a .scroll-frame that runs
+ *                   to the pane's edges, as tall as .chat-rows at the least while there is room.
+ *   .chat-rows      its .fixed-rows column: a context's own chats, .own-chats, or a new chat's
+ *                   words, under their rows, or a session's rows, .session-work.
+ *   .session-work   a session view's rows over its composer: the path and tab row, the heading,
+ *                   .chat-head, the toolbar, the thread, .session-thread, taking the rest of the
+ *                   height, then the status bar, the alert, the ended agent's note, and the queued
+ *                   strip, --space-2xs apart, the status bar --space-3xs from its neighbours; a
+ *                   note or alert with nothing to say takes no room. What its first read fills,
+ *                   .session-unplaced, is out of sight until then.
  *   .chat-head      a session view's heading, a row: its name, .chat-name, which breaks anywhere,
  *                   then its actions, .chat-actions, at the inline end, Delete a space apart. By
  *                   its data-form the actions show their words, .chat-action-word, or their glyphs
  *                   alone, or the last two stand in the menu of .chat-more; with data-beneath the
- *                   name has the whole width, over the actions. An action that can't be used,
+ *                   name has the whole width, over the actions. The actions' glyphs keep their size
+ *                   in any room. An action that can't be used,
  *                   aria-disabled, is drawn as a disabled button is.
  *   .chat-menu      the menu of a session view's heading, under its button at the inline end: its
  *                   items, .chat-menu-item, each a glyph and a word, and under the word why it
@@ -149,7 +165,9 @@
  *   .session-bar    a session view's status bar, one line of the small type tall whatever it holds:
  *                   the status line, .session-status, at its inline start, its text kept to the
  *                   line and cut with an ellipsis, and the slot for the context's usage,
- *                   .session-usage, at its inline end, in the muted text color.
+ *                   .session-usage, at its inline end, in the muted text color. Until the
+ *                   session is read it is out of sight, but for the line that says so,
+ *                   .session-reading, since what comes over it may move it.
  *   .session-toolbar
  *                   a session view's toolbar, a wrapping row: .session-toolbar-start, the agent
  *                   select's label, .session-agent, its text then the select, .session-agents, on
@@ -160,8 +178,8 @@
  *   .session-thread a session view's sl-chat-thread, held to the height the fixed rows leave it,
  *                   so its frame is the view's one region; slotted after its items, inside the
  *                   frame, .session-decisions, the agent's calls waiting on decisions.
- *   .session-queued a session view's strip of queued messages, directly above the composer, small
- *                   and framed, at most a quarter of the view tall, scrolling on its own; each a
+ *   .session-queued a session view's strip of queued messages, the last of its rows, small and
+ *                   framed, at most a quarter of their height, scrolling on its own; each a
  *                   wrapping row: its text, then, for one sent to a sub-agent, .queued-to, in the
  *                   muted text color, and, for an interrupting one, .queued-interrupt, in the
  *                   accent hook.
@@ -175,12 +193,11 @@
  *                   taking no room while it is empty.
  *   .chat-composer, .session-composer
  *                   a chat view's sl-composer, padded by --focus-reach on every side, so its
- *                   focused field's outline lies inside its box, and held at the pane's foot, over
- *                   what the pane scrolls when the view's rows outgrow it.
+ *                   focused field's outline lies inside its box.
  *   .chat-unsent    a chat view's sl-unsent-messages, a .scroll-frame directly over its composer:
- *                   as tall as its messages, at most half the view, and less in a session view
- *                   whose other rows need the height, held over the composer, --composer-size
- *                   tall, as that is held at the pane's foot, taking no room while there is none.
+ *                   as tall as its messages, at most half the view, and less, down to the first
+ *                   lines of one, where the rows over it need the height, taking no room while
+ *                   there is none.
  *   .context-reading  the line in the empty main pane that says the context is being read, in the
  *                   muted text color
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
@@ -224,10 +241,6 @@
   body.page-app {
     --page-gutter: var(--space-xs);
     padding: 0;
-    grid-template:
-      "header" auto
-      "main" minmax(0, 1fr)
-      / minmax(0, 1fr);
   }
 
   body.page-app > header {
@@ -379,10 +392,6 @@
   @media (width >= 48rem) {
     body.page-app {
       --page-gutter: var(--space-s);
-      grid-template:
-        "header header" auto
-        "side main" minmax(0, 1fr)
-        / clamp(14rem, 25%, 20rem) minmax(0, 1fr);
     }
 
     body.page-app > sl-drawer {
@@ -394,13 +403,6 @@
     body.page-app > sl-drawer:not(:defined) {
       display: block;
       visibility: hidden;
-    }
-
-    body.page-app.side-collapsed {
-      grid-template:
-        "header" auto
-        "main" minmax(0, 1fr)
-        / minmax(0, 1fr);
     }
 
     body.page-app.side-collapsed > sl-drawer {
@@ -415,6 +417,15 @@
     & > * {
       margin: 0;
     }
+  }
+
+  .side-chats > :not(sl-chat-list),
+  .side-pane:not(.side-chats) > sl-chat-list {
+    display: none;
+  }
+
+  .side-pane > sl-chat-list {
+    padding-block-start: var(--space-xs);
   }
 
   .side-head {
@@ -442,6 +453,27 @@
     display: flex;
     gap: var(--space-3xs);
     margin-inline-start: auto;
+  }
+
+  .layout-choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3xs) var(--space-s);
+    margin-block-end: var(--space-m);
+    padding: 0;
+    border: 0;
+
+    & legend {
+      float: inline-start;
+      padding: 0;
+    }
+
+    & label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2xs);
+    }
   }
 
   .context-tabs {
@@ -497,10 +529,15 @@
   body.page-app > main .chats-title {
     margin-block: 0 var(--space-2xs);
     font-size: var(--text-xl);
+  }
 
-    &:focus-visible {
-      outline: none;
-    }
+  body.page-app > main h2[tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+
+  .chats-choose {
+    margin: 0;
+    color: var(--fg-2);
   }
 
   sl-chat-list {
@@ -776,11 +813,13 @@
     margin: 0;
   }
 
-  .fixed-rows:has(> :is(.context-items, .search-results, sl-chat-list)) {
+  :is(main > .fixed-rows, .chat-rows):has(
+    > :is(.context-items, .search-results, sl-chat-list, .chat-over)
+  ) {
     --row-inset: var(--page-gutter);
     margin-inline: calc(-1 * var(--page-gutter));
 
-    & > :not(.context-items, .search-results, sl-chat-list, dialog) {
+    & > :not(.context-items, .search-results, sl-chat-list, .chat-over, dialog) {
       margin-inline: var(--page-gutter);
     }
   }
@@ -874,7 +913,7 @@
   .session-work {
     gap: var(--space-2xs);
 
-    & > :not(dialog) {
+    & > * {
       flex: none;
       margin-block: 0;
     }
@@ -902,6 +941,10 @@
     overflow: hidden;
     font-size: var(--text-s);
 
+    & > :is(.session-status, .session-reading) {
+      grid-area: 1 / 1;
+    }
+
     & > .session-status {
       min-block-size: 0;
       margin: 0;
@@ -913,6 +956,11 @@
     & > .session-usage {
       color: var(--fg-2);
       white-space: nowrap;
+    }
+
+    & > .session-reading {
+      margin: 0;
+      visibility: visible;
     }
   }
 
@@ -984,7 +1032,12 @@
     margin-inline-start: auto;
 
     & > .glyph-button {
+      flex: none;
       block-size: var(--control-block-size);
+
+      & > svg {
+        flex: none;
+      }
     }
 
     & > [data-action="delete"] {
@@ -1127,15 +1180,25 @@
     display: none;
   }
 
-  .session-work > .chat-unsent {
-    flex: 0 1 auto;
-    min-block-size: 6rem;
+  .chat-view {
+    gap: var(--space-2xs);
+  }
+
+  .chat-over {
+    flex: 1 1 auto;
+    margin-block: calc(-1 * var(--page-gutter)) calc(var(--space-3xs) - var(--space-2xs));
+    padding: var(--page-gutter) var(--page-gutter) calc(var(--space-2xs) - var(--space-3xs));
+  }
+
+  .chat-rows > .own-chats {
+    min-block-size: 4lh;
   }
 
   .chat-unsent {
-    flex: none;
+    flex: 0 99999 auto;
+    min-block-size: 6rem;
     max-block-size: 50%;
-    padding-block-end: var(--space-xs);
+    padding-inline-end: 0;
 
     &[hidden] {
       display: none;
@@ -1151,20 +1214,9 @@
     overflow-wrap: anywhere;
   }
 
-  :is(.chat-unsent, .chat-composer, .session-composer) {
-    position: sticky;
-    z-index: 1;
-    background-color: var(--bg);
-  }
-
-  .chat-unsent {
-    inset-block-end: var(--composer-size, 0px);
-  }
-
   :is(.chat-composer, .session-composer) {
-    inset-block-end: 0;
+    flex: none;
     padding: var(--focus-reach);
-    box-shadow: 0 var(--page-gutter) var(--bg);
   }
 
   .context-actions-note {
