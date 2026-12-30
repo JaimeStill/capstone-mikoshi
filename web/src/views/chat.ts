@@ -358,7 +358,7 @@ function notSentStrip(
   signal: AbortSignal,
 ): [NotSent, (names?: ReadonlyMap<string, string>) => void] {
   const strip = document.createElement("sl-unsent-messages");
-  strip.className = "chat-unsent";
+  strip.className = "chat-unsent scroll-frame";
   let named: ReadonlyMap<string, string> = new Map();
   const show = async (names = named) => {
     named = names;

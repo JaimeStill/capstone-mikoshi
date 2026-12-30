@@ -412,6 +412,16 @@ for (const width of [390, 1280]) {
         };
       })()`);
     assert.deepEqual(seen.sideways, []);
+    assert.equal(
+      await page.evaluate(`(() => {
+        ${STRIP}.scrollTop = ${STRIP}.scrollHeight;
+        const last = ${STRIP}.shadowRoot.querySelector("li:last-child").getBoundingClientRect();
+        const strip = ${STRIP}.getBoundingClientRect();
+        return last.top >= strip.top && last.bottom <= strip.bottom;
+      })()`),
+      true,
+      "the last message is reached by scrolling the strip",
+    );
     assert.deepEqual(
       [seen.composer, seen.main, seen.share <= 0.51],
       [true, true, true],

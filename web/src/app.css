@@ -167,8 +167,9 @@
  *   .chat-composer, .session-composer
  *                   a chat view's sl-composer, padded by --focus-reach on every side, so its
  *                   focused field's outline lies inside its box.
- *   .chat-unsent    a chat view's sl-unsent-messages, directly over its composer: at most half the
- *                   view tall, scrolling on its own past that, taking no room while there is none.
+ *   .chat-unsent    a chat view's sl-unsent-messages, a .scroll-frame directly over its composer:
+ *                   as tall as its messages, at most half the view, taking no room while there is
+ *                   none.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
  *                   wrapping anywhere.
  *   .upload-dialog  the Upload dialog: its body's rows stacked --space-s apart, the target's path,
@@ -1026,8 +1027,6 @@
     flex: none;
     max-block-size: 50%;
     padding-block-end: var(--space-xs);
-    overflow-y: auto;
-    overscroll-behavior: contain;
 
     &[hidden] {
       display: none;
