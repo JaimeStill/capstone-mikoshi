@@ -159,10 +159,12 @@ person who does it, so 11 and 12 are tested before they merge.
 ## Progress
 
 library: merged, and web-components v0.17.0 released
-chats: slices 3/9, on `chats` in `.agent/worktrees/chats/`; 4 there, 6 on `chats-list` in `chats-live/`,
-8 done on `chats-count` in `chats-count/`, to merge; no pin was held
+chats: slices 6/9 (1 to 4, 6, 8), on `chats` in `.agent/worktrees/chats/`; 5, 7 and 9 are left; no pin
+was held
 - decided without the architect: a message id that the service recognizes, so that a person's resend
   can't double, is proposed as later service work. Until then the client says "may have arrived".
+- to tell at the checkpoint: the strip of unsent messages takes up to half the view, a second exception
+  to STANDARDS.md's equal shares; Chrome may itself repeat a request whose connection closed unanswered.
 - marathon v0.29.0 is released, with the quiet rules, and isn't installed here yet: 0.28.0 is.
 - decided without the architect: the library's approval card gets the frame and the tag, and not the
   press that decides at once: that is proved in Mikoshi first.
