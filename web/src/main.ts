@@ -79,6 +79,7 @@ import {
   contextHref,
   searchHref,
   showContextPath,
+  showViewPath,
 } from "./views/context-tabs.ts";
 
 const outlet = document.querySelector("main");
@@ -129,7 +130,7 @@ const actions = new ContextActions(side, service, counter, {
     model.put(context);
     name();
     const heading = outlet.querySelector<ContextPath>(".context-tabs sl-context-path");
-    if (heading) void showContextPath(heading, selection.context);
+    if (heading) showViewPath(heading, selection.context);
   },
   deleted: (context) => {
     model.remove(context.id);

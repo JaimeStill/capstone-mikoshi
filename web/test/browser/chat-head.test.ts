@@ -467,9 +467,8 @@ describe("Delete", () => {
     await until(page, `${notices} === 2`);
     await openDialog(page, "delete");
     await askedAbout(page);
-    const calls = CHATS.asking.pending?.length;
     assert.deepEqual(await page.evaluate(TOLD), [
-      `${calls} calls wait in it, and will never run.`,
+      "2 calls wait in it, and will never run.",
       "Your unsent message here goes too.",
       STAYS,
     ]);

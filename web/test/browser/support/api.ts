@@ -2029,6 +2029,17 @@ const NAME_MAX = 200;
 
 const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
 
+const OPENING_MAX = 80;
+
+const openingOf = (text: string): string => {
+  const line = [...oneLine(text)];
+  if (line.length <= OPENING_MAX) return line.join("");
+  return `${line
+    .slice(0, OPENING_MAX - 1)
+    .join("")
+    .trimEnd()}…`;
+};
+
 const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
 /** The items whose ingest a read of their events plays, by id, and how each run ends: the running
@@ -3239,7 +3250,7 @@ export function fixtureRoutes({
           const receive = () => {
             message.queued_at = new Date().toISOString();
             chat.session.active_at = message.queued_at;
-            if (message.to === undefined) chat.session.name ??= oneLine(said).slice(0, 80);
+            if (message.to === undefined) chat.session.name ??= openingOf(said);
           };
           const trouble = await troubled(sending?.("message", said), request, () => {
             receive();

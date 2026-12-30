@@ -13,7 +13,7 @@ import { forgetSession } from "./answers.ts";
 import { api, problemText } from "./api.ts";
 import { ChatDeletion } from "./chat-deletion.ts";
 import type { ChatContents, ChatDeletionState } from "./chat-deletion.ts";
-import { NAME_LENGTH, chat, chatName, oneLine } from "./domains/chat.ts";
+import { NAME_LENGTH, chat, chatName, oneLine, undecided } from "./domains/chat.ts";
 import type { Session } from "./domains/chat.ts";
 import { find } from "./find.ts";
 import type { Asked } from "./sdk/unsent-messages.ts";
@@ -210,7 +210,7 @@ export class ChatActions {
       data: {
         name: chatName(read.data),
         activity: active_at,
-        calls: pending.length,
+        calls: undecided(pending).length,
         unsent: messages.map(({ id }) => id),
       },
     };

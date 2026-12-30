@@ -58,10 +58,11 @@
  *   .context-actions-note
  *                   why New context is unavailable, under the head, inset as the head is.
  *   .side-tree      the side pane's sl-context-tree, a .scroll-frame, the column's one region.
- *   .context-tabs   a context view's head: its path, .context-path, its line held while the path
- *                   is read, over the tab row, a nav of links, the current one,
- *                   aria-current="page", underlined in the accent hook, var(--color-accent), a
- *                   space below it; a fixed row of its view.
+ *   .context-tabs   a context view's head: its path, .context-path, whose line says that it is
+ *                   read, .context-path-reading, until it shows, the tabs and all of the view but
+ *                   its composer and its dialogs out of sight meanwhile, over the tab row, a nav of
+ *                   links, the current one, aria-current="page", underlined in the accent hook,
+ *                   var(--color-accent), a space below it; a fixed row of its view.
  *   .context-chats  the way to the list of all chats, a row under a Chat tab's tabs, and its key at
  *                   48rem and wider.
  *   .chats-title    the list of all chats' heading, first in its view, which the view opens on: no
@@ -439,6 +440,17 @@
     display: flex;
     gap: var(--space-3xs);
     margin-inline-start: auto;
+  }
+
+  main > :has(> .context-tabs sl-context-path:not(:state(named))) {
+    & > :not(.context-tabs, .chat-composer, .session-composer, dialog),
+    & > .context-tabs > nav {
+      visibility: hidden;
+    }
+  }
+
+  sl-context-path:state(named) + .context-path-reading {
+    display: none;
   }
 
   .context-tabs {

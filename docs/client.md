@@ -100,12 +100,13 @@ interrupting queued message, and the selected row of the context tree.
 
 A context's views open with the context's path, then a tab row with two tabs, Context and Chat
 ([`web/src/views/context-tabs.ts`](../web/src/views/context-tabs.ts)). The current view's tab is
-marked `aria-current="page"`; an item's view and the search view mark neither. The header's
-search field, not a tab, opens the search view. The path is the context's path of names, such as
-`share/psyops`, read through `GET /api/contexts/{id}/path`
-([Contexts](contexts.md#the-http-api)); the root context's is "root". The path's line keeps one
-line's height while the path is read, so the rows under it don't move when it arrives. The side
-pane's head shows the selected context's path the same way.
+marked `aria-current="page"`; an item's view and the search view mark neither. The header's search
+field, not a tab, opens the search view. The path is the context's path of names, such as
+`share/psyops`, read through `GET /api/contexts/{id}/path` ([Contexts](contexts.md#the-http-api));
+the root context's is "root". While the path is read its line says "Reading the context…" and the
+rest of the view, but a chat's composer, stays out of sight, so nothing in sight moves when a long
+path arrives. A path that can't be read, or isn't within three seconds, shows as the context's id.
+The side pane's head shows the selected context's path the same way.
 
 ## Routes
 
