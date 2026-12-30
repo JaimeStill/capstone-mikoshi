@@ -6,10 +6,10 @@
 // types, with what was said in them beneath (said.test.ts), a context chosen in a dialog narrows
 // the list to it and those beneath it, and both are in the address, so a reload and Back keep them.
 // Reading, unreadable, more unreadable, empty, and nothing found each say so in the list with the
-// next step. The arrows go between the field and the rows. The list held by the side pane shows what
-// it is given and tells what was pressed, going nowhere. By keyboard alone, at both widths, a chat
-// is found, renamed, and deleted. At 390px and 1280px, light and dark, a hundred rows, a name of
-// 200 characters, and a path six deep scroll inside the list, nothing sideways, and nothing over
+// next step. The arrows go between the field and the rows. The list held by the side pane shows
+// what it is given and tells what was pressed, going nowhere. By keyboard alone, at both widths, a
+// chat is found, renamed, and deleted. At 390px and 1280px, light and dark, a hundred rows, a name
+// of 200 characters, and a path six deep scroll inside the list, nothing sideways, and nothing over
 // the rows moves as they arrive.
 
 import assert from "node:assert/strict";

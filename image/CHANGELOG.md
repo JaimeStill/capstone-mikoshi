@@ -12,10 +12,21 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - NATS credentials: `MIKOSHI_NATS_USER` and `MIKOSHI_NATS_PASSWORD`, `MIKOSHI_NATS_TOKEN`, or
   `MIKOSHI_NATS_CREDS_FILE`, and the same under `MIKOSHI_INGEST_NATS_QUEUE_` and
   `MIKOSHI_BUNREI_NATS_`, through go-messaging's `nats` v0.11.0.
+- The list of all chats, `/chats`, bound to `t`: every context's chats, the latest active first, found by
+  name, by context, and by what was said in them. A press on something said opens the chat at that turn.
+- A chat's Rename and Delete, beside its name, which heads its view.
+- A message that wasn't sent, or may not have been, is kept in the browser until the service has it or the
+  person discards it. It stands over the chat's message field with its reason, Send again, Copy, and
+  Discard, and a notice leads to it.
 - The settings dialog's Code lines row, wrap or scroll, through web-components v0.17.0.
 
 ### Changed
 
+- The key `c` shows and hides the contexts, in place of `t`.
+- A context's Chat tab lists its own chats by when they were last active, marks those where a decision
+  waits, and has its message field under them.
+- Deleting a context counts the contexts beneath it and the chats in all of them first, and can't be
+  pressed without both numbers.
 - A JSON command body whose strings, object names included, hold invalid UTF-8 or an unpaired
   surrogate escape such as `\ud800` is refused with a 400 and changes nothing, where it was decoded
   with U+FFFD in their place.
@@ -29,6 +40,10 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - The image builds the web client on Node.js 26.15.1 and pnpm 12.31.0, and takes go-database
   v0.14.0, go-messaging v0.11.0, go-storage v0.9.0, go-web-sdk v0.22.0, sqlate v0.9.0, docinfer
   v0.9.0, docproc v0.14.1, web-components v0.17.0, and web-foundation v0.6.0.
+
+### Removed
+
+- A chat's Save session: a chat stays until a person deletes it.
 
 ## [v0.2.0] - 2026-12-02
 
