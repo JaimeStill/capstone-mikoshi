@@ -198,7 +198,7 @@ class AppChats extends HTMLElement {
       </header>
       <form>
         <div class="dialog-body">
-          <p>The list has the chats of the context that you choose, and of those beneath it.</p>
+          <p>The list shows the chats of the context you choose and of those beneath it.</p>
         </div>
         <footer class="dialog-actions">
           <button type="submit" class="button button-blue">Choose</button>

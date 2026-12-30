@@ -76,8 +76,8 @@ const keyOf = (id: string, turn?: number): string => (turn === undefined ? id : 
  * another, as `saidState` says: `none`, with no such part; `short`, that a word takes two letters;
  * `reading`; `failed`, why, by `saidProblem`, with a way to try again, the chats staying; or
  * `ready`, `said` in the order given, each its chat's name, its context's path, when it was said,
- * and who said the passage, and under them More of what was said while `saidRest` says that more
- * follow. Nothing found by either, it says so once.
+ * and who said the passage, and under them More messages and answers while `saidRest` says that
+ * more follow. Nothing found by either, it says so once.
  *
  * With `own` it is a context's own chats: the rows alone, without the field and all over them, and
  * without the path, which would be the same in each.
@@ -270,7 +270,7 @@ export class ChatList extends LitElement {
     if (count === 0 && this.saidState === "ready" && !isSaid) return "No chats found";
     const chats = `${count === 0 ? "No" : count} ${count === 1 ? "chat" : "chats"} found`;
     if (this.saidState === "none") return chats;
-    return `${chats} by name or context${isSaid ? ", and more in what was said" : ""}`;
+    return `${chats} by name or context${isSaid ? ", and more in messages and answers" : ""}`;
   }
 
   #content(): TemplateResult {
@@ -336,14 +336,15 @@ export class ChatList extends LitElement {
     if (saidState === "short") {
       return html`<p class="chat-list-line">Type two letters of a word to look here too.</p>`;
     }
-    if (saidState === "reading") return this.#waiting("Looking through what was said…");
+    if (saidState === "reading") return this.#waiting("Searching messages and answers…");
     if (saidState === "failed") {
       return html`<div class="chat-list-failure" role="alert">
-        <p><strong>Couldn't look through what was said.</strong> ${this.saidProblem}</p>
+        <p><strong>Couldn't search messages and answers.</strong> ${this.saidProblem}</p>
         ${this.#next("Try again", () => emit(this, "again-said", undefined))}
       </div>`;
     }
-    if (said.length === 0) return html`<p class="chat-list-line">Nothing said has “${found}”.</p>`;
+    if (said.length === 0)
+      return html`<p class="chat-list-line">No message or answer has “${found}”.</p>`;
     const stop = this.#stop;
     return html`<ul class="list-bare" data-half="said" aria-label="Messages and answers">
         ${repeat(
@@ -352,7 +353,7 @@ export class ChatList extends LitElement {
           (row) => this.#saidRow(row, keyOf(row.id, row.turn) === stop),
         )}
       </ul>
-      ${this.#more("said", "more of what was said", this.saidRest, this.saidProblem)}`;
+      ${this.#more("said", "more messages and answers", this.saidRest, this.saidProblem)}`;
   }
 
   get #stop(): string | undefined {

@@ -542,7 +542,7 @@ class AppSession extends HTMLElement {
       CITATIONS_LABEL,
       citations,
       placeholder({
-        view: "a chat session's lineage walk",
+        view: "a chat's lineage walk",
         fills: [
           { task: "lineage", uses: ["the lineage walk, a new element in web/src/components"] },
         ],
@@ -1053,7 +1053,7 @@ class AppSession extends HTMLElement {
     const read = new AbortController();
     this.#read = read;
     thread.setAttribute("aria-busy", "true");
-    status.textContent = "Reading the session…";
+    status.textContent = "Reading the chat…";
     const result = await readChat(context, session);
     if (read.signal.aborted) return;
     thread.removeAttribute("aria-busy");

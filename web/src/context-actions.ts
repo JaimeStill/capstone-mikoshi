@@ -59,7 +59,7 @@ export function costTexts({ contexts, chats }: Counts): string[] {
   return [
     contexts === 0
       ? "No context is beneath it."
-      : `It has ${counted(contexts, "context")} beneath it, which the delete removes too.`,
+      : `It has ${counted(contexts, "context")} beneath it, which ${contexts === 1 ? "goes" : "go"} too.`,
     chats === 0
       ? `No chat is ${contexts === 0 ? "in it" : "in it or beneath it"}.`
       : `${counted(chats, "chat")} ${where} ${chats === 1 ? "goes" : "go"} too, with everything said in ${chats === 1 ? "it" : "them"}.`,

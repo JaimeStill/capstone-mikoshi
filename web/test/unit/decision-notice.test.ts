@@ -57,7 +57,7 @@ test("sub-agents' calls alone link to the sub-agent of the first", () => {
   assert.equal(notice.href, `${HREF}?agent=a-2`);
   assert.equal(
     notice.text,
-    "2 calls wait for decisions: extract (Sweep), extract (Survey), in a chat session",
+    "2 calls wait for decisions: extract (Sweep), extract (Survey), in a chat",
   );
 });
 

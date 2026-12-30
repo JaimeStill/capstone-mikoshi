@@ -149,7 +149,7 @@ describe("what was said", () => {
     ]);
     assert.match(
       await page.evaluate(`${LIST}.querySelector('[role="status"]').textContent`),
-      /^\d chats found by name or context, and more in what was said$/,
+      /^\d chats found by name or context, and more in messages and answers$/,
     );
   });
 
@@ -157,10 +157,10 @@ describe("what was said", () => {
     const page = await open(t, await serve(t), "chats?q=brake");
     await until(page, `${SAID}.length === 5`);
     await says(page, "No name or context has “brake”.");
-    await page.evaluate(`${button("More of what was said")}.focus()`);
+    await page.evaluate(`${button("More messages and answers")}.focus()`);
     await press(page, "Enter");
     await until(page, `${SAID}.length === 8 && ${FOCUSED} === ${SAID}[5]`);
-    assert.equal(await page.evaluate(`${button("More of what was said")} === undefined`), true);
+    assert.equal(await page.evaluate(`${button("More messages and answers")} === undefined`), true);
   });
 
   test("moves nothing over it as it comes, and says meanwhile that it looks", async (t) => {
@@ -168,7 +168,7 @@ describe("what was said", () => {
     const held = new Promise<undefined>((resolve) => (release = resolve));
     const page = await open(t, await serve(t, { saying: () => held }), "chats?q=tapes");
     await until(page, `${NAMES}.length > 0`);
-    await says(page, "Looking through what was said…");
+    await says(page, "Searching messages and answers…");
     const boxes = () =>
       page.evaluate(`[...${NAMES}, ...${LIST}.querySelectorAll("h3, .chat-list-head")].map((it) =>
         Object.values(it.getBoundingClientRect().toJSON()))`);
@@ -228,12 +228,12 @@ describe("what was said", () => {
     [
       "too slow",
       problem(504, "the search took too long and was ended"),
-      "Couldn't look through what was said. It took too long.",
+      "Couldn't search messages and answers. It took too long.",
     ],
     [
       "failed",
       problem(503, "unreachable"),
-      "Couldn't look through what was said. Service Unavailable: unreachable",
+      "Couldn't search messages and answers. Service Unavailable: unreachable",
     ],
   ] satisfies [string, Answer, string][]) {
     test(`${name}, it says so with the names staying, and is tried again`, async (t) => {
@@ -260,7 +260,7 @@ describe("what was said", () => {
   test("with nothing found there or by name, says so where each looked, and once for both", async (t) => {
     const page = await open(t, await serve(t), "chats?q=psyops");
     await until(page, `${NAMES}.length > 0`);
-    await says(page, "Nothing said has “psyops”.");
+    await says(page, "No message or answer has “psyops”.");
     await page.goto((await page.evaluate("location.href")).replace("psyops", "zeppelin"));
     await says(page, "No chats found for “zeppelin”.");
     assert.equal(await page.evaluate(`${LIST}.querySelectorAll("h3").length`), 0);

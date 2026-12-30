@@ -495,7 +495,8 @@ value. The New context dialog's query-context filter keeps its fields and operat
 A context's Chat tab holds two views ([`web/src/views/chat.ts`](../web/src/views/chat.ts)). Each
 opens under the context's path and tab row, with the chat link current, and reads the chat service
 ([Chat](chat.md)) through [`web/src/domains/chat.ts`](../web/src/domains/chat.ts). A third view lists
-the chats of every context.
+the chats of every context. What a person reads calls each one a chat; the API, the routes, and
+this page call it a session.
 
 ### The list of all chats
 
@@ -503,7 +504,7 @@ the chats of every context.
 latest active first. T opens it from any view, and so does All chats in a context's Chat tab. Under
 its heading, `sl-chat-list` ([`web/src/components/chat-list.ts`](../web/src/components/chat-list.ts))
 holds a fixed head over the view's one region. The element fetches nothing and knows no address: it
-takes what it shows and tells what was pressed, so another view or a side pane can hold it.
+takes what it shows and fires an event for each press, so another view or a side pane can hold it.
 
 - **The rows.** Each is web-components' row: the session's name, or "Chat of" and its time while it
   has none; "Waiting for you" where a decision waits; its context's path; and when it was last
@@ -695,7 +696,7 @@ view's parts:
   "start_subagent (main agent) waits for a decision, in “Hello?”". For several, it says how many and
   names every call's tool and caller, the calls of one tool and caller once with their count: "3
   calls wait for decisions: search ×2 (main agent), extract (Tape sweep), in “…”". With no message
-  said, it ends ", in a chat session". The page's polite live region announces the same text. The
+  said, it ends ", in a chat". The page's polite live region announces the same text. The
   page's answers set it when an answer ends with `interaction_required`, whichever view shows, and
   the session's view sets it when its read finds calls undecided. It links to the session's view,
   showing the main agent while one of the calls is the main agent's, and otherwise the sub-agent of
@@ -909,7 +910,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | View | Task | What the task builds | Elements | Gaps |
 |------|------|----------------------|----------|------|
 | The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | |
-| A context's view, `/` and `/contexts/{context}` | `items-client`, then `context-activity` | The items the context covers. `context-activity` adds the context's activity | `sl-document-list`, `sl-event-log` | For `mikoshi-web-graduation`: `DocumentItem` has no note field, so the placement mark rides `content_type` |
+| A context's view, `/` and `/contexts/{context}` | `items-client`, then `context-activity` | The items the context covers. `context-activity` adds the context's activity | `sl-document-list`, `sl-event-log` | |
 | The Upload dialog, opened from the header | `items-client`, then `scroll-regions` | The upload into a target context picked in its tree, through web-app-sdk's `./upload.js`, resumed after a reload ([The Upload dialog](#the-upload-dialog)) | `sl-upload-dropzone`, the context-tree browser | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so, and only a failed row shows a message |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client` and `signal-flow`, then `standing-analyses`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin; a file's ingest stages in its Stages, an ended ingest's Retry, and the item's Delete, from `signal-flow` ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `lineage` the walk to the source bytes | `sl-artifact-viewer`, `sl-stage-timeline`, the analysis's versions. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
 | Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context from the header's search field, on Enter, each query and each Apply a history entry; one match per hit and item; the filters edited in the Filters dialog ([The search view](#the-search-view)). `lineage` adds a match's walk to the source bytes | `sl-search-results`, `sl-filter-editor`. New: the lineage walk | Three, two for `mikoshi-web-graduation` ([Gaps in the search view](#gaps-in-the-search-view)) |
@@ -963,60 +964,26 @@ its live files in the client, so each step lands on a view above:
    and the presenter saves it from the Answers dialog as an analysis, whose item view shows its
    origin.
 
-The client's live tier ([README](../web/README.md#the-live-tier)), `mise -C web run live`, walks
-steps 2 to 6, and step 7's chat, through the client against a running Mikoshi over a freshly
-loaded tree. It interrupts the Ghost Tape's upload with a reload and resumes it, sends each chat
-message with Enter, the question from the session's view, and saves the answer from its Answers
-dialog. The model writes the answer, so the walk checks its
-structure, not its words. It then uploads a file and deletes it from its item view through the
-`item-delete` dialog, and `share`'s list no longer holds it. With ingest on, it kills Bunrei
-mid-job and starts it again: the uploaded file's Stages show Processing re-entered at attempt 2,
-and `/signals` lists the retry and times the job in its lanes. Last, it cancels another upload's
-running job through Bunrei and presses Retry in the item view, and the resubmitted job ends
-Ingested.
+The client's live tier, `mise -C web run live`, walks the same kinds of step through the client
+against a running Mikoshi: a create, a rename, and a move, uploads, one of them interrupted by a
+reload and resumed, and a chat whose answer is saved. It walks a small dataset of its own, not the
+demo's, and then deletes an item, kills Bunrei mid-job, and retries a cancelled ingest. The
+[README](../web/README.md#the-live-tier) gives its steps and how to run it.
 
 ## The screenshot review
 
-`mise -C web run screenshots` builds the client and captures every route's page at 1280px and at
-390px, text at 100%, light and dark, at web-foundation's six profiles: zen with regular space and
-mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are `root`,
-`context`, `search` (a context's search under a filter on the items' creation, its matches named and
-its filter summed up), `chat`, `session` (a session's turns, citations, and answer to save),
-`session-agents` (a session with a paused sub-agent in the agent select, waiting on decisions in the
-main thread), `session-subagent-decisions` (the same session's paused sub-agent's thread, its call
-waiting as a decision there), `session-results` (a session's main thread with a finished and a
-failed sub-agent's result lines and a message redirected from the ended one), `notices` (the notices
-popover open, listing a decision waiting), `item` (a file's item view), `analysis` (a bound
-analysis's item view), `stages` and `stages-failed` (viewport captures at each width of a file's
-item view once its ingest has ended, its Stages open: one completed on attempt 3, its replicas named
-past 80 characters, and one failed, its reason past 300 characters), `retry` (a failed file's item
-view, its name past 120 characters, Retry shown), `stages-retried` (a file's Stages once its retried
-ingest failed again at attempt 3, its reason past 300 characters, Retry shown again), `delete` (the
-long-named file's item view, its name wrapping beside the Delete glyph, and, as `delete-dialog`, its
-Delete dialog open), `delete-placed` (a file's Delete dialog open, the file placed in five
-contexts), `signals` (viewport captures at each width of the signal-flow view over a busy relay:
-forty jobs in its select, the latest named past 120 characters and retried many times; and, as
-`signals-events`, the same view with its Events dialog open, holding over two hundred events), and
-`rules` (viewport captures at each width of a deep context's Tool rules dialog, which holds thirty
-rules of its own, its four ancestors' rules, a target whose path runs past 120 characters, and a
-target whose path can't be read; and of the same dialog adding a `start_subagent` rule, with the
-target tree shown and a target picked)
-([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The `session` page
-adds viewport captures at each width with the Citations dialog open, with the Answers dialog open,
-and with its Rename and its Delete dialogs open, which a full-page capture doesn't reach. The
-`search` page adds viewport captures at each width with the Filters dialog open, and full-page
-captures at each width of a search the fixture answers lexical-only. The browser tier's shell server
-serves them and answers `/api/` from fixtures, so a run needs no service or stack.
+`mise -C web run screenshots` builds the client and captures every route's page, and the dialogs and
+long content that a full page doesn't show, at 1280px and at 390px, text at 100%, light and dark, in
+web-foundation's six profiles. The pages come from the fixture API, so a run needs no service or
+stack. The [README](../web/README.md#screenshots) lists the pages and the profiles, and
+[`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts) describes each.
 
 A review runs one profile, scheme, or page at a time through the flags after `--`, which the
 client's README lists ([Screenshots](../web/README.md#screenshots)). The captures go to
 `web/screenshots/`, which git ignores, so they are never committed. The check never runs the
 review.
 
-Each later client task adds its pages to the description. The signal-flow view's and the Stages'
-captures read fixtures too: for the review, the shell server runs the fixture API's busy relay and
-long ingesting runs, which script the events those pages read
-([README](../web/README.md#screenshots)).
+Each later client task adds its pages to the description.
 
 ## Rejected alternatives
 

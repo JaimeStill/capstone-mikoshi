@@ -14,11 +14,11 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   `MIKOSHI_BUNREI_NATS_`, through go-messaging's `nats` v0.11.0.
 - The list of all chats, `/chats`, bound to `t`: every context's chats, the latest active first, found by
   name, by context, and by what was said in them. A press on something said opens the chat at that turn.
-- A chat's Rename and Delete, beside its name, which heads its view.
+- Rename and Delete for a chat, beside its name at the top of its view.
 - A message that wasn't sent, or may not have been, is kept in the browser until the service has it or the
   person discards it. It stands over the chat's message field with its reason, Send again, Copy, and
   Discard, and a notice leads to it.
-- `GET /api/sessions` reads every context's sessions, the latest active first, each with its name,
+- `GET /api/sessions` reads every context's sessions, which the client calls chats, the latest active first, each with its name,
   its context's path, and `needs_decision`, narrowed by `context` and by `q`, words of its name and
   its contexts'.
 - `GET /api/sessions/said` finds the turns in which the words of `q` were said, each with a passage.
@@ -40,8 +40,8 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - The key `c` shows and hides the contexts, in place of `t`.
 - A context's Chat tab lists its own chats by when they were last active, marks those where a decision
   waits, and has its message field under them.
-- Deleting a context counts the contexts beneath it and the chats in all of them first, and can't be
-  pressed without both numbers.
+- Deleting a context first counts and shows the contexts beneath it and the chats in all of them.
+  Delete stays disabled until both are counted.
 - A JSON command body whose strings, object names included, hold invalid UTF-8 or an unpaired
   surrogate escape such as `\ud800` is refused with a 400 and changes nothing, where it was decoded
   with U+FFFD in their place.

@@ -198,50 +198,45 @@ until the page's context paths show, the side pane's context tree has finished r
 down to the selected context, a context view's list has read its first page, an item view has read
 its content and labelled its origin's links, a search view shows its matches, named, and a chat view
 has read its sessions or its session, its citations naming their items and its agent select its
-targets. The `search` page is `share/psyops`'s search for "ghost" under a filter on the items'
-creation, its matches named and its filter summed up. The `item` page is the item view of an audio
-file in `share/psyops`, and the `analysis` page the item view of a bound analysis there. The `chat`
-page is `share/psyops`'s chat sessions view, its own sessions over the composer. The `session` page
-is its named session: its turns, their tool calls, the answer's citations, and the answer to save.
-The `chats` page is the list of all chats, one named by 200 characters and one in a context five
-deep among them, and the `chats-said` page the same list narrowed to `share` and to "tapes", what
-was said beneath the names. The `session-unsent` page, viewport captures, is a session's view with
-two messages that weren't sent over its composer, the first a long one, which the server's fixture
-refuses through `sending`. The `session-agents` page is `share/intelligence`'s session waiting on
-decisions, its agent select naming the paused sub-agents, each with a decision waiting marked, and
-the main agent's call to decide at the end of its thread. The `session-subagent-decisions` page is
-the same session showing a paused sub-agent's thread, its call to decide at the thread's end, and
-the `notices` page the same session with the header's notices popover open, listing the decision
-waiting. The `session-results` page is `share/intelligence`'s reported session, its main thread
-holding a finished sub-agent's result line with its analysis, a failed one's with its error, and a
-message redirected from the ended one. The `session` page adds viewport captures at each width of
-its dialogs open: `-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px`
-and `-answers-wide`, the Answers dialog; `-rename-390px` and `-rename-wide`, the Rename dialog; and
-`-delete-390px` and `-delete-wide`, the Delete dialog. The `search` page adds `-filters-390px` and
-`-filters-wide`, viewport captures of the Filters dialog open on its filter, and `-lexical-390px`
-and `-lexical-wide`, full-page captures of `share`'s search for "ghost", which the screenshot
-server's fixture answers lexical-only through `lexicalIn`. The `rules` page's captures are `-390px`
-and `-wide`, viewport captures of `vlf-channel-shift`'s Tool rules dialog open over `DEEP_FIXTURE`,
-which the screenshot server's fixture adds, and `-target-390px` and `-target-wide`, the same dialog
-adding a `start_subagent` rule with the target tree shown and a target picked. The screenshot
-server's fixture also runs the busy relay and the long ingesting runs, `busyRelay` and `longIngest`.
-The `signals` page's captures are `-390px` and `-wide`, viewport captures of the signal-flow view
-once it has read the busy relay's run: forty jobs in its select, the latest named past 120
-characters and retried many times. Its `-events-390px` and `-events-wide` are the same view with its
-Events dialog open, holding over two hundred events. The `stages` page is the item view of the Word
-document in `share`, and the `stages-failed` page the item view of the Markdown notes in
-`share/intelligence`, each viewport captures at each width once its ingesting run has ended, the
-Stages open and scrolled to the top: the one completed on attempt 3, its replicas named past 80
-characters, and the other failed, its reason past 300 characters. The screenshot server's fixture
-also ends each retry run failed, through `retryOutcome`, and adds `LONG_NAMED` and `WIDELY_PLACED`
-through `items`. The `retry` page is `LONG_NAMED`'s item view in `share`, Retry shown after its
-failed state, and the `stages-retried` page the Markdown notes' item view once Retry was pressed
-after its run failed and the retry run failed too, at attempt 3, its reason past 300 characters,
-Retry shown again, the Stages open and the metadata scrolled to the top; each viewport captures at
-each width. The `delete` page is `LONG_NAMED`'s item view, its name wrapping beside the Delete
-glyph, and its `-dialog` the same view with the Delete dialog open; the `delete-placed` page is
-`WIDELY_PLACED`'s Delete dialog open, saying five contexts lose it; each viewport captures at each
-width. The captures go to `screenshots/`, which git ignores. The check never runs the screenshots.
+targets. The captures go to `screenshots/`, which git ignores. The check never runs the
+screenshots.
+
+A capture is of the full page, or, where marked *viewport*, of the viewport at each width. The pages
+beyond `root` and `context` are:
+
+- **Search.** `search` is `share/psyops`'s search for "ghost" under a filter on the items' creation.
+  It adds `-filters` (*viewport*), the Filters dialog open, and `-lexical`, `share`'s search for
+  "ghost", which the fixture answers lexical-only through `lexicalIn`.
+- **The lists of chats.** `chat` is `share/psyops`'s Chat tab. `chats` is the list of all chats, one
+  named by 200 characters and one in a context five deep among them. `chats-said` is that list
+  narrowed to `share` and to "tapes", with what was said beneath the names.
+- **A chat.** `session` is `share/psyops`'s named session: its turns, tool calls, citations, and the
+  answer to save. It adds `-citations`, `-answers`, `-rename`, and `-delete` (*viewport*), each with
+  that dialog open. `session-unsent` (*viewport*) is a session with two messages that weren't sent
+  over its composer, the first a long one, which the fixture refuses through `sending`.
+- **Sub-agents and decisions.** `session-agents` is `share/intelligence`'s session waiting on
+  decisions, its agent select naming the paused sub-agents and the main agent's call at the end of
+  its thread. `session-subagent-decisions` is the same session showing a paused sub-agent's thread
+  and its call, and `notices` (*viewport*) the same session with the notices
+  popover open. `session-results` is
+  `share/intelligence`'s reported session: a finished sub-agent's result with its analysis, a failed
+  one's with its error, and a message redirected from the ended one.
+- **Items.** `item` is an audio file's item view in `share/psyops`, and `analysis` a bound analysis's
+  there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping beside the Delete
+  glyph, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
+  Delete dialog, saying five contexts lose it.
+- **Stages** (*viewport*), the Stages open. `stages` is the Word document in `share`, completed on
+  attempt 3, its replicas named past 80 characters. `stages-failed` is the Markdown notes in
+  `share/intelligence`, failed, the reason past 300 characters. `retry` is `LONG_NAMED`'s item view,
+  Retry shown. `stages-retried` is the Markdown notes after a retry that failed too.
+- **Tool rules** (*viewport*). `rules` is `vlf-channel-shift`'s Tool rules dialog over
+  `DEEP_FIXTURE`, and its `-target` the same dialog adding a `start_subagent` rule, a target picked.
+- **Signals** (*viewport*). `signals` is the signal-flow view over the busy relay: forty jobs in its
+  select, the latest named past 120 characters and retried many times. Its `-events` has the Events
+  dialog open, holding over two hundred events.
+
+The screenshot server turns on the fixture options these need: `busyRelay`, `longIngest`,
+`retryOutcome`, `items`, `sending`, `lexicalIn`, and `DEEP_FIXTURE`.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -377,7 +372,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   Help, and Settings open their dialogs, and Contexts shows and hides the side pane. Notices opens
   the notices popover by `popovertarget`, and the entry navigates to the signal-flow view when
   Signals is pressed. Their `data-keys`, and the search field's, bind C, U, N, F, ?, S, and /
-  through the foundation's `keys.js`. T, which no button shows, is bound the same way and opens the
+  through the foundation's `keys.js`. T, which no header button shows, is bound the same way and opens the
   list of all chats, and Help's `sl-shortcuts` lists the eight keys. Each glyph is
   the markup of web-icons' module for its icon, as no build fills a page the service renders.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of

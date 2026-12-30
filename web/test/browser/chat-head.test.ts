@@ -38,9 +38,9 @@ const CONTEXT = CONTEXTS.psyops.id;
 const NAMED = CHATS.psyops.session;
 const QUIET = CHATS.quiet.session;
 const ASKING = CHATS.asking.session;
-const UNDER_WAY = "An answer is under way in this chat. Stop it, or wait for its end.";
+const UNDER_WAY = "An answer is running in this chat. Stop it, or wait until it ends.";
 const STAYS =
-  "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
+  "Everything said in it goes, and what its sub-agents did. Analyses saved from it stay.";
 
 const LONG = "Which of the carriers may still deliver to the northern quay at night? "
   .repeat(3)
@@ -470,7 +470,7 @@ describe("Delete", () => {
     const calls = CHATS.asking.pending?.length;
     assert.deepEqual(await page.evaluate(TOLD), [
       `${calls} calls wait in it, and will never run.`,
-      "Your message here that wasn't sent goes too.",
+      "Your unsent message here goes too.",
       STAYS,
     ]);
     await clickAt(page, submit("delete"));

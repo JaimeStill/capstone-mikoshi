@@ -495,7 +495,7 @@ test("Delete says the contexts beneath and the chats in all of them, then opens 
   assert.equal(await shownPath(page, "#context-delete .context-subject sl-context-path"), "share");
   await deletable(page);
   assert.deepEqual(await costs(page), [
-    "It has 3 contexts beneath it, which the delete removes too.",
+    "It has 3 contexts beneath it, which go too.",
     `${Object.keys(CHATS).length} chats in it and beneath it go too, with everything said in them.`,
     STAY,
   ]);
@@ -612,7 +612,7 @@ test("Delete deletes nothing when a number changed after it was shown, and asks 
   await until(page, `${COSTS}.textContent.includes("3 contexts")`);
   await undeletable(page);
   assert.deepEqual(await costs(page), [
-    "It has 3 contexts beneath it, which the delete removes too.",
+    "It has 3 contexts beneath it, which go too.",
     "6 chats in it and beneath it go too, with everything said in them.",
     STAY,
     CHANGED,

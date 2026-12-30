@@ -20,7 +20,7 @@ import type { Asked } from "./sdk/unsent-messages.ts";
 import { readChat, unsent } from "./unsent.ts";
 
 /** What Delete says of a chat while an answer runs in it. */
-export const UNDER_WAY = "An answer is under way in this chat. Stop it, or wait for its end.";
+export const UNDER_WAY = "An answer is running in this chat. Stop it, or wait until it ends.";
 
 /** What Rename says of a blank name. */
 export const NAMELESS = "Write a name first.";
@@ -56,10 +56,10 @@ export function goneTexts({ calls, unsent }: { calls: number; unsent: number }):
       ? []
       : [
           unsent === 1
-            ? "Your message here that wasn't sent goes too."
-            : `Your ${unsent.toLocaleString("en")} messages here that weren't sent go too.`,
+            ? "Your unsent message here goes too."
+            : `Your ${unsent.toLocaleString("en")} unsent messages here go too.`,
         ]),
-    "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.",
+    "Everything said in it goes, and what its sub-agents did. Analyses saved from it stay.",
   ];
 }
 
@@ -67,7 +67,7 @@ const CHANGED = "Nothing was deleted: the chat changed. This is what goes now.";
 
 const NOT_FOUND = 404;
 
-const GONE = "This chat is gone already.";
+const GONE = "This chat is already gone.";
 
 /** The actions on session `session` of context `context`, until `signal` aborts, which closes their
  * dialogs. */

@@ -167,7 +167,7 @@ const routes: {
     attributes: { context: CONTEXT, session: SESSION },
     current: "chat",
     says: [
-      "a chat session's lineage walk, a placeholder",
+      "a chat's lineage walk, a placeholder",
       "lineage task fills it",
       `the lineage walk, ${NEW}`,
     ],

@@ -290,7 +290,7 @@ export function decisionNotice(
       ? `${only.name} (${callerOf(only.call_id, subagents)}) waits for a decision`
       : `${pending.length} calls wait for decisions: ${callsOf(pending, subagents)}`;
   const said = firstSaid(items);
-  const text = said === undefined ? `${waits}, in a chat session` : `${waits}, in “${said}”`;
+  const text = said === undefined ? `${waits}, in a chat` : `${waits}, in “${said}”`;
   const starts = pending.map(({ call_id }) => parentCall(call_id));
   const start = starts.includes(undefined) ? undefined : starts[0];
   const agent = subagents.find(({ call_id }) => call_id === start)?.agent;
