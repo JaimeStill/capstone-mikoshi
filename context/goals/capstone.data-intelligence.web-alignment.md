@@ -1,12 +1,12 @@
 # goal · capstone.data-intelligence.web-alignment
 
-- **State:** building
+- **State:** brief ready
 - **Task:** drawings
 - **Branch:** none
 
 ## Tasks
 
-1. [ ] drawings
+1. [x] drawings
 2. [ ] chats
 3. [ ] places
 4. [ ] approvals
@@ -131,8 +131,12 @@ drawing is built and checked
   native client says "Files"; an opened chat stands at the turn found, with no words marked.
 - decided without the architect: a sub-agent's waiting call says where it works, in each answer of the
   drawing, where the native client names a call's target alone.
-- found: Mikoshi drops an item's single events after a week, so no answer to the third drawing shows
-  an old file's.
+- found: Mikoshi drops its own events after a week, and Bunrei a job's after 30 days, so no answer to
+  the third drawing shows an old file's.
+- the drawings, private artifacts: chats https://claude.ai/artifact/EdTYpBaxTqqp4yF8NKbJyH · approval
+  https://claude.ai/artifact/T4jRp3hoySSFapQx5ggPFr · details
+  https://claude.ai/artifact/K3S4UhDccyWizA6hwb2RYb · screens
+  https://claude.ai/artifact/3sg6NemvoeDKt6kBt72rTc
 - to ask at the checkpoint: whether the app draws its own rows for items, which the library draws.
 
 ## Decisions
@@ -174,14 +178,26 @@ drawing is built and checked
   It is service code, which the goal brief leaves out.
 - chats: the list keeps room for its scroll bar, or its rows move as the conversations found arrive.
   `sl-chat-thread` has no way to show a given turn, and `sl-composer` none to focus its field: both
-  are proposals to web-components, and the client doesn't reach into their shadow roots.
+  are proposals to web-components, and the client doesn't reach into their shadow roots. A turn can
+  be shown by two threads split at it, in the app's own scroller; the cursor waits for the library.
+- chats: a message that wasn't sent outlasts a reload. A refused first message keeps its empty chat's
+  id for the next try. "Waiting for you" comes from `/api/sessions` alone.
+- chats: deleting a context counts first, its contexts by `/children` and its chats by
+  `/api/sessions?context=`, and says both.
 - approvals: a message that ends the wait has to be sent as an interrupting one, or the service queues
   it (`docs/chat.md`); today's client sends a plain one.
+- approvals: the half second needs no shadow root: `scrollIntoView` on the slotted card scrolls the
+  thread, and an `IntersectionObserver` sees what clips it.
+- item-details: why a file failed stands above the steps, since the timeline can't be scrolled to it.
+  Try early whether I and Escape reach the app while the focus is in the browser's PDF viewer.
 - item-details: the service gives no page count. In the drawings the wheel doesn't scroll a long text,
   since the viewer's region and the view's both contain it: check the real item view for the same.
   `sl-stage-timeline` has no state for a step done in part: a proposal.
 
 ## Pending edits
 
+- coordinator · roadmap/web-client-backlog.toml: propose to web-components: a thread that shows a
+  given turn, a composer that takes the focus, a stage done in part, a row with its status after the
+  name.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose trimming `narrow-layout` by
   what `screens` has built.
