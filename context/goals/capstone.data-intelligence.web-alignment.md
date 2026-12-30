@@ -1,13 +1,13 @@
 # goal · capstone.data-intelligence.web-alignment
 
 - **State:** building
-- **Task:** library, chats
+- **Task:** chats
 - **Branch:** none
 
 ## Tasks
 
 1. [x] drawings
-2. [ ] library
+2. [x] library
 3. [ ] chats
 4. [ ] places
 5. [ ] approvals
@@ -53,100 +53,6 @@ file beside the file. Every screen follows the native client's rules, in a layou
 **Handbook**
 
 context/handbook.md. Readiness test: run three times; last gaps mended.
-
-## Task brief · library
-
-**Problem**
-
-The architect chose one row for every list, a mark for an approval that acts elsewhere, and three
-smaller abilities. web-components v0.16.0 has none of them. Its rows are framed buttons with the
-status at the far edge, a chat can't be opened at a turn, the message field can't be given the
-focus, and a step done in part has to say Failed. The web client's next tasks build on these, so
-they are released first.
-
-**Behaviors**
-
-*The row*
-1. A thin line ends each row, from edge to edge, with no frame and no gap. The name is in regular
-   weight. The status stands directly after it, a dot before its words, in the hue of its tone. A
-   blank status shows neither dot nor space. All else is one quiet line under the name, a middle dot
-   between its parts; where it wraps, no dot begins or ends a line.
-2. A selected row has a tint and a bar at its inline start and moves nothing. The focus ring is
-   whole, inside the row. Pointing at a row tints it.
-3. The row is one sheet of the package with documented classes, so an app can give lists of its own
-   the same row. It also has places for actions at the row's end and for a line beneath. An app can
-   set the row's inline inset, to line it up with its page.
-4. `sl-entry` and `sl-document-list` show that row. Every entry has an icon: image, audio, video,
-   table, directory, or else file, by its content type. The quiet line has size, type, the host's
-   own parts, then the date without its time; the whole time stays in the element's `datetime`.
-5. A file or document may carry `type_label`, words shown in place of its media type, and `details`,
-   a list of short texts shown before the date. Blank ones show nothing. Without either, the media
-   type shows, breaking at its separators as today.
-6. `sl-search-results` shows the same row: icon, name, and the snippet as the quiet line, the query
-   marked as today. "in name" stands after the name, as a status does; a match in the content says
-   nothing of its field. A match may carry `content_type`, which chooses its icon; without it, the
-   file icon.
-7. Status lines, paging, loading, error and empty states, events, and what is announced for each
-   entry's kind stay as they are.
-
-*The approval*
-8. A call in `sl-call-decisions` may carry `warning`, a short text. The call's frame is then in the
-   danger color, and a filled tag beside the tool's name shows the text whole, breaking after a
-   slash or between words. The tag is part of the call's accessible name. A blank one shows nothing.
-   The component knows nothing of contexts: the host writes the words.
-
-*The chat*
-9. `sl-chat-thread` has `showItem(index)`, the place of an item in `items`. Called directly after
-   `items` is set, it wins over opening at the end. The item's start comes to the top of the
-   thread's frame, or as near as the end allows, at once and without animation. It answers whether
-   it did: false for an item that isn't there or isn't shown, or a thread not held to a height. It
-   moves no focus and scrolls nothing but its own frame.
-10. After that the thread's own rules hold: a reply that grows leaves the reader in place unless
-    they are at the end, and a message they send brings them to it.
-11. `sl-composer`'s `focus()` puts the cursor in its field, also when called before its first
-    render, and takes the browser's focus options. A disabled composer takes no focus.
-
-*The steps*
-12. `sl-stage-timeline` has the state `incomplete`: orange, a dash as its marker, "Incomplete" as
-    its label, with its time, duration, attempt, note and reason. It isn't the current step. A step
-    that moves into it moves no other part.
-
-*All of it*
-13. In every profile, light and dark, at 390 and 1280 wide, nothing scrolls sideways or is cut
-    without an ellipsis: a name of 130 characters, a long media type, a hundred rows in a held list,
-    a warning with a path five deep.
-14. No name in the public contract or the documents is one application's.
-
-**Test seams**
-- Each element's public contract on the built package in the pinned headless browser: properties and
-  methods in; boxes, computed colors, accessibility tree and events out.
-- The specimen pages, which show every new state at both widths.
-
-**Slices**
-1. **Upgrade.** Every trailing pin moves. Done when the currency command exits 0 and the check
-   passes.
-2. **The row, in `sl-entry` and `sl-document-list`** (1 to 5, 7).
-3. **The row in `sl-search-results`** (6, 7).
-4. **The approval's mark** (8).
-5. **The thread and the composer** (9 to 11).
-6. **The incomplete step** (12).
-7. **The release, prepared.** Version 0.17.0, its changelog with what a consumer must change, the
-   documents read against the code, and captures of every changed specimen, with the overflowing
-   cases of 13, at 390 and 1280, light and dark.
-
-**Out of scope**
-- Any change to web-foundation, web-icons, or an application.
-- One press that decides an approval, and its half second of rest.
-- Arrow keys between rows, and buttons inside a row of `sl-document-list`.
-- The rows of `sl-event-log` and `sl-upload-dropzone`.
-
-**Door**
-
-One-way at the tag alone: a released version is never cut again. All before it is two-way.
-
-**Release**
-
-`v0.17.0` in web-components.
 
 ## Task brief · chats
 
@@ -252,8 +158,8 @@ person who does it, so 11 and 12 are tested before they merge.
 
 ## Progress
 
-library: slices 7/7 · standards done · editor done · spec under way · standards-lab/web-components#26
-chats: slices 0/9, on `chats` in `.agent/worktrees/chats/`; slice 2 waits for web-components v0.17.0
+library: merged, and web-components v0.17.0 released
+chats: slices 1/9, on `chats` in `.agent/worktrees/chats/`; no pin was held
 - decided without the architect: a message id that the service recognizes, so that a person's resend
   can't double, is proposed as later service work. Until then the client says "may have arrived".
 - marathon v0.29.0 is released, with the quiet rules, and isn't installed here yet: 0.28.0 is.
@@ -319,6 +225,8 @@ chats: slices 0/9, on `chats` in `.agent/worktrees/chats/`; slice 2 waits for we
 - chats: the list keeps room for its scroll bar, or its rows move as the conversations found arrive.
   A chat opens at a turn by `showItem(index)`, which needs a thread held to a height, and the cursor
   goes to the field by the composer's `focus()`.
+- chats: slot what stands under the thread, such as the waiting calls, before `showItem`: what comes
+  frames later can scroll the turn out of view when it is near the end.
 - chats: a message that wasn't sent outlasts a reload. A refused first message keeps its empty chat's
   id for the next try. "Waiting for you" comes from `/api/sessions` alone.
 - chats: deleting a context counts first, its contexts by `/children` and its chats by
