@@ -150,7 +150,8 @@ One-way at the tag alone: a released version is never cut again. All before it i
 
 ## Progress
 
-library: slices 0/7
+library: slices 6/7, the seventh, the release, under way on `library` in `.agent/worktrees/library/`
+- marathon v0.29.0 is released, with the quiet rules, and isn't installed here yet: 0.28.0 is.
 - decided without the architect: the library's approval card gets the frame and the tag, and not the
   press that decides at once: that is proved in Mikoshi first.
 - redirect, checkpoint 1: the architect widened the goal brief to web-components, released as v0.17.0,
