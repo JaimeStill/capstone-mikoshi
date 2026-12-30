@@ -10,6 +10,13 @@
  * The side pane collapsed, .side-collapsed, takes no room in either, and the strip stays. The strip
  * is as large as its two links, so nothing in it moves the panes.
  *
+ * A view draws all of a context's own parts, and what a layout leaves out is out of sight, out of
+ * the Tab order, and unread. standard: the path over the tabs, and in the Chat tab the way to the
+ * list of all chats and the context's own chats. places: none of those but the path, which stands
+ * under the name of a chat, in the small type, comes into sight with it, as a name may take more
+ * lines than one, and is read after it; and where a chat begins, New chat is its name, over the
+ * path and a line that says what to do.
+ *
  * Classes:
  *   .strip     the ways to the areas, a nav of links on the raised background, out of the page
  *              where the layout has none: at 48rem and wider one under the other, a hairline at the
@@ -18,6 +25,10 @@
  *              aria-current, in the text color on the accent hook's tint, with a bar of the accent
  *              hook at the outer edge, which takes no room: the page's inline start, or, below
  *              48rem, the strip's top.
+ *   .chat-tab-title  the heading of a context's Chat tab, for a screen reader.
+ *   .own-chats       a context's own chats, in its Chat tab.
+ *   .chat-new        what a view where a chat begins has where it isn't a tab: its heading, a
+ *                    .chat-head, and its region, .chat-new-ask, which takes the height left.
  */
 
 @layer app {
@@ -85,6 +96,49 @@
       inset-block-start: 0;
       inset-inline: 0;
       border-block-start: calc(2 * var(--line-m)) solid var(--color-accent);
+    }
+  }
+
+  :root:not([data-layout="places"]) .chat-new {
+    display: none;
+  }
+
+  .chat-new-ask {
+    color: var(--fg-2);
+
+    & > p {
+      margin: 0;
+    }
+  }
+
+  :root[data-layout="places"] {
+    & .context-tabs > nav,
+    & .chat-tab-title,
+    & .context-chats,
+    & .own-chats {
+      display: none;
+    }
+
+    & .fixed-rows:has(> .chat-head) {
+      gap: var(--space-2xs);
+      reading-flow: flex-visual;
+
+      & > .chat-head {
+        order: -1;
+      }
+
+      &:has(> .chat-head.session-unplaced) > .context-tabs {
+        visibility: hidden;
+      }
+
+      & > .context-tabs {
+        margin-block: 0 var(--space-3xs);
+        font-size: var(--text-s);
+
+        & > .context-path {
+          margin-block: 0;
+        }
+      }
     }
   }
 

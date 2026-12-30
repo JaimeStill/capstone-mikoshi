@@ -7,8 +7,12 @@
 // (answers.ts), and opens the session's view, where its answer streams. In both views the messages
 // that weren't sent, or may not have been, stand directly over the composer, whose text they never
 // touch (sl-unsent-messages, unsent.ts), each to send again, to copy, or to discard: in the
-// sessions view the first messages whose session was never made, and in a session's view its own. A
-// session's view is a column of fixed rows filling the main pane, .session-work: the path and tab
+// sessions view the first messages whose session was never made, and in a session's view its own.
+// What is typed in a composer and not sent yet is there again when the person comes back to it, a
+// session's own and one for a new session of the context (page-texts.ts), until it is sent. The
+// sessions view has as well what stands where it isn't a context's tab (arrangement.css): the
+// heading New chat and a line that says what to do. A session's view is a column of fixed rows
+// filling the main pane, .session-work: the path and tab
 // row, then its heading, its name with what can be done with it (chat-head.ts), then a toolbar, the
 // agent select at its start and a sub-agent's saved analysis at its end, then the session's turns
 // in sl-chat-thread, verbose, so each tool call and its output shows, taking the rest of the pane's
@@ -39,9 +43,11 @@
 // first read ends, the heading, the toolbar, and the thread keep out of sight, so nothing in sight
 // moves as the name arrives. The `turn` query parameter, which a press on something said in the
 // list of all chats gives, opens the main agent's thread at that turn in place of its end, once
-// what stands under its items is drawn; a turn that the session doesn't hold, and one looked for
-// while a sub-agent shows, is said in the alert, the thread at its end. A message sent and another
-// agent chosen drop the parameter, so a reload doesn't go back to the turn. Citations opens a modal
+// what stands under its items is drawn, and any navigation to a turn shows it, one to the turn
+// already in the address too; a turn that the session doesn't hold, read again when the view was
+// open before, and one looked for while a sub-agent shows, is said in the alert, the thread at its
+// end. A message sent and another agent chosen drop the parameter, so a reload doesn't go back to
+// the turn. Citations opens a modal
 // dialog where sl-citations lists each handle the agent's answers cite with its occurrences, each
 // item named as its read arrives and linked to its view, from the turns' citations once the session
 // is read and from each committed turn's as the answer streams, then the placeholder that stands
@@ -145,6 +151,7 @@ import {
 } from "../domains/chat.ts";
 import type { Message, Session, SessionItem, Transcript as SessionRead } from "../domains/chat.ts";
 import { contextsService } from "../page-contexts.ts";
+import { typedTexts } from "../page-texts.ts";
 import { pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
 import { chatRow, ownSessions } from "../domains/sessions.ts";
@@ -174,6 +181,12 @@ export const chatTag = "app-chat";
 
 /** One chat session's view's tag, which the router mounts. */
 export const sessionTag = "app-session";
+
+/** What the heading of a view that begins a chat says. */
+export const NEW_CHAT = "New chat";
+
+/** What it says under the heading. */
+export const NEW_CHAT_ASK = "Ask below about what this context holds.";
 
 /** What a session's status line says while its answer streams. */
 export const ANSWERING = "Answering…";
@@ -323,6 +336,15 @@ function sessionDialog(
 
 const names = new Map<string, string>();
 
+function keepTyped(
+  home: Home,
+  composer: HTMLElementTagNameMap["sl-composer"],
+  signal: AbortSignal,
+): void {
+  composer.value = typedTexts.at(home);
+  composer.addEventListener("input", () => typedTexts.keep(home, composer.value), { signal });
+}
+
 type NotSent = HTMLElementTagNameMap["sl-unsent-messages"];
 
 function notSentStrip(
@@ -371,18 +393,32 @@ class AppChat extends HTMLElement {
   connectedCallback() {
     const id = this.getAttribute("context") ?? ROOT;
     const heading = document.createElement("h2");
-    heading.className = "visually-hidden";
+    heading.className = "visually-hidden chat-tab-title";
     heading.textContent = "Chat";
+    const title = document.createElement("h2");
+    title.className = "chat-name";
+    title.tabIndex = -1;
+    title.textContent = NEW_CHAT;
+    const head = document.createElement("div");
+    head.className = "chat-head chat-new";
+    head.append(title);
+    const ask = document.createElement("p");
+    ask.textContent = NEW_CHAT_ASK;
+    const region = document.createElement("div");
+    region.className = "chat-new chat-new-ask scroll-frame";
+    region.append(ask);
     const composer = document.createElement("sl-composer");
     composer.className = "chat-composer";
     composer.label = "Message";
     composer.placeholder = "Ask about this context";
     const listening = new AbortController();
     this.#listening = listening;
+    keepTyped({ context: id }, composer, listening.signal);
     composer.addEventListener(
       "send",
       (event) => {
         const { text } = (event as CustomEvent<SendDetail>).detail;
+        typedTexts.clear({ context: id });
         void this.#start(id, composer, text, listening.signal);
       },
       { signal: listening.signal },
@@ -404,6 +440,7 @@ class AppChat extends HTMLElement {
     );
     const list = document.createElement("sl-chat-list");
     list.own = true;
+    list.className = "own-chats";
     const finder = new ChatFinder(ownSessions(api(), id), () => () => {});
     this.#finder = finder;
     const on = (type: string, answer: (event: Event) => void) =>
@@ -426,7 +463,16 @@ class AppChat extends HTMLElement {
     on("more", () => void finder.more());
     on("again", () => finder.again());
     this.classList.add("fixed-rows");
-    this.replaceChildren(contextTabs(id, "chat"), heading, allChats(), list, notSent, composer);
+    this.replaceChildren(
+      contextTabs(id, "chat"),
+      heading,
+      head,
+      region,
+      allChats(),
+      list,
+      notSent,
+      composer,
+    );
     finder.look({ words: "", within: id });
   }
 
@@ -612,6 +658,7 @@ class AppSession extends HTMLElement {
     composer.disabled = true;
     const listening = new AbortController();
     this.#listening = listening;
+    keepTyped({ context, chat: session }, composer, listening.signal);
     const shared = answers();
     const actions = new ChatActions(
       context,
@@ -834,15 +881,22 @@ class AppSession extends HTMLElement {
       if (alert.textContent === missed) alert.textContent = text;
       missed = text;
     };
-    const toTurn = async () => {
+    const toTurn = async (isOpen = false) => {
       miss("");
       if (turn === undefined) return;
       if (shownAgent() !== undefined) return miss(TURN_ELSEWHERE);
       const sought = turn;
+      const isLeft = () =>
+        listening.signal.aborted || turn !== sought || shownAgent() !== undefined;
+      if (isOpen && turnSpan(this.#thread.turns, Number(sought)) === undefined) {
+        const read = await readChat(context, session);
+        if (isLeft()) return;
+        if (!read.ok) return miss(read.trouble.text);
+      }
       const span = turnSpan(this.#thread.turns, Number(sought));
       if (span === undefined) return miss(TURN_GONE);
       await Promise.all([decisions.updateComplete, notSent.updateComplete]);
-      if (listening.signal.aborted || turn !== sought || shownAgent() !== undefined) return;
+      if (isLeft()) return;
       for (let index = span.start; index < span.end; index += 1) {
         if (thread.showItem(index)) return;
       }
@@ -858,15 +912,15 @@ class AppSession extends HTMLElement {
     };
     navigation.addEventListener(
       "currententrychange",
-      () => {
+      ({ navigationType }) => {
+        if (navigationType === null) return;
         const agent = queryParam(AGENT_PARAM) ?? "";
-        const before = turn;
         turn = queryParam(TURN_PARAM);
         if (agent !== this.#agent) {
           this.#agent = agent;
           render();
-        } else if (turn === before) return;
-        if (ready) void toTurn();
+        }
+        if (ready) void toTurn(true);
       },
       { signal: listening.signal },
     );
@@ -964,6 +1018,7 @@ class AppSession extends HTMLElement {
       return { ...this.#thread, threads: { ...this.#thread.threads, ...Object.fromEntries(read) } };
     };
     const send = async (message: Message) => {
+      typedTexts.clear({ context, chat: session });
       alert.textContent = missed = "";
       if (turn !== undefined) setQuery({ [TURN_PARAM]: undefined });
       const to = shownAgent()?.agent;

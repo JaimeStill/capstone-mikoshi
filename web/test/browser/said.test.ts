@@ -3,9 +3,11 @@
 // who said it, and a passage; it comes later and moves nothing over it, a page at a time. Words too
 // short for it, a search that takes too long or fails, and nothing found each say so there, the
 // names staying. Only the newest words' answer shows. A press opens the chat at that turn, a call
-// waiting under its end or not, and a reload keeps it there; a turn that the chat doesn't hold, and
-// one looked for while a sub-agent shows, is said, the chat at its end. At 390px and 1280px, light
-// and dark, long names, deep paths, and passages without a space go nowhere sideways.
+// waiting under its end or not, and a reload keeps it there; the same one again, in the chat that
+// is open, goes back to the turn, and one said since the chat was opened is read; a turn that the
+// chat doesn't hold, and one looked for while a sub-agent shows, is said, the chat at its end. At
+// 390px and 1280px, light and dark, long names, deep paths, and passages without a space go nowhere
+// sideways.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -14,6 +16,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import {
+  API,
   ASKING_AGENTS,
   CHATS,
   CONTEXTS,
@@ -93,6 +96,10 @@ const type = (page: Page, text: string) => page.cdp("Input.insertText", { text }
 
 const pause = (page: Page, ms: number) =>
   page.evaluate(`new Promise((done) => setTimeout(done, ${ms}))`);
+
+const goTo = (page: Page, path: string) =>
+  page.evaluate(`navigation.navigate(new URL(${JSON.stringify(path)}, document.baseURI).href)
+    .finished.then(() => undefined)`);
 
 const LONG_PATH = `contexts/${LONG_TALK.session.context_id}/chat/${LONG_TALK.session.id}`;
 
@@ -313,6 +320,45 @@ describe("a press on it", () => {
       );
     });
   }
+
+  test("again, in the chat that is open, goes back to the turn, one after another too", async (t) => {
+    const page = await open(t, await serve(t), `${LONG_PATH}?turn=5`);
+    const top = await topOf(page, "Question 5:");
+    await page.evaluate(`void (window.view = document.querySelector("main > app-session"))`);
+    for (const [turn, away] of [
+      [5, `${FRAME}.scrollHeight`],
+      [5, "0"],
+      [20, "0"],
+      [5, `${FRAME}.scrollHeight`],
+    ] as const) {
+      await page.evaluate(`void (${FRAME}.scrollTop = ${away})`);
+      await pause(page, 100);
+      await goTo(page, `${LONG_PATH}?turn=${turn}`);
+      const at = await topOf(page, `Question ${turn}:`);
+      assert.ok(Math.abs(at - top) < 2, `turn ${turn} stands ${at}px under the thread's top`);
+    }
+    assert.equal(
+      await page.evaluate(`window.view === document.querySelector("main > app-session")`),
+      true,
+      "no view is drawn anew",
+    );
+  });
+
+  test("said elsewhere since the chat was opened reads the chat again", async (t) => {
+    const { id, context_id } = CHATS.quiet.session;
+    const path = `contexts/${context_id}/chat/${id}`;
+    const page = await open(t, await serve(t), path);
+    await mounted(page, "app-session");
+    await until(page, `!document.querySelector("main sl-composer").disabled`);
+    await page.evaluate(`fetch(${JSON.stringify(`${API}contexts/${context_id}/sessions/${id}/messages`)}, {
+      method: "POST", body: JSON.stringify({ text: "Said in another tab" }),
+    }).then((response) => response.text())`);
+    await goTo(page, `${path}?turn=1`);
+    await until(page, `${THREAD}.shadowRoot.textContent.includes("Said in another tab")`);
+    assert.equal(await page.evaluate(ALERT), "");
+    await goTo(page, `${path}?turn=99`);
+    await until(page, `${ALERT}.startsWith("What you looked for is no longer in this chat.")`);
+  });
 
   test("for a turn the chat doesn't hold says so, at its end", async (t) => {
     const page = await open(t, await serve(t), `${LONG_PATH}?turn=99`);

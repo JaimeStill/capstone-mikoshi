@@ -39,12 +39,12 @@ export const ARRANGEMENTS = {
     wide: {
       rows: [["header"], ["strip", "pane", "view"]],
       chats: "pane",
-      context: { tabs: true, allChats: true, ownChats: true },
+      context: { tabs: false, allChats: false, ownChats: false },
     },
     narrow: {
       rows: [["header"], ["view"], ["strip"]],
       chats: "view",
-      context: { tabs: true, allChats: true, ownChats: true },
+      context: { tabs: false, allChats: false, ownChats: false },
     },
   },
 } as const satisfies Record<string, Record<"wide" | "narrow", Arrangement>>;

@@ -1,5 +1,6 @@
 // The contexts service every part of the page calls, which tells the paths the page knows
-// (context-paths.ts) what each call answers, and what a dialog says of a problem with its context.
+// (context-paths.ts) what each call answers, and drops the texts typed in and beneath a context it
+// deletes (page-texts.ts); and what a dialog says of a problem with its context.
 // See ../../docs/client.md
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
@@ -7,6 +8,7 @@ import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { api, problemText } from "./api.ts";
 import { ContextPaths } from "./context-paths.ts";
 import { contexts } from "./domains/contexts.ts";
+import { typedTexts } from "./page-texts.ts";
 
 /** The paths the page knows. */
 export const contextPaths = new ContextPaths();
@@ -48,7 +50,9 @@ export function contextsService(): ReturnType<typeof contexts> {
     },
     async remove(id, confirm, signal) {
       const result = await service.remove(id, confirm, signal);
-      if (result.ok) paths.gone(id);
+      if (!result.ok) return result;
+      typedTexts.drop(({ context }) => paths.isWithin(context, id));
+      paths.gone(id);
       return result;
     },
   };
