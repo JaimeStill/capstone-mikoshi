@@ -54,7 +54,7 @@ test("a chat without a name is called by its time", () => {
   assert.equal(plain(name), "Chat of Dec 22, 2026, 9:14 AM");
 });
 
-test("the read sends the words, the context, and the cursor, and leaves out blank words", async () => {
+test("the read sends the words, the context, the cursor, and the size, and leaves out blank words", async () => {
   const asked: [string, RequestOptions["query"]][] = [];
   const client = {
     get: async (path: string, { query }: RequestOptions) => {
@@ -62,10 +62,10 @@ test("the read sends the words, the context, and the cursor, and leaves out blan
       return { ok: true, data: { items: [], size: 1, more: false } };
     },
   } as unknown as Client;
-  await sessions(client).all({ words: "tape", within: "share", cursor: "after" });
+  await sessions(client).all({ words: "tape", within: "share", cursor: "after", size: 1 });
   await sessions(client).all({ words: "" });
   assert.deepEqual(asked, [
-    ["sessions", { q: "tape", context: "share", cursor: "after" }],
-    ["sessions", { q: undefined, context: undefined, cursor: undefined }],
+    ["sessions", { q: "tape", context: "share", cursor: "after", size: 1 }],
+    ["sessions", { q: undefined, context: undefined, cursor: undefined, size: undefined }],
   ]);
 });

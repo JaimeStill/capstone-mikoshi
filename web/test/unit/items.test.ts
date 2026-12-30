@@ -1,8 +1,9 @@
-// The app's mapping of an item to the document list's item: the media type becomes the content
-// type and the ingest state the status, toned by the state, each of the six states its own tone,
-// and the API's other fields pass through or drop, renaming nothing in the item. An item covered
-// from below the listed context is marked with the path of its first placement under it, a detail
-// after its type; the type shows in words where the client has them; one placed in the context itself, or selected by a query context alone, is not.
+// The app's mapping of an item to the document list's item: the media type becomes the content type
+// and the ingest state the status, toned by the state, each of the six states its own tone, and the
+// API's other fields pass through or drop, renaming nothing in the item. An item covered from below
+// the listed context is marked with the path of its first placement under it, a detail after its
+// type; the type shows in words where the client has them; one placed in the context itself, or
+// selected by a query context alone, is not.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

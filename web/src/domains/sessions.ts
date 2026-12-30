@@ -20,21 +20,22 @@ export interface ListedSession extends Session {
 }
 
 /** Which sessions a read asks for: those whose name and contexts' names hold each of `words`,
- * blank for any, in the context with id `within` and those beneath it, undefined for all, and the
- * cursor the page before returned. */
+ * blank for any, in the context with id `within` and those beneath it, undefined for all; the
+ * cursor the page before returned; and the size, the service's default when undefined. */
 export interface SessionsSought {
-  words: string;
+  words?: string;
   within?: string;
   cursor?: string;
+  size?: number;
 }
 
 /** The sessions service over `client`: `all`, one page of every context's sessions, the latest
- * active first, at the service's default size. */
+ * active first, the first page with their total. */
 export const sessions = (client: Client) =>
   ({
-    all: ({ words, within, cursor }: SessionsSought, signal?: AbortSignal) =>
+    all: ({ words, within, cursor, size }: SessionsSought, signal?: AbortSignal) =>
       client.get<Page<ListedSession>>("sessions", {
-        query: { q: words || undefined, context: within, cursor },
+        query: { q: words || undefined, context: within, cursor, size },
         signal,
       }),
   }) satisfies Service;

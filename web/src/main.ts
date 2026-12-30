@@ -60,9 +60,11 @@ import { HeaderSearch } from "./header-search.ts";
 import { showNotices } from "./notices.ts";
 import { queryParam, setQuery, useQuery } from "./route-query.ts";
 import { ContextActions } from "./context-actions.ts";
+import type { ChatCounter } from "./context-actions.ts";
 import { ContextTreeModel } from "./context-tree.ts";
 import { contexts } from "./domains/contexts.ts";
 import { rules } from "./domains/rules.ts";
+import { sessions } from "./domains/sessions.ts";
 import { RulesDialog } from "./rules-dialog.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
 import { answerToggle } from "./side-pane.ts";
@@ -110,7 +112,10 @@ tree.addEventListener("collapse", (event) => model.collapse(event.detail.id));
 tree.addEventListener("more", (event) => void model.more(event.detail.id));
 
 const selection = new ContextSelection();
-const actions = new ContextActions(side, service, {
+const counter: ChatCounter = {
+  chats: (within, signal) => sessions(api()).all({ within, size: 1 }, signal),
+};
+const actions = new ContextActions(side, service, counter, {
   created: (context) => {
     model.put(context);
     void router.navigate(contextHref(context.id, "context"));

@@ -283,7 +283,10 @@ document.body.innerHTML = `
     "context-delete",
     "Delete context",
     `<p>Delete <strong class="context-subject"><sl-context-path></sl-context-path></strong>?</p>
-      <p class="context-descendants" hidden></p>`,
+      <div class="context-costs">
+        <div class="context-costs-room" aria-hidden="true"></div>
+        <div class="context-costs-now" role="status"></div>
+      </div>`,
     "Delete",
     "button-red",
     true,

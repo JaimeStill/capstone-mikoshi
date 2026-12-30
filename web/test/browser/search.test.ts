@@ -1,12 +1,12 @@
 // The search view, at 390px and at 1280px, over the fixture API's search: a search of share/psyops
 // for "ghost" shows only the matches of the items psyops covers, one per item each hit occurs in,
 // in the hits' order, each with its item's name and media type, each distinct item read once, and
-// sends no size; a filter in the URL narrows them, its count over the Filters button and its summary on its
-// row. An item whose read fails is named by its id. Opening a match goes to its item's view under
-// the context. With no query the results prompt and nothing is searched, the Filters button
-// enabled. A lexical-only answer names its reason on its row, which is one line tall whatever it
-// says, each reason's phrase fitting it and a longer text cut, its whole text its title. A refused
-// search shows its problem's detail. Back runs the previous search again.
+// sends no size; a filter in the URL narrows them, its count over the Filters button and its
+// summary on its row. An item whose read fails is named by its id. Opening a match goes to its
+// item's view under the context. With no query the results prompt and nothing is searched, the
+// Filters button enabled. A lexical-only answer names its reason on its row, which is one line tall
+// whatever it says, each reason's phrase fitting it and a longer text cut, its whole text its
+// title. A refused search shows its problem's detail. Back runs the previous search again.
 //
 // The Filters dialog, the browser's zone New York's: a filter applied from it narrows the search
 // to the context's matches that pass it, writes the URL, keeping q, shows its count and summary,

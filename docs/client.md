@@ -198,10 +198,14 @@ shows its problem in the dialog, which stays open.
 - **Rename** renames the selected context.
 - **Move** moves it under a parent picked in a second `sl-context-tree`, over a
   `ContextTreeModel` of the dialog's own, read afresh each time it opens.
-- **Delete** deletes it. The service refuses a context with descendants and names their count,
-  which the dialog shows as it asks again. The repeat sends the count as `confirm`; if the count
-  has changed, the service refuses again and the dialog shows the new count. Once the context is
-  deleted, the parent's view opens.
+- **Delete** counts first ([`web/src/context-deletion.ts`](../web/src/context-deletion.ts)): the
+  contexts beneath, by the children read of each one down the tree, and the chats in all of them, by
+  the total of `GET /api/sessions?context=`. The dialog says both, and Delete can't be pressed
+  without them: a count that fails says why, over Count again. A press counts the chats again, then
+  sends the contexts' number as `confirm`. If either number has changed, nothing is deleted, and the
+  dialog asks with the new ones, its button still for half a second. The service checks the contexts'
+  number alone, so a chat begun between the second count and the delete goes unsaid. Once the context
+  is deleted, the parent's view opens.
 
 The root offers New context alone. A sibling's name, a move into the context's own subtree, and a
 move under a query context each show the server's 409. After each change, the tree's model
