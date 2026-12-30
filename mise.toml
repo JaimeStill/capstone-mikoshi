@@ -7,7 +7,7 @@ experimental = true
 task.run_auto_install = false
 
 [tools]
-"aqua:air-verse/air" = "1.68.0"
+"aqua:air-verse/air" = "1.69.0"
 "aqua:FiloSottile/age" = "1.4.0"
 "aqua:google/go-containerregistry" = "0.22.1"
 "github:standards-lab/claude-plugins" = { version = "0.29.0", version_prefix = "marathon/v" }
