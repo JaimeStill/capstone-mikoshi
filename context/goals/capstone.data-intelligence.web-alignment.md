@@ -155,6 +155,8 @@ chats: merged (pull request 50); no pin was held, and the live tier passed on it
 places: merged (pull request 51); air is at 1.69.0
 approvals: slices 6/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 7 is
 being built
+- tried on the real service with the lab's models at cfca52c: a `start_subagent` outside its chat's context
+  waited in the marked frame, one press started one sub-agent there, and the answer ended.
 - decided without the architect: the service also refuses to approve a call whose `call_id` another call of
   its agent's turn has, though that one has run: the wrong call ran, as a test showed. A denial goes on.
 - decided without the architect: text typed and not sent is kept, while the page is open, for each chat;
