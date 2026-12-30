@@ -162,6 +162,11 @@ built on `places` as it was before its reviews, and takes `main` in after it
 - to tell at the checkpoint: STANDARDS.md says "390px and 1280px", where 768px and both layouts now count;
   with scroll bars that take room, a chat's view ends 15px before other views.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat.
+item-details: its brief is drafted, in `.agent/state/briefs/item-details-draft.md`; nothing is built before
+the second checkpoint
+- to ask at the checkpoint: a file open here is deleted elsewhere. A, recommended: the person stays, and
+  the content's place says so, with a way to its context. B: the app goes to the context, as natively.
+- to tell at the checkpoint: I and Escape don't reach the app while the browser's PDF viewer has the focus.
 - decided without the architect: a message id that the service recognizes, so that a person's resend
   can't double, is proposed as later service work. Until then the client says "may have arrived".
 - to tell at the checkpoint: the strip of unsent messages takes up to half the view, which leaves about
