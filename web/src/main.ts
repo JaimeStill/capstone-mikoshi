@@ -36,6 +36,8 @@
 // search view with `q` alone, each a new history entry. After each change of route, Back's too, the
 // field shows the search view's `q`, and nothing elsewhere. A config the reader refuses shows, in
 // place of a view, as an alert naming the element or the file.
+// The page's unsent messages (unsent.ts) are taken up from localStorage once the config is read,
+// each with its notice.
 import "@standards-lab/web-foundation/page-full.css";
 import "@standards-lab/web-foundation/glyph-button.css";
 import "@standards-lab/web-foundation/dialog.css";
@@ -64,6 +66,7 @@ import { RulesDialog } from "./rules-dialog.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
 import { answerToggle } from "./side-pane.ts";
 import { UploadDialog } from "./upload-dialog.ts";
+import { unsent } from "./unsent.ts";
 import { QUERY_PARAM, contextHref, searchHref, showContextPath } from "./views/context-tabs.ts";
 
 const outlet = document.querySelector("main");
@@ -85,6 +88,8 @@ try {
   outlet.replaceChildren(alert);
   throw error;
 }
+
+unsent();
 
 const selected = side.querySelector<ContextPath>(".context-selected sl-context-path");
 if (!selected) throw new Error("the side pane has no .context-selected for the selected context");

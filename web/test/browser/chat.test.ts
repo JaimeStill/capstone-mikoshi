@@ -8,65 +8,66 @@
 // ends it quietly, the committed turns read back after a reload. The answer belongs to the page:
 // navigating to an item and back mid-answer finds it still streaming, with what it streamed so far.
 // A message sent from a session's view streams the same way, and an answer that ends with `error`
-// shows its message. A streamed answer cites items in the selected context: each `[hN]` links to
-// the view of its first occurrence's item under the session's context, and the toolbar's Citations
-// button opens a modal dialog, focus on its heading, where sl-citations lists each handle with
-// every occurrence, the item by its name and linked, its source kind and span, the same after a
-// reload as live, and a stored session's the same from its turns' citations, the lineage
-// placeholder after them; following a link closes the dialog and navigates. Neither Citations nor
-// Answers shows while there is nothing to list. In either composer Enter sends and Shift+Enter adds
-// a newline, and an Enter an input method composes does neither. A session's view fills the main
-// pane, with no heading: the toolbar at the top, the thread's frame the view's only scroll, a wheel
-// over it leaving the pane in place, filling the space left it with its border whole and its
-// scrollport, so its scrollbar, its whole height, at a session's start and overflowing; sending
-// brings it to its end, a streamed answer is followed while the reader is at the end, and a reader
-// scrolled up keeps their place; then the status bar, one line tall whether idle, answering, or
-// waiting on decisions, the empty usage slot at its inline end and a long status cut to the line,
-// and only token spacing about it, and the composer at the pane's foot; a session with citations
-// and answers to save fits the pane at 1280×720, nothing after the composer but its two dialogs,
-// its actions Citations, Answers, and Save session in that order; at 390px no part of it, nor of
-// either dialog, reaches past the pane or the dialog sideways. In either composer, at 1280px and at
-// 390px, the focused field's outline shows whole, inside the composer and the main pane. While an
-// answer streams, the placeholder names the keys, and a message queued by Enter, plain, or by
-// Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in the queued strip directly above the
-// composer until the stream announces it, the interrupt joining the answer's second turn and the
-// plain one the run after it settles. The composer's stop control, and Escape while no modal dialog
-// is open, cancel the answer: the thread keeps what was committed, the messages it took show as
-// queued, after a reload too, and the next message's answer takes them ahead of its own. While an
-// answer streams, a paused sub-agent's call waits, not decidable, at the end of its thread, and the
-// agent select marks it; once the answer stops for decisions, each call it lists asks at the end of
-// its agent's thread, slotted after its items inside its frame, the main agent's in the main thread
-// and the named sub-agent's in its own, live and after a reload, each agent with one marked. The
-// choices go into one draft that switching agents keeps; until each call is chosen it counts those
-// chosen and links to the agent still waiting, the link switching to it; then the decisions, a
-// denial with its note and an "always allow" approval, go together and resume the answer, which
-// writes the rule. A stored session asks only its undecided calls, and a refusal shows its problem,
-// the calls left as chosen. A decision waiting is a page notice: set when the answer stops while
-// another route shows, or when a stored session's read finds one, announced in the polite live
-// region, counted on the header's Notices button, and listed as a link to the session in its
-// popover, following which closes it; sending the decisions clears it. The agent select, labelled
-// Agent at the toolbar's start, holds only the main agent until a sub-agent starts, then names each
-// with its target and status, changing in place as the answer's events arrive, the agent chosen and
-// focus kept, and, chosen by keyboard, it shows one agent's thread at a time: a running sub-agent's
-// live from its tagged events, a message to it queued with `to` and taken into its thread, and an
-// ended one's from its transcript, after a reload kept by the query, its marks and citations linked
-// under its target and its saved analysis linked, the composer disabled with a note until the main
-// agent shows again. A sub-agent's result shows in the main thread as a collapsed line,
-// "Sub-agent", its name, and its status: live from its end, its analysis linked under its target
-// and named once read, its content filled by the session's read once the answer ends; and after a
-// reload, a finished one's with its content and a failed one's with its error, no result read as
-// the person's message, and a message redirected from an ended sub-agent read as the person's
-// Markdown. Each answer the main agent commits with text, not one still streaming nor a
-// sub-agent's, shows in the dialog the toolbar's Answers button opens, on the first unsaved
-// answer's name, or on its heading once every answer is saved, previewed as plain text, its
-// Markdown's marks dropped, and saves as an analysis under the name given, by Enter or the button,
-// or under the default, then links to the analysis's item view, which shows its origin, following
-// the link closing the dialog; a stored session's answers come from its read, and a refused save
-// shows its problem in the dialog, the name kept. A session's view saves and unsaves the session by
-// its toggle, a bookmark pressed while the session is saved, its hint saying what unsaved means, by
-// click or keyboard, the state read back after a reload and marked in the sessions list; a refused
-// save shows its problem in the view's alert. Each case serves the build with fixtures of its own,
-// the scripted answer held after its opening text until the case releases it.
+// shows its message, the person's back in the queue. A streamed answer cites items in the selected
+// context: each `[hN]` links to the view of its first occurrence's item under the session's
+// context, and the toolbar's Citations button opens a modal dialog, focus on its heading, where
+// sl-citations lists each handle with every occurrence, the item by its name and linked, its source
+// kind and span, the same after a reload as live, and a stored session's the same from its turns'
+// citations, the lineage placeholder after them; following a link closes the dialog and navigates.
+// Neither Citations nor Answers shows while there is nothing to list. In either composer Enter
+// sends and Shift+Enter adds a newline, and an Enter an input method composes does neither. A
+// session's view fills the main pane, with no heading: the toolbar at the top, the thread's frame
+// the view's only scroll, a wheel over it leaving the pane in place, filling the space left it with
+// its border whole and its scrollport, so its scrollbar, its whole height, at a session's start and
+// overflowing; sending brings it to its end, a streamed answer is followed while the reader is at
+// the end, and a reader scrolled up keeps their place; then the status bar, one line tall whether
+// idle, answering, or waiting on decisions, the empty usage slot at its inline end and a long
+// status cut to the line, and only token spacing about it, and the composer at the pane's foot; a
+// session with citations and answers to save fits the pane at 1280×720, nothing after the composer
+// but its two dialogs, its actions Citations, Answers, and Save session in that order; at 390px no
+// part of it, nor of either dialog, reaches past the pane or the dialog sideways. In either
+// composer, at 1280px and at 390px, the focused field's outline shows whole, inside the composer
+// and the main pane. While an answer streams, the placeholder names the keys, and a message queued
+// by Enter, plain, or by Ctrl+Enter (⌘+Enter on macOS), as an interrupt, shows in the queued strip
+// directly above the composer until the stream announces it, the interrupt joining the answer's
+// second turn and the plain one the run after it settles. The composer's stop control, and Escape
+// while no modal dialog is open, cancel the answer: the thread keeps what was committed, the
+// messages it took show as queued, after a reload too, and the next message's answer takes them
+// ahead of its own. While an answer streams, a paused sub-agent's call waits, not decidable, at the
+// end of its thread, and the agent select marks it; once the answer stops for decisions, each call
+// it lists asks at the end of its agent's thread, slotted after its items inside its frame, the
+// main agent's in the main thread and the named sub-agent's in its own, live and after a reload,
+// each agent with one marked. The choices go into one draft that switching agents keeps; until each
+// call is chosen it counts those chosen and links to the agent still waiting, the link switching to
+// it; then the decisions, a denial with its note and an "always allow" approval, go together and
+// resume the answer, which writes the rule. A stored session asks only its undecided calls, and a
+// refusal shows its problem, the calls left as chosen. A decision waiting is a page notice: set
+// when the answer stops while another route shows, or when a stored session's read finds one,
+// announced in the polite live region, counted on the header's Notices button, and listed as a link
+// to the session in its popover, following which closes it; sending the decisions clears it. The
+// agent select, labelled Agent at the toolbar's start, holds only the main agent until a sub-agent
+// starts, then names each with its target and status, changing in place as the answer's events
+// arrive, the agent chosen and focus kept, and, chosen by keyboard, it shows one agent's thread at
+// a time: a running sub-agent's live from its tagged events, a message to it queued with `to` and
+// taken into its thread, and an ended one's from its transcript, after a reload kept by the query,
+// its marks and citations linked under its target and its saved analysis linked, the composer
+// disabled with a note until the main agent shows again. A sub-agent's result shows in the main
+// thread as a collapsed line, "Sub-agent", its name, and its status: live from its end, its
+// analysis linked under its target and named once read, its content filled by the session's read
+// once the answer ends; and after a reload, a finished one's with its content and a failed one's
+// with its error, no result read as the person's message, and a message redirected from an ended
+// sub-agent read as the person's Markdown. Each answer the main agent commits with text, not one
+// still streaming nor a sub-agent's, shows in the dialog the toolbar's Answers button opens, on the
+// first unsaved answer's name, or on its heading once every answer is saved, previewed as plain
+// text, its Markdown's marks dropped, and saves as an analysis under the name given, by Enter or
+// the button, or under the default, then links to the analysis's item view, which shows its origin,
+// following the link closing the dialog; a stored session's answers come from its read, and a
+// refused save shows its problem in the dialog, the name kept. A session's view saves and unsaves
+// the session by its toggle, a bookmark pressed while the session is saved, its hint saying what
+// unsaved means, by click or keyboard, the state read back after a reload and marked in the
+// sessions list; a refused save shows its problem in the view's alert. Each case serves the build
+// with fixtures of its own, the scripted answer held after its opening text until the case releases
+// it.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -92,7 +93,6 @@ import {
   DELEGATING_MESSAGE,
   FAILING_MESSAGE,
   HELD_CALL,
-  FAILING_TEXT,
   ITEMS,
   QUEUED_ANSWER,
   REPORTED,
@@ -426,14 +426,13 @@ test("a message from a session's view streams its answer after the turns, and an
   await send(page, SESSION_VIEW, FAILING_MESSAGE);
   await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
   assert.equal(await text(page, "main > app-session .session-problem"), ANSWER_ERROR.message);
-  const items = await shown(page);
+  await queuedShown(page, 1);
   assert.deepEqual(
-    items.slice(5).map(({ kind, text, busy }) => [kind, text, busy]),
-    [
-      ["user", FAILING_MESSAGE, false],
-      ["assistant", FAILING_TEXT, false],
-    ],
+    (await waiting(page)).map(({ text }) => text),
+    [FAILING_MESSAGE],
+    "the message waits in the queue, where the service keeps it",
   );
+  assert.equal((await shown(page)).length, 5, "nothing of the failed answer was committed");
   assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), false);
 });
 
@@ -1311,7 +1310,11 @@ test("messages sent while an answer streams show as queued, then take their plac
   ]);
   assert.equal(
     await page.evaluate(
-      `${SESSION_VIEW}.querySelector(".session-queued").nextElementSibling === ${composer(SESSION_VIEW)}`,
+      `(() => {
+        let next = ${SESSION_VIEW}.querySelector(".session-queued").nextElementSibling;
+        while (next.hidden) next = next.nextElementSibling;
+        return next === ${composer(SESSION_VIEW)};
+      })()`,
     ),
     true,
     "the queued strip sits directly above the composer",

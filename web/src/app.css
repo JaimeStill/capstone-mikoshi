@@ -19,8 +19,8 @@
  * is defined: its track held wide, its children hidden narrow. The main pane, the router's outlet,
  * places every view on the layout's full line, the whole width inside its padding, not the 80ch
  * reading column, but a view of rows, .context-items or .search-results, whose list runs over that
- * padding to the pane's edges; its sections' headings --space-m apart, but a heading after the tab row, first
- * in a region, or in a search view's toolbar.
+ * padding to the pane's edges; its sections' headings --space-m apart, but a heading after the tab
+ * row, first in a region, or in a search view's toolbar.
  *
  * Custom properties:
  *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
@@ -147,12 +147,14 @@
  *                   stacked --space-s apart, the refusal it shows, .session-dialog-problem,
  *                   in the danger hook, var(--color-danger, var(--red)), taking no room while it
  *                   is empty.
- *   .chat-problem, .session-problem
+ *   .session-problem
  *                   a chat view's alert, in the danger hook, var(--color-danger, var(--red)),
  *                   taking no room while it is empty.
  *   .chat-composer, .session-composer
  *                   a chat view's sl-composer, padded by --focus-reach on every side, so its
  *                   focused field's outline lies inside its box.
+ *   .chat-unsent    a chat view's sl-unsent-messages, directly over its composer: at most half the
+ *                   view tall, scrolling on its own past that, taking no room while there is none.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
  *                   wrapping anywhere.
  *   .upload-dialog  the Upload dialog: its body's rows stacked --space-s apart, the target's path,
@@ -805,12 +807,24 @@
     color: var(--color-accent);
   }
 
-  :is(.chat-problem, .session-problem) {
+  .session-problem {
     color: var(--color-danger, var(--red));
   }
 
-  :is(.chat-problem, .session-problem):empty {
+  .session-problem:empty {
     display: none;
+  }
+
+  .chat-unsent {
+    flex: none;
+    max-block-size: 50%;
+    padding-block-end: var(--space-xs);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+
+    &[hidden] {
+      display: none;
+    }
   }
 
   .placeholder {

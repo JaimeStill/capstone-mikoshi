@@ -23,14 +23,16 @@ import { parentCall } from "../components/pending-calls.ts";
 import type { Decision, PendingCall } from "../components/pending-calls.ts";
 import { mergeCitations } from "../sdk/answer.ts";
 import type { SubAgent, SubAgentStatus, SubagentResult, TurnMark } from "../sdk/answer.ts";
+import type { ChatReading } from "../sdk/unsent-messages.ts";
 import type { Notice } from "../sdk/notices.ts";
 import type { Item } from "./items.ts";
 
-/** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, and `saved`
- * whether a person marked it so. */
+/** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, `name` null until
+ * its first message names it, and `saved` whether a person marked it so. */
 export interface Session {
   id: string;
   context_id: string;
+  name: string | null;
   saved: boolean;
   created_at: string;
   active_at: string;
@@ -105,6 +107,28 @@ export interface AnswerSave {
   name?: string;
 }
 
+/** What `session` and its turns and queue, none for one just made, say to the page's unsent
+ * messages: its activity, whether it has a name, and what a person said in each turn and waits in
+ * the queue. */
+export function readingOf(
+  session: Session,
+  { turns, queued }: Pick<Transcript, "turns" | "queued"> = { turns: [], queued: [] },
+): ChatReading {
+  return {
+    activity: session.active_at,
+    unnamed: session.name === null,
+    turns: turns.map(({ seq, items }) => ({ seq, said: items.flatMap(saidBy) })),
+    queued: queued.map(({ id, text, queued_at }) => ({ id, text, at: queued_at })),
+  };
+}
+
+const saidBy = (item: SessionItem): { text: string; to?: string }[] => {
+  if (item.type !== "message" || item.role !== "user") return [];
+  const text = item.content.map((part) => ("text" in part ? part.text : "")).join("");
+  const { to } = item as { to?: unknown };
+  return [{ text, ...(typeof to === "string" && { to }) }];
+};
+
 /** Which page of sessions a read asks for: the cursor the last page returned, and the size, the
  * service's default when absent. */
 export interface SessionsQuery {
@@ -175,6 +199,12 @@ export const decisionKey = (session: string): string => `decisions:${session}`;
 
 const QUOTED = 60;
 
+/** The beginning of `text` as a notice quotes it: on one line, cut at 60 characters. */
+export const quoted = (text: string): string => {
+  const said = text.trim().replace(/\s+/g, " ");
+  return said.length > QUOTED ? `${said.slice(0, QUOTED - 1)}…` : said;
+};
+
 const firstSaid = (items: readonly unknown[]): string | undefined => {
   for (const item of items) {
     if (item === null || typeof item !== "object") continue;
@@ -182,8 +212,7 @@ const firstSaid = (items: readonly unknown[]): string | undefined => {
     if (type !== "message" || role !== "user" || !Array.isArray(content)) continue;
     const text: unknown = (content[0] as { text?: unknown } | undefined)?.text;
     if (typeof text !== "string" || text.trim() === "") continue;
-    const said = text.trim().replace(/\s+/g, " ");
-    return said.length > QUOTED ? `${said.slice(0, QUOTED - 1)}…` : said;
+    return quoted(text);
   }
   return undefined;
 };

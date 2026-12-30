@@ -491,9 +491,9 @@ opens under the context's path and tab row, with the chat link current, and read
 newest first, a page at a time; More reads the next page from the last page's cursor. Each session
 links to its view, and a saved one is marked Saved. Above the list, `sl-composer`'s first message
 creates a session (`POST /api/contexts/{id}/sessions`), sends the message, and opens the session's
-view, where the answer streams. When the create is refused, the view shows its problem and gives
-the text back to the composer. The composer's keys are a session's composer's
-([The composer's keys](#the-composers-keys)).
+view, where the answer streams. When no session is made, the message stands over the composer
+([Messages that weren't sent](#messages-that-werent-sent)). The composer's keys are a session's
+composer's ([The composer's keys](#the-composers-keys)).
 
 ### A session's view
 
@@ -591,7 +591,9 @@ view's parts:
   Escape does so only while no modal dialog or drawer is open: the view handles Escape in the
   composer, and binds it elsewhere through web-foundation's `keys.js`, which passes over bindings
   under a modal. The thread keeps what was committed. The messages the cancelled answer took that no
-  committed turn holds show as queued, ahead of the rest, as Mikoshi keeps them.
+  committed turn holds show as queued, ahead of the rest, as Mikoshi keeps them. An answer that
+  fails ends the same way, its problem in the alert. After either, the page reads the session for
+  some seconds, until the read shows those messages, and the view shows what it read.
 - **Decisions.** When the answer ends with `interaction_required`, or the read's `pending` lists
   calls with no `decision`, `sl-call-decisions`
   ([`web/src/components/call-decisions.ts`](../web/src/components/call-decisions.ts)) asks for a
@@ -658,6 +660,50 @@ view's parts:
 
 Each new element lives in `web/src/components` and fetches nothing; the view does every read and
 send.
+
+### Messages that weren't sent
+
+A message a person wrote is kept until the service has it or the person discards it. The page's
+unsent messages ([`web/src/unsent.ts`](../web/src/unsent.ts), over
+[`web/src/sdk/unsent-messages.ts`](../web/src/sdk/unsent-messages.ts)) write a copy of each message
+to `localStorage`, under a key of its own, before it goes: its text, context, session, and
+sub-agent, and the session's last activity, last turn, and queued messages as last read. A first
+message's copy is written before its session is made, and takes the session's id before the message
+is sent.
+
+- **When a copy goes.** On any 2xx, or on a read of the session that shows the text in a queued
+  message or a turn that is new since. One such text clears one copy: a message that a 2xx took
+  meanwhile, or that was queued already, is counted off first. A copy that a 4xx refused is cleared
+  by no read.
+- **What became of a message.** A 4xx means that it wasn't sent. After a 5xx, no answer, a stop
+  before the answer began, or a page that closed while sending, the page reads the session four
+  times over six seconds. If the session's last activity is as it was, or, for a message to the
+  main agent, the session still has no name, the message wasn't sent. Otherwise it may have
+  arrived.
+- **What a person sees.** `sl-unsent-messages`
+  ([`web/src/components/unsent-messages.ts`](../web/src/components/unsent-messages.ts)) stands
+  directly over the composer, at most half the view tall: each message with its reason, Send again,
+  Copy, and Discard, which Put back undoes until the person sends a message there or leaves. The
+  composer's text is never touched. A notice among the page's notices leads to each message, after
+  a reload too. When the session is gone, Copy and Discard remain.
+- **Send again.** Nothing is sent without a press. The press reads the session first. If the
+  message is there, its copy goes and nothing is sent; if the session can't be read, nothing is
+  sent; and if it may have arrived and the button didn't say so yet, the button becomes "Send
+  again, though it may have arrived" and waits for another press. A message goes again as a plain
+  one.
+- **Two pages.** A press holds a lock named for the copy (`navigator.locks`) until the outcome is
+  known, so a double press, or a press in two tabs, sends once
+  ([`web/src/sdk/page-locks.ts`](../web/src/sdk/page-locks.ts)). A browser has no `navigator.locks`
+  on a page served over plain HTTP from another host. There a claim in `localStorage` stands in: a
+  page writes it, reads it back after 100 ms, and goes on only if the claim is still its own. A
+  page that closed leaves a claim that the others wait out, ten seconds at most, so a message that
+  was going when the page reloaded shows that much later.
+- **A browser that refuses storage.** The page keeps the copy, and says that it lasts only while
+  the page is open.
+
+The client sends a message once for each press. A browser may repeat a request by itself, when a
+connection it had used before closes with no answer, and the service can't tell the repeat from a
+second message.
 
 ### The composer's keys
 

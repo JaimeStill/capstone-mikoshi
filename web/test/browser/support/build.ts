@@ -145,8 +145,10 @@ export interface Served {
 
 /** Serves the build under `base`, behind the shell rendered with `title` and `config`, and the
  * fixture API under `api`, the default config's apiBase, its routes made with `fixture`; `page`
- * rewrites the shell. A request's path under the base is normalized as an absolute path, so no
- * request reaches outside dist/, and a path with a dot element is never a file. */
+ * rewrites the shell. With the fixture's `sending`, each request has a connection of its own, since
+ * a browser sends a request again by itself when a connection it used before closes with no answer.
+ * A request's path under the base is normalized as an absolute path, so no request reaches outside
+ * dist/, and a path with a dot element is never a file. */
 export async function serveBuild(
   options: {
     dist?: string;
@@ -178,6 +180,7 @@ export async function serveBuild(
   const server = await serve({
     root: dist,
     handler: async (request, response) => {
+      if (fixture.sending) response.setHeader("connection", "close");
       if (answerAPI(request, response, api, routes)) return true;
       const pathname = new URL(request.url ?? "/", "http://host").pathname;
       if (!pathname.startsWith(base)) return false;

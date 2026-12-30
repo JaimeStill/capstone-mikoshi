@@ -43,7 +43,9 @@
 // the interrupting ones, announced with message_started, into its second turn, and once it settles,
 // each later message starts a run of QUEUED_ANSWER on the same stream. A client that disconnects
 // ends the answer: it commits nothing more, and the messages it took that no committed turn holds
-// go back to the head of the queue, as an answer that fails leaves them. To ASKING_MESSAGE the
+// go back to the head of the queue, as an answer that fails leaves them.
+// The routes' `sending` can hold, refuse, or drop a session's create or a message, before or after
+// it is stored. To ASKING_MESSAGE the
 // answer stops for decisions, ASKING: a sub-agent paused at a call, the answer held there until the
 // routes' answerHold settles, and a main-agent call, listed by interaction_required and by the
 // session read's pending, the sub-agent in its children; CHATS.asking waits on a main-agent call
@@ -698,6 +700,7 @@ const ITEMS_MAX = 100;
 export interface Session {
   id: string;
   context_id: string;
+  name: string | null;
   saved: boolean;
   created_at: string;
   active_at: string;
@@ -807,6 +810,7 @@ const HISTORY_OUTPUT = JSON.stringify({
 const session = (id: string, context: Context, created: string, saved = false): Session => ({
   id,
   context_id: context.id,
+  name: null,
   saved,
   created_at: created,
   active_at: created,
@@ -1767,9 +1771,11 @@ interface Upload {
  * completed by default; `retryFollows`, whether each retry run follows the item's job again,
  * with no queueing or start, as a retry of a running job does, false by default;
  * `retryConflict`, the ids of items whose retry the route refuses with the service's 409 whatever
- * their state, as though their ingest had moved on, none by default; and `items`, items added to
- * ITEMS, none by default. */
+ * their state, as though their ingest had moved on, none by default; `items`, items added to
+ * ITEMS, none by default; and `sending`, what goes wrong with each request that sends a message,
+ * nothing by default. */
 export interface FixtureOptions {
+  sending?: Sending;
   appendDelay?: number;
   answerHold?: Promise<unknown>;
   resultHold?: Promise<unknown>;
@@ -1786,6 +1792,33 @@ export interface FixtureOptions {
   retryConflict?: readonly string[];
   items?: readonly Placed[];
 }
+
+/** What goes wrong with a request that sends a message: the route waits for `hold` first; then it
+ * answers `refused` in place of its own; or it drops the connection with no answer, `before` it
+ * makes the session or stores the message, or `after`, the message then queued with no answer
+ * holding the session. */
+export interface SendTrouble {
+  hold?: Promise<unknown>;
+  refused?: Answer;
+  dropped?: "before" | "after";
+}
+
+/** Asked for each session's create, and each message with its text: what goes wrong with it,
+ * undefined when nothing does. */
+export type Sending = (request: "create" | "message", text: string) => SendTrouble | undefined;
+
+const troubled = async (
+  trouble: SendTrouble | undefined,
+  request: IncomingMessage,
+  store: () => void,
+): Promise<Answer | undefined> => {
+  await trouble?.hold;
+  if (trouble?.refused) return trouble.refused;
+  if (trouble?.dropped === undefined) return undefined;
+  if (trouble.dropped === "after") store();
+  request.socket.destroy();
+  return { status: 204 };
+};
 
 const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
@@ -1814,6 +1847,7 @@ export function fixtureRoutes({
   retryFollows = false,
   retryConflict = [],
   items: added = [],
+  sending,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -2830,10 +2864,13 @@ export function fixtureRoutes({
       method: "POST",
       path: "contexts/:id/sessions",
       answer: ({ id }, request) =>
-        found(id, (context) => {
+        found(id, async (context) => {
           const at = new Date().toISOString();
           const created = session(crypto.randomUUID(), context, at);
-          chats.push({ session: created, turns: [] });
+          const make = () => void chats.push({ session: created, turns: [] });
+          const trouble = await troubled(sending?.("create", ""), request, make);
+          if (trouble) return trouble;
+          make();
           const path = new URL(request.url ?? "/", "http://host").pathname;
           return { status: 201, body: created, headers: { location: `${path}/${created.id}` } };
         }),
@@ -2917,14 +2954,26 @@ export function fixtureRoutes({
         if (body.to !== undefined && typeof body.to !== "string") {
           return problem(400, "invalid message: to must be a sub-agent's id");
         }
-        const message = queuedMessage(body.text, body.interrupt === true);
-        return found(id, (context) => {
+        const said = body.text;
+        const message = queuedMessage(said, body.interrupt === true);
+        return found(id, async (context) => {
           const chat = chatOf(context, sessionId);
           if (!chat) return problem(404);
           if (body.to !== undefined) {
             if (!chat.children?.some(({ id: child }) => child === body.to)) return problem(404);
             message.to = body.to as string;
           }
+          const receive = () => {
+            message.queued_at = new Date().toISOString();
+            chat.session.active_at = message.queued_at;
+            if (message.to === undefined) chat.session.name ??= said.slice(0, 80);
+          };
+          const trouble = await troubled(sending?.("message", said), request, () => {
+            receive();
+            queueOf(chat).push(message);
+          });
+          if (trouble) return trouble;
+          receive();
           if (holding.has(chat.session.id)) {
             queueOf(chat).push(message);
             return { status: 202, body: unaddressed(message) };

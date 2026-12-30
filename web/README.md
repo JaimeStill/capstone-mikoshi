@@ -60,6 +60,9 @@ adds the routes and fixtures its views read.
     `turn_committed`, the second citing `h3` and `h4`, occurrences of the two tapes in
     `share/psyops`, and `done`. The fixture commits each turn to the session, with its citations,
     as it streams. The message `Fail this answer.` streams a little text and then an `error`.
+  - **Trouble in sending.** A server's `sending` says what goes wrong with a session's create or a
+    message: it is held, refused in place of the route's own answer, or dropped with no answer,
+    before or after it is stored.
   - **The queue.** An answer takes the session's queued messages ahead of its own. While an answer
     holds the session, a message is queued: it answers 202 with the queued message, and the
     session's read lists it in `queued`. The answer announces the interrupting messages with
