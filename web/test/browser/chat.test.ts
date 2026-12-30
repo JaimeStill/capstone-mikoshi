@@ -2289,7 +2289,10 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   await decide(page, sub.id, "allows");
   const last = await call(page, sub.id);
   assert.equal(last.approve, "Approve and send all");
-  assert.equal(last.line, "This sends all 2: 1 denied, and this one. 1 is out of view.");
+  assert.equal(
+    last.line,
+    "Acts outside share/psyops, in share. This sends all 2: 1 denied, and this one. 1 is out of view.",
+  );
   await decide(page, sub.id, "approve");
   assert.deepEqual(await sentAll(page, 1), [
     [
@@ -2352,7 +2355,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   );
 });
 
-test("a stored session asks only its undecided calls, each in its agent's thread, and a refused decision shows its problem, the choices kept", async (t) => {
+test("a stored session asks only its undecided calls, each in its agent's thread, and a refused decision shows its problem, each call decided elsewhere saying so", async (t) => {
   const { app } = await serve(t);
   const context = CONTEXTS.intelligence.id;
   const session = CHATS.asking.session.id;
@@ -2409,18 +2412,13 @@ test("a stored session asks only its undecided calls, each in its agent's thread
   await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
   assert.equal(
     await text(page, "main > app-session .session-problem"),
-    "Conflict: the session holds no call awaiting a decision",
+    "These calls were decided already. Conflict: the session holds no call awaiting a decision",
   );
-  const last = await call(page, heldWaiting.id);
-  assert.deepEqual(
-    { chosen: last.chosen, reason: last.reason, deny: last.deny },
-    { chosen: null, reason: "Not yet.", deny: "Deny and send all" },
-    "the call pressed last is open again, its reason kept",
-  );
+  assert.equal((await call(page, heldWaiting.id)).isGone, true, "decided elsewhere, it says so");
   assert.equal((await sent(page)).length, 1, "nothing is sent again by itself");
   await pick(page, "");
   await asking(page, 1);
-  assert.equal((await call(page, waiting.id)).chosen, "approve", "the other stays as chosen");
+  assert.equal((await call(page, waiting.id)).isGone, true);
 });
 
 test("a decision waiting is a page notice, announced and linked from the header while another route shows, cleared once decided", async (t) => {

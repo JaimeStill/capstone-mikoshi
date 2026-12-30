@@ -159,12 +159,14 @@ export function reachOf(call: PendingCall, chat: Chat): Reach {
 }
 
 /** `choices` as they count now that `calls` act where `reaches` says: "Always allow" only where its
- * rule can be said, and an approval of a call that acted inside the chat's context only while it
- * still does. What doesn't count is left out, and counts again once it can. */
+ * rule can be said, an approval of a call that acted inside the chat's context only while it
+ * still does, and none of a call of `denied`, which can only be denied. What doesn't count is left
+ * out, and counts again once it can. */
 export function choicesNow(
   calls: readonly PendingCall[],
   choices: ReadonlyMap<string, Choice>,
   reaches: ReadonlyMap<string, Reach>,
+  denied: ReadonlySet<string> = new Set(),
 ): Map<string, Choice> {
   const now = new Map<string, Choice>();
   for (const { id } of calls) {
@@ -173,8 +175,10 @@ export function choicesNow(
     const { decision, note, always, stands } = choice;
     const reach = reaches.get(id);
     const hasLeft = stands === "inside" && reach?.stands !== "inside";
-    const isAlways = always && reach !== undefined && reach.always.refused === undefined;
-    const counts = decision !== undefined && !(decision === "approve" && hasLeft);
+    const isBarred = denied.has(id);
+    const isAlways =
+      always && !isBarred && reach !== undefined && reach.always.refused === undefined;
+    const counts = decision !== undefined && !(decision === "approve" && (hasLeft || isBarred));
     now.set(id, { ...(counts && { decision, stands }), note, always: isAlways });
   }
   return now;
@@ -221,14 +225,17 @@ const hereText = ({ here }: Reach): string => (here ? pathText(here) : THIS_CONT
 export const tagWords = (stands: Stands): string =>
   stands === "outside" ? "Acts outside" : "May act outside";
 
-/** All that tells a call apart, in words for a screen reader: the tool, who asks, and where the
- * call acts. */
-export function callText(call: PendingCall, agents: readonly Asker[], reach: Reach): string {
+/** What tells a call apart, in words for a screen reader: the tool, and who asks. */
+export const callText = (call: PendingCall, agents: readonly Asker[]): string =>
+  `${shownText(call.name)}. ${shownText(whoseText(call, agents))}.`;
+
+/** Where a call acts, in words for a screen reader. */
+export function placeText(reach: Reach): string {
   const { stands, lead, place, untold } = reach;
   const at = place ? pathText(place) : untold;
   const where =
     stands === "inside"
       ? `Acts in ${lead === undefined ? hereText(reach) : (at ?? hereText(reach))}`
       : `${tagWords(stands)} ${hereText(reach)}${at === undefined ? "" : `, ${lead ?? "in"}: ${at}`}`;
-  return `${shownText(call.name)}. ${shownText(whoseText(call, agents))}. ${where}.`;
+  return `${where}.`;
 }

@@ -21,6 +21,7 @@ import {
   RULE_UNKNOWN,
   briefText,
   callText,
+  placeText,
   choicesNow,
   pathText,
   placesOf,
@@ -189,6 +190,16 @@ test("a choice counts only while what it was made on holds", () => {
     "deny",
   );
   assert.equal(choicesNow([], new Map([[made.id, given]]), new Map()).size, 0);
+  const denied = (choice: Choice) =>
+    choicesNow(
+      [made],
+      new Map([[made.id, choice]]),
+      new Map([[made.id, reachOf(made, chat())]]),
+      new Set([made.id]),
+    ).get(made.id);
+  assert.equal(denied(given)?.decision, undefined, "one that can only be denied isn't approved");
+  assert.equal(denied(given)?.always, false);
+  assert.equal(denied({ ...given, decision: "deny" })?.decision, "deny");
 });
 
 test("what a model names shows as it is, its hidden characters as escapes, and is no other path", () => {
@@ -204,7 +215,8 @@ test("what a model names shows as it is, its hidden characters as escapes, and i
 });
 
 test("in words, a call is its tool, who asks, and where it acts", () => {
-  const words = (made: PendingCall, where = chat()) => callText(made, AGENTS, reachOf(made, where));
+  const words = (made: PendingCall, where = chat()) =>
+    `${callText(made, AGENTS)} ${placeText(reachOf(made, where))}`;
   assert.equal(words(call("read", {})), "read. The main agent. Acts in harbor/quay.");
   assert.equal(
     words(start("ctx-cranes")),

@@ -27,6 +27,7 @@ import {
   briefText,
   callText,
   choicesNow,
+  placeText,
   shownNames,
   shownText,
   tagWords,
@@ -35,7 +36,9 @@ import type { Reach } from "./call-places.ts";
 import { CodeLines } from "./code-lines.ts";
 import "./context-path.ts";
 import {
+  DENY_ONLY,
   START_SUBAGENT,
+  againText,
   argumentsText,
   buttonText,
   chosenCount,
@@ -44,7 +47,7 @@ import {
   sentBy,
   whoseCall,
 } from "./pending-calls.ts";
-import type { Asker, Choice, Decision, PendingCall } from "./pending-calls.ts";
+import type { AskedAgain, Asker, Choice, Decision, PendingCall } from "./pending-calls.ts";
 import { StillButtons } from "./still-buttons.ts";
 import type { StillButton } from "./still-buttons.ts";
 
@@ -71,6 +74,9 @@ export const LONG_NOTE = "This call goes on: scroll in it to read all of it.";
 /** Why "Always allow" can't be ticked on a call that is denied. */
 export const ONLY_APPROVAL = "Only an approval can be for always.";
 
+/** What stands in place of the buttons of a call that was decided elsewhere. */
+export const GONE_NOTE = "This call no longer waits.";
+
 /** `choose`'s detail: the `id` of the call chosen on and its choice as it now stands. */
 export interface ChooseDetail {
   id: string;
@@ -95,6 +101,8 @@ export interface OtherAgent {
 type Word = "Approve" | "Deny";
 
 const UNCHOSEN: Choice = { note: "", always: false };
+
+const NO_IDS: ReadonlySet<string> = new Set();
 
 const NOT_KNOWN: Reach = { stands: "unknown", always: { tool: "", refused: "" } };
 
@@ -138,7 +146,10 @@ const given = (text: string) => html`<bdi class="given">${text}</bdi>`;
  * whose detail, a ChooseDetail, is the call's choice, as do "Always allow" and the reason, before a
  * press or after it; the host sets `choices` again to show it. The press on the last call without a
  * choice, whose buttons then say that they send all, fires `decide` instead, whose DecideDetail has
- * the decisions to send. While `busy`, nothing can be pressed. The calls `waiting` stand after the
+ * the decisions to send. While `busy`, nothing can be pressed. The line over the buttons of a call
+ * that doesn't act inside the chat's context begins with where it acts. A call of `denied` has no
+ * Approve and says why, and one that `again` names says why it is asked again. A call of `gone`
+ * keeps its room with GONE_NOTE in place of what decided it. The calls `waiting` stand after the
  * others, marked `data-waiting`, with WAITING_NOTE in place of what decides them. With several to
  * decide, a footer counts those that have a choice, and links to the thread of each agent of
  * `others`. With nothing to decide and none waiting it shows nothing.
@@ -324,6 +335,31 @@ export class WaitingCalls extends LitElement {
         max-inline-size: 33rem;
       }
 
+      .why {
+        color: var(--color-danger, var(--red));
+        font-size: var(--text-s);
+        font-weight: 600;
+      }
+
+      .call[data-gone] {
+        border-color: var(--border);
+        box-shadow: none;
+      }
+
+      .rest {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .rest > * {
+        grid-area: 1 / 1;
+        min-inline-size: 0;
+      }
+
+      .rest > [inert] {
+        visibility: hidden;
+      }
+
       .of-several {
         --least: 16rem;
       }
@@ -381,10 +417,13 @@ export class WaitingCalls extends LitElement {
     reaches: { attribute: false },
     choices: { attribute: false },
     others: { attribute: false },
+    gone: { attribute: false },
+    denied: { attribute: false },
+    again: { attribute: false },
     busy: { type: Boolean, reflect: true },
   } satisfies PropertyDeclarations;
 
-  /** The agent's calls to decide. */
+  /** The agent's calls to decide, and among them those that `gone` names. */
   declare calls: readonly PendingCall[];
   /** The calls a paused sub-agent waits on that can't be decided yet. */
   declare waiting: readonly PendingCall[];
@@ -398,13 +437,20 @@ export class WaitingCalls extends LitElement {
   declare choices: ReadonlyMap<string, Choice>;
   /** The other agents in whose threads calls stand to decide. */
   declare others: readonly OtherAgent[];
-  /** Whether the decisions are being sent, which holds every control. */
+  /** The calls that no longer wait, decided elsewhere, by `id`, in any agent's thread. */
+  declare gone: ReadonlySet<string>;
+  /** The calls that can only be denied, by `id`. */
+  declare denied: ReadonlySet<string>;
+  /** Why the person is asked again, once their decisions were sent. */
+  declare again: AskedAgain;
+  /** Whether the decisions are being sent, or the chat is read anew, which holds every control. */
   declare busy: boolean;
 
   #still = new StillButtons(this, (button) => this.#showReady(button));
   #now: ReadonlyMap<string, Choice> = new Map();
   #opened = new Set<string>();
   #warned = new Set<string>();
+  #focused: string | undefined;
   #inView = new Set<string>();
   #cut = new Set<string>();
   #seeing: IntersectionObserver | undefined;
@@ -420,6 +466,9 @@ export class WaitingCalls extends LitElement {
     this.reaches = new Map();
     this.choices = new Map();
     this.others = [];
+    this.gone = NO_IDS;
+    this.denied = NO_IDS;
+    this.again = { ran: NO_IDS };
     this.busy = false;
   }
 
@@ -438,9 +487,11 @@ export class WaitingCalls extends LitElement {
   }
 
   protected willUpdate(): void {
-    this.#now = choicesNow(this.all, this.choices, this.reaches);
+    this.#now = choicesNow(this.all, this.choices, this.reaches, this.denied);
+    this.#focused = this.renderRoot.querySelector<HTMLElement>("li:focus-within")?.dataset.call;
     const shown = [...this.calls, ...this.waiting];
-    for (const { id } of shown) if (this.#reach(id).stands !== "inside") this.#warned.add(id);
+    for (const { id } of [...this.all, ...shown])
+      if (this.#reach(id).stands !== "inside") this.#warned.add(id);
     for (const id of this.#inView)
       if (!shown.some((call) => call.id === id)) this.#inView.delete(id);
   }
@@ -448,7 +499,11 @@ export class WaitingCalls extends LitElement {
   protected updated(): void {
     this.#observe();
     this.#measure();
-    for (const call of this.calls) {
+    if (this.#focused !== undefined && this.gone.has(this.#focused)) {
+      const left = this.#entry(this.#focused);
+      if (!left?.matches(":focus")) left?.focus({ preventScroll: true });
+    }
+    for (const call of this.#open()) {
       const entry = this.#entry(call.id);
       const button = (name: string) => entry?.querySelector<StillButton>(name);
       const [approve, deny, always] = [".approve", ".deny", ".allows"].map(button);
@@ -461,8 +516,12 @@ export class WaitingCalls extends LitElement {
   /** Where the first call to decide begins in the viewport, once it is drawn, or undefined. */
   async firstOpen(): Promise<DOMRect | undefined> {
     await this.updateComplete;
-    const open = this.calls.find(({ id }) => this.#choice(id).decision === undefined);
+    const open = this.#open().find(({ id }) => this.#choice(id).decision === undefined);
     return open && this.#entry(open.id)?.getBoundingClientRect();
+  }
+
+  #open(): PendingCall[] {
+    return this.calls.filter(({ id }) => !this.gone.has(id));
   }
 
   #hold(button: StillButton, means: string): void {
@@ -489,13 +548,15 @@ export class WaitingCalls extends LitElement {
       this.#reach(id),
       choice,
       this.busy,
+      this.denied.has(id),
+      againText(id, this.again),
       this.#line(id),
       sends?.map((decision) => [decision, this.#reach(decision.id)]),
     ]);
   }
 
-  #entry(id: string): Element | null {
-    return this.renderRoot.querySelector(`[data-call="${CSS.escape(id)}"]`);
+  #entry(id: string): HTMLElement | null {
+    return this.renderRoot.querySelector<HTMLElement>(`[data-call="${CSS.escape(id)}"]`);
   }
 
   #observe(): void {
@@ -549,11 +610,13 @@ export class WaitingCalls extends LitElement {
   }
 
   #line(id: string): string {
-    return lineOver(this.all, this.#now, id, this.#away(id));
+    return lineOver(this.all, this.#now, id, this.#away(id), (other) => this.#reach(other).stands);
   }
 
   #press(event: Event, id: string, word: Word): void {
     if ((event.currentTarget as Element).ariaDisabled !== "false") return;
+    if (!this.all.some((call) => call.id === id)) return;
+    if (word === "Approve" && this.denied.has(id)) return;
     const choice = this.#chosen(id, word);
     const decisions = sentBy(this.all, this.#now, id, choice);
     if (decisions) emit<DecideDetail>(this, "decide", { id, choice, decisions });
@@ -617,18 +680,45 @@ export class WaitingCalls extends LitElement {
     </p>`;
   }
 
+  #where({ stands, here, place }: Reach): TemplateResult | typeof nothing {
+    if (stands === "inside") return nothing;
+    const within = stands === "outside" && place ? html`, in ${path(place)}` : nothing;
+    return html`${tagWords(stands)} ${path(here)}${within}. `;
+  }
+
+  #lines(id: string): TemplateResult {
+    const reach = this.#reach(id);
+    const isWarned = this.#warned.has(id);
+    const isAnyOutside = this.all.some((call) => this.#warned.has(call.id));
+    const texts = linesOver(this.#many(), isAnyOutside);
+    const longest = texts.toSorted((a, b) => b.length - a.length)[0];
+    const outside = { ...reach, stands: "outside" as const };
+    const rooms = [outside, { ...outside, place: reach.here }].map((room) => this.#where(room));
+    return html`<p class="line alternatives">
+      <span>${this.#where(reach)}<span id="line-${id}">${this.#line(id)}</span></span>${
+        isWarned
+          ? rooms.map((room) => html`<span aria-hidden="true">${room}${longest}</span>`)
+          : texts.map((text) => html`<span aria-hidden="true">${text}</span>`)
+      }
+    </p>`;
+  }
+
+  #many(): number {
+    return this.all.length + this.gone.size;
+  }
+
   #button(id: string, word: Word): TemplateResult {
     const isApproval = word === "Approve";
     const { decision } = this.#choice(id);
     const isChosen = decision === (isApproval ? "approve" : "deny");
     const isOfSeveral = this.all.length > 1;
-    const rooms = isOfSeveral ? [`${word} and send all`] : [];
+    const rooms = this.#many() > 1 ? [`${word} and send all`] : [];
     return html`<button
       type="button"
       class="decides ${isApproval ? "approve" : "deny"}"
       aria-disabled="true"
       aria-pressed=${isOfSeveral ? String(isChosen) : nothing}
-      aria-describedby="said-${id} line-${id}"
+      aria-describedby="said-${id} where-${id} again-${id} only-${id} line-${id}"
       @click=${(event: Event) => this.#press(event, id, word)}
     >
       ${isChosen ? html`<span class="chosen">${unsafeHTML(check)}</span>` : nothing}
@@ -643,18 +733,20 @@ export class WaitingCalls extends LitElement {
   #choose({ id }: PendingCall, reach: Reach): TemplateResult {
     const { decision, note, always } = this.#choice(id);
     const isDenied = decision === "deny";
-    const isRefused = reach.always.refused !== undefined || isDenied;
+    const isBarred = this.denied.has(id);
+    const isRefused = reach.always.refused !== undefined || isDenied || isBarred;
+    const again = againText(id, this.again);
     const hasReason = note !== "" || this.#opened.has(id);
     return html`<div class="choice">
       <div class="options">
-        ${this.#adds(reach, isDenied)}
+        ${this.#adds(reach, isDenied || isBarred)}
         <label class="always">
           <input
             type="checkbox"
             class="allows"
             data-refused=${isRefused ? "" : nothing}
             aria-disabled="true"
-            aria-describedby="said-${id}"
+            aria-describedby="said-${id} where-${id}"
             .checked=${live(always)}
             @click=${(event: Event) => {
               if ((event.currentTarget as Element).ariaDisabled !== "false") event.preventDefault();
@@ -686,13 +778,21 @@ export class WaitingCalls extends LitElement {
           </label>`
           : nothing
       }
-      <p id="line-${id}" class="line alternatives">
-        <span>${this.#line(id)}</span>${linesOver(this.all.length).map(
-          (room) => html`<span aria-hidden="true">${room}</span>`,
-        )}
-      </p>
-      <div class="buttons ${this.all.length > 1 ? "of-several" : ""}">
-        ${this.#button(id, "Approve")}${this.#button(id, "Deny")}
+      ${
+        again === undefined
+          ? nothing
+          : html`<p
+              id="again-${id}"
+              class="why"
+              role=${id === this.again.last ? "alert" : nothing}
+            >
+              ${shownText(again)}
+            </p>`
+      }
+      ${isBarred ? html`<p id="only-${id}" class="only text-quiet-s">${DENY_ONLY}</p>` : nothing}
+      ${this.#lines(id)}
+      <div class="buttons ${this.#many() > 1 ? "of-several" : ""}">
+        ${isBarred ? nothing : this.#button(id, "Approve")}${this.#button(id, "Deny")}
       </div>
     </div>`;
   }
@@ -701,12 +801,16 @@ export class WaitingCalls extends LitElement {
     const { id } = call;
     const reach = this.#reach(id);
     const text = shownText(argumentsText(call.arguments));
+    const isGone = this.gone.has(id);
+    const isWarned = reach.stands !== "inside";
     const isLong = mayBeLong(text);
     const isCut = this.#cut.has(id);
     return html`<li
-      class="call ${reach.stands === "inside" ? "" : "warned"} ${isLong ? "long" : ""}"
+      class="call ${isWarned ? "warned" : ""} ${isLong ? "long" : ""}"
       data-call=${id}
       ?data-waiting=${isWaiting}
+      ?data-gone=${isGone}
+      tabindex=${isGone ? "-1" : nothing}
     >
       <div class="head">
         <h3><code class="tool"><bdi>${shownText(call.name)}</bdi></code></h3>
@@ -718,11 +822,15 @@ export class WaitingCalls extends LitElement {
         tabindex=${isCut ? "0" : nothing}
       >${text}</pre>
       ${isLong ? html`<p class="goes-on text-quiet-s ${isCut ? "is-cut" : ""}">${LONG_NOTE}</p>` : nothing}
-      <p id="said-${id}" hidden>${callText(call, this.agents, reach)}</p>
+      <p id="said-${id}" hidden>${callText(call, this.agents)}</p>
+      <p id="where-${id}" hidden>${placeText(reach)}</p>
       ${
         isWaiting
           ? html`<p class="waiting-note text-quiet-s">${WAITING_NOTE}</p>`
-          : this.#choose(call, reach)
+          : html`<div class="rest">
+            <div ?inert=${isGone}>${this.#choose(call, reach)}</div>
+            ${isGone ? html`<p class="gone-note text-quiet-s">${GONE_NOTE}</p>` : nothing}
+          </div>`
       }
     </li>`;
   }
@@ -745,7 +853,7 @@ export class WaitingCalls extends LitElement {
         : nothing
     }
     ${
-      total > 1 || this.others.length > 0
+      total > 0 && (this.#many() > 1 || this.others.length > 0)
         ? html`<footer class="text-quiet-s">
             <p class="progress">${decidedText(chosenCount(this.all, this.#now), total)}</p>
             ${this.others.map((other) => this.#other(other))}

@@ -50,6 +50,34 @@ export interface Choice {
   always: boolean;
 }
 
+/** Why a call has no Approve. */
+export const DENY_ONLY =
+  "Another call of the same turn has this one's id, so it can only be denied: approving it could run the other.";
+
+/** Why a person is asked again once their decisions were sent: `last`, the call pressed last,
+ * `why`, for that call, and `ran`, the calls that may have run already. */
+export interface AskedAgain {
+  last?: string;
+  why?: string;
+  ran: ReadonlySet<string>;
+}
+
+/** What is said of a call that was approved and may have run. */
+export const RAN_THIS = "This call may have run already.";
+
+/** What the call pressed last says when another may have run. */
+export const RAN_OTHER = "Another call may have run already.";
+
+/** What is said over the buttons of the call `id` when a person is asked again, or undefined. */
+export function againText(id: string, { last, why, ran }: AskedAgain): string | undefined {
+  const isLast = id === last && why !== undefined;
+  const said = [
+    isLast && (/[.!?…]$/.test(why) ? why : `${why}.`),
+    ran.has(id) ? RAN_THIS : isLast && ran.size > 0 && RAN_OTHER,
+  ].filter((text) => typeof text === "string");
+  return said.length === 0 ? undefined : said.join(" ");
+}
+
 /** The tool whose `always` approval allows one target rather than the whole tool. */
 export const START_SUBAGENT = "start_subagent";
 
@@ -104,6 +132,54 @@ export function agentCalls<T extends Pick<PendingCall, "agent">>(
   agents: readonly Asker[],
 ): T[] {
   return calls.filter((call) => threadOf(call, agents) === agent);
+}
+
+const ownCallId = (call: PendingCall, agents: readonly Asker[]): string => {
+  const start = askerOf(call, agents)?.call_id;
+  return start !== undefined && call.call_id.startsWith(`${start}/`)
+    ? call.call_id.slice(start.length + 1)
+    : call.call_id;
+};
+
+/** A thread as far as its calls go: its items, and where each of its turns ends in them, where
+ * that is known. */
+export interface CallThread {
+  items: readonly { type: string; call_id?: string }[];
+  turns?: readonly { end: number }[];
+}
+
+function isSharedInTurn({ items, turns }: CallThread, callId: string): boolean {
+  if (turns === undefined) return false;
+  const ends = [...new Set([0, ...turns.map(({ end }) => end), items.length])];
+  for (let at = ends.length - 1; at > 0; at -= 1) {
+    const turn = items.slice(ends[at - 1], ends[at]);
+    const count = turn.filter(
+      (item) => item.type === "function_call" && item.call_id === callId,
+    ).length;
+    if (count > 0) return count > 1;
+  }
+  return false;
+}
+
+/** The calls of `calls` that the service lets a person only deny, by `id`, as far as the page can
+ * tell: each whose call id another call of its agent's turn has, one that waits, or, as the thread
+ * that `threadOf` gives for a sub-agent's id, or undefined for the main agent's, shows, one that
+ * has run. */
+export function onlyDenied(
+  calls: readonly PendingCall[],
+  agents: readonly Asker[],
+  threadOf: (agent: string | undefined) => CallThread | undefined,
+): Set<string> {
+  const isShared = (call: PendingCall): boolean => {
+    const { id, agent, call_id } = call;
+    if (calls.some((it) => it.id !== id && it.agent === agent && it.call_id === call_id)) {
+      return true;
+    }
+    const asker = askerOf(call, agents);
+    const thread = asker === undefined ? undefined : threadOf(asker?.agent);
+    return thread !== undefined && isSharedInTurn(thread, ownCallId(call, agents));
+  };
+  return new Set(calls.filter(isShared).map(({ id }) => id));
 }
 
 const isChosen = ({ id }: PendingCall, choices: ReadonlyMap<string, Choice>): boolean =>
@@ -199,8 +275,17 @@ const unseenText = (count: number): string =>
 
 const openText = (count: number): string => `Nothing is sent until all ${count} are decided.`;
 
-const sendsText = (count: number, others: string, away: number): string =>
-  `This sends all ${count}: ${others}, and this one.${unseenText(away)}`;
+const outsideText = (outside: number, unknown: number): string =>
+  [
+    outside > 0 &&
+      ` ${outside} approved ${outside === 1 ? "acts" : "act"} outside this chat's context.`,
+    unknown > 0 && ` ${unknown} approved may act outside this chat's context.`,
+  ]
+    .filter((text) => text !== false)
+    .join("");
+
+const sendsText = (count: number, others: string, beyond: string, away: number): string =>
+  `This sends all ${count}: ${others}, and this one.${beyond}${unseenText(away)}`;
 
 const isLast = (
   calls: readonly PendingCall[],
@@ -210,13 +295,15 @@ const isLast = (
   choices.get(id)?.decision === undefined && chosenCount(calls, choices) === calls.length - 1;
 
 /** What stands over the buttons of the call `id`, one of `calls`: what a press on them does, or
- * what was chosen by them. On the last it counts the choices that the press sends, and `away`,
- * how many of those are out of view. */
+ * what was chosen by them. On the last it counts the choices that the press sends, how many of the
+ * calls approved act outside the chat's context, or may, as `standsOf` has each by its `id`, and
+ * `away`, how many of those it sends are out of view. */
 export function lineOver(
   calls: readonly PendingCall[],
   choices: ReadonlyMap<string, Choice>,
   id: string,
   away: number,
+  standsOf: (id: string) => Stands = () => "inside",
 ): string {
   if (calls.length === 1) return ALONE;
   const { decision } = choices.get(id) ?? {};
@@ -224,18 +311,26 @@ export function lineOver(
   if (!isLast(calls, choices, id)) return openText(calls.length);
   const others = calls.filter((call) => call.id !== id);
   const kept = others.flatMap((call) => choices.get(call.id) ?? []);
-  return sendsText(calls.length, summed(kept), away);
+  const approved = others.filter((call) => choices.get(call.id)?.decision === "approve");
+  const count = (stands: Stands) => approved.filter((it) => standsOf(it.id) === stands).length;
+  const beyond = outsideText(count("outside"), count("unknown"));
+  return sendsText(calls.length, summed(kept), beyond, away);
 }
 
 /** All that may stand over a button of one of `count` calls, of which the line keeps the room of
- * the longest. */
-export const linesOver = (count: number): string[] =>
+ * the longest, any of them acting outside the chat's context, or perhaps, when `isAnyOutside`. */
+export const linesOver = (count: number, isAnyOutside = false): string[] =>
   count === 1
     ? [ALONE]
     : [
         ...Object.values(KEPT),
         openText(count),
-        sendsText(count, "1 approved, 1 allowed always, 1 denied", count - 1),
+        sendsText(
+          count,
+          "1 approved, 1 allowed always, 1 denied",
+          isAnyOutside ? (count > 2 ? outsideText(1, count - 2) : outsideText(0, 1)) : "",
+          count - 1,
+        ),
       ];
 
 /** What the button `word`, Approve or Deny, of the call `id` says: that it sends them all, on the

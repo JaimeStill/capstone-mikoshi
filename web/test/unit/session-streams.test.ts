@@ -224,6 +224,24 @@ test("a message sent while the answer streams joins its queue until the stream a
   assert.equal(streams.answer(SESSION)?.items.length, 1);
 });
 
+test("a message queued with no answer here starts nothing, and a stream opened for it goes on from the thread", async () => {
+  const streams = new SessionStreams<{ type: string }>();
+  const sent = { text: "Go on", interrupt: false };
+  const thread = { items: [{ type: "message" }], pending: [] };
+  const queued = async () => ({ ok: false as const, problem: QUEUED_PROBLEM });
+  assert.equal(await streams.queue(SESSION, queued, sent, thread), undefined);
+  assert.equal(streams.answer(SESSION), undefined);
+  const stream = scripted();
+  assert.equal(
+    await streams.queue(SESSION, (signal) => stream.open(signal), sent, thread),
+    undefined,
+  );
+  assert.equal(streams.streaming(SESSION), true);
+  stream.push(event("message_started", { id: "q1", text: sent.text }));
+  await settled();
+  assert.equal(streams.answer(SESSION)?.items.length, 2);
+});
+
 test("a message refused while the answer streams resolves to its problem, the answer unchanged", async () => {
   const streams = new SessionStreams();
   const stream = scripted();

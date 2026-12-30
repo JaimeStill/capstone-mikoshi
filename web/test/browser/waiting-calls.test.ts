@@ -112,12 +112,14 @@ for (const [where, context, tag, isWarned] of [
       place: "target: share/psyops",
       adds: `Adds a rule to ${context === share ? "share" : "share/intelligence"} and everything below it.`,
       always: "Always allow “start_subagent when target is share/psyops”",
-      line: "Nothing runs until you decide.",
+      line: `${isWarned ? `${OUTSIDE}, in share/psyops. ` : ""}Nothing runs until you decide.`,
       approve: "Approve",
       deny: "Deny",
       chosen: null,
       isAlways: false,
       reason: null,
+      why: null,
+      isGone: false,
     });
     const colors: string[] = await page.evaluate(`(() => {
       const probe = document.createElement("i");
@@ -277,7 +279,7 @@ test("with several, a press is kept and can be changed, and the last sends what 
 
   await ready(page, second.id, "approve");
   const last = await shown(page, second.id);
-  assert.match(last.line, /^This sends all 3: 1 allowed always, 1 denied, and this one\./);
+  assert.match(last.line, / This sends all 3: 1 allowed always, 1 denied, and this one\./);
   assert.deepEqual([last.approve, last.deny], ["Approve and send all", "Deny and send all"]);
   await press(page, second.id, "approve");
   assert.deepEqual(await sentAll(page, 1), [

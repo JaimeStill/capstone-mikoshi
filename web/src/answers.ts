@@ -21,12 +21,13 @@
 import { api } from "./api.ts";
 import { tellChat } from "./chat-changes.ts";
 import type { Choice, Decision, PendingCall } from "./components/pending-calls.ts";
-import { chat, decisionKey, decisionNotice } from "./domains/chat.ts";
+import { chat, decisionKey, decisionNotice, undecided } from "./domains/chat.ts";
 import type { Message, SessionItem, Transcript } from "./domains/chat.ts";
 import { notices } from "./notices.ts";
 import type { Answer, SubAgent, Thread } from "./sdk/answer.ts";
 import { KeptChoices } from "./sdk/kept-choices.ts";
-import type { AnswerChangeDetail } from "./sdk/session-streams.ts";
+import type { SendOutcome } from "./sdk/kept-choices.ts";
+import type { AnswerChangeDetail, StreamProblem } from "./sdk/session-streams.ts";
 import { QUEUED, SessionStreams, refusalText } from "./sdk/session-streams.ts";
 import { readChat, unsent } from "./unsent.ts";
 import { sessionHref } from "./views/context-tabs.ts";
@@ -36,10 +37,6 @@ let shared: SessionStreams<SessionItem> | undefined;
 const contextOf = new Map<string, string>();
 
 const drafts = new KeptChoices<Choice>();
-
-const sending = new Set<string>();
-
-const pressedLast = new Map<string, string>();
 
 /** Dispatches `change`, an AnswerChangeDetail, as a session's decisions are sent and as the service
  * answers. */
@@ -70,6 +67,22 @@ export function noticeDecisions(
 
 const REREADS = [0, 500, 1000, 2000, 3000];
 
+/** Why a call is asked again whose decisions the service refused, before the problem. */
+export const NOT_TAKEN = "Your decisions weren't taken.";
+
+/** What is said, before the problem, of decisions refused on calls that no longer wait. */
+export const DECIDED = "These calls were decided already.";
+
+/** Why a call is asked again whose decisions no answer came to. */
+export const NO_ANSWER = "No answer came, so your decisions may have arrived.";
+
+/** Why a call is asked again when the service failed as it took the decisions, before the
+ * problem. */
+export const FAILED = "The service failed, so your decisions may have been taken.";
+
+/** Why a call is asked again whose answer stopped too soon. */
+export const NOT_KEPT = "The answer stopped before it kept your decisions.";
+
 const isCutOff = ({ status }: Answer<SessionItem>) => status === "stopped" || status === "failed";
 
 /** Whether a read of a session that gave `read` came before the session had back the messages of
@@ -89,10 +102,25 @@ async function readAfter(
   if (answer === undefined || (isCutOff(answer) && !answer.begun)) return;
   for (const wait of isCutOff(answer) ? REREADS : [0]) {
     await new Promise((resolve) => setTimeout(resolve, wait));
-    if (made.streaming(session)) return;
+    if (made.streaming(session) || drafts.isSending(session)) return;
     const read = await readChat(context, session);
     if (!read.ok) continue;
-    if (!isBeforeReturn(read.data, answer)) return;
+    if (!isBeforeReturn(read.data, answer) && !mayBeUnkept(session, read.data)) return;
+  }
+}
+
+const mayBeUnkept = (session: string, { pending }: Pick<Transcript, "pending">): boolean =>
+  undecided(pending).some(({ id }) => {
+    const { last, ran } = drafts.outcome(session);
+    return id === last || ran.has(id);
+  });
+
+async function readAfterSend(context: string, session: string): Promise<void> {
+  for (const wait of REREADS.slice(1)) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (answers().streaming(session) || drafts.isSending(session)) return;
+    const read = await readChat(context, session);
+    if (read.ok && !mayBeUnkept(session, read.data)) return;
   }
 }
 
@@ -109,8 +137,9 @@ export function answers(): SessionStreams<SessionItem> {
     if (answer.status === "streaming") running.add(session);
     else if (running.delete(session)) {
       if (answer.status === "done" || answer.status === "asking") {
+        drafts.settled(session);
         keepChoices(session, answer.pending);
-      }
+      } else drafts.cut(session, NOT_KEPT);
       void readAfter(made, context, session);
     }
     if (answer.status === "streaming" && answer.pending.length > 0) return;
@@ -134,18 +163,15 @@ export function chooseDecision(session: string, id: string, choice: Choice): voi
  * Once they all have one and nothing is being sent, the one pressed last is open again, or the
  * last of them, its reason kept, so that a person's press, and nothing else, sends them. */
 export function keepChoices(session: string, pending: readonly PendingCall[]): void {
-  drafts.keepOnly(session, pending);
-  if (sending.has(session) || pending.length === 0) return;
-  const draft = drafts.of(session);
-  if (pending.some(({ id }) => draft.get(id)?.decision === undefined)) return;
-  const last = pending.find(({ id }) => id === pressedLast.get(session)) ?? pending.at(-1);
-  const choice = last && draft.get(last.id);
-  if (!choice) return;
-  drafts.choose(session, last.id, { note: choice.note, always: choice.always });
+  drafts.waits(session, pending);
 }
 
-/** Whether session `session`'s decisions are being sent, the service yet to answer. */
-export const isSending = (session: string): boolean => sending.has(session);
+/** Whether session `session`'s decisions are being sent, the service yet to answer, or the chat to
+ * be read after a refusal. */
+export const isSending = (session: string): boolean => drafts.isSending(session);
+
+/** How sending session `session`'s decisions went, where a person is asked again. */
+export const sendOutcome = (session: string): SendOutcome => drafts.outcome(session);
 
 async function sendCopy(
   id: string,
@@ -164,12 +190,21 @@ async function sendCopy(
     return sent;
   };
   const shared = answers();
+  if (thread.pending?.length && !shared.streaming(session)) {
+    const refused = await shared.queue(session, open, message, { ...thread, pending: [] });
+    if (refused !== undefined) return;
+    for (const wait of REREADS) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (shared.streaming(session) || (await readChat(context, session)).ok) return;
+    }
+    return;
+  }
   if (!shared.start(session, thread, open, message)) await shared.queue(session, open, message);
 }
 
 /** Sends `message` to session `session` of context `context`, a copy of it kept until the service
- * has it. While the session's answer streams, the message is queued behind it; otherwise its answer
- * streams into the page's answers from `thread`. */
+ * has it. While the session's answer streams, or calls of `thread` wait on decisions, the message
+ * is queued; otherwise its answer streams into the page's answers from `thread`. */
 export async function sendMessage(
   context: string,
   session: string,
@@ -215,12 +250,23 @@ export async function sendAgain(
   return session;
 }
 
+const REFUSALS = 4;
+
+const barredBy = (
+  { detail = "" }: StreamProblem,
+  decisions: readonly Decision[],
+): string | undefined =>
+  detail.includes("can't be approved")
+    ? decisions.find(({ id }) => detail.includes(JSON.stringify(id)))?.id
+    : undefined;
+
 /** Sends `decisions` on session `session`'s pending calls, of context `context`, together, as the
  * press on the call `last` asks; while earlier ones are being sent it sends nothing. Once the
  * service opens the resumed answer, it streams into the page's answers from `thread`, waiting on
  * no call. The session's draft stays: the service takes the decisions only as the answer goes on,
- * so a call can wait still once it stops. Refused, `last` is open again (keepChoices). Resolves to
- * the text of the problem that refused the decisions, or undefined. */
+ * so a call can wait still once it stops. Refused, or with no answer, the chat is read again
+ * before anything more can be sent, and sendOutcome says why. Resolves to that reason, or to
+ * undefined. */
 export async function sendDecisions(
   context: string,
   session: string,
@@ -228,29 +274,41 @@ export async function sendDecisions(
   last: string,
   thread: Required<Pick<Thread<SessionItem>, "pending">> & Thread<SessionItem>,
 ): Promise<string | undefined> {
-  if (sending.has(session)) return undefined;
+  const approved = decisions.filter(({ decision }) => decision === "approve");
+  const ids = approved.map(({ id }) => id);
+  if (!drafts.send(session, last, ids)) return undefined;
   contextOf.set(session, context);
-  sending.add(session);
-  pressedLast.set(session, last);
   tellSend(session);
-  try {
-    const problem = await answers().resume(session, { ...thread, pending: [] }, (signal) =>
-      chat(api()).decide(context, session, decisions, signal),
-    );
-    sending.delete(session);
-    if (problem) keepChoices(session, thread.pending);
-    return problem && refusalText(problem);
-  } finally {
-    sending.delete(session);
+  const problem = await answers().resume(session, { ...thread, pending: [] }, async (signal) => {
+    const sent = await chat(api()).decide(context, session, decisions, signal);
+    if (sent.ok) drafts.taken(session);
+    return sent;
+  });
+  if (problem === undefined) {
     tellSend(session);
+    return undefined;
   }
+  const read = await readChat(context, session);
+  const isRefused = Math.floor((problem.status ?? 0) / 100) === REFUSALS;
+  const said = problem.status ? [refusalText(problem)] : [];
+  const isDecided = read.ok && !undecided(read.data.pending).some(({ id }) => id === last);
+  const refusal = isDecided ? DECIDED : NOT_TAKEN;
+  const lead = isRefused ? refusal : problem.status ? FAILED : NO_ANSWER;
+  const why = [lead, ...said].join(" ");
+  if (isRefused) drafts.refused(session, why, barredBy(problem, decisions));
+  else {
+    drafts.lost(session, why);
+    void readAfterSend(context, session);
+  }
+  keepChoices(session, read.ok ? undecided(read.data.pending) : thread.pending);
+  tellSend(session);
+  return why;
 }
 
 /** Session `session` was deleted, and the unsent messages `messages` with it. */
 export function forgetSession(session: string, messages: readonly string[]): void {
   notices().clear(decisionKey(session));
   drafts.forget(session);
-  pressedLast.delete(session);
   contextOf.delete(session);
   unsent().forget(messages);
   unsent().lost(session);

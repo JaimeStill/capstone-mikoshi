@@ -6,7 +6,10 @@
 // denial's note only when it isn't blank and `always` only on an approval, or none while a call is
 // undecided. A press sends only on the last call without a choice, and then exactly the choices
 // that the line over it counts, with how many are out of view; a press that changes a choice never
-// sends. Two calls that share a call id are two everywhere.
+// sends. The line counts too the approved that act outside the chat's context, or may. Two calls
+// that share a call id are two everywhere, and can only be denied, as can one whose call id another
+// call of its agent's turn has, a call id used in another turn being no matter. Asked again, the
+// call pressed last says why, and each that may have run says so.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -14,7 +17,10 @@ import { test } from "node:test";
 import {
   ALONE,
   KEPT,
+  RAN_OTHER,
+  RAN_THIS,
   UNKNOWN_ASKER,
+  againText,
   agentCalls,
   buttonText,
   argumentsText,
@@ -22,10 +28,11 @@ import {
   decisionsOf,
   lineOver,
   linesOver,
+  onlyDenied,
   sentBy,
   whoseText,
 } from "../../src/components/pending-calls.ts";
-import type { Asker, Choice, PendingCall } from "../../src/components/pending-calls.ts";
+import type { Asker, CallThread, Choice, PendingCall } from "../../src/components/pending-calls.ts";
 
 const SURVEY: Asker = { agent: "a-1", call_id: "call-1", target: "ctx-a", name: "Survey" };
 const SWEEP: Asker = { agent: "a-2", call_id: "call-1", target: "ctx-b", name: "Sweep" };
@@ -177,6 +184,62 @@ test("the line and the buttons say what a press does, and the last counts what i
   assert.deepEqual(say(three, ALIKE.id, 3), [`${line} 3 are out of view.`, ...send]);
   assert.deepEqual(say(three, START.id), [KEPT.approve, ...kept], "no other press says it sends");
   assert.deepEqual(say(three, EXTRACT.id), [KEPT.deny, ...kept]);
+});
+
+test("the last call's line says how many of the approved act outside, or may", () => {
+  const calls = [START, EXTRACT, HISTORY, ALIKE];
+  const choices = new Map([
+    [START.id, approve],
+    [EXTRACT.id, approve],
+    [HISTORY.id, deny],
+  ]);
+  const say = (outside: string[], unknown: string[]) =>
+    lineOver(calls, choices, ALIKE.id, 0, (id) =>
+      outside.includes(id) ? "outside" : unknown.includes(id) ? "unknown" : "inside",
+    );
+  const line = "This sends all 4: 2 approved, 1 denied, and this one.";
+  const [outside, may] = ["outside this chat's context.", "may act outside this chat's context."];
+  assert.equal(say([], []), line);
+  assert.equal(say([START.id, HISTORY.id], []), `${line} 1 approved acts ${outside}`);
+  assert.equal(say([START.id, EXTRACT.id], []), `${line} 2 approved act ${outside}`);
+  const both = say([START.id], [EXTRACT.id]);
+  assert.equal(both, `${line} 1 approved acts ${outside} 1 approved ${may}`);
+  const longest = Math.max(...linesOver(4, true).map(({ length }) => length));
+  assert.ok(both.length <= longest);
+});
+
+test("a call that shares its call id within its agent's turn can only be denied", () => {
+  const made = (call_id: string) => ({ type: "function_call", call_id });
+  const said = { type: "message" };
+  const denied = (calls: PendingCall[], threads: Record<string, CallThread> = {}) => [
+    ...onlyDenied(calls, [SURVEY, SWEEP], (agent) => threads[agent ?? ""]),
+  ];
+  assert.deepEqual(denied([START, EXTRACT, HISTORY]), []);
+  const twin = { ...HISTORY, id: "p-9" };
+  assert.deepEqual(denied([START, HISTORY, twin]), [HISTORY.id, twin.id]);
+  assert.deepEqual(
+    denied([HISTORY, { ...twin, agent: "a-2" }]),
+    [],
+    "another agent's is no matter",
+  );
+  const ran = { items: [said, made("call-3"), made("call-3")], turns: [{ end: 3 }] };
+  assert.deepEqual(denied([START, HISTORY], { "": ran }), [HISTORY.id]);
+  const apart = { items: [made("call-3"), said, made("call-3")], turns: [{ end: 1 }, { end: 3 }] };
+  assert.deepEqual(denied([HISTORY], { "": apart }), [], "nor is another turn's");
+  assert.deepEqual(denied([HISTORY], { "": { items: ran.items } }), [], "turns not known");
+  const own = { items: [made("call-2"), made("call-2")], turns: [{ end: 2 }] };
+  assert.deepEqual(denied([EXTRACT], { "a-1": own }), [EXTRACT.id], "by its own call id there");
+  assert.deepEqual(denied([EXTRACT], { "": own }), []);
+});
+
+test("asked again, the call pressed last says why, and each that may have run says so", () => {
+  const again = { last: "p-1", why: "It stopped.", ran: new Set(["p-2"]) };
+  assert.equal(againText("p-1", again), `It stopped. ${RAN_OTHER}`);
+  assert.equal(againText("p-2", again), RAN_THIS);
+  assert.equal(againText("p-3", again), undefined);
+  assert.equal(againText("p-1", { ...again, ran: new Set(["p-1"]) }), `It stopped. ${RAN_THIS}`);
+  assert.equal(againText("p-1", { ...again, ran: new Set() }), "It stopped.");
+  assert.equal(againText("p-1", { last: "p-1", ran: new Set(["p-2"]) }), undefined);
 });
 
 test("the line keeps room for the longest that may stand there", () => {

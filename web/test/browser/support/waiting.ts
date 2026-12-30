@@ -10,6 +10,7 @@ import type { Decision } from "../../../src/components/pending-calls.ts";
 import type { Chat, Context, FixtureOptions, Pending } from "./api.ts";
 import { clickAt, mounted, openWith } from "./app.ts";
 import { serveBuild } from "./build.ts";
+import type { Served } from "./build.ts";
 
 /** The session's view, as a page expression. */
 export const VIEW = `document.querySelector("main > app-session")`;
@@ -91,6 +92,8 @@ export interface Shown {
   chosen: "approve" | "deny" | null;
   isAlways: boolean;
   reason: string | null;
+  why: string | null;
+  isGone: boolean;
 }
 
 /** Reads what the card shows of the call `id`. */
@@ -126,6 +129,8 @@ export const shown = (page: Page, id: string): Promise<Shown> =>
       chosen: chosen && (chosen.matches(".approve") ? "approve" : "deny"),
       isAlways: entry.querySelector(".allows")?.checked ?? false,
       reason: entry.querySelector("textarea")?.value ?? null,
+      why: text(".why"),
+      isGone: entry.matches("[data-gone]") && text(".gone-note") !== null,
     };
   })`);
 
@@ -251,9 +256,11 @@ export async function watch(page: Page, held: readonly string[] = []): Promise<v
   await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source });
 }
 
-/** How a chat is opened: the fixture's options beside the chat, the requests held from the start by
- * a part of their address, the window's size, the layout, and the scheme. */
+/** How a chat is opened: the server that has it, or else the fixture's options beside the chat, the
+ * requests held from the start by a part of their address, the window's size, the layout, and the
+ * scheme. */
 export interface Opening {
+  app?: Served;
   fixture?: FixtureOptions;
   held?: readonly string[];
   width?: number;
@@ -262,12 +269,34 @@ export interface Opening {
   scheme?: string;
 }
 
+/** Serves the build over a fixture that has `chat`, until the case `t` ends. */
+export async function serveChat(
+  t: { after(fn: () => Promise<void> | void): void },
+  chat: Chat,
+  fixture?: FixtureOptions,
+): Promise<Served> {
+  const app = await serveBuild({ fixture: { ...fixture, chats: [chat] } });
+  t.after(() => app.stop());
+  return app;
+}
+
+/** Has the page of `page` go out of sight, or come back into it, as far as a page can tell. */
+export const sight = (page: Page, state: "hidden" | "visible"): Promise<unknown> =>
+  page.evaluate(`(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: ${JSON.stringify(state)},
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  })()`);
+
 /** Opens `chat` in a page of its own, which `watch` watches and which closes with the case `t`. */
 export async function openChat(
   browser: Browser,
   t: { after(fn: () => Promise<void> | void): void },
   chat: Chat,
   {
+    app: given,
     fixture,
     held = [],
     width = 1280,
@@ -276,8 +305,7 @@ export async function openChat(
     scheme = "light",
   }: Opening = {},
 ): Promise<Page> {
-  const app = await serveBuild({ fixture: { ...fixture, chats: [chat] } });
-  t.after(() => app.stop());
+  const app = given ?? (await serveChat(t, chat, fixture));
   const page = await openWith(browser, "about:blank", async (blank) => {
     const metrics = { width, height, deviceScaleFactor: 1, mobile: false };
     await blank.cdp("Emulation.setDeviceMetricsOverride", metrics);
