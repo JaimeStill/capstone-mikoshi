@@ -280,6 +280,7 @@ describe("selecting a context", () => {
       page,
       `location.pathname === ${JSON.stringify(`${app.base}contexts/${CONTEXTS.psyops.id}`)}`,
     );
+    await mounted(page, "app-context");
     assert.equal(
       await shownPath(page, "sl-drawer .context-selected sl-context-path"),
       "share/psyops",

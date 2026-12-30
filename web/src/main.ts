@@ -14,13 +14,14 @@
 // attribute of the same name, and the root context's view at the base takes the root's id as its
 // `context` attribute; a view changes the query in place through the router (route-query.ts). The
 // router's base is the document's <base href>; links are relative to it. Each view loads on its
-// first visit. After each mount, the selected context (selection.ts) takes the view's context, the
-// root at the base, and keeps the last one at a view with none; the side pane shows its path of
-// names, read through the API, the client made over the config's apiBase (api.ts); and an open
-// modal drawer closes, so following a link in it closes it. The side pane's context tree, the tree
-// browser sl-context-tree over the app's ContextTreeModel (context-tree.ts), starts with the root
-// context expanded, reads a context's children a page at a time as it is expanded or asked for
-// more, and marks the selected context, expanding down to it along the path the side pane read;
+// first visit, and one under a context once that context's path is read as well, the view before it
+// staying until then. After each mount, the selected context (selection.ts) takes the view's
+// context, the root at the base, and keeps the last one at a view with none; the side pane shows
+// its path of names, read through the API, the client made over the config's apiBase (api.ts); and
+// an open modal drawer closes, so following a link in it closes it. The side pane's context tree,
+// the tree browser sl-context-tree over the app's ContextTreeModel (context-tree.ts), starts with
+// the root context expanded, reads a context's children a page at a time as it is expanded or asked
+// for more, and marks the selected context, expanding down to it along the path the side pane read;
 // selecting a context in it navigates to that context's view, so the URL stays the one source of
 // the selection, and a docked tree that held the focus keeps it. The side pane's actions
 // (context-actions.ts) act on the selected context once its path is read: a context created takes
@@ -69,6 +70,7 @@ import { rules } from "./domains/rules.ts";
 import { sessions } from "./domains/sessions.ts";
 import { RulesDialog } from "./rules-dialog.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
+import { go } from "./navigate.ts";
 import { answerToggle } from "./side-pane.ts";
 import { UploadDialog } from "./upload-dialog.ts";
 import { unsent } from "./unsent.ts";
@@ -78,8 +80,9 @@ import {
   QUERY_PARAM,
   contextHref,
   searchHref,
+  readPath,
+  renewPath,
   showContextPath,
-  showViewPath,
 } from "./views/context-tabs.ts";
 
 const outlet = document.querySelector("main");
@@ -124,17 +127,17 @@ const counter: ChatCounter = {
 const actions = new ContextActions(side, service, counter, {
   created: (context) => {
     model.put(context);
-    void router.navigate(contextHref(context.id, "context"));
+    go(contextHref(context.id, "context"));
   },
   changed: (context) => {
     model.put(context);
     name();
     const heading = outlet.querySelector<ContextPath>(".context-tabs sl-context-path");
-    if (heading) showViewPath(heading, selection.context);
+    if (heading) void renewPath(heading, selection.context);
   },
   deleted: (context) => {
     model.remove(context.id);
-    void router.navigate(contextHref(context.parent_id ?? ROOT, "context"));
+    go(contextHref(context.parent_id ?? ROOT, "context"));
   },
 });
 const signals = document.querySelector<HTMLButtonElement>("body > header .signals-button");
@@ -145,7 +148,7 @@ const upload = new UploadDialog(service);
 const SEARCH = "/contexts/:context/search";
 const search = new HeaderSearch((query) => {
   if (router.current?.pattern === SEARCH) setQuery({ [QUERY_PARAM]: query }, { replace: false });
-  else void router.navigate(searchHref(selection.context, query));
+  else go(searchHref(selection.context, query));
 });
 const name = () => {
   tree.selected = selection.context;
@@ -163,14 +166,23 @@ const name = () => {
 };
 selection.addEventListener("change", name);
 
+const CONTEXT_PATH = new URLPattern({ pathname: "*/contexts/:context{/*}?" });
+const under = (view: () => Promise<string>) => async () => {
+  const id = CONTEXT_PATH.exec(location.href)?.pathname.groups.context ?? ROOT;
+  const [tag] = await Promise.all([view(), readPath(id)]);
+  return tag;
+};
+
 const router = createRouter(
   {
-    "/": async () => (await import("./views/context.ts")).contextTag,
-    "/contexts/:context": async () => (await import("./views/context.ts")).contextTag,
-    [SEARCH]: async () => (await import("./views/search.ts")).searchTag,
-    "/contexts/:context/chat": async () => (await import("./views/chat.ts")).chatTag,
-    "/contexts/:context/chat/:session": async () => (await import("./views/chat.ts")).sessionTag,
-    "/contexts/:context/items/:item": async () => (await import("./views/item.ts")).itemTag,
+    "/": under(async () => (await import("./views/context.ts")).contextTag),
+    "/contexts/:context": under(async () => (await import("./views/context.ts")).contextTag),
+    [SEARCH]: under(async () => (await import("./views/search.ts")).searchTag),
+    "/contexts/:context/chat": under(async () => (await import("./views/chat.ts")).chatTag),
+    "/contexts/:context/chat/:session": under(
+      async () => (await import("./views/chat.ts")).sessionTag,
+    ),
+    "/contexts/:context/items/:item": under(async () => (await import("./views/item.ts")).itemTag),
     "/chats": async () => (await import("./views/chats.ts")).chatsTag,
     "/signals": async () => (await import("./views/signals.ts")).signalsTag,
   },
@@ -191,7 +203,7 @@ router.addEventListener("change", () => {
 tree.addEventListener("select", (event) => {
   const { id } = (event as CustomEvent<TreeEventDetail>).detail;
   const focused = !side.open && document.activeElement === tree;
-  void router.navigate(contextHref(id, "context")).then(() => {
+  void go(contextHref(id, "context")).finished?.then(() => {
     if (focused) tree.focus();
   });
 });

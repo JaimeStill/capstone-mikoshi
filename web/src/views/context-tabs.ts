@@ -2,10 +2,10 @@
 // service's path route, then a tab row linking its views, context and chat, the current view's link
 // marked aria-current="page", and none marked on a view that isn't one of the two, as an item's or
 // its search. The way to the list of all chats, which the entry binds to T, is a row of its own,
-// which a context's Chat tab has under the tabs. Until the path shows, "Reading the context…" holds
-// its line, and the sheet keeps the view out of sight but its composer, so nothing a person can
-// press moves when a long path arrives. A path that can't be read, or not within PATH_LASTS, shows
-// the context's id. Each link is relative to the document's base, which the router takes.
+// which a context's Chat tab has under the tabs. The entry reads the path before it draws the view
+// (readPath), so a view opens with its path and nothing moves for it. A path that can't be read, or
+// not within PATH_LASTS, shows the context's id. Each link is relative to the document's base,
+// which the router takes.
 
 import "../components/context-path.ts";
 import type { ContextPath } from "../components/context-path.ts";
@@ -69,59 +69,59 @@ export function turnHref(context: string, session: string, turn: number): string
   return `${sessionHref(context, session)}?${query.toString()}`;
 }
 
-/** How long a view waits for its path before it shows the context's id, in milliseconds. */
-export const PATH_LASTS = 3000;
-
 const reads = new WeakMap<ContextPath, AbortController>();
 
 /** Shows context `id`'s path of names in `element`: clears it, then reads the path and shows its
  * names, or the id when the read fails. A later call on the same element abandons an earlier read.
  * Resolves to the path read, or undefined when the read fails or is abandoned. */
 export function showContextPath(element: ContextPath, id: string): Promise<Context[] | undefined> {
-  element.names = undefined;
-  element.fallback = "";
-  return readContextPath(element, id);
-}
-
-/** Shows context `id`'s path of names in `element`, a view's, once it is read, what it shows
- * staying until then: its names, or the id when the read fails or outlasts PATH_LASTS, which
- * abandons it. */
-export function showViewPath(element: ContextPath, id: string): void {
-  void readContextPath(element, id, PATH_LASTS);
-}
-
-function readContextPath(
-  element: ContextPath,
-  id: string,
-  lasts?: number,
-): Promise<Context[] | undefined> {
   reads.get(element)?.abort();
   const read = new AbortController();
   reads.set(element, read);
-  const fail = () => {
-    element.names = undefined;
-    element.fallback = id;
-  };
-  const late =
-    lasts === undefined
-      ? undefined
-      : setTimeout(() => {
-          if (read.signal.aborted) return;
-          read.abort();
-          fail();
-        }, lasts);
+  element.names = undefined;
+  element.fallback = "";
   return contexts(api())
     .path(id, read.signal)
     .then((result) => {
-      clearTimeout(late);
       if (read.signal.aborted) return undefined;
       if (!result.ok) {
-        fail();
+        element.fallback = id;
         return undefined;
       }
       element.names = pathNames(result.data);
       return result.data;
     });
+}
+
+/** How long a view waits for its context's path before it is drawn without it, in milliseconds. */
+export const PATH_LASTS = 3000;
+
+let paths = new Map<string, readonly string[]>();
+
+/** Reads context `id`'s path for the views under it, which show it as they are drawn (contextTabs).
+ * Resolves once the page has read it, now or before, or once it can't, or not within PATH_LASTS;
+ * one read before is read again for the next view, waiting for nothing. */
+export async function readPath(id: string): Promise<void> {
+  const into = paths;
+  const read = contexts(api())
+    .path(id, AbortSignal.timeout(PATH_LASTS))
+    .then((result) => {
+      if (result.ok) into.set(id, pathNames(result.data));
+    });
+  if (!into.has(id)) await read;
+}
+
+/** Shows context `id`'s path anew in `element`, a view's, once it is read, after a context was
+ * renamed or moved: every path read before is forgotten. */
+export async function renewPath(element: ContextPath, id: string): Promise<void> {
+  paths = new Map();
+  await readPath(id);
+  showPath(element, id);
+}
+
+function showPath(element: ContextPath, id: string): void {
+  element.names = paths.get(id);
+  element.fallback = id;
 }
 
 /** The way to the list of all chats, `.context-chats`: its link, then its key. */
@@ -146,11 +146,8 @@ export function contextTabs(id: string, current?: ContextView): HTMLElement {
   const path = document.createElement("p");
   path.className = "context-path";
   const names = document.createElement("sl-context-path");
-  const reading = document.createElement("span");
-  reading.className = "context-path-reading";
-  reading.textContent = "Reading the context…";
-  path.append(names, reading);
-  showViewPath(names, id);
+  showPath(names, id);
+  path.append(names);
   const nav = document.createElement("nav");
   nav.setAttribute("aria-label", "Context views");
   const list = document.createElement("ul");

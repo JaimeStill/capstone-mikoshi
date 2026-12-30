@@ -1,7 +1,9 @@
-// The path over a context's views, in the built client over the fixture API. While a deep context's
-// path is read its line says so, and nothing in sight moves when it arrives, at 390px and at
-// 1280px, in each of the views that open with it: what it would move shows with it. A path that
-// can't be read, or that takes too long, shows the context's id, and the view with it.
+// The path over a context's views, in the built client over the fixture API. A view under a context
+// is drawn once the context's path is read, so nothing in it moves for a deep one, at 390px and at
+// 1280px, and the view before it stays until then, its links to press and its unsent messages in
+// sight. Once the page has read a path, the context's other views are drawn at once. A path that
+// can't be read, or that takes too long, shows the context's id, and the view with it. A context
+// renamed or moved shows its new path over the view, whose composer stays where it is.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -9,8 +11,17 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { CHATS, DEEP_CONTEXTS, DEEP_FIXTURE, ITEMS, manyChats } from "./support/api.ts";
-import { openWith } from "./support/app.ts";
+import {
+  CHATS,
+  CONTEXTS,
+  DEEP_CONTEXTS,
+  DEEP_FIXTURE,
+  ITEMS,
+  manyChats,
+  problem,
+} from "./support/api.ts";
+import type { FixtureOptions } from "./support/api.ts";
+import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -21,6 +32,7 @@ const CHAT = {
     ...CHATS.psyops.session,
     id: "99999999-0000-4000-8000-000000000002",
     context_id: DEEP,
+    name: "Harbor inspection notes ".repeat(9).slice(0, 200),
   },
 };
 
@@ -32,15 +44,20 @@ const VIEWS: [string, string][] = [
   ["an item", `/items/${ITEMS.tape1.item.id}`],
 ];
 
+const many = manyChats(DEEP_CONTEXTS.findings);
+const FIXTURE: FixtureOptions = {
+  ...DEEP_FIXTURE,
+  ...many,
+  chats: [...(many.chats ?? []), CHAT],
+  sending: () => ({ refused: problem(400, "the message is too long") }),
+};
+
 let browser: Browser;
 let app: Served;
 
 before(async () => {
   browser = await launch();
-  const many = manyChats(DEEP_CONTEXTS.findings);
-  app = await serveBuild({
-    fixture: { ...DEEP_FIXTURE, ...many, chats: [...(many.chats ?? []), CHAT] },
-  });
+  app = await serveBuild({ fixture: FIXTURE });
 });
 after(async () => {
   await browser?.close();
@@ -51,7 +68,14 @@ interface Case {
   after(fn: () => Promise<void>): void;
 }
 
-async function open(t: Case, path: string, width: number, answer: string): Promise<Page> {
+async function open(
+  t: Case,
+  path: string,
+  width: number,
+  answer: string,
+  held = DEEP,
+  served = app,
+): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
       width,
@@ -66,14 +90,14 @@ async function open(t: Case, path: string, width: number, answer: string): Promi
         const named = new Promise((resolve) => (window.nameIt = resolve));
         window.fetch = async (...request) => {
           const { pathname } = new URL(request[0]?.url ?? request[0], location.href);
-          if (pathname.endsWith("${DEEP}/path")) { ${answer} }
+          if (pathname.endsWith("${held}/path")) { ${answer} }
           return read(...request);
         };
       }`,
     });
   });
   t.after(() => page.close());
-  await page.goto(`${app.origin}${app.base}contexts/${DEEP}${path}`);
+  await page.goto(`${served.origin}${served.base}contexts/${DEEP}${path}`);
   return page;
 }
 
@@ -81,48 +105,160 @@ const PATH = `document.querySelector("main sl-context-path")`;
 const NAMED = `${PATH}?.matches(":state(named)")`;
 const LINK = `document.querySelector("main .context-tabs a")`;
 
-const inSight = (page: Page): Promise<number[]> =>
-  page.evaluate(`(() => {
-    window.parts ??= [...document.querySelectorAll("main *")].filter((part) =>
-      !part.closest(".context-path") && part.checkVisibility({ visibilityProperty: true }) &&
-      part.matches("a, button, input, select, h2, li, sl-composer"));
-    return parts.map((part) => part.getBoundingClientRect().top);
-  })()`);
-
-describe("while a deep path is read", () => {
+describe("a deep path is there as its view is drawn", () => {
   for (const width of [390, 1280]) {
     for (const [view, path] of VIEWS) {
-      test(`at ${width}px nothing in sight of ${view} moves as it arrives`, async (t) => {
+      test(`at ${width}px, over ${view}`, async (t) => {
         const page = await open(t, path, width, "await named;");
-        await until(page, `document.querySelector(".context-path-reading")?.checkVisibility()`);
+        await until(page, `document.querySelector("sl-drawer sl-context-tree")?.nodes?.length > 0`);
+        assert.equal(await page.evaluate(`document.querySelector("main").childElementCount`), 0);
+        await page.evaluate(`{
+          window.drawn = [];
+          new MutationObserver(() => requestAnimationFrame(() => {
+            const path = ${PATH};
+            drawn.push([path?.text, path?.parentElement.offsetHeight, ${LINK}?.getBoundingClientRect().top]);
+          })).observe(document.querySelector("main"), { childList: true });
+          nameIt();
+        }`);
+        await until(page, `window.drawn.length > 0 && ${NAMED}`);
         await page.evaluate("new Promise((resolve) => setTimeout(resolve, 300))");
-        const before = await inSight(page);
-        const line = await page.evaluate(`${PATH}.parentElement.offsetHeight`);
-        await page.evaluate("nameIt()");
-        await until(page, NAMED);
-        assert.deepEqual(await inSight(page), before);
-        assert.equal(
-          await page.evaluate(`${LINK}.checkVisibility({ visibilityProperty: true })`),
-          true,
+        const later = await page.evaluate(
+          `[${PATH}.text, ${PATH}.parentElement.offsetHeight, ${LINK}.getBoundingClientRect().top]`,
         );
-        assert.equal(
-          await page.evaluate(`document.querySelector(".context-path-reading").checkVisibility()`),
-          false,
-        );
-        if (width === 390) {
-          assert.ok(
-            ((await page.evaluate(`${PATH}.parentElement.offsetHeight`)) as number) >
-              (line as number),
-          );
-        }
+        assert.deepEqual((await page.evaluate("window.drawn")) as unknown, [later]);
+        assert.match((later as string[])[0], /\/findings$|\/.*\//);
       });
     }
   }
 });
 
+const TAB = `document.querySelector("main .context-tabs li:last-child a")`;
+const ALL = `document.querySelector("main .context-chats a")`;
+
+test("the context's other views are drawn at once, a press right after a press not lost", async (t) => {
+  const page = await open(t, "", 390, "if (window.isSlow) await named;");
+  await until(page, NAMED);
+  await page.evaluate("window.isSlow = true");
+  await clickAt(page, TAB);
+  await mounted(page, "app-chat");
+  assert.equal(await page.evaluate(`${ALL}.checkVisibility({ visibilityProperty: true })`), true);
+  await clickAt(page, ALL);
+  await mounted(page, "app-chats");
+});
+
+const COMPOSER = `document.querySelector("main sl-composer")`;
+const STRIP = `document.querySelector("main sl-unsent-messages")`;
+const ELSEWHERE = CONTEXTS.tour.id;
+
+async function send(page: Page, text: string): Promise<void> {
+  await until(page, `${COMPOSER} && !${COMPOSER}.disabled`);
+  await page.evaluate(`${COMPOSER}.updateComplete.then(() => ${COMPOSER}.focus())`);
+  await page.cdp("Input.insertText", { text });
+  await until(page, `${COMPOSER}.value === ${JSON.stringify(text)}`);
+  await press(page, "Enter");
+}
+
+test("while the next context's path is read, the view stays, and a message refused meanwhile stands in it", async (t) => {
+  const page = await open(t, `/chat/${CHAT.session.id}`, 1280, "await named;", ELSEWHERE);
+  await until(page, `${COMPOSER} && !${COMPOSER}.disabled`);
+  await page.evaluate(
+    `navigation.navigate(new URL("contexts/${ELSEWHERE}", document.baseURI).href)`,
+  );
+  await send(page, "Kept");
+  await until(page, `${STRIP}.messages.length === 1`);
+  assert.deepEqual(
+    await page.evaluate(`[${STRIP}, ${COMPOSER}, ${TAB}].map((part) =>
+      part.checkVisibility({ visibilityProperty: true }))`),
+    [true, true, true],
+  );
+  await page.evaluate("nameIt()");
+  await mounted(page, "app-context");
+});
+
+const STANDS = `(() => {
+  const box = document.querySelector("main").getBoundingClientRect();
+  const [strip, composer] = [${STRIP}, ${COMPOSER}].map((part) => part.getBoundingClientRect());
+  return {
+    composer: composer.bottom <= box.bottom,
+    over: strip.top >= box.top && strip.bottom <= composer.top + 0.5 && strip.height >= 90,
+    hit: document.elementFromPoint(strip.x + strip.width / 2, strip.y + strip.height / 2) === ${STRIP},
+  };
+})()`;
+
+test("at 390px, under a deep path and a name of 200 characters, the unsent messages and the composer stay at the foot", async (t) => {
+  const app = await serveBuild({ fixture: FIXTURE });
+  t.after(() => app.stop());
+  const page = await open(t, `/chat/${CHAT.session.id}`, 390, "", undefined, app);
+  await until(page, `${COMPOSER} && !${COMPOSER}.disabled`);
+  const foot = `${COMPOSER}.getBoundingClientRect().bottom`;
+  const before = await page.evaluate(foot);
+  await send(page, "First");
+  await until(
+    page,
+    `${STRIP}.messages.length === 1 && document.querySelector(".session-status").textContent !== "Answering…"`,
+  );
+  await send(page, "Second");
+  await until(page, `${STRIP}.messages.length === 2`);
+  const held = { composer: true, over: true, hit: true };
+  assert.deepEqual(await page.evaluate(STANDS), held);
+  assert.equal(await page.evaluate(foot), before);
+  await page.evaluate(`document.querySelector("main").scrollTo(0, 10_000)`);
+  assert.deepEqual(await page.evaluate(STANDS), held);
+  await reload(page);
+  await until(page, `${STRIP}?.messages.length === 2 && ${NAMED}`);
+  await until(
+    page,
+    `document.querySelector(".chat-name")?.checkVisibility({ visibilityProperty: true })`,
+  );
+  assert.deepEqual(await page.evaluate(STANDS), held);
+  assert.equal(await page.evaluate(foot), before);
+});
+
+for (const what of ["rename", "move"] as const) {
+  test(`after a ${what}, the view shows the new path, its composer and what is typed in it as they were`, async (t) => {
+    const app = await serveBuild({ fixture: FIXTURE });
+    t.after(() => app.stop());
+    const page = await open(t, `/chat/${CHAT.session.id}`, 1280, "", undefined, app);
+    await until(page, `${COMPOSER} && !${COMPOSER}.disabled`);
+    await page.evaluate(`${COMPOSER}.updateComplete.then(() => ${COMPOSER}.focus())`);
+    await page.cdp("Input.insertText", { text: "A draft" });
+    const top = await page.evaluate(`${COMPOSER}.getBoundingClientRect().top`);
+    const old = await page.evaluate(`${PATH}.text`);
+    const dialog = `document.querySelector("dialog#context-${what}")`;
+    await clickAt(page, `document.querySelector('sl-drawer [data-action="${what}"]')`);
+    await until(page, `${dialog}.open`);
+    if (what === "rename") {
+      await page.evaluate(`${dialog}.querySelector("input[name=name]").value = "renamed-now"`);
+    } else {
+      const root = `${dialog}.querySelector("sl-context-tree").shadowRoot.querySelector('[role="treeitem"] .row')`;
+      await until(page, `${root} !== null`);
+      await clickAt(page, root);
+    }
+    await until(page, `!${dialog}.querySelector("[type=submit]").disabled`);
+    await clickAt(page, `${dialog}.querySelector("[type=submit]")`);
+    await until(page, `!${dialog}.open && ${PATH}.text !== ${JSON.stringify(old)}`);
+    const name = String(old).split("/").at(-1);
+    assert.equal(
+      await page.evaluate(`${PATH}.text`),
+      what === "rename" ? String(old).replace(/[^/]+$/, "renamed-now") : name,
+    );
+    assert.deepEqual(
+      await page.evaluate(`[${COMPOSER}.value, ${COMPOSER}.getBoundingClientRect().top]`),
+      ["A draft", top],
+    );
+    assert.equal(await page.evaluate(`${TAB}.checkVisibility({ visibilityProperty: true })`), true);
+  });
+}
+
 for (const [what, answer] of [
   ["can't be read", `return new Response("{}", { status: 503 });`],
-  ["takes too long", "await named;"],
+  [
+    "takes too long",
+    `await new Promise((_, stop) => {
+      const { signal } = request[1] ?? request[0];
+      signal.addEventListener("abort", () => stop(signal.reason));
+    });`,
+  ],
 ]) {
   test(`a path that ${what} shows the context's id, and the chat with it`, async (t) => {
     const page = await open(t, `/chat/${CHAT.session.id}`, 390, answer);

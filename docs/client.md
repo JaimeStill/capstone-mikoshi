@@ -103,10 +103,10 @@ A context's views open with the context's path, then a tab row with two tabs, Co
 marked `aria-current="page"`; an item's view and the search view mark neither. The header's search
 field, not a tab, opens the search view. The path is the context's path of names, such as
 `share/psyops`, read through `GET /api/contexts/{id}/path` ([Contexts](contexts.md#the-http-api));
-the root context's is "root". While the path is read its line says "Reading the context…" and the
-rest of the view, but a chat's composer, stays out of sight, so nothing in sight moves when a long
-path arrives. A path that can't be read, or isn't within three seconds, shows as the context's id.
-The side pane's head shows the selected context's path the same way.
+the root context's is "root". The path is read before the view is drawn, the view before it staying
+until then, so nothing moves for it; a path the page has read already is waited for no more. A path
+that can't be read, or isn't within three seconds, shows as the context's id. The side pane's head
+shows the selected context's path the same way.
 
 ## Routes
 
@@ -578,7 +578,8 @@ so the calls waiting read as the thread's end and scroll with it. The thread fol
 a message the person sent brings the frame there, an arriving answer, and the decisions as they
 grow, are followed while the reader is at the end, and a reader who scrolled up keeps their place.
 Where the other rows leave the thread less than four lines, the column grows past the pane and the
-pane scrolls. The queued strip is at most a quarter of the view's height and scrolls on its own.
+pane scrolls, under the composer and the messages that weren't sent, which stay at its foot. The
+queued strip is at most a quarter of the view's height and scrolls on its own.
 
 The status bar sits directly under the thread's frame, `--space-3xs` from the rows on either side,
 and is one line of the small type tall in every state. At its inline start, the status line says

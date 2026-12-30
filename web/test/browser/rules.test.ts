@@ -216,12 +216,14 @@ test("Tool rules follows Delete, a glyph button with its hint and no key, disabl
     },
   );
   const held: string[] = [];
+  let isView = true;
   let released = false;
   const proceed = (requestId: string) =>
     page.cdp("Fetch.continueRequest", { requestId }).catch(() => {});
   page.on("Fetch.requestPaused", ({ requestId }: { requestId: string }) => {
-    if (released) void proceed(requestId);
+    if (released || isView) void proceed(requestId);
     else held.push(requestId);
+    isView = false;
   });
   await page.cdp("Fetch.enable", {
     patterns: [{ urlPattern: `*/api/contexts/${CONTEXTS.share.id}/path` }],
@@ -230,6 +232,7 @@ test("Tool rules follows Delete, a glyph button with its hint and no key, disabl
     `void navigation.navigate(new URL(${JSON.stringify(`contexts/${CONTEXTS.share.id}`)}, document.baseURI))`,
   );
   await until(page, `location.pathname.endsWith(${JSON.stringify(CONTEXTS.share.id)})`);
+  await mounted(page, "app-context");
   while (held.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(
     await page.evaluate(`${BUTTON}.disabled`),

@@ -347,7 +347,18 @@ function notSentStrip(
   strip.addEventListener("again", (event) => again(event.detail.id), { signal });
   strip.addEventListener("discard", (event) => void messages.discard(event.detail.id), { signal });
   strip.addEventListener("restore", (event) => messages.restore(event.detail.id), { signal });
-  signal.addEventListener("abort", () => messages.leave(home), { once: true });
+  const sized = new ResizeObserver(() => {
+    strip.style.setProperty("--composer-size", `${composer.offsetHeight}px`);
+  });
+  sized.observe(composer);
+  signal.addEventListener(
+    "abort",
+    () => {
+      sized.disconnect();
+      messages.leave(home);
+    },
+    { once: true },
+  );
   void show();
   return [strip, (names) => void show(names)];
 }
