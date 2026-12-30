@@ -1,17 +1,18 @@
 # goal · capstone.data-intelligence.web-alignment
 
-- **State:** brief ready
-- **Task:** drawings
+- **State:** building
+- **Task:** library
 - **Branch:** none
 
 ## Tasks
 
 1. [x] drawings
-2. [ ] chats
-3. [ ] places
-4. [ ] approvals
-5. [ ] item-details
-6. [ ] screens
+2. [ ] library
+3. [ ] chats
+4. [ ] places
+5. [ ] approvals
+6. [ ] item-details
+7. [ ] screens
 
 ## Goal brief
 
@@ -31,14 +32,13 @@ file beside the file. Every screen follows the native client's rules, in a layou
    that was read and one that failed, then go through every screen but Signals, at 390 and 1280 wide.
 
 **Limits**
-- Changes: `web/`, its tests, the documents and notes that describe it or how to run it, and version pins
-  across the repository. No service code, migration, or `sdk/`: what
-  the service or a library lacks becomes a proposal.
-- Leaves as they are: how messages read, as in the native client; what a library draws,
-  such as a search result's rows; the browser's players and PDF viewer; and the Signals page.
-- Publishes: pull requests in capstone-mikoshi and the goal's record; the goal's file in standards-lab,
-  for the new tasks; and drawings as private artifacts with made-up content. The lead merges.
-  No tag, image, or release, and nothing elsewhere before sync.
+- Changes: `web/`, its tests, the documents and notes on it, and version pins across the repository;
+  web-components, in `library`; and in the service, only which agent a waiting call names and taking
+  decisions by its `id`. No other service code, migration, or `sdk/`: what is lacking is proposed.
+- Leaves as they are: how messages read; the browser's players and PDF viewer; and Signals.
+- Publishes: pull requests in both repositories, the goal's record and file, and private drawings with
+  made-up content. The lead merges. Releases web-components v0.17.0; no other tag, image, or release,
+  and nothing elsewhere before sync.
 - Spends: automated checks call no model. Tries and the live tier use the lab's models, one request
   or dataset load at a time, and don't start while the gateway overflows to Azure.
 - Runs: one development stack, whose data may be reset, and the integration suite's own. The native
@@ -54,92 +54,107 @@ file beside the file. Every screen follows the native client's rules, in a layou
 
 context/handbook.md. Readiness test: run three times; last gaps mended.
 
-## Task brief · drawings
+## Task brief · library
 
 **Problem**
 
-Five tasks will change nearly every screen of the web client, in two layouts. Four questions are open.
+The architect chose one row for every list, a mark for an approval that acts elsewhere, and three
+smaller abilities. web-components v0.16.0 has none of them. Its rows are framed buttons with the
+status at the far edge, a chat can't be opened at a turn, the message field can't be given the
+focus, and a step done in part has to say Failed. The web client's next tasks build on these, so
+they are released first.
 
 **Behaviors**
 
-*In every drawing*
+*The row*
+1. A thin line ends each row, from edge to edge, with no frame and no gap. The name is in regular
+   weight. The status stands directly after it, a dot before its words, in the hue of its tone. A
+   blank status shows neither dot nor space. All else is one quiet line under the name, a middle dot
+   between its parts; where it wraps, no dot begins or ends a line.
+2. A selected row has a tint and a bar at its inline start and moves nothing. The focus ring is
+   whole, inside the row. Pointing at a row tints it.
+3. The row is one sheet of the package with documented classes, so an app can give lists of its own
+   the same row. It also has places for actions at the row's end and for a line beneath. An app can
+   set the row's inline inset, to line it up with its page.
+4. `sl-entry` and `sl-document-list` show that row. Every entry has an icon: image, audio, video,
+   table, directory, or else file, by its content type. The quiet line has size, type, the host's
+   own parts, then the date without its time; the whole time stays in the element's `datetime`.
+5. A file or document may carry `type_label`, words shown in place of its media type, and `details`,
+   a list of short texts shown before the date. Blank ones show nothing. Without either, the media
+   type shows, breaking at its separators as today.
+6. `sl-search-results` shows the same row: icon, name, and the snippet as the quiet line, the query
+   marked as today. "in name" stands after the name, as a status does; a match in the content says
+   nothing of its field. A match may carry `content_type`, which chooses its icon; without it, the
+   file icon.
+7. Status lines, paging, loading, error and empty states, events, and what is announced for each
+   entry's kind stay as they are.
 
-1. Each is one page, with the page it frames beside it, that loads nothing from outside, asks one question, and switches between its answers, the layouts `standard` and `places`, the widths 390, 768 and 1280, light and dark, and its cases. It opens on the recommended answer, says what each costs, and lists apart what is already decided.
-2. The app stands in a frame of its own, as wide as chosen, with the client's real stylesheet, icons and accent and the real elements of web-components 0.16.
-3. What two drawings both show is the same in both: header, strip, tree, rows, bar of actions, dialogs, contexts and files.
-4. What matters to the question can be pressed, by pointer and by keyboard.
-5. All content is made up. It has a name of over 120 characters, a context path five deep, a list longer than its region, an empty place, a failure, and something that waits.
-6. In no answer, layout, width, scheme or case does anything reach out of the frame, is text cut without an ellipsis, or does the frame's page scroll. A planted overflow fails the check.
+*The approval*
+8. A call in `sl-call-decisions` may carry `warning`, a short text. The call's frame is then in the
+   danger color, and a filled tag beside the tool's name shows the text whole, breaking after a
+   slash or between words. The tag is part of the call's accessible name. A blank one shows nothing.
+   The component knows nothing of contexts: the host writes the words.
 
-*1 · Chats. In `standard`, where does a person open the list of all chats?*
+*The chat*
+9. `sl-chat-thread` has `showItem(index)`, the place of an item in `items`. Called directly after
+   `items` is set, it wins over opening at the end. The item's start comes to the top of the
+   thread's frame, or as near as the end allows, at once and without animation. It answers whether
+   it did: false for an item that isn't there or isn't shown, or a thread not held to a height. It
+   moves no focus and scrolls nothing but its own frame.
+10. After that the thread's own rules hold: a reply that grows leaves the reader in place unless
+    they are at the end, and a message they send brings them to it.
+11. `sl-composer`'s `focus()` puts the cursor in its field, also when called before its first
+    render, and takes the browser's focus options. A disabled composer takes no focus.
 
-7. Answers: **as the native client** (recommended): T from anywhere, and "All chats" in a context's Chat tab, which keeps that context's own chats. Costs: nothing in the header shows it. **A header button**: one more where a phone has least room. **The tab is the list**, narrowed to the context: a context's tab can then show other contexts' chats. **A switch in the side pane**: `standard` becomes nearly `places`. In `places` the list always stands beside a chat, or alone on a narrow window.
-8. Shown: the list, its field, the choice of a context, a new chat, and an open chat with Citations, Answers, Rename, and Delete by itself.
-9. Typing finds by name and context at once. Conversations come below a moment later and move no row, each with its passage and who said it. A press opens the chat at that turn, with no words marked.
-10. Cases: loading, no chats, nothing found in the chosen context with the way to look in all, a failed read, a chat that waits for a decision, one with no name, more pages. Delete names the chat and what goes with it, and is refused while an answer runs. A refused message stands over the composer with its reason, Send again and Discard, in a new chat too.
+*The steps*
+12. `sl-stage-timeline` has the state `incomplete`: orange, a dash as its marker, "Incomplete" as
+    its label, with its time, duration, attempt, note and reason. It isn't the current step. A step
+    that moves into it moves no other part.
 
-*2 · An approval. How does it say that it acts outside its chat's context?*
-
-11. Answers: **as the native client** (recommended): a sentence in the danger color under the tool's name, "target: …, outside …". Costs: long arguments push it far from the buttons. **That sentence just above the buttons**, with an icon: far from the name. **Two lines, "This chat" and "Acts in"**, on every call: the ordinary call shows it too. **A marked frame and a tag**: loudest, and may wear off.
-12. The order is fixed: tool, whose call, target, arguments, "Always allow" with the rule it adds, "Add a reason", what a press does, then Approve and Deny, equally strong.
-13. "A call arrives" plays the half second: Approve, Deny and "Always allow" look disabled and take no press until they have stood still, and again when anything but the person moves them.
-14. Cases: one call; three, where a press is kept, can be changed, and the last button says "and send all"; a target inside, outside, and not known; a call whose agent isn't known; a sub-agent's call while the answer runs; two calls with one name, for which nothing can be sent; a call that no longer waits; refused decisions, the choices kept.
-
-*3 · A file's details. How much of its history does Events show?*
-
-15. Answers: **the steps alone** (recommended, as the native client today), each with its state, how long it took, its attempt, and why it failed. Costs: an old file's single events are seen nowhere. **Steps that open to their events**: the app draws its own steps, and a long file has hundreds of events. **Steps, then a log of all events**: complete but hard to read.
-16. Details are closed until asked for, by a button or I: beside the content where both have room, a drawer where not, the whole window at 390. Escape, Close, or a press beside a drawer closes them, and the content stays where it was.
-17. The bar beside the name is Download, Details, and Delete by itself.
-18. Cases: read; being read; failed, with one line under the bar, "See why" and "Process again"; read in part; events partly gone; content that can't load; an analysis with its origin; a file in many contexts.
-
-*4 · Every screen. Which row do the app's lists have?*
-
-19. Answers: **the native client's row for every list the app fills** (recommended), items included: a line under each, the status directly after the name, one quiet line, an icon where kinds differ. Costs: the app draws its own list of items, and search results still differ. **The library's row for items, the native row for chats**: nothing to own, and two kinds of row. **The library's look for all**: the status stands at the far edge, and a chat's context has no place.
-20. Shown: the header giving way by its room, the strip, the side pane open, closed and as a drawer, a context's items with its bar, search with its filters, Upload, Notices, Settings, where choosing Layout changes the layout, Help with its new keys, and not found.
-21. Cases: the root; a query context; an empty context with its next step; deleting a context, which says that its chats go too; no matches; loading; a refused read; an upload that failed, in its own row.
+*All of it*
+13. In every profile, light and dark, at 390 and 1280 wide, nothing scrolls sideways or is cut
+    without an ellipsis: a name of 130 characters, a long media type, a hundred rows in a held list,
+    a warning with a path five deep.
+14. No name in the public contract or the documents is one application's.
 
 **Test seams**
-- The framed page, opened from its file in the pinned headless browser, where one interface, the same in all four, reaches every state; and the outer page once, to show that its switches reach the framed one.
+- Each element's public contract on the built package in the pinned headless browser: properties and
+  methods in; boxes, computed colors, accessibility tree and events out.
+- The specimen pages, which show every new state at both widths.
 
 **Slices**
-
-No upgrade slice: nothing here merges, and `chats` moves the pins.
-
-1. The base: the frame and its switches, both layouts' shell, the shared parts and content, what makes the one file, and the check, shown on one context page. The lead publishes it first.
-2. Chats.
-3. An approval.
-4. A file's details.
-5. Every screen.
-
-Slices 2 to 5 can run at the same time: each needs only the base and writes its own files. What the base lacks goes to the lead. Then a fresh agent holds the four side by side, and says what can't be built.
+1. **Upgrade.** Every trailing pin moves. Done when the currency command exits 0 and the check
+   passes.
+2. **The row, in `sl-entry` and `sl-document-list`** (1 to 5, 7).
+3. **The row in `sl-search-results`** (6, 7).
+4. **The approval's mark** (8).
+5. **The thread and the composer** (9 to 11).
+6. **The incomplete step** (12).
+7. **The release, prepared.** Version 0.17.0, its changelog with what a consumer must change, the
+   documents read against the code, and captures of every changed specimen, with the overflowing
+   cases of 13, at 390 and 1280, light and dark.
 
 **Out of scope**
-- Any change to a repository.
-- How messages read, Signals, a viewer's own controls, and dialogs that don't change.
-- What only the native client has: Back, Forward, Undo, "Open a copy".
+- Any change to web-foundation, web-icons, or an application.
+- One press that decides an approval, and its half second of rest.
+- Arrow keys between rows, and buttons inside a row of `sl-document-list`.
+- The rows of `sl-event-log` and `sl-upload-dropzone`.
 
 **Door**
 
-Two-way: private pages.
+One-way at the tag alone: a released version is never cut again. All before it is two-way.
+
+**Release**
+
+`v0.17.0` in web-components.
 
 ## Progress
 
-drawings: slices 5/5 done, in `.agent/state/drawings/`, which git ignores: its README says how a
-drawing is built and checked
-- the base is a private artifact, https://claude.ai/artifact/NU4bt8gJ1U5kivr6nGd7Pv
-- decided without the architect: the strip says "Contexts", as the goal's file does, where the
-  native client says "Files"; an opened chat stands at the turn found, with no words marked.
-- decided without the architect: a sub-agent's waiting call says where it works, in each answer of the
-  drawing, where the native client names a call's target alone.
-- found: Mikoshi drops its own events after a week, and Bunrei a job's after 30 days, so no answer to
-  the third drawing shows an old file's.
-- the drawings, private artifacts: chats https://claude.ai/artifact/EdTYpBaxTqqp4yF8NKbJyH · approval
-  https://claude.ai/artifact/T4jRp3hoySSFapQx5ggPFr · details
-  https://claude.ai/artifact/K3S4UhDccyWizA6hwb2RYb · screens
-  https://claude.ai/artifact/3sg6NemvoeDKt6kBt72rTc
-- checkpoint 1, the architect's answers (2026-12-30): each recommended answer but the approval's,
-  service change allowed, retro R1 to R5 ticked. Waits: how the libraries are aligned, which changes
-  the goal brief's limits.
+library: slices 0/7
+- decided without the architect: the library's approval card gets the frame and the tag, and not the
+  press that decides at once: that is proved in Mikoshi first.
+- redirect, checkpoint 1: the architect widened the goal brief to web-components, released as v0.17.0,
+  and to one service change (2026-12-30).
 
 ## Decisions
 
@@ -150,12 +165,17 @@ drawing is built and checked
   doesn't scroll while a person reads (D22) are left out: the native client never built them.
 - goal: the whole repository's pins move in the first slices of `chats`, with no service code changed
   and the integration suite run before the merge. A pin that needs service code to change is held,
-  with its reason. The currency command misses marathon 0.27.0 → 0.28.0.
+  with its reason.
+- goal: the lead works quietly, and writes only for a review, a decision, a problem, or the finished
+  goal, each with a notification (marathon v0.29.0).
 - goal: `chats`, `places`, and `approvals` change the same view, so they run one after another.
-- drawings: has no pull request, and counts as merged once its drawings are reviewed. They draw what
-  web-components 0.16 draws, from the native client's drawings in
-  `~/experiments/spike-rust-clients/.agent/reports/` (`m4-directions`, `m4-filter`, `m4-item`,
-  `m4-lists`, `kit`).
+- drawings: what the screens follow, in `.agent/state/drawings/`, whose README says how one is built:
+  chats https://claude.ai/artifact/EdTYpBaxTqqp4yF8NKbJyH · approval
+  https://claude.ai/artifact/T4jRp3hoySSFapQx5ggPFr · details
+  https://claude.ai/artifact/K3S4UhDccyWizA6hwb2RYb · screens
+  https://claude.ai/artifact/3sg6NemvoeDKt6kBt72rTc
+- places: its strip says "Contexts", as the goal's file does.
+- approvals: a sub-agent's waiting call says where it works.
 - chats: gives the live tier a small definition of its own under `web/test/live/`, before the second
   checkpoint. The dataset no longer has the `live_steps` and live files that `demo.test.ts` reads.
 - chats: corrects `docs/stack.md`, which says that `tree load` loads contexts only.
@@ -184,6 +204,12 @@ drawing is built and checked
 - item-details: Events shows the five steps alone (2026-12-30).
 - screens: every list has the native client's row, "and we should align the lower level libraries with
   the updated component designs" (2026-12-30).
+- library: its captures are shown at the second checkpoint. A correction then is a later version.
+- library, for the client: `sl-call-decisions` is also the tag of the client's own card
+  (`web/src/components/call-decisions.ts`), and two can't share a page: `approvals` renames its own,
+  which draws the frame and the tag itself.
+- screens: `sl-document-list` holds no buttons, so a failed upload's row stands on the library's row
+  sheet. The arrows between rows are the client's as well.
 - chats: the list keeps room for its scroll bar, or its rows move as the conversations found arrive.
   `sl-chat-thread` has no way to show a given turn, and `sl-composer` none to focus its field: both
   are proposals to web-components, and the client doesn't reach into their shadow roots. A turn can
@@ -204,8 +230,5 @@ drawing is built and checked
 
 ## Pending edits
 
-- coordinator · roadmap/web-client-backlog.toml: propose to web-components: a thread that shows a
-  given turn, a composer that takes the focus, a stage done in part, a row with its status after the
-  name.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose trimming `narrow-layout` by
   what `screens` has built.
