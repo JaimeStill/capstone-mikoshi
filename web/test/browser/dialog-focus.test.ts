@@ -405,6 +405,7 @@ for (const width of [390, 1280]) {
       true,
       "the log holds more than its frame shows",
     );
+    await page.evaluate(`${logFrame}.scrollTop = ${logFrame}.scrollHeight`);
     await until(page, `${logFrame}.scrollTop >= ${end} - 2`);
     const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
       const box = ${logFrame}.getBoundingClientRect();
