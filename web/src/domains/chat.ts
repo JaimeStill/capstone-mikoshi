@@ -117,7 +117,8 @@ const sessionsPath = (id: string) => `contexts/${encodeURIComponent(id)}/session
 const sessionPath = (id: string, session: string) =>
   `${sessionsPath(id)}/${encodeURIComponent(session)}`;
 
-/** The chat service over `client`: `sessions`, one page of the sessions of the context with id
+/** The chat service over `client`: `chats`, the latest of the sessions of context `context` and of
+ * every context beneath it, with their total; `sessions`, one page of the sessions of the context with id
  * `id`, newest first; `create`, a new session under it; `find`, session `session` with its turns
  * and queued messages; `child`, the transcript of the session's sub-agent `child`; `send`, a
  * message to the session, resolving, once the response's headers arrive, to the answer's event
@@ -128,6 +129,8 @@ const sessionPath = (id: string, session: string) =>
  * the session saved as an analysis item. */
 export const chat = (client: Client) =>
   ({
+    chats: (context: string, signal?: AbortSignal) =>
+      client.get<Page<Session>>("sessions", { query: { context, size: 1 }, signal }),
     sessions: (id: string, { cursor, size }: SessionsQuery = {}, signal?: AbortSignal) =>
       client.get<Page<Session>>(sessionsPath(id), { query: { cursor, size }, signal }),
     create: (id: string, signal?: AbortSignal) =>

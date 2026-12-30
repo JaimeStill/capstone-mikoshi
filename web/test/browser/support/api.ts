@@ -100,7 +100,11 @@
 // item's reads showing its state as the run moves it; it refuses any other state, and an item
 // retryConflict names, with the service's 409, and an unknown item with 404. An item's DELETE
 // removes it and its references, 204, refusing with 404 an item the routes don't hold, such as one
-// already deleted. Each later client task adds the routes and fixtures its views read.
+// already deleted. The read of every context's sessions answers those of a context and all beneath
+// it, the latest active first, with their total, and a context's delete takes its chats and those
+// beneath it. The routes' counting is asked before each read of a context's children, each read of
+// every context's sessions, and each delete of a context: it can hold the answer, change the tree
+// first, or answer in the route's place. Each later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -1767,8 +1771,9 @@ interface Upload {
  * completed by default; `retryFollows`, whether each retry run follows the item's job again,
  * with no queueing or start, as a retry of a running job does, false by default;
  * `retryConflict`, the ids of items whose retry the route refuses with the service's 409 whatever
- * their state, as though their ingest had moved on, none by default; and `items`, items added to
- * ITEMS, none by default. */
+ * their state, as though their ingest had moved on, none by default; `items`, items added to
+ * ITEMS, none by default; and `counting`, asked before the routes a context's delete counts and
+ * deletes by, none by default. */
 export interface FixtureOptions {
   appendDelay?: number;
   answerHold?: Promise<unknown>;
@@ -1785,7 +1790,16 @@ export interface FixtureOptions {
   retryFollows?: boolean;
   retryConflict?: readonly string[];
   items?: readonly Placed[];
+  counting?: Counting;
 }
+
+/** What comes before a route that a context's delete goes through: a read of context `id`'s
+ * children, of the chats in it and beneath it, or its delete. The route waits for it, and an answer
+ * it gives stands in the route's place. */
+export type Counting = (
+  route: "children" | "chats" | "delete",
+  id: string,
+) => Answer | undefined | Promise<Answer | undefined>;
 
 const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
@@ -1814,6 +1828,7 @@ export function fixtureRoutes({
   retryFollows = false,
   retryConflict = [],
   items: added = [],
+  counting,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -1831,6 +1846,12 @@ export function fixtureRoutes({
 
   const descendantsOf = (id: string): Context[] =>
     childrenOf(id).flatMap((child) => [child, ...descendantsOf(child.id)]);
+
+  const counted = async (
+    route: Parameters<Counting>[0],
+    id: string,
+    answer: () => Answer | Promise<Answer>,
+  ): Promise<Answer> => (await counting?.(route, id)) ?? answer();
 
   const taken = (parent: string, name: string, self?: string) =>
     childrenOf(parent).some((sibling) => sibling.name === name && sibling.id !== self);
@@ -2452,25 +2473,27 @@ export function fixtureRoutes({
       method: "GET",
       path: "contexts/:id/children",
       answer: ({ id }, request) =>
-        found(id, (context) => {
-          const query = new URL(request.url ?? "/", "http://host").searchParams;
-          const cursor = query.get("cursor");
-          const after = cursor === null ? "" : /^after:(.+)$/s.exec(cursor)?.[1];
-          if (after === undefined) return problem(400, "cursor: not one the read issued");
-          const all = context.kind === "query" ? [] : childrenOf(context.id);
-          const rest = all.filter(({ name }) => cursor === null || name > after);
-          const items = rest.slice(0, CHILDREN_PAGE);
-          const more = rest.length > CHILDREN_PAGE;
-          return {
-            status: 200,
-            body: {
-              items,
-              size: CHILDREN_PAGE,
-              more,
-              ...(more && { next: `after:${items.at(-1)?.name}` }),
-            },
-          };
-        }),
+        counted("children", id, () =>
+          found(id, (context) => {
+            const query = new URL(request.url ?? "/", "http://host").searchParams;
+            const cursor = query.get("cursor");
+            const after = cursor === null ? "" : /^after:(.+)$/s.exec(cursor)?.[1];
+            if (after === undefined) return problem(400, "cursor: not one the read issued");
+            const all = context.kind === "query" ? [] : childrenOf(context.id);
+            const rest = all.filter(({ name }) => cursor === null || name > after);
+            const items = rest.slice(0, CHILDREN_PAGE);
+            const more = rest.length > CHILDREN_PAGE;
+            return {
+              status: 200,
+              body: {
+                items,
+                size: CHILDREN_PAGE,
+                more,
+                ...(more && { next: `after:${items.at(-1)?.name}` }),
+              },
+            };
+          }),
+        ),
     },
     {
       method: "GET",
@@ -3314,15 +3337,59 @@ export function fixtureRoutes({
             `${INVALID}: confirm must be one non-negative integer, not ${JSON.stringify(values)}`,
           );
         }
-        return found(id, (context) => {
-          if (context.id === ROOT) return problem(409, REFUSED.root);
-          const below = descendantsOf(context.id);
-          if (confirm !== below.length) {
-            return problem(409, REFUSED.unconfirmed, { descendants: below.length });
-          }
-          for (const gone of [context, ...below]) byId.delete(gone.id);
-          return { status: 204 };
-        });
+        return counted("delete", id, () =>
+          found(id, (context) => {
+            if (context.id === ROOT) return problem(409, REFUSED.root);
+            const below = descendantsOf(context.id);
+            if (confirm !== below.length) {
+              return problem(409, REFUSED.unconfirmed, { descendants: below.length });
+            }
+            for (const gone of [context, ...below]) {
+              byId.delete(gone.id);
+              for (const chat of chats.filter(({ session }) => session.context_id === gone.id)) {
+                chats.splice(chats.indexOf(chat), 1);
+              }
+            }
+            return { status: 204 };
+          }),
+        );
+      },
+    },
+    {
+      method: "GET",
+      path: "sessions",
+      answer: (_params, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const id = query.get("context") ?? "";
+        return counted("chats", id, () =>
+          found(id, (context) => {
+            const within = new Set([context, ...descendantsOf(context.id)].map(({ id }) => id));
+            const all = chats
+              .filter(({ session }) => within.has(session.context_id))
+              .sort((a, b) => (a.session.active_at < b.session.active_at ? 1 : -1));
+            const size = Number(query.get("size") ?? SESSIONS_PAGE);
+            const items = all.slice(0, size).map((chat) => {
+              const own = byId.get(chat.session.context_id) as Context;
+              return {
+                ...chat.session,
+                path: [...ancestorsOf(own).reverse(), own].map(({ id, name }) => ({ id, name })),
+                needs_decision: undecidedOf(chat).length > 0,
+              };
+            });
+            const more = all.length > size;
+            return {
+              status: 200,
+              body: {
+                items,
+                page: 1,
+                size,
+                total: all.length,
+                more,
+                ...(more && { next: `after:${items.at(-1)?.id}` }),
+              },
+            };
+          }),
+        );
       },
     },
   ];

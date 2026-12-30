@@ -58,6 +58,7 @@ import { showNotices } from "./notices.ts";
 import { queryParam, setQuery, useQuery } from "./route-query.ts";
 import { ContextActions } from "./context-actions.ts";
 import { ContextTreeModel } from "./context-tree.ts";
+import { chat } from "./domains/chat.ts";
 import { contexts } from "./domains/contexts.ts";
 import { rules } from "./domains/rules.ts";
 import { RulesDialog } from "./rules-dialog.ts";
@@ -100,7 +101,7 @@ tree.addEventListener("collapse", (event) => model.collapse(event.detail.id));
 tree.addEventListener("more", (event) => void model.more(event.detail.id));
 
 const selection = new ContextSelection();
-const actions = new ContextActions(side, service, {
+const actions = new ContextActions(side, service, chat(api()), {
   created: (context) => {
     model.put(context);
     void router.navigate(contextHref(context.id, "context"));

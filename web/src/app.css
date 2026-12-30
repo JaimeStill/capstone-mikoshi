@@ -164,6 +164,9 @@
  *   .context-dialog an action's dialog, and the item view's Delete dialog: its body's fields
  *                   stacked --space-s apart, its strong subject wrapping anywhere, the refusal it
  *                   shows, .context-problem, in the danger hook, var(--color-danger, var(--red)),
+ *                   what a context's delete takes, .context-costs, over a hidden copy that holds
+ *                   the room it can need, .context-costs-room, a count that failed,
+ *                   .context-uncounted, in the danger hook as well,
  *                   and the move's tree browser, .move-tree, a framed .scroll-frame at least six
  *                   lines tall, so the body scrolls before the tree shrinks past them.
  *   .rules-dialog   the Tool rules dialog: its body's rows stacked --space-s apart, the context's
@@ -879,6 +882,33 @@
 
     & .context-problem:empty {
       display: none;
+    }
+
+    & .context-costs {
+      display: grid;
+    }
+
+    & .context-costs > * {
+      grid-area: 1 / 1;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-s);
+      min-inline-size: 0;
+    }
+
+    & .context-costs p {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    & .context-costs-room {
+      visibility: hidden;
+    }
+
+    & .context-uncounted {
+      color: var(--color-danger, var(--red));
+      white-space: pre-line;
     }
 
     & .move-tree {
