@@ -34,7 +34,7 @@ file beside the file. Every screen follows the native client's rules, in a layou
 **Limits**
 - Changes: `web/`, its tests, the documents and notes on it, and version pins across the repository;
   web-components, in `library`; and in the service, only which agent a waiting call names and taking
-  decisions by its `id`. No other service code, migration, or `sdk/`: what is lacking is proposed.
+  decisions by its `id`, and denying together the calls of one agent that share a name. No other service code, migration, or `sdk/`: what is lacking is proposed.
 - Leaves as they are: how messages read; the browser's players and PDF viewer; and Signals.
 - Publishes: pull requests in both repositories, the goal's record and file, and private drawings with
   made-up content. The lead merges. Releases web-components v0.17.0; no other tag, image, or release,
@@ -261,8 +261,6 @@ chats: merged (pull request 50); no pin was held, and the live tier passed on it
 places: slices 4/6, on `places` in `.agent/worktrees/places/`; 5 is being built
 approvals: slices 0/7; 1 and 2 on `approvals-service` in `.agent/worktrees/approvals-service/`, 3 on
 `approvals-still` in `.agent/worktrees/approvals-still/`, both from main, beside `places`
-- asked of the architect: whether the service may also deny two waiting calls of one agent that share a
-  `call_id` (behaviors 4 and 16). Until then they are refused, as today, and nothing else waits for it.
 - decided without the architect: text typed and not sent is kept, while the page is open, for each chat;
   T always leads to the list of all chats, as drawn, where the native code now goes to the last chat.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat.
@@ -312,6 +310,8 @@ approvals: slices 0/7; 1 and 2 on `approvals-service` in `.agent/worktrees/appro
   170), and confirmed in the code; no real model has been seen to do it.
 - approvals: the architect allows one service change: each waiting call names its agent, and decisions
   are taken by the interaction's `id`, with `call_id` still accepted (2026-12-30).
+- approvals: the service may also accept that every waiting call of one agent with the same `call_id` is
+  denied, by `id` or by an interrupting message, so that the chat goes on (the architect, 2026-12-30).
 - approvals: "I actually like the 'A marked frame and a tag' variant": a red frame, and a tag beside
   the tool's name that says which context the call acts outside of (2026-12-30).
 - item-details: Events shows the five steps alone (2026-12-30).
