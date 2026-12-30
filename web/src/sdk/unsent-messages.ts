@@ -381,13 +381,14 @@ export class UnsentMessages extends EventTarget {
         return false;
       }
       this.saw(copy.chat, read.data);
-      if (!this.#copies.has(id)) return false;
-      const doubt = !copy.refused && mayHaveArrived(copy, read.data);
-      if (doubt && !copy.doubt) {
+      const now = this.#copies.get(id);
+      if (now === undefined) return false;
+      const doubt = !now.refused && mayHaveArrived(now, read.data);
+      if (doubt && !now.doubt) {
         this.#settle(id, { doubt });
         return false;
       }
-      return this.#go({ ...copy, doubt, ...(!doubt && this.#before(copy.chat, copy.text)) });
+      return this.#go({ ...now, doubt, ...(!doubt && this.#before(copy.chat, copy.text)) });
     } finally {
       this.#pressed.delete(id);
     }

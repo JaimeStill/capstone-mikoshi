@@ -539,6 +539,22 @@ describe("one text clears one copy", () => {
     assert.deepEqual(service.chat(CHAT).received, ["Go on"]);
   });
 
+  test("and not the other, pressed as the text is found, its answer lost again", async () => {
+    const { clock, service, page } = await ready();
+    await page.send("Go on", "drops before");
+    const other = await page.send("Go on", "drops before");
+    service.store(CHAT, "Another's");
+    await clock.pass(LOOKED);
+    assert.equal(
+      page.messages.list().every(({ doubt }) => doubt),
+      true,
+    );
+    service.store(CHAT, "Go on");
+    assert.equal(await page.again(other, "drops before"), true);
+    await clock.pass(LOOKED);
+    assert.equal(only(page).id, other, "it was the first that arrived");
+  });
+
   test("and none when a 2xx took the message it was of", async () => {
     const { clock, page, service } = await ready();
     await page.send("Go on", "takes");
