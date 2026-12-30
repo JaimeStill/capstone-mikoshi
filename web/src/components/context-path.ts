@@ -1,6 +1,7 @@
 // A context's path of names, Lit with a shadow root: the names below the root joined by "/", as
 // share/psyops, or "root" for the root itself, a line breaking after a "/" rather than inside a
-// name, a hyphen's included. It fetches nothing; the app sets the names it read.
+// name, unless the name alone is longer than the line, which then breaks after a hyphen if it can.
+// It fetches nothing; the app sets the names it read.
 
 import { css, html, LitElement, type PropertyDeclarations } from "lit";
 import type { TemplateResult } from "lit";
@@ -13,12 +14,7 @@ export const tagName = "sl-context-path";
 /** What the element shows for the root context, whose path has no names below the root. */
 export const ROOT_LABEL = "root";
 
-const whole = (value: string): TemplateResult => {
-  const [first, ...rest] = value.split("-");
-  return html`${first}${rest.map(
-    (part) => html`<span class="joined">-${part.slice(0, 1)}</span>${part.slice(1)}`,
-  )}`;
-};
+const whole = (value: string): TemplateResult => html`<span class="whole">${value}</span>`;
 
 /**
  * Shows a context's path of names. `names` is the names of the context's ancestors below the root
@@ -26,8 +22,9 @@ const whole = (value: string): TemplateResult => {
  * unset, it shows `fallback`, empty by default, which an app sets to say what it shows in place of
  * a path it couldn't read, as the context's id. A narrow line breaks the path after a "/", so each
  * name, and the fallback, stays whole, a hyphen in it no break, unless it alone is longer than the
- * line. The custom state `named` is set while it shows anything, so a page may hold the element's
- * room until it does.
+ * line: it then starts a line, and breaks after a hyphen, and inside a word only where the part
+ * between two hyphens is itself longer than the line. The custom state `named` is set while it
+ * shows anything, so a page may hold the element's room until it does.
  */
 export class ContextPath extends LitElement {
   static styles = css`
@@ -35,8 +32,9 @@ export class ContextPath extends LitElement {
       display: inline;
     }
 
-    .joined {
-      white-space: nowrap;
+    .whole {
+      display: inline-block;
+      max-inline-size: 100%;
     }
   `;
 
@@ -66,9 +64,8 @@ export class ContextPath extends LitElement {
 
   render() {
     if (this.names === undefined || this.names.length === 0) return whole(this.text);
-    return this.names.map((name, index) =>
-      index === 0 ? whole(name) : html`/<wbr />${whole(name)}`,
-    );
+    const last = this.names.length - 1;
+    return this.names.map((name, index) => whole(index === last ? name : `${name}/`));
   }
 
   protected updated(): void {

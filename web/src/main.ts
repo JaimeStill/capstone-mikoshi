@@ -1,22 +1,24 @@
 // The app's entry, the module the page loads after the render-blocking theme module (theme.ts): the
 // foundation's full page stylesheet, page-full.css, whose profiles theme.ts registers, then its
-// glyph-button, dialog, and layout sheets, and the app's own, app.css, which Vite bundles as CSS;
-// the foundation's keys.js, which binds the header's Contexts, Upload, Help, and Settings buttons
-// to C, U, ?, and S, the Notices button to N, the Signals button to F, and the search field to /,
-// by their data-keys; the page's notices (notices.ts), bound to the header's Notices button, its
-// popover, and the page's live region; the components' sl-settings and sl-shortcuts, which the
-// page's dialogs hold, and sl-drawer, the side pane, whose Contexts button's --toggle command
-// collapses it when docked and opens it below its dock (side-pane.ts); then the config, read once;
-// then the router, over the page's <main>, the main pane. The router mounts the root context's view
-// at the base and, under contexts/{context}, a context's view, its search, its chat sessions at
-// chat, one session at chat/{session}, and an item seen from it at items/{item}; the signal-flow
-// view at signals; and the not-found view at any other path. Each path param is the view's
-// attribute of the same name, and the root context's view at the base takes the root's id as its
-// `context` attribute; a view changes the query in place through the router (route-query.ts). The
-// router's base is the document's <base href>; links are relative to it. What stands on the screen
-// is what the address names: as a navigation commits, the view before it goes, what it listens for
-// with it, and the selection and the search field take what the address says. A view under a
-// context is drawn once that context's path is known, at once for one the page has met
+// glyph-button, dialog, and layout sheets, and the app's own, app.css and arrangement.css, which
+// Vite bundles as CSS; the foundation's keys.js, which binds the header's Contexts, Upload, Help,
+// and Settings buttons to C, U, ?, and S, the Notices button to N, the Signals button to F, and the
+// search field to /, by their data-keys; the page's notices (notices.ts), bound to the header's
+// Notices button, its popover, and the page's live region; the components' sl-settings and
+// sl-shortcuts, which the page's dialogs hold, and sl-drawer, the side pane, whose Contexts
+// button's --toggle command collapses it when docked and opens it below its dock (side-pane.ts);
+// Settings' row Layout, which chooses where the page's parts stand (layout.ts), the list of all
+// chats (all-chats.ts) in the side pane or in the view among them; then the config,
+// read once; then the router, over the page's <main>, the main pane. The router mounts the root
+// context's view at the base and, under contexts/{context}, a context's view, its search, its chat
+// sessions at chat, one session at chat/{session}, and an item seen from it at items/{item}; the
+// signal-flow view at signals; and the not-found view at any other path. Each path param is the
+// view's attribute of the same name, and the root context's view at the base takes the root's id as
+// its `context` attribute; a view changes the query in place through the router (route-query.ts).
+// The router's base is the document's <base href>; links are relative to it. What stands on the
+// screen is what the address names: as a navigation commits, the view before it goes, what it
+// listens for with it, and the selection and the search field take what the address says. A view
+// under a context is drawn once that context's path is known, at once for one the page has met
 // (page-contexts.ts), and else once it is read, "Reading the context…" standing in the empty pane
 // when that takes a while; Back before then draws the view that was left again. The views' modules
 // load behind the first view, so they are there when a view is drawn. After each mount, the
@@ -35,22 +37,27 @@
 // subtree leaves the tree and its parent's view opens, unless the selected context is outside it.
 // The side pane's Tool rules dialog (rules-dialog.ts) opens on the selected context once its path
 // is read. The header's Signals button navigates to the signal-flow view. T, which no button in the
-// header shows, opens the list of all chats, the view at chats, which takes the selected context as
-// its `selected` attribute; its rows are web-components' row.css. The header's Upload dialog
+// header shows, opens the list of all chats, the view at chats, as the list stands; its rows are
+// web-components' row.css. The one list is told where to stand as the person goes from one area
+// into the other, as the layout or the side pane's state changes, and as the window crosses the
+// drawer's dock, and is taken out of its view before that goes; and as the layout or the width
+// changes, the focus is held where it was (held-focus.ts). The header's Upload dialog
 // (upload-dialog.ts) opens on the selected context once its path is read and it is explicit, else
 // on the root. The header's search (header-search.ts) names the selected context once its path is
 // read, and Enter in it searches the selected context: on the search view it changes the query's
 // `q` and keeps the rest, the filters, and elsewhere it opens the context's search view with `q`
 // alone, each a new history entry. After each change of route, Back's too, the field shows the
-// search view's `q`, and nothing elsewhere. A config the reader refuses shows, in place of a view,
-// as an alert naming the element or the file. The page's unsent messages (unsent.ts) are taken up
-// from localStorage once the config is read, each with its notice.
+// search view's `q`, and nothing elsewhere. The strip's two links (page-areas.ts) are told where
+// the person is as a navigation commits, and as a view's query changes. A config the reader refuses
+// shows, in place of a view, as an alert naming the element or the file. The page's unsent messages
+// (unsent.ts) are taken up from localStorage once the config is read, each with its notice.
 import "@standards-lab/web-foundation/page-full.css";
 import "@standards-lab/web-foundation/glyph-button.css";
 import "@standards-lab/web-foundation/dialog.css";
 import "@standards-lab/web-foundation/layout.css";
 import "@standards-lab/web-components/row.css";
 import "./app.css";
+import "./arrangement.css";
 import { register } from "@standards-lab/web-foundation/keys.js";
 import "@standards-lab/web-components/settings.js";
 import "@standards-lab/web-components/shortcuts.js";
@@ -61,10 +68,13 @@ import { createRouter } from "@standards-lab/web-app-sdk/router.js";
 
 import type { ContextPath } from "./components/context-path.ts";
 import type { TreeEventDetail } from "./components/context-tree.ts";
+import { allChats } from "./all-chats.ts";
 import { api } from "./api.ts";
+import { areaOf } from "./areas.ts";
 import { contextPaths, contextsService } from "./page-contexts.ts";
 import { readConfig, useConfig } from "./config.ts";
 import { HeaderSearch } from "./header-search.ts";
+import { holdFocus } from "./held-focus.ts";
 import { showNotices } from "./notices.ts";
 import { queryParam, setQuery, useQuery } from "./route-query.ts";
 import { ContextActions } from "./context-actions.ts";
@@ -75,11 +85,12 @@ import { sessions } from "./domains/sessions.ts";
 import { RulesDialog } from "./rules-dialog.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
 import { go } from "./navigate.ts";
-import { answerToggle } from "./side-pane.ts";
+import { answerLayout, chatsPlace } from "./layout.ts";
+import { answerStrip, areas } from "./page-areas.ts";
+import { COLLAPSED_CLASS, NARROW, answerToggle } from "./side-pane.ts";
 import { UploadDialog } from "./upload-dialog.ts";
 import { unsent } from "./unsent.ts";
 import {
-  CHATS_HREF,
   CHATS_LABEL,
   QUERY_PARAM,
   contextHref,
@@ -89,6 +100,9 @@ import {
   showContextPath,
 } from "./views/context-tabs.ts";
 
+const CONTEXTS_AREA = "Contexts";
+const CHATS_AREA = "Chats";
+
 const outlet = document.querySelector("main");
 if (!outlet) throw new Error("the page has no <main> for the router's views");
 
@@ -96,7 +110,29 @@ const side = document.querySelector("sl-drawer");
 if (!side) throw new Error("the page has no <sl-drawer> for the side pane");
 const toggle = document.querySelector<HTMLButtonElement>('body > header [commandfor="contexts"]');
 if (!toggle) throw new Error("the page has no Contexts button for the side pane");
-answerToggle(side, toggle);
+const base = new URL(document.baseURI).pathname;
+const here = () => location.pathname.slice(base.length);
+const isTreeAway = () => areaOf(here()) === "chats" && chatsPlace().inPane;
+const selection = new ContextSelection();
+let placeChats = (): void => undefined;
+const showToggle = answerToggle(side, toggle, {
+  isAway: isTreeAway,
+  lead: () => void go(areas.way("contexts")),
+  changed: () => placeChats(),
+});
+const rearrange = () => {
+  placeChats();
+  showToggle();
+};
+const holdsFocus = holdFocus(outlet);
+const change = () => {
+  holdsFocus();
+  rearrange();
+};
+matchMedia(NARROW).addEventListener("change", change);
+const layouts = document.querySelector("#settings .layout-choice");
+if (!layouts) throw new Error("the page has no .layout-choice for the layouts");
+answerLayout(layouts, change);
 showNotices();
 
 try {
@@ -110,6 +146,16 @@ try {
 }
 
 unsent();
+const chats = allChats();
+placeChats = () => {
+  side.label = isTreeAway() ? CHATS_AREA : CONTEXTS_AREA;
+  chats.stand({
+    isBeside: isTreeAway() && !document.body.classList.contains(COLLAPSED_CLASS),
+    isKept: chatsPlace().isKept,
+    selected: selection.context,
+  });
+};
+placeChats();
 
 const selected = side.querySelector<ContextPath>(".context-selected sl-context-path");
 if (!selected) throw new Error("the side pane has no .context-selected for the selected context");
@@ -124,7 +170,6 @@ tree.addEventListener("expand", (event) => void model.expand(event.detail.id));
 tree.addEventListener("collapse", (event) => model.collapse(event.detail.id));
 tree.addEventListener("more", (event) => void model.more(event.detail.id));
 
-const selection = new ContextSelection();
 const counter: ChatCounter = {
   chats: (within, signal) => sessions(api()).all({ within, size: 1 }, signal),
 };
@@ -140,6 +185,8 @@ const actions = new ContextActions(side, service, counter, {
     if (heading) void renewPath(heading, selection.context);
   },
   deleted: (context) => {
+    areas.gone(context.id);
+    chats.goneContext(context.id);
     model.remove(context.id);
     if (!contextPaths.isWithin(selection.context, context.id)) return;
     go(contextHref(context.parent_id ?? ROOT, "context"));
@@ -215,7 +262,6 @@ const router = createRouter(
   { outlet, notFound: async () => (await import("./views/not-found.ts")).notFoundTag },
 );
 useQuery((changes, options) => router.query(changes, options));
-const base = new URL(document.baseURI).pathname;
 let drawn: string | undefined;
 let left: Element | undefined;
 const showQuery = () =>
@@ -223,12 +269,21 @@ const showQuery = () =>
 navigation.addEventListener("currententrychange", () => {
   clearTimeout(late);
   if (location.pathname === drawn) return;
+  chats.leave();
   left ??= outlet.firstElementChild ?? undefined;
   outlet.replaceChildren();
   const context = addressed() ?? (location.pathname === base ? ROOT : undefined);
   if (context !== undefined) selection.select(context);
   showQuery();
 });
+const strip = document.querySelector("body > .strip");
+if (!strip) throw new Error("the page has no .strip for the ways to the areas");
+answerStrip(strip);
+const noteArea = () => {
+  areas.at(here() + location.search, selection.context);
+  rearrange();
+};
+navigation.addEventListener("currententrychange", noteArea);
 router.addEventListener("change", () => {
   clearTimeout(late);
   if (left && location.pathname === drawn) outlet.replaceChildren(left.cloneNode());
@@ -238,9 +293,7 @@ router.addEventListener("change", () => {
   if (match?.pattern === "/") outlet.firstElementChild?.setAttribute("context", ROOT);
   const context = match?.params.context ?? (match?.pattern === "/" ? ROOT : undefined);
   if (context !== undefined) selection.select(context);
-  if (match?.pattern === "/chats") {
-    outlet.firstElementChild?.setAttribute("selected", selection.context);
-  }
+  noteArea();
   showQuery();
   if (side.open) side.close();
 });
@@ -256,5 +309,5 @@ await router.start();
 for (const load of [contextView, chatView, sessionView, itemView, searchView, chatsView]) {
   void load().catch(() => undefined);
 }
-register("t", CHATS_LABEL, () => void router.navigate(CHATS_HREF));
+register("t", CHATS_LABEL, () => void router.navigate(chats.href));
 name();

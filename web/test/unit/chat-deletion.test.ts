@@ -2,15 +2,19 @@
 // chat again, so nothing is deleted when its name, its activity, its calls, or its unsent messages
 // differ from what was shown, which must stand anew before a press deletes; nor while the chat
 // can't be read, is gone, or is answering; nor once the deletion is cancelled, until its delete is
-// sent. A refused delete keeps its reason.
+// sent. A refused delete keeps its reason. The clock is the test's own, so the hold lasts until a
+// case lets it pass.
 
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
 import { ChatDeletion } from "../../src/chat-deletion.ts";
 import type { ChatContents, ChatDeletionState } from "../../src/chat-deletion.ts";
 
 const HOLD = 20;
+
+beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+afterEach(() => mock.timers.reset());
 
 const CONTENTS: ChatContents = {
   name: "The tapes",
@@ -53,7 +57,12 @@ function begin() {
   return Object.assign(all, { deletion });
 }
 
-const held = () => new Promise((resolve) => setTimeout(resolve, HOLD * 3));
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+async function passes(time: number): Promise<void> {
+  mock.timers.tick(time);
+  await settled();
+}
 
 test("a press deletes the chat it asked about, once", async () => {
   const all = begin();
@@ -82,7 +91,7 @@ describe("a chat that changed since it was shown isn't deleted, and is asked abo
       await all.deletion.look();
       all.contents = { ...CONTENTS, ...change };
       const first = all.deletion.delete();
-      await new Promise((resolve) => setImmediate(resolve));
+      await settled();
       assert.deepEqual(all.states.at(-1), {
         at: "asking",
         contents: all.contents,
@@ -90,6 +99,9 @@ describe("a chat that changed since it was shown isn't deleted, and is asked abo
         changed: true,
       });
       assert.equal(await all.deletion.delete(), undefined, "a double click's second press");
+      await passes(HOLD - 1);
+      assert.equal(await all.deletion.delete(), undefined, "a press before the hold is over");
+      await passes(1);
       assert.equal(await first, undefined);
       assert.equal(all.removed, 0);
       assert.deepEqual(await all.deletion.delete(), all.contents);
@@ -139,7 +151,8 @@ test("while an answer runs nothing is deleted, and the chat is read again after 
   all.isAnswering = false;
   all.contents = { ...CONTENTS, activity: "2026-11-20T14:05:00Z" };
   all.deletion.answered();
-  await held();
+  await settled();
+  await passes(HOLD);
   assert.deepEqual(all.states.slice(3), [
     { at: "reading" },
     { at: "asking", contents: all.contents, ready: false, changed: false },

@@ -53,6 +53,7 @@ import { INGEST_STATES, items, retryable } from "../domains/items.ts";
 import type { FoundItem, IngestState } from "../domains/items.ts";
 import { ingestOf, stagesOf } from "../domains/stages.ts";
 import { go } from "../navigate.ts";
+import { areas } from "../page-areas.ts";
 import { placeholder } from "../placeholder.ts";
 import { find } from "../find.ts";
 import { EventFeed } from "../sdk/event-feed.ts";
@@ -311,8 +312,9 @@ class AppItem extends HTMLElement {
         submit.disabled = true;
         problem.textContent = "";
         void items(api())
-          .remove(item.id, signal)
+          .remove(item.id)
           .then((result) => {
+            if (result.ok) areas.gone(item.id);
             if (signal.aborted) return;
             submit.disabled = false;
             if (!result.ok) {

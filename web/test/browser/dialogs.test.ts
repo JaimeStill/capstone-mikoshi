@@ -1,7 +1,7 @@
 // The header's Upload, Help, and Settings: U, ?, and S, bound through the foundation's keys.js by
 // each glyph button's data-keys, open the Upload, Help, and Settings dialogs as modals, focus never
-// on the Close: Upload on its tree, Help on its heading, and Settings on sl-settings' checked
-// colour, its first row's checked radio; Help, fit to its content, lists their keys, the Contexts
+// on the Close: Upload on its tree, Help on its heading, and Settings on its first row's checked
+// radio, the layout; Help, fit to its content, lists their keys, the Contexts
 // button's C, the search field's /, the Notices button's N, the Signals button's F, and T, which
 // opens the list of all chats, eight keys, in its sl-shortcuts, and Settings, wide, lists every
 // built-in profile in its sl-settings; Upload is wide too. Escape, and each dialog's Close, close
@@ -27,7 +27,7 @@ const DIALOGS = [
     key: "s",
     name: "Settings",
     width: "wide",
-    focus: "sl-settings:color:checked",
+    focus: "layout:standard:checked",
   },
 ] as const;
 
@@ -41,15 +41,10 @@ const closer = (dialog: Dialog): string =>
 
 const focused = (dialog: Dialog): string => `(() => {
   const active = document.activeElement;
-  const inner = active.shadowRoot?.activeElement;
   return active === ${opener(dialog)}
     ? "opener"
-    : inner instanceof HTMLInputElement
-      ? [
-          active.localName,
-          inner.closest("[data-section]")?.dataset.section,
-          inner.checked ? "checked" : "unchecked",
-        ].join(":")
+    : active.matches("input[type=radio]")
+      ? [active.name, active.value, active.checked ? "checked" : "unchecked"].join(":")
       : active.id || active.localName;
 })()`;
 
@@ -123,7 +118,7 @@ test("each header button shows its key, and opens Help fit to its content and Up
   }
 });
 
-test("U, ?, and S open their dialogs as modals, Upload's focus on its tree, Help's on its heading, and Settings' on its checked colour, Escape closes each, and focus returns to the opener", async (t) => {
+test("U, ?, and S open their dialogs as modals, Upload's focus on its tree, Help's on its heading, and Settings' on its checked layout, Escape closes each, and focus returns to the opener", async (t) => {
   const page = await open(t);
   for (const dialog of DIALOGS) {
     await page.evaluate(`${opener(dialog)}.focus()`);

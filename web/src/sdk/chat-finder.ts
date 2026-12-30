@@ -6,7 +6,9 @@
 // or at once when the context is another. A ChatSearch looks for the same in both: what was said is
 // asked for after a longer pause, SAID_DELAY, only by words that its service takes, and shown once
 // the names are, so that nothing found late moves what stands over it, and either half can fail
-// while the other holds. No search here asks a model.
+// while the other holds. Rows shown can be read again, as many as there are, and stay until the
+// answer is there; and a row that is known to have changed is edited where it stands. No search
+// here asks a model.
 
 /** The milliseconds after the last change of the words before they are looked for. */
 export const FIND_DELAY = 150;
@@ -72,8 +74,9 @@ export type FinderRest = "none" | "more" | "reading" | "failed";
 const sameWords = (words: string): string => words.trim().split(/\s+/).join(" ");
 
 /** The rows of `service` that are looked for, waiting by `clock`: `look` looks for something else,
- * `more` reads the next page, `again` looks for the same anew, and `stop` drops what is being read.
- * Dispatches `change` after each change of what it holds. */
+ * `more` reads the next page, `again` looks for the same anew, `refresh` reads the rows shown
+ * again, `edit` changes them where they stand, and `stop` drops what is being read. Dispatches
+ * `change` after each change of what it holds. */
 export class ChatFinder<T, P> extends EventTarget {
   readonly #service: FinderService<T, P>;
   readonly #clock: FinderClock;
@@ -87,6 +90,7 @@ export class ChatFinder<T, P> extends EventTarget {
   #rest: FinderRest = "none";
   #problem: P | undefined;
   #read: AbortController | undefined;
+  #isRefreshing = false;
   #waits: (() => void)[] = [];
 
   constructor(service: FinderService<T, P>, clock: FinderClock, manner: FinderManner = {}) {
@@ -158,6 +162,7 @@ export class ChatFinder<T, P> extends EventTarget {
     this.#rest = "reading";
     this.#problem = undefined;
     this.#changed();
+    if (this.#isRefreshing) return;
     const answer = await this.#page({ ...this.#found, cursor });
     if (!answer) return;
     if (answer.ok) {
@@ -177,6 +182,57 @@ export class ChatFinder<T, P> extends EventTarget {
     this.#clear();
     void this.#first(this.#sought);
     this.#changed();
+  }
+
+  /** Reads the rows shown again, from the first on until there are as many, and shows them in one
+   * change. Until then those shown stay, and a refusal leaves them. A page more asked for
+   * meanwhile is read with them. While there are no rows of what is looked for, it is looked for
+   * anew. */
+  async refresh(): Promise<void> {
+    const sought = this.#sought;
+    if (!sought || this.#state === "idle") return;
+    if (this.#state !== "ready") return this.again();
+    if (this.#found !== sought) return this.#first(sought);
+    const items: T[] = [];
+    let first: FinderPage<T> | undefined;
+    let next: string | undefined;
+    do {
+      const reading = this.#page({ ...sought, cursor: next });
+      this.#isRefreshing = true;
+      const answer = await reading;
+      if (!answer) return;
+      if (!answer.ok) {
+        this.#isRefreshing = false;
+        if (this.#rest !== "reading") return;
+        this.#rest = "failed";
+        this.#problem = answer.problem;
+        return this.#changed();
+      }
+      first ??= answer.data;
+      items.push(...answer.data.items);
+      next = answer.data.next;
+    } while (
+      next !== undefined &&
+      items.length < this.#items.length + (this.#rest === "reading" ? 1 : 0)
+    );
+    this.#isRefreshing = false;
+    this.#problem = undefined;
+    this.#items = items;
+    this.#total = first.total;
+    this.#follow(next);
+    this.#changed();
+  }
+
+  /** Puts what `change` makes of each row in its place, and takes away one it makes undefined of.
+   * What is being read meanwhile, which may not know of the change, is read again. */
+  edit(change: (item: T) => T | undefined): void {
+    const items = this.#items.map(change).filter((item) => item !== undefined);
+    const gone = this.#items.length - items.length;
+    if (gone === 0 && items.every((item, at) => item === this.#items[at])) return;
+    this.#items = items;
+    if (this.#total !== undefined) this.#total -= gone;
+    this.#changed();
+    if (this.#read) void this.refresh();
   }
 
   /** Drops what is being read or waited for. */
@@ -203,10 +259,14 @@ export class ChatFinder<T, P> extends EventTarget {
   }
 
   async #page(query: FinderQuery): Promise<FinderAnswer<T, P> | undefined> {
+    this.#read?.abort();
+    this.#isRefreshing = false;
     const read = new AbortController();
     this.#read = read;
     const answer = await this.#service(query, read.signal);
-    return read.signal.aborted ? undefined : answer;
+    if (read.signal.aborted) return undefined;
+    this.#read = undefined;
+    return answer;
   }
 
   #follow(next: string | undefined): void {
@@ -230,6 +290,7 @@ export class ChatFinder<T, P> extends EventTarget {
   #drop(): void {
     this.#read?.abort();
     this.#read = undefined;
+    this.#isRefreshing = false;
     for (const cancel of this.#waits.splice(0)) cancel();
   }
 
@@ -247,8 +308,8 @@ const isLongEnough = ({ words }: Sought): boolean =>
 
 /** The search of the chats: `names`, a finder of the chats by their names and contexts through
  * `names`, and `said`, one of the turns by what was said in them through `said`, both waiting by
- * `clock`. `look` has both look for the same and `stop` stops both. Dispatches `change` after each
- * change of either. */
+ * `clock`. `look` has both look for the same, `refresh` reads the rows of both again, and `stop`
+ * stops both. Dispatches `change` after each change of either. */
 export class ChatSearch<T, S, P> extends EventTarget {
   /** The chats found by name and context. */
   readonly names: ChatFinder<T, P>;
@@ -278,6 +339,12 @@ export class ChatSearch<T, S, P> extends EventTarget {
     this.#words = sameWords(sought.words);
     this.names.look(sought);
     this.said.look(sought);
+  }
+
+  /** Reads the rows of both again, those shown staying until each is answered. */
+  refresh(): void {
+    void this.names.refresh();
+    void this.said.refresh();
   }
 
   /** Drops what either reads or waits for. */

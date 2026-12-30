@@ -67,6 +67,12 @@ export const violations: Record<string, Case> = {
     "src/components/stack-components.ts": `import "${components}/settings.js";`,
     "src/sdk/stack-components.ts": `import "${components}/settings.js";`,
     "src/sdk/foundation.ts": `import { x } from "${foundation}/dom.js";`,
+    ...forms("src/to-arrangement", "./arrangement.ts"),
+    ...forms("src/views/to-layout", "../layout.ts"),
+    ...forms("src/domains/to-arrangement", "../arrangement.ts"),
+    ...forms("src/components/to-layout", "../layout.ts"),
+    ...forms("src/sdk/to-layout", "../layout.ts"),
+    "src/views/to-arrangement-sheet.ts": `import "../arrangement.css";`,
     "src/views/item-value.ts": `import { x } from "./item.js";`,
     "src/sdk/lit.ts": `import { x } from "lit";`,
   }),
@@ -98,6 +104,18 @@ export const allowed: Record<string, string> = {
   ...forms("src/views/to-app", "../config.ts"),
   ...forms("src/views/to-components", "../components/nested/badge.ts"),
   ...forms("src/views/to-sdk", "../sdk/nested/stream.ts"),
+  "src/page.ts": [
+    `import { x } from "./arrangement.ts";`,
+    `import { x as y } from "./layout.ts";`,
+    `import { x as z } from "./config.ts";`,
+  ].join("\n"),
+  "src/main.ts": [
+    `import { x } from "./layout.ts";`,
+    `import "./arrangement.css";`,
+    `import { x as y } from "./components/badge.ts";`,
+    `import { x as z } from "${sdk}/router.js";`,
+    `import("./views/home.ts");`,
+  ].join("\n"),
   "src/packages.ts": [
     `import { x } from "${sdk}/router.js";`,
     `import "${components}/settings.js";`,
@@ -111,6 +129,9 @@ const target = "export const x = 1;\nexport interface X {}";
 
 const targets = {
   "src/config.ts": target,
+  "src/arrangement.ts": target,
+  "src/arrangement.css": "",
+  "src/layout.ts": `import { x as own } from "./arrangement.ts";\n${target}`,
   "src/views/home.ts": target,
   "src/views/item.d.ts": "export declare const x: number;\nexport interface X {}",
   "src/components/badge.ts": target,
