@@ -1,7 +1,7 @@
 # goal · capstone.data-intelligence.web-alignment
 
 - **State:** building
-- **Task:** library
+- **Task:** library, chats
 - **Branch:** none
 
 ## Tasks
@@ -148,9 +148,114 @@ One-way at the tag alone: a released version is never cut again. All before it i
 
 `v0.17.0` in web-components.
 
+## Task brief · chats
+
+**Problem**
+
+Chats stay until a person deletes them, but the client lists them one context at a time, by date,
+and can't name, find, or delete one. A message that the service refuses is lost, and "Save session"
+marks what is kept anyway.
+
+**Behaviors**
+
+*All chats*
+1. T opens the list of all chats at an address of its own, from any screen, as "All chats" in a
+   context's Chat tab does. In a text field T is a letter. C now shows and hides the contexts. Help
+   lists both keys.
+2. Rows are the library's: the name, "Waiting for you" where a decision waits, the context's path,
+   and when it was last active: the time today, else the date. The latest comes first. A chat
+   without a name is "Chat of" and its time. "More chats" adds a page and keeps the focus.
+3. One field finds chats by name and context as a person types. What was said comes beneath, later,
+   and moves no row above it: chat, context, who spoke, passage. No word promises what a sub-agent
+   said. Only the newest search shows.
+4. Under the field stands the context that narrows the list, with those beneath it, and a way back
+   to all. Words and context are in the address, so Back and a reload keep them.
+5. Empty, nothing found, loading, unreadable, and a search of what was said that is too short, too
+   slow, or failed each say so where it happened, with the next step. Names stay when that search
+   fails.
+6. A press on something said opens the chat at that turn; if the turn is gone, at its end.
+7. The list knows no page or address: it takes what it shows and tells what was pressed, so that a
+   side pane can hold it.
+
+*A context and a chat*
+
+8. The Chat tab keeps the context's own chats in the same row, without the path, and the field for a
+   first message. "New chat" in the list leads there, the cursor in the field.
+9. A chat's heading is its name, with Citations, Answers, Rename, and, apart, Delete. An action that
+   can't be used stays and says why. "Save session" is gone.
+10. Rename takes up to 200 characters and refuses a blank name.
+11. Delete names the chat and what goes: all that was said, what sub-agents did, a waiting call, an
+    unsent message. Saved analyses stay. It can't be pressed while an answer runs here; if one runs
+    elsewhere, the service's refusal shows.
+12. Deleting a context first counts, and says, the contexts beneath it and the chats in all of them.
+    Without both counts nothing can be deleted. If the number of contexts changed, it asks again.
+
+*A message is never lost, nor sent twice by the client*
+
+13. Before a message goes, a copy is written to the browser's `localStorage`, under a key of its
+    own: text, chat, context, addressee, and the chat's last activity, last turn, and queued ids as
+    last read. A first message's copy exists before its chat does, and takes the chat's id before it
+    is sent.
+14. The copy goes only when the service has the message: any 2xx answer, or a read of the chat that
+    shows the text in a queued message or turn that is new since. One such text clears one copy.
+15. A 4xx means not sent. After a 5xx, no answer, a stop before the answer began, or a reload while
+    sending, the chat is read again for some seconds. If its last activity hasn't changed (for a
+    first message, if it still has no name) the message wasn't sent; otherwise it "may have
+    arrived".
+16. An unsent message stands over the field with its reason, Send again, Copy, and Discard, which
+    can be undone until the person sends or leaves. What they are typing isn't touched. A notice
+    leads to it from anywhere, after a reload too. If its chat is gone, Copy and Discard remain.
+17. Only a press sends it again, to the same chat, as a plain message. The press reads the chat
+    first: if the message is there, the copy goes and nothing is sent; if doubt is new, the button
+    says "Send again, though it may have arrived" and waits for another press. A double press, or a
+    press in two tabs, sends once.
+18. Once an answer has begun, its message is the service's: after a stop or a failure the chat is
+    read, and the message shows as waiting, never as unsent.
+19. If the browser refuses storage, the page keeps the copy and says that it lasts only while the
+    page is open.
+
+*All of it*
+
+20. At 390 and 1280 wide, light and dark, by keyboard alone, nothing scrolls sideways or shifts: a
+    name of 200 characters, a path five deep, a hundred rows, a long unsent message.
+
+**Test seams**
+- The built client in the pinned headless browser over the fixture API, which gains both searches,
+  rename, delete, and requests that are refused, dropped before or after they are stored, or held.
+- The store of unsent messages and the finder, as units, with storage, lock, clock, and service
+  passed in.
+- The live tier, on the real service.
+
+**Slices**
+1. **Upgrade: every pin but web-components.** No service code changes. Check and integration suite
+   pass.
+2. **Upgrade: web-components v0.17.0.** The currency command exits 0, or reports only held items.
+3. **The live tier's own definition**, and the stack page corrected.
+4. **Unsent messages** (13 to 19).
+5. **A chat's heading, Rename, Delete** (9 to 11).
+6. **The list of all chats, by name and context** (1, 2, 4, 5, 7).
+7. **What was said, a chat opened at a turn, and the Chat tab** (3, 5, 6, 8).
+8. **Deleting a context counts** (12).
+9. **Documents and captures.** The client's documents match the code. Captures of every changed
+   screen with 20's overflowing cases, at both widths, light and dark. The live tier runs once.
+
+**Out of scope**
+- The layout `places`, approvals, and rows of other lists.
+- Text typed but never sent.
+- A message id that the service recognizes: proposed.
+- Rename or Delete in a list's row.
+
+**Door**
+
+Two-way: nothing is released and no stored data changes shape. Deleting a chat is final for the
+person who does it, so 11 and 12 are tested before they merge.
+
 ## Progress
 
-library: slices 6/7, the seventh, the release, under way on `library` in `.agent/worktrees/library/`
+library: slices 7/7 · standards done · editor done · spec under way · standards-lab/web-components#26
+chats: slices 0/9, on `chats` in `.agent/worktrees/chats/`; slice 2 waits for web-components v0.17.0
+- decided without the architect: a message id that the service recognizes, so that a person's resend
+  can't double, is proposed as later service work. Until then the client says "may have arrived".
 - marathon v0.29.0 is released, with the quiet rules, and isn't installed here yet: 0.28.0 is.
 - decided without the architect: the library's approval card gets the frame and the tag, and not the
   press that decides at once: that is proved in Mikoshi first.
@@ -212,9 +317,8 @@ library: slices 6/7, the seventh, the release, under way on `library` in `.agent
 - screens: `sl-document-list` holds no buttons, so a failed upload's row stands on the library's row
   sheet. The arrows between rows are the client's as well.
 - chats: the list keeps room for its scroll bar, or its rows move as the conversations found arrive.
-  `sl-chat-thread` has no way to show a given turn, and `sl-composer` none to focus its field: both
-  are proposals to web-components, and the client doesn't reach into their shadow roots. A turn can
-  be shown by two threads split at it, in the app's own scroller; the cursor waits for the library.
+  A chat opens at a turn by `showItem(index)`, which needs a thread held to a height, and the cursor
+  goes to the field by the composer's `focus()`.
 - chats: a message that wasn't sent outlasts a reload. A refused first message keeps its empty chat's
   id for the next try. "Waiting for you" comes from `/api/sessions` alone.
 - chats: deleting a context counts first, its contexts by `/children` and its chats by
@@ -226,10 +330,12 @@ library: slices 6/7, the seventh, the release, under way on `library` in `.agent
 - item-details: why a file failed stands above the steps, since the timeline can't be scrolled to it.
   Try early whether I and Escape reach the app while the focus is in the browser's PDF viewer.
 - item-details: the service gives no page count. In the drawings the wheel doesn't scroll a long text,
-  since the viewer's region and the view's both contain it: check the real item view for the same.
-  `sl-stage-timeline` has no state for a step done in part: a proposal.
+  since the viewer's region and the view's both contain it: check the real item view for the same. A step
+  done in part is `incomplete`.
 
 ## Pending edits
 
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose a message id that the service
+  recognizes, so that a repeat is no second message.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose trimming `narrow-layout` by
   what `screens` has built.
