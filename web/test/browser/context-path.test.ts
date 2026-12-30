@@ -1,8 +1,7 @@
 // The path over a context's views, in the built client over the fixture API. A view under a context
 // is drawn once the context's path is read, so nothing in it moves for a deep one, at 390px and at
-// 1280px, and the view before it stays until then, its links to press and its unsent messages in
-// sight. Once the page has read a path, the context's other views are drawn at once. A path that
-// can't be read, or that takes too long, shows the context's id, and the view with it. A context
+// 1280px. Once the page has read a path, the context's other views are drawn at once. A path that
+// can't be read, or not within a second, shows the context's id, and the view with it. A context
 // renamed or moved shows its new path over the view, whose composer stays where it is.
 
 import assert from "node:assert/strict";
@@ -11,15 +10,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import {
-  CHATS,
-  CONTEXTS,
-  DEEP_CONTEXTS,
-  DEEP_FIXTURE,
-  ITEMS,
-  manyChats,
-  problem,
-} from "./support/api.ts";
+import { CHATS, DEEP_CONTEXTS, DEEP_FIXTURE, ITEMS, manyChats, problem } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
 import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
@@ -148,7 +139,6 @@ test("the context's other views are drawn at once, a press right after a press n
 
 const COMPOSER = `document.querySelector("main sl-composer")`;
 const STRIP = `document.querySelector("main sl-unsent-messages")`;
-const ELSEWHERE = CONTEXTS.tour.id;
 
 async function send(page: Page, text: string): Promise<void> {
   await until(page, `${COMPOSER} && !${COMPOSER}.disabled`);
@@ -157,23 +147,6 @@ async function send(page: Page, text: string): Promise<void> {
   await until(page, `${COMPOSER}.value === ${JSON.stringify(text)}`);
   await press(page, "Enter");
 }
-
-test("while the next context's path is read, the view stays, and a message refused meanwhile stands in it", async (t) => {
-  const page = await open(t, `/chat/${CHAT.session.id}`, 1280, "await named;", ELSEWHERE);
-  await until(page, `${COMPOSER} && !${COMPOSER}.disabled`);
-  await page.evaluate(
-    `navigation.navigate(new URL("contexts/${ELSEWHERE}", document.baseURI).href)`,
-  );
-  await send(page, "Kept");
-  await until(page, `${STRIP}.messages.length === 1`);
-  assert.deepEqual(
-    await page.evaluate(`[${STRIP}, ${COMPOSER}, ${TAB}].map((part) =>
-      part.checkVisibility({ visibilityProperty: true }))`),
-    [true, true, true],
-  );
-  await page.evaluate("nameIt()");
-  await mounted(page, "app-context");
-});
 
 const STANDS = `(() => {
   const box = document.querySelector("main").getBoundingClientRect();
@@ -254,7 +227,11 @@ for (const [what, answer] of [
   ["can't be read", `return new Response("{}", { status: 503 });`],
   [
     "takes too long",
-    `await new Promise((_, stop) => {
+    `const from = performance.now();
+    new MutationObserver(() => {
+      if (document.querySelector("main .context-tabs")) window.drawnAfter ??= performance.now() - from;
+    }).observe(document, { childList: true, subtree: true });
+    await new Promise((_, stop) => {
       const { signal } = request[1] ?? request[0];
       signal.addEventListener("abort", () => stop(signal.reason));
     });`,
@@ -264,6 +241,8 @@ for (const [what, answer] of [
     const page = await open(t, `/chat/${CHAT.session.id}`, 390, answer);
     await until(page, NAMED);
     assert.equal(await page.evaluate(`${PATH}.text`), DEEP);
+    const waited: number | null = await page.evaluate("window.drawnAfter ?? null");
+    if (waited !== null) assert.ok(waited >= 900 && waited < 2500, `${waited} ms`);
     await until(
       page,
       `document.querySelector("main .chat-name")?.checkVisibility({ visibilityProperty: true })`,

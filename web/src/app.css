@@ -181,6 +181,8 @@
  *                   as tall as its messages, at most half the view, and less in a session view
  *                   whose other rows need the height, held over the composer, --composer-size
  *                   tall, as that is held at the pane's foot, taking no room while there is none.
+ *   .context-reading  the line in the empty main pane that says the context is being read, in the
+ *                   muted text color
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
  *                   wrapping anywhere.
  *   .upload-dialog  the Upload dialog: its body's rows stacked --space-s apart, the target's path,
@@ -1138,6 +1140,10 @@
     &[hidden] {
       display: none;
     }
+  }
+
+  .context-reading {
+    color: var(--fg-2);
   }
 
   .placeholder {

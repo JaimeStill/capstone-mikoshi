@@ -26,6 +26,7 @@ import { problemText } from "./api.ts";
 import { defaultText, newRule, ruleGroups, targetIds } from "./components/rule-lists.ts";
 import type { Effect, NewRule, Tool } from "./components/rule-lists.ts";
 import { ContextTreeModel } from "./context-tree.ts";
+import { contextProblem } from "./page-contexts.ts";
 import { pathNames } from "./domains/contexts.ts";
 import type { Context, contexts } from "./domains/contexts.ts";
 import type { rules } from "./domains/rules.ts";
@@ -143,7 +144,7 @@ export class RulesDialog {
     this.#problem.textContent = "";
     const removed = await this.#service.remove(path[path.length - 1].id, rule);
     if (reading !== this.#reading) return;
-    if (!removed.ok) this.#refused(removed.problem);
+    if (!removed.ok) await this.#refused(removed.problem);
     else await this.#read(path, reading);
     if (this.#dialog.open && !this.#dialog.matches(":focus-within")) this.#tool.focus();
   }
@@ -236,9 +237,13 @@ export class RulesDialog {
     this.#status.textContent = "";
   }
 
-  #refused(problem: Problem): void {
+  async #refused(problem: Problem): Promise<void> {
+    const context = this.#shown?.at(-1);
+    const reading = this.#reading;
+    const text = context ? await contextProblem(context.id, problem) : problemText(problem);
+    if (reading !== this.#reading) return;
     this.#list.busy = false;
     this.#status.textContent = "";
-    this.#problem.textContent = problemText(problem);
+    this.#problem.textContent = text;
   }
 }

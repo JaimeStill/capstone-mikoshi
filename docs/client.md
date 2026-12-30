@@ -103,15 +103,19 @@ A context's views open with the context's path, then a tab row with two tabs, Co
 marked `aria-current="page"`; an item's view and the search view mark neither. The header's search
 field, not a tab, opens the search view. The path is the context's path of names, such as
 `share/psyops`, read through `GET /api/contexts/{id}/path` ([Contexts](contexts.md#the-http-api));
-the root context's is "root". The path is read before the view is drawn, the view before it staying
-until then, so nothing moves for it; a path the page has read already is waited for no more. A path
-that can't be read, or isn't within three seconds, shows as the context's id. The side pane's head
-shows the selected context's path the same way.
+the root context's is "root". The view is drawn once the path is known, so nothing moves for it. The
+page knows the path of every context it has met: in a path it read, in the tree, in a row of the list
+of all chats, or as it created, renamed, or moved it
+([`web/src/context-paths.ts`](../web/src/context-paths.ts)). A view under one is drawn at once, and
+its path read again for the next. Any other path is read first, for a second at most
+([What stands on the screen](#what-stands-on-the-screen)); one that can't be read, or isn't by then,
+shows as the context's id. The side pane's head shows the selected context's path once it is read.
 
 ## Routes
 
 web-app-sdk's router mounts each view in `<main>`. Its base is the document's `<base href>`, and
-every link is relative to that base. Each view's module loads on its first visit.
+every link is relative to that base. The first view's module loads as it is visited, and the others,
+all but the signal-flow view's, right after it.
 
 | Path | View | Attributes |
 |------|------|------------|
@@ -128,6 +132,25 @@ Any other path shows the not-found view, which links back to the root context. A
 reload of any route mounts the same view. Contexts and items are addressed by id: `NewClient`
 answers a last segment with an extension as an asset, never the shell.
 
+### What stands on the screen
+
+What stands on the screen is always what the address names, so nothing pressed acts on another
+context or chat than the one shown ([`web/src/main.ts`](../web/src/main.ts)):
+
+- **As a navigation commits**, the view before it goes, and what it listens for with it. The
+  selection takes the new address's context, which disables the side pane's actions until its path is
+  read, and the header's search field shows the new address's words.
+- **When the next view can be drawn at once**, it is, with no empty frame between: where the page
+  knows the context's path.
+- **While the path is read**, the pane is empty, and says "Reading the context…" after 300 ms. Back
+  before the view is drawn draws the view that was left again.
+- **What was under way in the view that went** is kept as at any leaving: a message sent goes on, and
+  one that wasn't sent is kept ([Messages that weren't sent](#messages-that-werent-sent)).
+
+A dialog of the page can stay open over Back. It acts on the context it named as it opened,
+whichever is selected by then, leaves the view under it alone, and says "This context is gone" when
+that context has been deleted. A chat's and an item's dialogs close as their views go.
+
 ## The selection
 
 The URL sets the selected context, and the views read it:
@@ -138,8 +161,8 @@ The URL sets the selected context, and the views read it:
    root's id as the root view's `context` attribute on the router's `change` event, after the
    view mounts. A view that reads `context` when it connects finds none at the base: it falls
    back to the root, as the context view does, or observes the attribute.
-2. On the router's `change` event, the entry selects the mounted view's context, the root at the
-   base, in the selection store, [`web/src/selection.ts`](../web/src/selection.ts). The store
+2. As a navigation commits, and on the router's `change` event, the entry selects the address's
+   context, the root at the base, in the selection store, [`web/src/selection.ts`](../web/src/selection.ts). The store
    lives outside the outlet, so it survives each navigation, and it dispatches `change` when the
    context differs.
 3. The side pane shows the selected context's path of names on the store's `change`. A view that
@@ -200,7 +223,8 @@ shows its problem in the dialog, which stays open.
   conditions name the text fields `route` and `kind` and the number field `duration`. Each field
   offers only the operators its type allows, so `duration` has no `like`. A refused filter shows
   the server's problem and marks as refused each condition the problem's detail names as
-  `filter[<index>]`. The created context's view opens. A query context is a leaf: with one
+  `filter[<index>]`. The created context's view opens, unless the person has gone elsewhere before the
+  service answered. A query context is a leaf: with one
   selected, New context is disabled, and a note under the head, the button's description
   (`aria-describedby`), says why.
 - **Rename** renames the selected context.
@@ -213,7 +237,7 @@ shows its problem in the dialog, which stays open.
   sends the contexts' number as `confirm`. If either number has changed, nothing is deleted, and the
   dialog asks with the new ones, its button still for half a second. The service checks the contexts'
   number alone, so a chat begun between the second count and the delete goes unsaid. Once the context
-  is deleted, the parent's view opens.
+  is deleted, the parent's view opens, unless the selected context is outside it.
 
 The root offers New context alone. A sibling's name, a move into the context's own subtree, and a
 move under a query context each show the server's 409. After each change, the tree's model
@@ -547,7 +571,8 @@ the view reads it for the context and leaves out the sessions of the contexts be
 of `GET /api/contexts/{id}/sessions` (`ownSessions`,
 [`web/src/domains/sessions.ts`](../web/src/domains/sessions.ts)); More chats reads on. Under the
 list, `sl-composer`'s first message creates a session (`POST /api/contexts/{id}/sessions`), sends
-the message, and opens the session's view, where the answer streams. When no session is made, the
+the message, and opens the session's view, where the answer streams. When the person has gone
+elsewhere before the session is made, they stay there, and the chat is in the lists. When no session is made, the
 message stands over the composer ([Messages that weren't sent](#messages-that-werent-sent)). The
 composer's keys are a session's composer's ([The composer's keys](#the-composers-keys)).
 

@@ -144,7 +144,8 @@ import {
   undecided,
 } from "../domains/chat.ts";
 import type { Message, Session, SessionItem, Transcript as SessionRead } from "../domains/chat.ts";
-import { contexts, pathNames } from "../domains/contexts.ts";
+import { contextsService } from "../page-contexts.ts";
+import { pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
 import { chatRow, ownSessions } from "../domains/sessions.ts";
 import type { ListedSession } from "../domains/sessions.ts";
@@ -382,7 +383,7 @@ class AppChat extends HTMLElement {
       "send",
       (event) => {
         const { text } = (event as CustomEvent<SendDetail>).detail;
-        void this.#start(id, composer, text);
+        void this.#start(id, composer, text, listening.signal);
       },
       { signal: listening.signal },
     );
@@ -396,7 +397,9 @@ class AppChat extends HTMLElement {
       { context: id },
       composer,
       (message) =>
-        void sendAgain(message, () => ({ items: [] })).then((session) => this.#open(id, session)),
+        void sendAgain(message, () => ({ items: [] })).then((session) =>
+          this.#open(id, session, listening.signal),
+        ),
       listening.signal,
     );
     const list = document.createElement("sl-chat-list");
@@ -417,7 +420,9 @@ class AppChat extends HTMLElement {
       },
       { signal: listening.signal },
     );
-    on("open", (event) => this.#open(id, (event as CustomEvent<OpenChatDetail>).detail.id));
+    on("open", (event) =>
+      this.#open(id, (event as CustomEvent<OpenChatDetail>).detail.id, listening.signal),
+    );
     on("more", () => void finder.more());
     on("again", () => finder.again());
     this.classList.add("fixed-rows");
@@ -434,19 +439,20 @@ class AppChat extends HTMLElement {
     context: string,
     composer: HTMLElementTagNameMap["sl-composer"],
     text: string,
+    left: AbortSignal,
   ): Promise<void> {
     composer.disabled = true;
     const session = await beginSession(context, text);
     composer.disabled = false;
     if (session !== undefined) names.set(session, openingName(text));
-    this.#open(context, session);
+    this.#open(context, session, left);
     if (session !== undefined) return;
     await composer.updateComplete;
     composer.focus();
   }
 
-  #open(context: string, session: string | undefined): void {
-    if (session !== undefined) void go(sessionHref(context, session));
+  #open(context: string, session: string | undefined, left: AbortSignal): void {
+    if (session !== undefined && !left.aborted) void go(sessionHref(context, session));
   }
 }
 
@@ -703,7 +709,7 @@ class AppSession extends HTMLElement {
       for (const { target } of subagents) {
         if (this.#targets.has(target)) continue;
         this.#targets.add(target);
-        void contexts(api())
+        void contextsService()
           .path(target, listening.signal)
           .then((result) => {
             if (listening.signal.aborted || !result.ok) return;

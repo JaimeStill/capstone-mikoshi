@@ -21,7 +21,8 @@ import type { FindDetail, OpenChatDetail } from "../components/chat-list.ts";
 import "../components/context-tree.ts";
 import type { TreeEventDetail } from "../components/context-tree.ts";
 import { ContextTreeModel } from "../context-tree.ts";
-import { contexts, pathNames } from "../domains/contexts.ts";
+import { contextPaths, contextsService } from "../page-contexts.ts";
+import { pathNames } from "../domains/contexts.ts";
 import { SAID_SIZE, chatRow, saidRow, sessions } from "../domains/sessions.ts";
 import { go } from "../navigate.ts";
 import { queryParam, setQuery } from "../route-query.ts";
@@ -140,7 +141,7 @@ class AppChats extends HTMLElement {
   async #name(within: string): Promise<void> {
     const reading = new AbortController();
     this.#reading = reading;
-    const path = await contexts(api()).path(within, reading.signal);
+    const path = await contextsService().path(within, reading.signal);
     if (reading.signal.aborted) return;
     this.#path = path.ok ? pathNames(path.data) : [within];
     this.#show();
@@ -150,6 +151,7 @@ class AppChats extends HTMLElement {
     const list = this.#list;
     const { names, said, saidState } = this.#search;
     const { items, total, found, state, rest, problem } = names;
+    for (const { path } of [...items, ...said.items]) contextPaths.saw(path);
     const now = new Date();
     const unnamed = this.#within !== undefined && this.#path === undefined;
     list.within = this.#within === undefined ? undefined : (this.#path ?? []);
@@ -208,7 +210,7 @@ class AppChats extends HTMLElement {
     tree.className = "move-tree scroll-frame";
     tree.label = "Context";
     dialog.querySelector(".dialog-body")?.append(tree);
-    const service = contexts(api());
+    const service = contextsService();
     let model: ContextTreeModel | undefined;
     tree.addEventListener("expand", (event) => void model?.expand(event.detail.id));
     tree.addEventListener("collapse", (event) => model?.collapse(event.detail.id));

@@ -392,9 +392,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   80ch reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
   context and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
-  context's path too. The tab row and the side pane each read `GET /api/contexts/{id}/path`
-  through the contexts service, `src/domains/contexts.ts`, over web-app-sdk's client, which
-  `src/api.ts` makes from the config's `apiBase`. The path shows in `sl-context-path`, a lit
+  context's path too. The paths come from `GET /api/contexts/{id}/path` through the contexts
+  service, `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the
+  config's `apiBase`. The page calls it as `src/page-contexts.ts`, which keeps the paths it has met. The path shows in `sl-context-path`, a lit
   element in `src/components`: "root" for the root context, and the id for a context whose path
   can't be read. A line breaks it only after a `/`: a hyphen and the letter after it share a
   `nowrap` span, so a hyphenated name stays whole unless it alone outgrows the line.

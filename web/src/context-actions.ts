@@ -7,8 +7,12 @@
 // (context-deletion.ts). The root offers neither Rename, Move, nor Delete, and a query context, a
 // leaf, offers no New context, saying why in a note under the actions that describes the button.
 // Each dialog's form calls the contexts service, shows the problem of a refusal, the conditions a
-// refused filter names among it, and, on success, closes and tells the host what changed.
+// refused filter names among it, and, on success, closes and tells the host what changed. A dialog
+// acts on the context it named as it opened, whichever is selected by the time its form is sent,
+// and says so when that context is gone.
 // See ../../docs/contexts.md
+
+import type { Problem, Result } from "@standards-lab/web-app-sdk/api.js";
 
 import "./components/context-path.ts";
 import "./components/context-tree.ts";
@@ -20,6 +24,7 @@ import type { ContextPath } from "./components/context-path.ts";
 import type { ContextTree, TreeEventDetail } from "./components/context-tree.ts";
 import type { FilterEditor } from "./components/filter-editor.ts";
 import { problemText } from "./api.ts";
+import { GONE, contextProblem } from "./page-contexts.ts";
 import { ContextDeletion } from "./context-deletion.ts";
 import type { Counts, DeletionService, DeletionState } from "./context-deletion.ts";
 import { ContextTreeModel } from "./context-tree.ts";
@@ -34,10 +39,11 @@ export type ContextsService = ReturnType<typeof contexts>;
 /** The read that counts the chats a delete takes. */
 export type ChatCounter = Pick<DeletionService, "chats">;
 
-/** What the actions tell the app once a change lands: the context created, the context renamed or
- * moved, as the server answered it, and the context deleted, as it was. */
+/** What the actions tell the app once a change lands: the context created, and the page's address
+ * as that was asked for, `from`; the context renamed or moved, as the server answered it; and the
+ * context deleted, as it was. */
 export interface ActionHost {
-  created(context: Context): void;
+  created(context: Context, from: string): void;
   changed(context: Context): void;
   deleted(context: Context): void;
 }
@@ -71,6 +77,13 @@ export function costTexts({ contexts, chats }: Counts): string[] {
 
 const CHANGED = "Nothing was deleted: the numbers changed. These are the numbers now.";
 
+const NOT_FOUND = 404;
+
+interface Opening {
+  context: Context;
+  busy: boolean;
+}
+
 const COUNTED = { contexts: "The contexts beneath it", chats: "The chats in it" };
 
 /** The actions in `side`, the side pane, over `service` and `chats`, telling `host` what
@@ -82,7 +95,7 @@ export class ContextActions {
   #buttons: Record<"create" | "rename" | "move" | "delete", HTMLButtonElement>;
   #note: HTMLElement;
   #path: Context[] | undefined;
-  #busy = false;
+  #openings = new Map<HTMLDialogElement, Opening>();
 
   constructor(side: ParentNode, service: ContextsService, chats: ChatCounter, host: ActionHost) {
     this.#service = service;
@@ -132,7 +145,9 @@ export class ContextActions {
         return;
       }
       parts.form.reset();
+      this.#openings.set(parts.dialog, { context, busy: false });
       parts.problem.textContent = "";
+      parts.submit.disabled = false;
       for (const subject of parts.dialog.querySelectorAll<ContextPath>(
         ".context-subject sl-context-path",
       )) {
@@ -142,17 +157,33 @@ export class ContextActions {
     });
   }
 
-  #submitting(parts: ActionDialog, submit: (context: Context) => Promise<void>): void {
+  #submitting(
+    parts: ActionDialog,
+    submit: (context: Context) => Promise<Result<Context>>,
+    changed: (context: Context, from: string) => void,
+    refused: (problem: Problem) => string = () => "",
+  ): void {
     parts.form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const context = this.#context;
-      if (!context || this.#busy) return;
-      this.#busy = true;
+      const opening = this.#openings.get(parts.dialog);
+      if (!opening || opening.busy || parts.submit.disabled) return;
+      const { context } = opening;
+      const from = location.pathname;
+      const isShown = () => this.#openings.get(parts.dialog) === opening;
+      opening.busy = true;
       parts.submit.disabled = true;
       parts.problem.textContent = "";
-      void submit(context).finally(() => {
-        this.#busy = false;
+      void submit(context).then(async (result) => {
+        if (result.ok) {
+          if (isShown()) parts.dialog.close();
+          changed(result.data, from);
+          return;
+        }
+        const text = await contextProblem(context.id, result.problem);
+        if (!isShown()) return;
+        opening.busy = false;
         parts.submit.disabled = false;
+        parts.problem.textContent = `${refused(result.problem)} ${text}`.trim();
       });
     });
   }
@@ -171,27 +202,24 @@ export class ContextActions {
       editor.reset();
       editor.hidden = true;
     });
-    this.#submitting(parts, async (parent) => {
-      const query = kind() === "query";
-      editor.refused = [];
-      const result = await this.#service.create({
-        parent_id: parent.id,
-        name: name.value,
-        kind: kind(),
-        filter: query ? editor.filter : null,
-      });
-      if (result.ok) {
-        parts.dialog.close();
-        this.#host.created(result.data);
-        return;
-      }
-      const refused = query ? refusedConditions(result.problem) : [];
-      editor.refused = refused;
-      parts.problem.textContent = [
-        ...(refused.length > 0 ? [refusedText(refused)] : []),
-        problemText(result.problem),
-      ].join(" ");
-    });
+    this.#submitting(
+      parts,
+      (parent) => {
+        editor.refused = [];
+        return this.#service.create({
+          parent_id: parent.id,
+          name: name.value,
+          kind: kind(),
+          filter: kind() === "query" ? editor.filter : null,
+        });
+      },
+      (context, from) => this.#host.created(context, from),
+      (problem) => {
+        const refused = kind() === "query" ? refusedConditions(problem) : [];
+        editor.refused = refused;
+        return refused.length > 0 ? refusedText(refused) : "";
+      },
+    );
   }
 
   #rename(): void {
@@ -200,15 +228,11 @@ export class ContextActions {
     this.#opening(parts, (context) => {
       name.value = context.name;
     });
-    this.#submitting(parts, async (context) => {
-      const result = await this.#service.rename(context.id, name.value);
-      if (!result.ok) {
-        parts.problem.textContent = problemText(result.problem);
-        return;
-      }
-      parts.dialog.close();
-      this.#host.changed(result.data);
-    });
+    this.#submitting(
+      parts,
+      (context) => this.#service.rename(context.id, name.value),
+      (context) => this.#host.changed(context),
+    );
   }
 
   #move(): void {
@@ -239,16 +263,11 @@ export class ContextActions {
       });
       void model.expand(ROOT);
     });
-    this.#submitting(parts, async (context) => {
-      if (parent === undefined) return;
-      const result = await this.#service.move(context.id, parent);
-      if (!result.ok) {
-        parts.problem.textContent = problemText(result.problem);
-        return;
-      }
-      parts.dialog.close();
-      this.#host.changed(result.data);
-    });
+    this.#submitting(
+      parts,
+      (context) => this.#service.move(context.id, parent ?? ""),
+      (context) => this.#host.changed(context),
+    );
   }
 
   #delete(): void {
@@ -262,6 +281,20 @@ export class ContextActions {
     };
     let deletion: ContextDeletion | undefined;
     let deleting: Context | undefined;
+    let shown: DeletionState | undefined;
+    const showGone = async (state: DeletionState, context: Context) => {
+      const { problem } =
+        state.at === "uncounted"
+          ? (state.failures.find((it) => it.problem?.status === NOT_FOUND) ?? {})
+          : state.at === "asking"
+            ? state
+            : {};
+      if (problem?.status !== NOT_FOUND) return;
+      if ((await contextProblem(context.id, problem)) !== GONE || shown !== state) return;
+      parts.submit.disabled = true;
+      parts.problem.textContent = "";
+      costs.replaceChildren(paragraph(GONE));
+    };
     const again = document.createElement("button");
     again.type = "button";
     again.textContent = "Count again";
@@ -274,6 +307,8 @@ export class ContextActions {
       paragraph(CHANGED),
     );
     const show = (state: DeletionState) => {
+      shown = state;
+      if (deleting) void showGone(state, deleting);
       parts.submit.disabled = state.at !== "asking" || !state.ready;
       parts.problem.textContent =
         state.at === "asking" && state.problem ? problemText(state.problem) : "";
