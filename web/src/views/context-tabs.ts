@@ -1,7 +1,8 @@
 // The heading every context view opens with: the context's path of names, read through the contexts
 // service's path route, then a tab row linking its views, context and chat, the current view's link
 // marked aria-current="page", and none marked on a view that isn't one of the two, as an item's or
-// its search. A path that can't be read shows the context's id. Each link is relative to the
+// its search. On the chat view, the row ends in the way to the list of all chats, which the entry
+// binds to T. A path that can't be read shows the context's id. Each link is relative to the
 // document's base, which the router takes.
 
 import "../components/context-path.ts";
@@ -26,8 +27,19 @@ export function contextHref(id: string, view: ContextView): string {
   return id === ROOT ? "." : `contexts/${id}`;
 }
 
-/** The search view's query parameter, which holds the query it searches for. */
+/** The query parameter of the search view and of the list of all chats that holds what they look
+ * for. */
 export const QUERY_PARAM = "q";
+
+/** The query parameter of the list of all chats that holds the id of the context it is narrowed
+ * to, absent for all. */
+export const CONTEXT_PARAM = "context";
+
+/** The href of the list of all chats, relative to the base. */
+export const CHATS_HREF = "chats";
+
+/** What the way to the list of all chats is called. */
+export const CHATS_LABEL = "All chats";
 
 /** The href of a search of context `id` for `query`, relative to the base, with no filters:
  * `contexts/{id}/search?q={query}`. */
@@ -71,8 +83,22 @@ export function showContextPath(element: ContextPath, id: string): Promise<Conte
     });
 }
 
+function allChats(): HTMLElement {
+  const way = document.createElement("p");
+  way.className = "context-chats";
+  const link = document.createElement("a");
+  link.href = CHATS_HREF;
+  link.textContent = CHATS_LABEL;
+  const key = document.createElement("kbd");
+  key.setAttribute("aria-hidden", "true");
+  key.textContent = "T";
+  way.append(link, " ", key);
+  return way;
+}
+
 /** The `.context-tabs` block for context `id` with `current` the view shown, if it is one of the
- * two: the path, then a navigation landmark of the views' links. */
+ * two: the path, then a navigation landmark of the views' links, then, on the chat view, the link
+ * to all chats. */
 export function contextTabs(id: string, current?: ContextView): HTMLElement {
   const block = document.createElement("div");
   block.className = "context-tabs";
@@ -97,5 +123,6 @@ export function contextTabs(id: string, current?: ContextView): HTMLElement {
   );
   nav.append(list);
   block.append(path, nav);
+  if (current === "chat") block.append(allChats());
   return block;
 }

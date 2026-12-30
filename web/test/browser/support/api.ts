@@ -101,6 +101,9 @@
 // retryConflict names, with the service's 409, and an unknown item with 404. An item's DELETE
 // removes it and its references, 204, refusing with 404 an item the routes don't hold, such as one
 // already deleted. Each later client task adds the routes and fixtures its views read.
+// The read of every context's sessions answers CHATS, the latest active first, ALL_SESSIONS_PAGE a
+// page, or those its `context` and `q` leave, each with its name, its path, and whether a decision
+// waits.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -1146,6 +1149,87 @@ export const CHATS = {
 /** How many sessions a page of the sessions read holds unless the read names a size. */
 export const SESSIONS_PAGE = 2;
 
+/** The names of the fixture sessions that have one, by the session's id, as the read of every
+ * context's sessions gives them; the empty ones have none. */
+export const CHAT_NAMES: Readonly<Record<string, string>> = {
+  [SESSIONS.psyops]: "What do the ghost tapes say?",
+  [CHATS.asking.session.id]: "Which signals moved this week?",
+  [CHATS.reported.session.id]: "Brief the tapes and sweep the signals.",
+};
+
+/** How many sessions a page of the read of every context's sessions holds unless the read names a
+ * size. */
+export const ALL_SESSIONS_PAGE = 4;
+
+/** Chats enough to overflow the list of all chats, for a server's `chats` option, the names their
+ * `names` option: a hundred in share/psyops, the latest active first by their numbers, the first
+ * named by 200 characters with no space, and the second in a context five deep. */
+export const manyChats = (deep: Context): Pick<FixtureOptions, "chats" | "names"> => {
+  const chats: Chat[] = Array.from({ length: 100 }, (_, index) => ({
+    session: session(
+      `d0000000-0000-4000-8000-${index.toString().padStart(12, "0")}`,
+      index === 1 ? deep : CONTEXTS.psyops,
+      new Date(Date.UTC(2026, 11, 20) - index * 60_000).toISOString(),
+    ),
+    turns: [],
+  }));
+  const names = chats.map(({ session }, index) => [
+    session.id,
+    index === 0 ? "ghost-tape".repeat(20) : `Many ${index}`,
+  ]);
+  return { chats, names: Object.fromEntries(names) };
+};
+
+const allSessions = (
+  query: URLSearchParams,
+  chats: readonly Chat[],
+  pathOf: (id: string) => Context[] | undefined,
+  names: Readonly<Record<string, string>>,
+): Answer => {
+  const invalid = (why: string) => problem(400, `invalid session request: ${why}`);
+  for (const name of query.keys()) {
+    if (!["q", "context", "size", "page", "cursor"].includes(name)) {
+      return invalid("the filters are context and q alone");
+    }
+  }
+  const within = query.get("context") || undefined;
+  const q = query.get("q") ?? "";
+  if (within !== undefined && !UUID.test(within)) return invalid("context must be a UUID");
+  if (within !== undefined && !pathOf(within)) return problem(404, "context not found");
+  if ([...q].length > 200) return invalid("q must be at most 200 characters");
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = chats
+    .map(({ session, pending = [] }) => ({
+      ...session,
+      name: names[session.id] ?? null,
+      expires_at: null,
+      path: (pathOf(session.context_id) ?? []).map(({ id, name }) => ({ id, name })),
+      needs_decision: pending.some(({ decision }) => decision === undefined),
+    }))
+    .filter(({ path }) => within === undefined || path.some(({ id }) => id === within))
+    .filter(({ name, path }) => {
+      const text = [name ?? "", ...path.slice(1).map((context) => context.name)].join(" ");
+      return words.every((word) => text.toLowerCase().includes(word));
+    })
+    .sort((a, b) => b.active_at.localeCompare(a.active_at) || a.id.localeCompare(b.id));
+  const size = Number(query.get("size") || ALL_SESSIONS_PAGE);
+  const cursor = query.get("cursor") || undefined;
+  const from = cursor ? all.findIndex(({ id }) => cursor === `after:${id}`) + 1 : 0;
+  if (cursor && from === 0) return problem(400, "cursor: not one the read issued");
+  const items = all.slice(from, from + size);
+  const more = from + size < all.length;
+  return {
+    status: 200,
+    body: {
+      items,
+      size,
+      more,
+      ...(!cursor && { page: 1, total: all.length }),
+      ...(more && { next: `after:${items.at(-1)?.id}` }),
+    },
+  };
+};
+
 /** The scripted answer the message route streams to any message but FAILING_MESSAGE: the person's
  * message, the opening text, a sub-agent's text the main thread doesn't show, then, once the
  * routes' answerHold settles, a history call and its output, the first turn committed citing
@@ -1510,6 +1594,7 @@ const TITLES: Record<number, string> = {
   400: "Bad Request",
   404: "Not Found",
   409: "Conflict",
+  503: "Service Unavailable",
   413: "Request Entity Too Large",
   415: "Unsupported Media Type",
 };
@@ -1768,8 +1853,13 @@ interface Upload {
  * with no queueing or start, as a retry of a running job does, false by default;
  * `retryConflict`, the ids of items whose retry the route refuses with the service's 409 whatever
  * their state, as though their ingest had moved on, none by default; and `items`, items added to
- * ITEMS, none by default. */
+ * ITEMS, none by default; `chats`, chats added to CHATS, and `names`, names added to CHAT_NAMES,
+ * none by default; and `listing`, which answers a read of every context's sessions in the
+ * fixture's place, by its query, unless it gives nothing, so a case can hold or refuse one. */
 export interface FixtureOptions {
+  chats?: readonly Chat[];
+  names?: Readonly<Record<string, string>>;
+  listing?: (query: URLSearchParams) => Promise<Answer | undefined> | Answer | undefined;
   appendDelay?: number;
   answerHold?: Promise<unknown>;
   resultHold?: Promise<unknown>;
@@ -1814,6 +1904,9 @@ export function fixtureRoutes({
   retryFollows = false,
   retryConflict = [],
   items: added = [],
+  chats: talked = [],
+  names = {},
+  listing,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -1850,7 +1943,7 @@ export function fixtureRoutes({
     ingestHold,
   );
 
-  const chats: Chat[] = Object.values(CHATS).map((chat) => structuredClone(chat));
+  const chats: Chat[] = [...Object.values(CHATS), ...talked].map((chat) => structuredClone(chat));
 
   const chatOf = (context: Context, id: string): Chat | undefined =>
     chats.find(({ session }) => session.id === id && session.context_id === context.id);
@@ -2784,6 +2877,20 @@ export function fixtureRoutes({
           if (!entry.contexts.includes(context.id)) entry.contexts.push(context.id);
           return { status: 204 };
         }),
+    },
+    {
+      method: "GET",
+      path: "sessions",
+      answer: async (_, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const pathOf = (id: string) => {
+          const context = byId.get(id);
+          return context && [context, ...ancestorsOf(context)].reverse();
+        };
+        return (
+          (await listing?.(query)) ?? allSessions(query, chats, pathOf, { ...CHAT_NAMES, ...names })
+        );
+      },
     },
     {
       method: "GET",

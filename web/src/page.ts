@@ -1,7 +1,7 @@
 // The page module, which the shell loads with blocking="render" after the theme module (theme.ts)
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
-// Contexts button, which shows and collapses the side pane and is bound to T, the title, the search
+// Contexts button, which shows and collapses the side pane and is bound to C, the title, the search
 // field, a form of role search, its field bound to / and showing the key inside its box, which the
 // entry answers (header-search.ts), and the Upload, Notices, Signals, Help, and Settings buttons,
 // Upload bound to U and opening the Upload dialog, Notices bound to N and opening the notices
@@ -64,11 +64,11 @@ document.body.innerHTML = `
       aria-description=""
       aria-controls="contexts"
       aria-expanded="${expanded}"
-      data-keys="t"
+      data-keys="c"
       interestfor="contexts-hint"
     >
       ${sidebar}
-      <span aria-hidden="true"><kbd>T</kbd></span>
+      <span aria-hidden="true"><kbd>C</kbd></span>
     </button>
     <div id="contexts-hint" class="glyph-hint" popover="hint" aria-hidden="true">Contexts</div>
     <h1>${title}</h1>

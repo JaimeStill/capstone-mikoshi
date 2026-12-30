@@ -2,10 +2,11 @@
 // each glyph button's data-keys, open the Upload, Help, and Settings dialogs as modals, focus never
 // on the Close: Upload on its tree, Help on its heading, and Settings on sl-settings' checked
 // colour, its first row's checked radio; Help, fit to its content, lists their keys, the Contexts
-// button's T, the search field's /, the Notices button's N, and the Signals button's F, seven keys,
-// in its sl-shortcuts, and Settings, wide, lists every built-in profile in its sl-settings; Upload
-// is wide too. Escape, and each dialog's Close, close it with no script of the app's, and focus
-// returns to the button that opened it, whether focused before its key or clicked. N opens the
+// button's C, the search field's /, the Notices button's N, the Signals button's F, and T, which
+// opens the list of all chats, eight keys, in its sl-shortcuts, and Settings, wide, lists every
+// built-in profile in its sl-settings; Upload is wide too. Escape, and each dialog's Close, close
+// it with no script of the app's, and focus returns to the button that opened it, whether focused
+// before its key or clicked. N opens the
 // notices popover, which says there are none, and Escape closes it.
 
 import assert from "node:assert/strict";
@@ -154,7 +155,7 @@ test("each opener clicked opens its dialog, whose Close shows Esc, closes it, an
   }
 });
 
-test("Help lists seven keys, T, /, U, N, F, ?, and S, each with its control's name", async (t) => {
+test("Help lists eight keys, C, /, U, N, F, ?, S, and T, each with what it does", async (t) => {
   const page = await open(t);
   await press(page, "?");
   await until(page, `document.querySelector("#help").open`);
@@ -163,13 +164,14 @@ test("Help lists seven keys, T, /, U, N, F, ?, and S, each with its control's na
     .querySelectorAll("tbody tr")].map((row) => [...row.cells].map((cell) =>
       cell.textContent.replace(/\\s+/g, " ").trim()))`);
   assert.deepEqual(rows, [
-    ["T", "Contexts"],
+    ["C", "Contexts"],
     ["/", "Search"],
     ["U", "Upload"],
     ["N", "Notices"],
     ["F", "Signals"],
     ["?", "Help"],
     ["S", "Settings"],
+    ["T", "All chats"],
   ]);
 });
 

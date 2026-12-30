@@ -2,7 +2,7 @@
 // foundation's full page stylesheet, page-full.css, whose profiles theme.ts registers, then its
 // glyph-button, dialog, and layout sheets, and the app's own, app.css, which Vite bundles as CSS;
 // the foundation's keys.js, which binds the header's Contexts, Upload, Help, and Settings buttons
-// to T, U, ?, and S, the Notices button to N, the Signals button to F, and the search field to /,
+// to C, U, ?, and S, the Notices button to N, the Signals button to F, and the search field to /,
 // by their data-keys; the page's notices (notices.ts), bound to the header's Notices button, its
 // popover, and the page's live region; the components' sl-settings and sl-shortcuts, which the
 // page's dialogs hold, and sl-drawer, the side pane, whose Contexts button's --toggle command
@@ -29,6 +29,8 @@
 // and its parent's view opens.
 // The side pane's Tool rules dialog (rules-dialog.ts) opens on the selected context once its path
 // is read. The header's Signals button navigates to the signal-flow view.
+// T, which no button in the header shows, opens the list of all chats, the view at chats, which
+// takes the selected context as its `selected` attribute; its rows are web-components' row.css.
 // The header's Upload dialog (upload-dialog.ts) opens on the selected context once its path is read
 // and it is explicit, else on the root. The header's search (header-search.ts) names the selected
 // context once its path is read, and Enter in it searches the selected context: on the search view
@@ -40,8 +42,9 @@ import "@standards-lab/web-foundation/page-full.css";
 import "@standards-lab/web-foundation/glyph-button.css";
 import "@standards-lab/web-foundation/dialog.css";
 import "@standards-lab/web-foundation/layout.css";
+import "@standards-lab/web-components/row.css";
 import "./app.css";
-import "@standards-lab/web-foundation/keys.js";
+import { register } from "@standards-lab/web-foundation/keys.js";
 import "@standards-lab/web-components/settings.js";
 import "@standards-lab/web-components/shortcuts.js";
 import "@standards-lab/web-components/drawer.js";
@@ -64,7 +67,14 @@ import { RulesDialog } from "./rules-dialog.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
 import { answerToggle } from "./side-pane.ts";
 import { UploadDialog } from "./upload-dialog.ts";
-import { QUERY_PARAM, contextHref, searchHref, showContextPath } from "./views/context-tabs.ts";
+import {
+  CHATS_HREF,
+  CHATS_LABEL,
+  QUERY_PARAM,
+  contextHref,
+  searchHref,
+  showContextPath,
+} from "./views/context-tabs.ts";
 
 const outlet = document.querySelector("main");
 if (!outlet) throw new Error("the page has no <main> for the router's views");
@@ -150,6 +160,7 @@ const router = createRouter(
     "/contexts/:context/chat": async () => (await import("./views/chat.ts")).chatTag,
     "/contexts/:context/chat/:session": async () => (await import("./views/chat.ts")).sessionTag,
     "/contexts/:context/items/:item": async () => (await import("./views/item.ts")).itemTag,
+    "/chats": async () => (await import("./views/chats.ts")).chatsTag,
     "/signals": async () => (await import("./views/signals.ts")).signalsTag,
   },
   { outlet, notFound: async () => (await import("./views/not-found.ts")).notFoundTag },
@@ -160,6 +171,9 @@ router.addEventListener("change", () => {
   if (match?.pattern === "/") outlet.firstElementChild?.setAttribute("context", ROOT);
   const context = match?.params.context ?? (match?.pattern === "/" ? ROOT : undefined);
   if (context !== undefined) selection.select(context);
+  if (match?.pattern === "/chats") {
+    outlet.firstElementChild?.setAttribute("selected", selection.context);
+  }
   search.show(match?.pattern === SEARCH ? (queryParam(QUERY_PARAM) ?? "") : "");
   if (side.open) side.close();
 });
@@ -172,4 +186,5 @@ tree.addEventListener("select", (event) => {
 });
 void model.expand(ROOT);
 await router.start();
+register("t", CHATS_LABEL, () => void router.navigate(CHATS_HREF));
 name();
