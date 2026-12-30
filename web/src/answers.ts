@@ -16,13 +16,14 @@
 // See ../../docs/chat.md
 
 import { api } from "./api.ts";
+import { tellChat } from "./chat-changes.ts";
 import type { Choice, Decision, PendingCall } from "./components/pending-calls.ts";
 import { chat, decisionKey, decisionNotice } from "./domains/chat.ts";
 import type { Message, SessionItem, Transcript } from "./domains/chat.ts";
 import { notices } from "./notices.ts";
 import type { Answer, SubAgent, Thread } from "./sdk/answer.ts";
 import type { AnswerChangeDetail } from "./sdk/session-streams.ts";
-import { SessionStreams, refusalText } from "./sdk/session-streams.ts";
+import { QUEUED, SessionStreams, refusalText } from "./sdk/session-streams.ts";
 import { readChat, unsent } from "./unsent.ts";
 import { sessionHref } from "./views/context-tabs.ts";
 
@@ -117,7 +118,14 @@ async function sendCopy(
   thread: Thread<SessionItem>,
 ): Promise<void> {
   contextOf.set(session, context);
-  const open = unsent().carry(id, (signal) => chat(api()).send(context, session, message, signal));
+  const carried = unsent().carry(id, (signal) =>
+    chat(api()).send(context, session, message, signal),
+  );
+  const open = async (signal: AbortSignal) => {
+    const sent = await carried(signal);
+    if (sent.ok || sent.problem.status === QUEUED) tellChat({ change: "sent", chat: session });
+    return sent;
+  };
   const shared = answers();
   if (!shared.start(session, thread, open, message)) await shared.queue(session, open, message);
 }
@@ -139,6 +147,7 @@ export async function sendMessage(
 async function begin(id: string, context: string, text: string): Promise<string | undefined> {
   const session = await unsent().create(id);
   if (session === undefined) return undefined;
+  tellChat({ change: "made", chat: session });
   void sendCopy(id, context, session, { text, interrupt: false }, { items: [] });
   return session;
 }

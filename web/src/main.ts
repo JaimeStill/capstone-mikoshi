@@ -7,7 +7,8 @@
 // Notices button, its popover, and the page's live region; the components' sl-settings and
 // sl-shortcuts, which the page's dialogs hold, and sl-drawer, the side pane, whose Contexts
 // button's --toggle command collapses it when docked and opens it below its dock (side-pane.ts);
-// Settings' row Layout, which chooses where the page's parts stand (layout.ts); then the config,
+// Settings' row Layout, which chooses where the page's parts stand (layout.ts), the list of all
+// chats (all-chats.ts) in the side pane or in the view among them; then the config,
 // read once; then the router, over the page's <main>, the main pane. The router mounts the root
 // context's view at the base and, under contexts/{context}, a context's view, its search, its chat
 // sessions at chat, one session at chat/{session}, and an item seen from it at items/{item}; the
@@ -36,8 +37,10 @@
 // subtree leaves the tree and its parent's view opens, unless the selected context is outside it.
 // The side pane's Tool rules dialog (rules-dialog.ts) opens on the selected context once its path
 // is read. The header's Signals button navigates to the signal-flow view. T, which no button in the
-// header shows, opens the list of all chats, the view at chats, which takes the selected context as
-// its `selected` attribute; its rows are web-components' row.css. The header's Upload dialog
+// header shows, opens the list of all chats, the view at chats, as the list stands; its rows are
+// web-components' row.css. The one list is told where to stand as the person goes from one area
+// into the other, as the layout or the side pane's state changes, and as the window crosses the
+// drawer's dock, and is taken out of its view before that goes. The header's Upload dialog
 // (upload-dialog.ts) opens on the selected context once its path is read and it is explicit, else
 // on the root. The header's search (header-search.ts) names the selected context once its path is
 // read, and Enter in it searches the selected context: on the search view it changes the query's
@@ -64,7 +67,9 @@ import { createRouter } from "@standards-lab/web-app-sdk/router.js";
 
 import type { ContextPath } from "./components/context-path.ts";
 import type { TreeEventDetail } from "./components/context-tree.ts";
+import { allChats } from "./all-chats.ts";
 import { api } from "./api.ts";
+import { areaOf } from "./areas.ts";
 import { contextPaths, contextsService } from "./page-contexts.ts";
 import { readConfig, useConfig } from "./config.ts";
 import { HeaderSearch } from "./header-search.ts";
@@ -78,13 +83,12 @@ import { sessions } from "./domains/sessions.ts";
 import { RulesDialog } from "./rules-dialog.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
 import { go } from "./navigate.ts";
-import { answerLayout } from "./layout.ts";
+import { answerLayout, chatsPlace } from "./layout.ts";
 import { answerStrip, areas } from "./page-areas.ts";
-import { answerToggle } from "./side-pane.ts";
+import { COLLAPSED_CLASS, NARROW, answerToggle } from "./side-pane.ts";
 import { UploadDialog } from "./upload-dialog.ts";
 import { unsent } from "./unsent.ts";
 import {
-  CHATS_HREF,
   CHATS_LABEL,
   QUERY_PARAM,
   contextHref,
@@ -94,6 +98,9 @@ import {
   showContextPath,
 } from "./views/context-tabs.ts";
 
+const CONTEXTS_AREA = "Contexts";
+const CHATS_AREA = "Chats";
+
 const outlet = document.querySelector("main");
 if (!outlet) throw new Error("the page has no <main> for the router's views");
 
@@ -101,10 +108,24 @@ const side = document.querySelector("sl-drawer");
 if (!side) throw new Error("the page has no <sl-drawer> for the side pane");
 const toggle = document.querySelector<HTMLButtonElement>('body > header [commandfor="contexts"]');
 if (!toggle) throw new Error("the page has no Contexts button for the side pane");
-answerToggle(side, toggle);
+const base = new URL(document.baseURI).pathname;
+const here = () => location.pathname.slice(base.length);
+const isTreeAway = () => areaOf(here()) === "chats" && chatsPlace().inPane;
+const selection = new ContextSelection();
+let placeChats = (): void => undefined;
+const showToggle = answerToggle(side, toggle, {
+  isAway: isTreeAway,
+  lead: () => void go(areas.way("contexts")),
+  changed: () => placeChats(),
+});
+const rearrange = () => {
+  placeChats();
+  showToggle();
+};
+matchMedia(NARROW).addEventListener("change", rearrange);
 const layouts = document.querySelector("#settings .layout-choice");
 if (!layouts) throw new Error("the page has no .layout-choice for the layouts");
-answerLayout(layouts);
+answerLayout(layouts, rearrange);
 showNotices();
 
 try {
@@ -118,6 +139,16 @@ try {
 }
 
 unsent();
+const chats = allChats();
+placeChats = () => {
+  side.label = isTreeAway() ? CHATS_AREA : CONTEXTS_AREA;
+  chats.stand({
+    isBeside: isTreeAway() && !document.body.classList.contains(COLLAPSED_CLASS),
+    isKept: chatsPlace().isKept,
+    selected: selection.context,
+  });
+};
+placeChats();
 
 const selected = side.querySelector<ContextPath>(".context-selected sl-context-path");
 if (!selected) throw new Error("the side pane has no .context-selected for the selected context");
@@ -132,7 +163,6 @@ tree.addEventListener("expand", (event) => void model.expand(event.detail.id));
 tree.addEventListener("collapse", (event) => model.collapse(event.detail.id));
 tree.addEventListener("more", (event) => void model.more(event.detail.id));
 
-const selection = new ContextSelection();
 const counter: ChatCounter = {
   chats: (within, signal) => sessions(api()).all({ within, size: 1 }, signal),
 };
@@ -149,6 +179,7 @@ const actions = new ContextActions(side, service, counter, {
   },
   deleted: (context) => {
     areas.gone(context.id);
+    chats.goneContext(context.id);
     model.remove(context.id);
     if (!contextPaths.isWithin(selection.context, context.id)) return;
     go(contextHref(context.parent_id ?? ROOT, "context"));
@@ -224,7 +255,6 @@ const router = createRouter(
   { outlet, notFound: async () => (await import("./views/not-found.ts")).notFoundTag },
 );
 useQuery((changes, options) => router.query(changes, options));
-const base = new URL(document.baseURI).pathname;
 let drawn: string | undefined;
 let left: Element | undefined;
 const showQuery = () =>
@@ -232,6 +262,7 @@ const showQuery = () =>
 navigation.addEventListener("currententrychange", () => {
   clearTimeout(late);
   if (location.pathname === drawn) return;
+  chats.leave();
   left ??= outlet.firstElementChild ?? undefined;
   outlet.replaceChildren();
   const context = addressed() ?? (location.pathname === base ? ROOT : undefined);
@@ -241,8 +272,10 @@ navigation.addEventListener("currententrychange", () => {
 const strip = document.querySelector("body > .strip");
 if (!strip) throw new Error("the page has no .strip for the ways to the areas");
 answerStrip(strip);
-const noteArea = () =>
-  areas.at(location.pathname.slice(base.length) + location.search, selection.context);
+const noteArea = () => {
+  areas.at(here() + location.search, selection.context);
+  rearrange();
+};
 navigation.addEventListener("currententrychange", noteArea);
 router.addEventListener("change", () => {
   clearTimeout(late);
@@ -253,9 +286,6 @@ router.addEventListener("change", () => {
   if (match?.pattern === "/") outlet.firstElementChild?.setAttribute("context", ROOT);
   const context = match?.params.context ?? (match?.pattern === "/" ? ROOT : undefined);
   if (context !== undefined) selection.select(context);
-  if (match?.pattern === "/chats") {
-    outlet.firstElementChild?.setAttribute("selected", selection.context);
-  }
   noteArea();
   showQuery();
   if (side.open) side.close();
@@ -272,5 +302,5 @@ await router.start();
 for (const load of [contextView, chatView, sessionView, itemView, searchView, chatsView]) {
   void load().catch(() => undefined);
 }
-register("t", CHATS_LABEL, () => void router.navigate(CHATS_HREF));
+register("t", CHATS_LABEL, () => void router.navigate(chats.href));
 name();

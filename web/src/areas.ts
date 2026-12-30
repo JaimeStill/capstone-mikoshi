@@ -18,9 +18,11 @@ interface Place {
 }
 
 function read(place: string): Place | undefined {
-  const [path] = place.split("?", 1);
+  const [path, query] = place.split("?");
   if (path === "") return { area: "contexts" };
-  if (path === "chats") return { area: "chats" };
+  if (path === "chats") {
+    return { area: "chats", context: new URLSearchParams(query).get("context") ?? undefined };
+  }
   const [under, context, view, thing, ...rest] = path.split("/");
   if (under !== "contexts" || !context || thing === "" || rest.length > 0) return undefined;
   if (view === "chat") return { area: "chats", context, thing };

@@ -14,14 +14,17 @@
 // sl-context-path the entry fills, beside the actions on the selected context, glyph buttons named
 // New context, Rename, Move, Delete, and Tool rules, each with its hint, opening its dialog by the
 // show-modal command, disabled until the entry enables them, and under it the context tree, an
-// sl-context-tree the entry defines and fills, which the drawer, as a modal below 48rem, opens on;
+// sl-context-tree the entry defines and fills, which the drawer, as a modal below 48rem, opens on,
+// all of it out of sight, and the pane labelled Chats, where the layout has the list of all chats
+// in its place (all-chats.ts);
 // <main>, the main pane, where the router mounts each view; the Help and Settings dialogs; the
 // Upload dialog, whose body holds the target's path, the target's tree, a frame of its own, the
 // dropzone, its status line, and its note, which the entry answers (upload-dialog.ts); and the
 // dialog of each action, a form the entry answers, its fields in the body over an actions row of
 // its submit button, Move's tree a frame of its own; the item view's Delete dialog, a form the item
 // view answers (views/item.ts), the item's name and the count of the contexts it is placed in over
-// a red Delete; a chat's Rename and Delete dialogs, forms its view answers (chat-actions.ts); the
+// a red Delete; a chat's Rename and Delete dialogs, forms its view answers (chat-actions.ts);
+// Choose a context, a form over a tree, which narrows the list of all chats (all-chats.ts); the
 // Tool rules dialog, a form the entry answers, the selected context's path over its rules,
 // sl-tool-rules, a frame of its own, the add form's Tool select, which it opens on, the tool's
 // default, the Effect radios, the target's tree, a frame of its own shown for a tool with a
@@ -54,14 +57,15 @@ import x from "@standards-lab/web-icons/octicon/x-16";
 
 import { areaOf } from "./areas.ts";
 import type { Area } from "./areas.ts";
-import { holdStoredLayout, layoutRow } from "./layout.ts";
-import { COLLAPSED_CLASS, NARROW, sideCollapsed } from "./side-pane.ts";
+import { chatsPlace, holdStoredLayout, layoutRow } from "./layout.ts";
+import { BESIDE_CLASS, COLLAPSED_CLASS, NARROW, sideCollapsed } from "./side-pane.ts";
 
 const title = "Mikoshi";
 const collapsed = sideCollapsed.get();
 const expanded = !collapsed && !matchMedia(NARROW).matches;
 const layout = holdStoredLayout();
 const area = areaOf(location.pathname.slice(new URL(document.baseURI).pathname.length));
+const isTreeAway = area === "chats" && chatsPlace().inPane;
 
 document.body.className = collapsed ? `page-app ${COLLAPSED_CLASS}` : "page-app";
 document.body.innerHTML = `
@@ -74,7 +78,7 @@ document.body.innerHTML = `
       aria-label="Contexts"
       aria-description=""
       aria-controls="contexts"
-      aria-expanded="${expanded}"
+      ${isTreeAway ? "" : `aria-expanded="${expanded}"`}
       data-keys="c"
       interestfor="contexts-hint"
     >
@@ -176,8 +180,8 @@ document.body.innerHTML = `
     ${way("contexts", "Contexts", ".", folder)}
     ${way("chats", "Chats", "chats", chats)}
   </nav>
-  <sl-drawer id="contexts" label="Contexts" frameless initial-focus="side-tree">
-    <div class="side-pane fixed-rows">
+  <sl-drawer id="contexts" label="${isTreeAway ? "Chats" : "Contexts"}" frameless initial-focus="side-tree">
+    <div class="side-pane fixed-rows${isTreeAway ? ` ${BESIDE_CLASS}` : ""}">
       <div class="side-head">
         <p class="context-selected"><span class="visually-hidden">Selected: </span><sl-context-path></sl-context-path></p>
         <div class="context-actions" role="group" aria-label="Context actions">
@@ -336,6 +340,13 @@ document.body.innerHTML = `
     "Delete",
     "button-red",
     true,
+  )}
+  ${dialog(
+    "chats-context",
+    "Choose a context",
+    `<p>The list shows the chats of the context you choose and of those beneath it.</p>
+      <sl-context-tree class="move-tree scroll-frame" label="Context"></sl-context-tree>`,
+    "Choose",
   )}
   <dialog id="context-rules" class="dialog-wide rules-dialog" aria-labelledby="context-rules-title">
     <header class="dialog-header">

@@ -48,6 +48,9 @@
  *   .side-collapsed the body's class while the docked side pane is collapsed (side-pane.ts).
  *   .side-pane      the side pane's content, a .fixed-rows column as tall as the drawer's body:
  *                   its head over the context tree.
+ *   .side-chats     the side pane's content while the list of all chats has the tree's place: the
+ *                   list alone, over the pane's whole height. Else that list, while it is kept in
+ *                   the side pane, is out of sight.
  *   .side-head      the side pane's head, inset as the tree's rows inset their names: the
  *                   selected context's path of names, .context-selected, an sl-context-path the
  *                   entry fills, a row of the head's whole width, breaking after a "/", kept out of
@@ -66,7 +69,9 @@
  *   .context-chats  the way to the list of all chats, a row under a Chat tab's tabs, and its key at
  *                   48rem and wider.
  *   .chats-title    the list of all chats' heading, first in its view, which the view opens on: no
- *                   control, so no outline shows its focus.
+ *                   control, so no outline shows its focus. While the list stands in the side
+ *                   pane it is there for a screen reader alone, over .chats-choose, what to do with
+ *                   the list, in the muted text color.
  *   .chat-list-*    the parts of sl-chat-list, which has no sheet of its own: its head,
  *                   .chat-list-head, the field, .chat-list-find, with the button that clears it
  *                   inside its box, and New chat, .chat-list-new, its words left out where the head
@@ -404,6 +409,15 @@
     }
   }
 
+  .side-chats > :not(sl-chat-list),
+  .side-pane:not(.side-chats) > sl-chat-list {
+    display: none;
+  }
+
+  .side-pane > sl-chat-list {
+    padding-block-start: var(--space-xs);
+  }
+
   .side-head {
     padding: var(--space-3xs) var(--space-2xs);
     display: flex;
@@ -509,6 +523,11 @@
     &:focus-visible {
       outline: none;
     }
+  }
+
+  .chats-choose {
+    margin: 0;
+    color: var(--fg-2);
   }
 
   sl-chat-list {
@@ -784,7 +803,7 @@
     margin: 0;
   }
 
-  .fixed-rows:has(> :is(.context-items, .search-results, sl-chat-list)) {
+  main > .fixed-rows:has(> :is(.context-items, .search-results, sl-chat-list)) {
     --row-inset: var(--page-gutter);
     margin-inline: calc(-1 * var(--page-gutter));
 

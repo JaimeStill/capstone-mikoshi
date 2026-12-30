@@ -38,7 +38,7 @@ export const ARRANGEMENTS = {
   places: {
     wide: {
       rows: [["header"], ["strip", "pane", "view"]],
-      chats: "view",
+      chats: "pane",
       context: { tabs: true, allChats: true, ownChats: true },
     },
     narrow: {

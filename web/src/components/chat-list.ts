@@ -79,6 +79,9 @@ const keyOf = (id: string, turn?: number): string => (turn === undefined ? id : 
  * and who said the passage, and under them More messages and answers while `saidRest` says that
  * more follow. Nothing found by either, it says so once.
  *
+ * `chosen` is the chat that is open, by its id, and the turn it was opened at, if any: the row of
+ * the chat, and of what was said in that turn, is marked, which moves nothing.
+ *
  * With `own` it is a context's own chats: the rows alone, without the field and all over them, and
  * without the path, which would be the same in each.
  *
@@ -91,7 +94,8 @@ const keyOf = (id: string, turn?: number): string => (turn === undefined ? id : 
  * first row, the arrows, Home, and End between the rows, and the up arrow from the first row back
  * to the field, where Enter opens the first row found and Escape clears the words. Where the
  * control pressed goes away, the focus goes to the field, or to the rows' region without one, and
- * after a page more to the first row added.
+ * after a page more to the first row added. A row pressed takes the focus, and keeps it as the rows
+ * change, or, once it is gone, gives it to the field.
  */
 export class ChatList extends LitElement {
   static properties = {
@@ -108,6 +112,7 @@ export class ChatList extends LitElement {
     saidState: { attribute: false },
     saidRest: { attribute: false },
     saidProblem: { attribute: false },
+    chosen: { attribute: false },
     _stop: { state: true },
   } satisfies PropertyDeclarations;
 
@@ -124,9 +129,11 @@ export class ChatList extends LitElement {
   declare saidState: ChatListSaid;
   declare saidRest: ChatListRest;
   declare saidProblem: string;
+  declare chosen: OpenChatDetail | undefined;
   declare _stop: string | undefined;
 
   #added: { half: Half; from: number } | undefined;
+  #held: string | undefined;
 
   constructor() {
     super();
@@ -143,6 +150,7 @@ export class ChatList extends LitElement {
     this.saidState = "none";
     this.saidRest = "none";
     this.saidProblem = "";
+    this.chosen = undefined;
     this._stop = undefined;
   }
 
@@ -219,7 +227,17 @@ export class ChatList extends LitElement {
       </div>`;
   }
 
+  protected willUpdate(): void {
+    const { activeElement } = document;
+    const isHeld = this.contains(activeElement) && activeElement?.matches(ROWS);
+    this.#held = isHeld ? (activeElement as HTMLElement).dataset.key : undefined;
+  }
+
   protected updated(): void {
+    if (this.#held !== undefined && document.activeElement === document.body) {
+      const row = this.#rows().find(({ dataset }) => dataset.key === this.#held);
+      (row ?? this).focus({ preventScroll: true });
+    }
     if (this.#added === undefined) return;
     const { half, from } = this.#added;
     if ((half === "chats" ? this.rest : this.saidRest) === "reading") return;
@@ -366,13 +384,15 @@ export class ChatList extends LitElement {
   }
 
   #row({ id, name, waits, path, active, when }: ChatRow, stop: boolean): TemplateResult {
-    return html`<li class="row">
+    const isChosen = this.chosen?.id === id;
+    return html`<li class="row${isChosen ? " row-selected" : ""}">
       <button
         type="button"
         class="row-main"
         data-key=${keyOf(id)}
         tabindex=${stop ? 0 : -1}
-        @click=${() => this.#open({ id })}
+        aria-current=${isChosen ? "true" : nothing}
+        @click=${(event: Event) => this.#open(event, { id })}
       >
         <span class="row-words"
           ><span class="row-name">${name}</span>${
@@ -394,13 +414,15 @@ export class ChatList extends LitElement {
     { id, turn, name, path, at, when, role, passage }: SaidRow,
     stop: boolean,
   ): TemplateResult {
-    return html`<li class="row">
+    const isChosen = this.chosen?.id === id && this.chosen.turn === turn;
+    return html`<li class="row${isChosen ? " row-selected" : ""}">
       <button
         type="button"
         class="row-main"
         data-key=${keyOf(id, turn)}
         tabindex=${stop ? 0 : -1}
-        @click=${() => this.#open({ id, turn })}
+        aria-current=${isChosen ? "true" : nothing}
+        @click=${(event: Event) => this.#open(event, { id, turn })}
       >
         <span class="row-words"
           ><span class="row-name">${name}</span>
@@ -485,7 +507,8 @@ export class ChatList extends LitElement {
     </button>`;
   }
 
-  #open(detail: OpenChatDetail): void {
+  #open(event: Event, detail: OpenChatDetail): void {
+    (event.currentTarget as HTMLElement).focus({ preventScroll: true });
     emit<OpenChatDetail>(this, "open", detail);
   }
 

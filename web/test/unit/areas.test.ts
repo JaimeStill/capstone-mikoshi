@@ -78,6 +78,8 @@ test("what was deleted is never led to, nor what is beneath a deleted context", 
     ["contexts/c/chat/s", "c"],
     ["contexts/below/chat/s", "above"],
     ["contexts/below/chat", "above"],
+    ["chats?q=tapes&context=c", "c"],
+    ["chats?context=below", "above"],
   ]) {
     const areas = make();
     areas.at(place, "c");

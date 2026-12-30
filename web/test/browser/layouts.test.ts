@@ -483,7 +483,7 @@ describe("the strip", () => {
     await mounted(page, "app-chats");
     assert.equal(await at(page), "chats");
     await press(page, "Tab");
-    await page.evaluate(`document.querySelector("main sl-chat-list input").focus()`);
+    await page.evaluate(`document.querySelector(".side-pane sl-chat-list input").focus()`);
     await page.cdp("Input.insertText", { text: "tapes" });
     await until(page, `location.search === "?q=tapes"`);
     await click(page, WAY("contexts"));
@@ -492,11 +492,11 @@ describe("the strip", () => {
     await click(page, WAY("chats"));
     await mounted(page, "app-chats");
     assert.equal(await at(page), "chats?q=tapes");
-    await until(page, `document.querySelector("main sl-chat-list input").value === "tapes"`);
+    await until(page, `document.querySelector(".side-pane sl-chat-list input").value === "tapes"`);
     await click(page, WAY("chats"));
     await until(page, `location.search === ""`);
     assert.equal(await at(page), "chats");
-    await until(page, `document.querySelector("main sl-chat-list input").value === ""`);
+    await until(page, `document.querySelector(".side-pane sl-chat-list input").value === ""`);
     await click(page, WAY("contexts"));
     await mounted(page, "app-search");
     await click(page, WAY("contexts"));
