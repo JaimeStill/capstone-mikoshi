@@ -332,6 +332,21 @@ describe("opening a chat from the pane", () => {
     await until(page, `${FOCUSED}.localName === "sl-composer"`);
     assert.deepEqual(await stands(page), IN_PANE);
   });
+
+  test("New chat, or a row, given up for somewhere else leaves nothing unhandled", async (t) => {
+    const page = await open(t, pathOf(BRIEF));
+    await read(page);
+    await page.evaluate(`void (window.unhandled = [],
+      addEventListener("unhandledrejection", ({ reason }) => unhandled.push(String(reason))))`);
+    for (const pressed of [`${LIST}.querySelector(".chat-list-new")`, `${ROWS}[0]`]) {
+      await page.evaluate(`(${pressed}.click(),
+        navigation.navigate(new URL("signals", document.baseURI).href).finished.then(() => undefined))`);
+      await mounted(page, "app-signals");
+      await quiet(page);
+      assert.deepEqual(await page.evaluate("unhandled"), [], pressed);
+      await goes(page, pathOf(BRIEF));
+    }
+  });
 });
 
 describe("its words and context", () => {
@@ -399,6 +414,19 @@ describe("its words and context", () => {
     await reload(page);
     await settled(page);
     await until(page, `${LIST} && ${ROWS}.length === 2 && ${FIELD}.value === "tapes"`);
+  });
+
+  test("the dialog that chooses the context closes once Back takes the list away", async (t) => {
+    const page = await open(t, "signals", { width: 390 });
+    await press(page, "t");
+    await mounted(page, "app-chats");
+    await read(page);
+    await clickAt(page, `${LIST}.querySelector(".chat-list-context")`);
+    const isOpen = `document.querySelector("#chats-context").open`;
+    await until(page, isOpen);
+    await page.evaluate("history.back()");
+    await mounted(page, "app-signals");
+    assert.equal(await page.evaluate(isOpen), false);
   });
 
   test("a context deleted here narrows the list no more", async (t) => {
