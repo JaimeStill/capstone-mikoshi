@@ -18,10 +18,25 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - A message that wasn't sent, or may not have been, is kept in the browser until the service has it or the
   person discards it. It stands over the chat's message field with its reason, Send again, Copy, and
   Discard, and a notice leads to it.
+- `GET /api/sessions` reads every context's sessions, the latest active first, each with its name,
+  its context's path, and `needs_decision`, narrowed by `context` and by `q`, words of its name and
+  its contexts'.
+- `GET /api/sessions/said` finds the turns in which the words of `q` were said, each with a passage.
+  A search past 5 s answers 504.
+- A session has a `name`, which its first message gives it, those stored before included, and
+  `PUT /api/contexts/{id}/sessions/{session}` changes; `DELETE` there deletes the session with all it
+  holds, or answers 409 while an answer runs in it.
+- `GET /api/items/{id}/ingest` tells what happened to an item's content, a run for the first
+  submission and each retry, with ingest off too.
+- The events `mikoshi.chat.session.created`, `.renamed`, and `.deleted`, and
+  `mikoshi.chat.interaction.required`, a session that began to wait on a decision.
 - The settings dialog's Code lines row, wrap or scroll, through web-components v0.17.0.
 
 ### Changed
 
+- The first start migrates the database, once for all stored turns, and installs the `pg_trgm`
+  extension, for which the service's role must own the database or have `CREATE` on it. Stop every
+  earlier version first, and take a dump: v0.2.0 refuses to start on the migrated schema.
 - The key `c` shows and hides the contexts, in place of `t`.
 - A context's Chat tab lists its own chats by when they were last active, marks those where a decision
   waits, and has its message field under them.
@@ -43,7 +58,10 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 
 ### Removed
 
-- A chat's Save session: a chat stays until a person deletes it.
+- The expiry of chats: a chat stays until a person deletes it, or its context, and
+  `saved` is a mark that keeps nothing. A configuration file that still holds
+  `sweep.sessions` is refused at startup, and `MIKOSHI_SWEEP_SESSIONS_*` is ignored.
+- The client's Save session.
 
 ## [v0.2.0] - 2026-12-02
 
