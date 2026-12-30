@@ -1,29 +1,34 @@
 // The calls a session waits on a decision for: whose a call is comes from its `agent` alone, a
-// sub-agent's id or null for the main agent, however its call id reads, and a call that names none,
-// or one the chat doesn't list, says that it can't be told, standing in the main agent's thread;
-// "always allow" allows start_subagent's target, else the whole tool; arguments show indented when
-// they are JSON; and the choices, by the call's `id`, make one decision per call, in order, a
+// sub-agent's id or null for the main agent, however its call id reads, two sub-agents of one name
+// told apart by the calls that started them, and a call that names none, or one the chat doesn't
+// list, says that it can't be told, standing in the main agent's thread; arguments show indented
+// when they are JSON; and the choices, by the call's `id`, make one decision per call, in order, a
 // denial's note only when it isn't blank and `always` only on an approval, or none while a call is
-// undecided. The choices count the calls chosen, and name the agents whose calls still wait, each
-// once. Two calls that share a call id are two everywhere.
+// undecided. A press sends only on the last call without a choice, and then exactly the choices
+// that the line over it counts, with how many are out of view; a press that changes a choice never
+// sends. Two calls that share a call id are two everywhere.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  ALONE,
+  KEPT,
   UNKNOWN_ASKER,
   agentCalls,
-  alwaysLabel,
+  buttonText,
   argumentsText,
   chosenCount,
   decisionsOf,
-  unchosenAgents,
-  whoseCall,
+  lineOver,
+  linesOver,
+  sentBy,
+  whoseText,
 } from "../../src/components/pending-calls.ts";
 import type { Asker, Choice, PendingCall } from "../../src/components/pending-calls.ts";
 
-const SURVEY: Asker = { agent: "a-1", call_id: "call-1", name: "Survey" };
-const SWEEP: Asker = { agent: "a-2", call_id: "call-1", name: "Sweep" };
+const SURVEY: Asker = { agent: "a-1", call_id: "call-1", target: "ctx-a", name: "Survey" };
+const SWEEP: Asker = { agent: "a-2", call_id: "call-1", target: "ctx-b", name: "Sweep" };
 
 const call = (
   id: string,
@@ -51,29 +56,27 @@ const deny: Choice = { decision: "deny", note: "", always: false };
 
 test("a call is its agent's, whatever its call id reads", () => {
   const agents = [SURVEY, SWEEP];
-  assert.equal(whoseCall(START, agents), "The main agent");
-  assert.equal(whoseCall(ALIKE, agents), "The main agent");
-  assert.equal(whoseCall(EXTRACT, agents), "Sub-agent Survey, started by call-1");
+  assert.equal(whoseText(START, agents), "The main agent");
+  assert.equal(whoseText(ALIKE, agents), "The main agent");
+  assert.equal(whoseText(EXTRACT, agents), "Sub-agent Survey");
+  assert.equal(whoseText({ ...EXTRACT, agent: "a-2" }, agents), "Sub-agent Sweep");
+});
+
+test("two sub-agents of one name are told apart by the calls that started them", () => {
+  const agents = [SURVEY, { ...SWEEP, name: "Survey", call_id: "call-9" }];
+  assert.equal(whoseText(EXTRACT, agents), "Sub-agent Survey, started by call-1");
   assert.equal(
-    whoseCall({ ...EXTRACT, agent: "a-2" }, agents),
-    "Sub-agent Sweep, started by call-1",
-    "two sub-agents whose start calls share an id",
+    whoseText({ ...EXTRACT, agent: "a-2" }, agents),
+    "Sub-agent Survey, started by call-9",
   );
 });
 
 test("a call that names no agent, or one the chat doesn't list, is never said to be the main agent's", () => {
   for (const unknown of [UNSAID, UNLISTED]) {
-    assert.equal(whoseCall(unknown, [SURVEY]), UNKNOWN_ASKER);
+    assert.equal(whoseText(unknown, [SURVEY]), UNKNOWN_ASKER);
     assert.deepEqual(agentCalls([unknown], undefined, [SURVEY]), [unknown], "in the main thread");
     assert.deepEqual(agentCalls([unknown], "a-1", [SURVEY]), []);
   }
-});
-
-test("always allow names start_subagent's target, and the whole tool otherwise", () => {
-  assert.equal(alwaysLabel(START), "Always allow sub-agents on ctx-share");
-  assert.equal(alwaysLabel(EXTRACT), "Always allow extract");
-  assert.equal(alwaysLabel({ ...START, arguments: "{}" }), "Always allow start_subagent");
-  assert.equal(alwaysLabel({ ...START, arguments: "not json" }), "Always allow start_subagent");
 });
 
 test("arguments show indented when they are JSON, and as they are otherwise", () => {
@@ -104,7 +107,6 @@ test("a choice on one of two calls that share a call id is none on the other", (
   const calls = [ALIKE, EXTRACT];
   const one = new Map([[ALIKE.id, approve]]);
   assert.equal(chosenCount(calls, one), 1);
-  assert.deepEqual(unchosenAgents(calls, one, [SURVEY]), ["a-1"]);
   assert.equal(decisionsOf(calls, one), undefined);
   assert.deepEqual(decisionsOf(calls, new Map([...one, [EXTRACT.id, deny]])), [
     { id: ALIKE.id, decision: "approve" },
@@ -121,19 +123,76 @@ test("each agent's calls stand in its thread", () => {
   assert.deepEqual(agentCalls(calls, "a-2", [SURVEY, SWEEP]), []);
 });
 
-test("the choices count the calls chosen and name the agents still waiting, each once", () => {
+test("a choice counts once its call is approved or denied, a note alone being none", () => {
   const calls = [START, EXTRACT, HISTORY];
-  const none = new Map<string, Choice>();
-  assert.equal(chosenCount(calls, none), 0);
-  assert.deepEqual(unchosenAgents(calls, none, [SURVEY]), [undefined, "a-1"]);
+  assert.equal(chosenCount(calls, new Map()), 0);
   const some = new Map<string, Choice>([
     [START.id, approve],
-    [HISTORY.id, { note: "draft", always: false }],
+    [HISTORY.id, { note: "draft", always: true }],
   ]);
-  assert.equal(chosenCount(calls, some), 1, "a note alone is no choice");
-  const mains = new Map<string, Choice>([...some, [HISTORY.id, deny]]);
-  assert.equal(chosenCount(calls, mains), 2);
-  assert.deepEqual(unchosenAgents(calls, mains, [SURVEY]), ["a-1"]);
-  const all = new Map<string, Choice>([...mains, [EXTRACT.id, { ...approve, always: true }]]);
-  assert.deepEqual(unchosenAgents(calls, all, [SURVEY]), []);
+  assert.equal(chosenCount(calls, some), 1);
+  assert.equal(chosenCount(calls, new Map([...some, [HISTORY.id, deny]])), 2);
+});
+
+test("a press sends only on the last call without a choice, and every choice with it", () => {
+  const calls = [START, EXTRACT, HISTORY];
+  assert.deepEqual(sentBy([START], new Map(), START.id, approve), [
+    { id: START.id, decision: "approve" },
+  ]);
+  assert.equal(sentBy(calls, new Map(), START.id, approve), undefined);
+  const one = new Map<string, Choice>([[START.id, { ...approve, always: true }]]);
+  assert.equal(sentBy(calls, one, EXTRACT.id, deny), undefined, "another is still open");
+  const two = new Map<string, Choice>([...one, [EXTRACT.id, { ...deny, note: "No." }]]);
+  assert.deepEqual(sentBy(calls, two, HISTORY.id, approve), [
+    { id: START.id, decision: "approve", always: true },
+    { id: EXTRACT.id, decision: "deny", note: "No." },
+    { id: HISTORY.id, decision: "approve" },
+  ]);
+  assert.equal(sentBy(calls, two, EXTRACT.id, approve), undefined, "a choice changed is kept");
+  const all = new Map<string, Choice>([...two, [HISTORY.id, deny]]);
+  assert.equal(sentBy(calls, all, START.id, deny), undefined, "none open, a change is kept");
+});
+
+test("the line and the buttons say what a press does, and the last counts what it sends", () => {
+  const calls = [START, EXTRACT, HISTORY, ALIKE];
+  const say = (choices: ReadonlyMap<string, Choice>, id: string, away = 0) => [
+    lineOver(calls, choices, id, away),
+    buttonText(calls, choices, id, "Approve"),
+    buttonText(calls, choices, id, "Deny"),
+  ];
+  assert.equal(lineOver([START], new Map(), START.id, 0), ALONE);
+  assert.equal(buttonText([START], new Map(), START.id, "Approve"), "Approve");
+  const open = "Nothing is sent until all 4 are decided.";
+  const kept = ["Approve this one", "Deny this one"];
+  assert.deepEqual(say(new Map(), START.id), [open, ...kept]);
+  const three = new Map<string, Choice>([
+    [START.id, { ...approve, always: true }],
+    [EXTRACT.id, deny],
+    [HISTORY.id, approve],
+  ]);
+  const send = ["Approve and send all", "Deny and send all"];
+  const line = "This sends all 4: 1 approved, 1 allowed always, 1 denied, and this one.";
+  assert.deepEqual(say(three, ALIKE.id), [line, ...send]);
+  assert.deepEqual(say(three, ALIKE.id, 1), [`${line} 1 is out of view.`, ...send]);
+  assert.deepEqual(say(three, ALIKE.id, 3), [`${line} 3 are out of view.`, ...send]);
+  assert.deepEqual(say(three, START.id), [KEPT.approve, ...kept], "no other press says it sends");
+  assert.deepEqual(say(three, EXTRACT.id), [KEPT.deny, ...kept]);
+});
+
+test("the line keeps room for the longest that may stand there", () => {
+  const calls = [START, EXTRACT, HISTORY, ALIKE];
+  const longest = Math.max(...linesOver(calls.length).map(({ length }) => length));
+  const kinds: Choice[] = [approve, { ...approve, always: true }, deny];
+  for (const first of kinds) {
+    for (const second of kinds) {
+      for (const third of kinds) {
+        const choices = new Map([
+          [START.id, first],
+          [EXTRACT.id, second],
+          [HISTORY.id, third],
+        ]);
+        assert.ok(lineOver(calls, choices, ALIKE.id, 3).length <= longest);
+      }
+    }
+  }
 });

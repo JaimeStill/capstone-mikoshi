@@ -9,8 +9,9 @@
 // the same way once the service opens it. Each session's draft of its decisions, one choice per
 // call across every agent's calls, by the interaction's id, is the page's too
 // (sdk/kept-choices.ts), so it stays as views change, and once sent, until an answer that ended, or
-// a read, shows that the call no longer waits. A session whose calls wait on decisions has a notice
-// among the page's notices (notices.ts), linking to its view: set when its answer ends with
+// a read, shows that the call no longer waits; when they are refused, or their answer stops before
+// it keeps them, the call pressed last is open again. A session whose calls wait on decisions has a
+// notice among the page's notices (notices.ts), linking to its view: set when its answer ends with
 // `interaction_required`, or its view's read finds calls undecided, and cleared once its answer, or
 // a read, holds none, as a resumed answer does from its start. A session that a person deleted
 // takes its notice, its draft, and the unsent messages they were told of with it; one written to it
@@ -35,6 +36,19 @@ let shared: SessionStreams<SessionItem> | undefined;
 const contextOf = new Map<string, string>();
 
 const drafts = new KeptChoices<Choice>();
+
+const sending = new Set<string>();
+
+const pressedLast = new Map<string, string>();
+
+/** Dispatches `change`, an AnswerChangeDetail, as a session's decisions are sent and as the service
+ * answers. */
+export const decisionSends = new EventTarget();
+
+const tellSend = (session: string) =>
+  decisionSends.dispatchEvent(
+    new CustomEvent<AnswerChangeDetail>("change", { detail: { session } }),
+  );
 
 /** Notes that session `session`'s calls `pending` wait on decisions, with its sub-agents
  * `subagents` and its thread's items `items`: with any call, the session's notice is set,
@@ -116,10 +130,22 @@ export function chooseDecision(session: string, id: string, choice: Choice): voi
   drafts.choose(session, id, choice);
 }
 
-/** Keeps of session `session`'s draft only the choices on `pending`, the calls it waits on now. */
+/** Keeps of session `session`'s draft only the choices on `pending`, the calls it waits on now.
+ * Once they all have one and nothing is being sent, the one pressed last is open again, or the
+ * last of them, its reason kept, so that a person's press, and nothing else, sends them. */
 export function keepChoices(session: string, pending: readonly PendingCall[]): void {
   drafts.keepOnly(session, pending);
+  if (sending.has(session) || pending.length === 0) return;
+  const draft = drafts.of(session);
+  if (pending.some(({ id }) => draft.get(id)?.decision === undefined)) return;
+  const last = pending.find(({ id }) => id === pressedLast.get(session)) ?? pending.at(-1);
+  const choice = last && draft.get(last.id);
+  if (!choice) return;
+  drafts.choose(session, last.id, { note: choice.note, always: choice.always });
 }
+
+/** Whether session `session`'s decisions are being sent, the service yet to answer. */
+export const isSending = (session: string): boolean => sending.has(session);
 
 async function sendCopy(
   id: string,
@@ -189,28 +215,42 @@ export async function sendAgain(
   return session;
 }
 
-/** Sends `decisions` on session `session`'s pending calls, of context `context`, together. Once the
+/** Sends `decisions` on session `session`'s pending calls, of context `context`, together, as the
+ * press on the call `last` asks; while earlier ones are being sent it sends nothing. Once the
  * service opens the resumed answer, it streams into the page's answers from `thread`, waiting on
  * no call. The session's draft stays: the service takes the decisions only as the answer goes on,
- * so a call can wait still once it stops. Resolves to the text of the problem that refused the
- * decisions, or undefined. */
+ * so a call can wait still once it stops. Refused, `last` is open again (keepChoices). Resolves to
+ * the text of the problem that refused the decisions, or undefined. */
 export async function sendDecisions(
   context: string,
   session: string,
   decisions: readonly Decision[],
-  thread: Thread<SessionItem>,
+  last: string,
+  thread: Required<Pick<Thread<SessionItem>, "pending">> & Thread<SessionItem>,
 ): Promise<string | undefined> {
+  if (sending.has(session)) return undefined;
   contextOf.set(session, context);
-  const problem = await answers().resume(session, { ...thread, pending: [] }, (signal) =>
-    chat(api()).decide(context, session, decisions, signal),
-  );
-  return problem && refusalText(problem);
+  sending.add(session);
+  pressedLast.set(session, last);
+  tellSend(session);
+  try {
+    const problem = await answers().resume(session, { ...thread, pending: [] }, (signal) =>
+      chat(api()).decide(context, session, decisions, signal),
+    );
+    sending.delete(session);
+    if (problem) keepChoices(session, thread.pending);
+    return problem && refusalText(problem);
+  } finally {
+    sending.delete(session);
+    tellSend(session);
+  }
 }
 
 /** Session `session` was deleted, and the unsent messages `messages` with it. */
 export function forgetSession(session: string, messages: readonly string[]): void {
   notices().clear(decisionKey(session));
   drafts.forget(session);
+  pressedLast.delete(session);
   contextOf.delete(session);
   unsent().forget(messages);
   unsent().lost(session);

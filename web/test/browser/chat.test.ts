@@ -38,33 +38,34 @@
 // end of its thread, and the agent select marks it; once the answer stops for decisions, each call
 // it lists asks at the end of its agent's thread, slotted after its items inside its frame, the
 // main agent's in the main thread and the named sub-agent's in its own, live and after a reload,
-// each agent with one marked. The choices go into one draft that switching agents keeps; until each
-// call is chosen it counts those chosen and links to the agent still waiting, the link switching to
-// it; then the decisions, a denial with its note and an "always allow" approval, go together and
+// each agent with one marked. The choices go into one draft that switching agents keeps; it counts
+// the calls decided and links to the other agent's thread, the link switching to it; the last press
+// sends the decisions, a denial with its reason and an "always allow" approval, together, and they
 // resume the answer, which writes the rule. A stored session asks only its undecided calls, and a
-// refusal shows its problem, the calls left as chosen. A decision waiting is a page notice: set
-// when the answer stops while another route shows, or when a stored session's read finds one,
-// announced in the polite live region, counted on the header's Notices button, and listed as a link
-// to the session in its popover, following which closes it; sending the decisions clears it. The
-// agent select, labelled Agent at the toolbar's start, holds only the main agent until a sub-agent
-// starts, then names each with its target and status, changing in place as the answer's events
-// arrive, the agent chosen and focus kept, and, chosen by keyboard, it shows one agent's thread at
-// a time: a running sub-agent's live from its tagged events, a message to it queued with `to` and
-// taken into its thread, and an ended one's from its transcript, after a reload kept by the query,
-// its marks and citations linked under its target and its saved analysis linked, the composer
-// disabled with a note until the main agent shows again. A sub-agent's result shows in the main
-// thread as a collapsed line, "Sub-agent", its name, and its status: live from its end, its
-// analysis linked under its target and named once read, its content filled by the session's read
-// once the answer ends; and after a reload, a finished one's with its content and a failed one's
-// with its error, no result read as the person's message, and a message redirected from an ended
-// sub-agent read as the person's Markdown. Each answer the main agent commits with text, not one
-// still streaming nor a sub-agent's, shows in the dialog the heading's Answers button opens, on the
-// first unsaved answer's name, or on its heading once every answer is saved, previewed as plain
-// text, its Markdown's marks dropped, and saves as an analysis under the name given, by Enter or
-// the button, or under the default, then links to the analysis's item view, which shows its origin,
-// following the link closing the dialog; a stored session's answers come from its read, and a
-// refused save shows its problem in the dialog, the name kept. Each case serves the build with
-// fixtures of its own, the scripted answer held after its opening text until the case releases it.
+// refusal shows its problem, the calls left as chosen but the one pressed last, which is open
+// again. A decision waiting is a page notice: set when the answer stops while another route shows,
+// or when a stored session's read finds one, announced in the polite live region, counted on the
+// header's Notices button, and listed as a link to the session in its popover, following which
+// closes it; sending the decisions clears it. The agent select, labelled Agent at the toolbar's
+// start, holds only the main agent until a sub-agent starts, then names each with its target and
+// status, changing in place as the answer's events arrive, the agent chosen and focus kept, and,
+// chosen by keyboard, it shows one agent's thread at a time: a running sub-agent's live from its
+// tagged events, a message to it queued with `to` and taken into its thread, and an ended one's
+// from its transcript, after a reload kept by the query, its marks and citations linked under its
+// target and its saved analysis linked, the composer disabled with a note until the main agent
+// shows again. A sub-agent's result shows in the main thread as a collapsed line, "Sub-agent", its
+// name, and its status: live from its end, its analysis linked under its target and named once
+// read, its content filled by the session's read once the answer ends; and after a reload, a
+// finished one's with its content and a failed one's with its error, no result read as the person's
+// message, and a message redirected from an ended sub-agent read as the person's Markdown. Each
+// answer the main agent commits with text, not one still streaming nor a sub-agent's, shows in the
+// dialog the heading's Answers button opens, on the first unsaved answer's name, or on its heading
+// once every answer is saved, previewed as plain text, its Markdown's marks dropped, and saves as
+// an analysis under the name given, by Enter or the button, or under the default, then links to the
+// analysis's item view, which shows its origin, following the link closing the dialog; a stored
+// session's answers come from its read, and a refused save shows its problem in the dialog, the
+// name kept. Each case serves the build with fixtures of its own, the scripted answer held after
+// its opening text until the case releases it.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -99,6 +100,15 @@ import {
 import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import {
+  shown as call,
+  press as decide,
+  reason,
+  ready,
+  sent,
+  sentAll,
+  watch,
+} from "./support/waiting.ts";
 
 let browser: Browser;
 
@@ -145,6 +155,7 @@ async function open(
       deviceScaleFactor: 1,
       mobile: false,
     });
+    await watch(page);
   });
   t.after(() => page.close());
   await page.goto(`${app.origin}${app.base}${path}`);
@@ -1044,6 +1055,15 @@ test("under the thread only the one-line status bar, the usage slot at its end, 
     page,
     `${SESSION_VIEW}.querySelector(".session-status").textContent === ${JSON.stringify(ASKING_TEXT)}`,
   );
+  await until(
+    page,
+    `(() => {
+      const frame = ${THREAD}.shadowRoot.querySelector(".frame").getBoundingClientRect();
+      const head = ${callEntry(ASKING.asked[0].id)}.getBoundingClientRect();
+      return head.top >= frame.top && head.top <= frame.bottom;
+    })()`,
+  );
+  await page.evaluate(`void ${FRAME}.scrollTo(0, ${FRAME}.scrollHeight)`);
   await until(page, AT_END);
   const waiting = await foot(page);
   assert.equal(waiting.bar, idle.bar, "with decisions waiting, the bar keeps its height");
@@ -1542,7 +1562,7 @@ test("Escape cancels a streaming answer, but not while a modal dialog is open", 
   );
 });
 
-const DECISIONS = `${SESSION_VIEW}?.querySelector("sl-call-decisions")`;
+const DECISIONS = `${SESSION_VIEW}?.querySelector("sl-waiting-calls")`;
 
 const callEntry = (call: string) =>
   `${DECISIONS}.shadowRoot.querySelector(${JSON.stringify(`li[data-call="${call}"]`)})`;
@@ -1560,7 +1580,7 @@ const asked = (page: Page): Promise<Asked[]> =>
     [...${DECISIONS}.shadowRoot.querySelectorAll("li[data-call]")].map((entry) => ({
       call: entry.dataset.call,
       tool: entry.querySelector(".tool").textContent,
-      whose: entry.querySelector(".whose").textContent,
+      whose: entry.querySelector(".whose").textContent.trim(),
       args: entry.querySelector(".arguments").textContent,
       waiting: entry.hasAttribute("data-waiting"),
     })))`);
@@ -1572,31 +1592,27 @@ const asking = (page: Page, count: number): Promise<unknown> =>
       ${DECISIONS}.shadowRoot.querySelectorAll("li[data-call]").length === ${count}`,
   );
 
-async function choose(page: Page, element: string): Promise<void> {
+async function follow(page: Page): Promise<void> {
+  const link = `${DECISIONS}.shadowRoot.querySelector("a.elsewhere")`;
   await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-    (${element}).scrollIntoView({ block: "center" }))`);
-  await clickAt(page, element);
+    ${link}.scrollIntoView({ block: "center" }))`);
+  await clickAt(page, link);
 }
-
-const sendButton = `${DECISIONS}.shadowRoot.querySelector("button.send")`;
 
 const pretty = (text: string) => JSON.stringify(JSON.parse(text), null, 2);
 
 interface Progress {
   progress: string | null;
   elsewhere: { text: string; href: string } | null;
-  sendable: boolean | null;
 }
 
 const progress = (page: Page): Promise<Progress> =>
   page.evaluate(`${DECISIONS}.updateComplete.then(() => {
     const root = ${DECISIONS}.shadowRoot;
     const link = root.querySelector("a.elsewhere");
-    const send = root.querySelector("button.send");
     return {
       progress: root.querySelector(".progress")?.textContent ?? null,
       elsewhere: link && { text: link.textContent.trim(), href: link.href },
-      sendable: send ? !send.disabled : null,
     };
   })`);
 
@@ -2146,7 +2162,7 @@ test("a refused save shows its problem, the name given kept", async (t) => {
   );
 });
 
-test("each agent's calls wait at the end of its thread, its choices go into one draft, and Send decisions sends them all", async (t) => {
+test("each agent's calls wait at the end of its thread, its choices go into one draft, and the last press sends them all", async (t) => {
   const { app, release } = await serve(t);
   const page = await open(
     app,
@@ -2166,7 +2182,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   const subCall: Asked = {
     call: sub.id,
     tool: "extract",
-    whose: `Sub-agent ${survey.name}, started by ${survey.call_id}`,
+    whose: `Sub-agent ${survey.name}`,
     args: pretty(sub.arguments),
     waiting: false,
   };
@@ -2180,7 +2196,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
       ${callEntry(sub.id)}.querySelector(".waiting-note").textContent)`),
     "Decidable once the answer stops.",
   );
-  assert.deepEqual(await progress(page), { progress: null, elsewhere: null, sendable: null });
+  assert.deepEqual(await progress(page), { progress: null, elsewhere: null });
   assert.equal(
     await placedInFrame(page),
     true,
@@ -2227,9 +2243,8 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   );
   const subHref = `${app.origin}${app.base}contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}?agent=${survey.id}`;
   assert.deepEqual(await progress(page), {
-    progress: "0 of 2 chosen",
-    elsewhere: { text: `${survey.name} still waits for your choices`, href: subHref },
-    sendable: false,
+    progress: "0 of 2 calls decided",
+    elsewhere: { text: `${survey.name}: 0 of 1 calls decided`, href: subHref },
   });
 
   await reload(page);
@@ -2237,28 +2252,24 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   await asking(page, 1);
   assert.deepEqual(await asked(page), [mainCall], "read back, in the main thread");
 
-  await choose(page, `${callEntry(main.id)}.querySelector("input.approve")`);
+  await ready(page, main.id, "allows");
   assert.equal(
-    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-      ${callEntry(main.id)}.querySelector("input.always").parentElement.textContent.trim())`),
-    `Always allow sub-agents on ${CONTEXTS.intelligence.id}`,
+    (await call(page, main.id)).always,
+    "Always allow “start_subagent when target is share/intelligence”",
   );
-  await choose(page, `${callEntry(main.id)}.querySelector("input.deny")`);
+  await decide(page, main.id, "approve");
+  assert.equal((await call(page, main.id)).chosen, "approve");
   const note = "Not the signals yet.";
-  await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-    ${callEntry(main.id)}.querySelector("textarea").focus())`);
-  await page.cdp("Input.insertText", { text: note });
-  await until(
-    page,
-    `${callEntry(main.id)}.querySelector("textarea").value === ${JSON.stringify(note)}`,
-  );
+  await reason(page, main.id, note);
+  await decide(page, main.id, "deny");
+  assert.equal((await call(page, main.id)).chosen, "deny", "a kept press is changed");
+  assert.deepEqual(await sent(page), [], "nothing is sent while a call has no choice");
   assert.deepEqual(await progress(page), {
-    progress: "1 of 2 chosen",
-    elsewhere: { text: `${survey.name} still waits for your choices`, href: subHref },
-    sendable: false,
+    progress: "1 of 2 calls decided",
+    elsewhere: { text: `${survey.name}: 0 of 1 calls decided`, href: subHref },
   });
 
-  await choose(page, `${DECISIONS}.shadowRoot.querySelector("a.elsewhere")`);
+  await follow(page);
   await until(page, `location.href === ${JSON.stringify(subHref)}`);
   await asking(page, 1);
   assert.deepEqual(await asked(page), [subCall], "the sub-agent's call in its thread, read back");
@@ -2267,30 +2278,26 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
     true,
     "the link switched to the sub-agent",
   );
-  await choose(page, `${callEntry(sub.id)}.querySelector("input.approve")`);
-  assert.equal(
-    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-      ${callEntry(sub.id)}.querySelector("input.always").parentElement.textContent.trim())`),
-    "Always allow extract",
-  );
-  await choose(page, `${callEntry(sub.id)}.querySelector("input.always")`);
-  assert.deepEqual(await progress(page), {
-    progress: "2 of 2 chosen",
-    elsewhere: null,
-    sendable: true,
-  });
+  assert.equal((await call(page, sub.id)).always, "Always allow “extract”");
 
   await pick(page, "");
   await asking(page, 1);
-  assert.deepEqual(
-    await page.evaluate(`${DECISIONS}.updateComplete.then(() => ({
-      denied: ${callEntry(main.id)}.querySelector("input.deny").checked,
-      note: ${callEntry(main.id)}.querySelector("textarea").value,
-    }))`),
-    { denied: true, note },
-    "switching agents keeps the draft",
-  );
-  await choose(page, sendButton);
+  const { chosen, reason: kept } = await call(page, main.id);
+  assert.deepEqual({ chosen, kept }, { chosen: "deny", kept: note }, "switching keeps the draft");
+  await pick(page, survey.id);
+  await asking(page, 1);
+  await decide(page, sub.id, "allows");
+  const last = await call(page, sub.id);
+  assert.equal(last.approve, "Approve and send all");
+  assert.equal(last.line, "This sends all 2: 1 denied, and this one. 1 is out of view.");
+  await decide(page, sub.id, "approve");
+  assert.deepEqual(await sentAll(page, 1), [
+    [
+      { id: main.id, decision: "deny", note },
+      { id: sub.id, decision: "approve", always: true },
+    ],
+  ]);
+  await pick(page, "");
 
   await until(
     page,
@@ -2364,9 +2371,8 @@ test("a stored session asks only its undecided calls, each in its agent's thread
   ]);
   const heldHref = `${app.origin}${app.base}contexts/${context}/chat/${session}?agent=${held.id}`;
   assert.deepEqual(await progress(page), {
-    progress: "0 of 2 chosen",
-    elsewhere: { text: `${held.name} still waits for your choices`, href: heldHref },
-    sendable: false,
+    progress: "0 of 2 calls decided",
+    elsewhere: { text: `${held.name}: 0 of 1 calls decided`, href: heldHref },
   });
 
   await page.evaluate(`fetch("${API}contexts/${context}/sessions/${session}/decisions", {
@@ -2377,9 +2383,10 @@ test("a stored session asks only its undecided calls, each in its agent's thread
       { call_id: ${JSON.stringify(heldWaiting.call_id)}, decision: "approve" },
     ] }),
   }).then((response) => response.text())`);
+  await page.evaluate("window.sent.splice(0)");
 
-  await choose(page, `${callEntry(waiting.id)}.querySelector("input.approve")`);
-  await choose(page, `${DECISIONS}.shadowRoot.querySelector("a.elsewhere")`);
+  await decide(page, waiting.id, "approve");
+  await follow(page);
   await until(page, `location.href === ${JSON.stringify(heldHref)}`);
   await threadShows(page, "items.length === 2");
   await asking(page, 1);
@@ -2387,7 +2394,7 @@ test("a stored session asks only its undecided calls, each in its agent's thread
     {
       call: heldWaiting.id,
       tool: HELD_CALL.name,
-      whose: `Sub-agent ${held.name}, started by ${held.call_id}`,
+      whose: `Sub-agent ${held.name}`,
       args: pretty(HELD_CALL.arguments),
       waiting: false,
     },
@@ -2397,31 +2404,23 @@ test("a stored session asks only its undecided calls, each in its agent's thread
     true,
     "slotted after the sub-agent's items, inside its frame",
   );
-  await choose(page, `${callEntry(heldWaiting.id)}.querySelector("input.deny")`);
-  await until(page, `!${sendButton}.disabled`);
-  await choose(page, sendButton);
+  await reason(page, heldWaiting.id, "Not yet.");
+  await decide(page, heldWaiting.id, "deny");
   await until(page, `${SESSION_VIEW}.querySelector(".session-problem").textContent !== ""`);
   assert.equal(
     await text(page, "main > app-session .session-problem"),
     "Conflict: the session holds no call awaiting a decision",
   );
+  const last = await call(page, heldWaiting.id);
   assert.deepEqual(
-    await page.evaluate(`${DECISIONS}.updateComplete.then(() => ({
-      hidden: ${DECISIONS}.closest("section").hidden,
-      denied: ${callEntry(heldWaiting.id)}.querySelector("input.deny").checked,
-      sendable: !${sendButton}.disabled,
-    }))`),
-    { hidden: false, denied: true, sendable: true },
-    "the sub-agent's call stays as chosen",
+    { chosen: last.chosen, reason: last.reason, deny: last.deny },
+    { chosen: null, reason: "Not yet.", deny: "Deny and send all" },
+    "the call pressed last is open again, its reason kept",
   );
+  assert.equal((await sent(page)).length, 1, "nothing is sent again by itself");
   await pick(page, "");
   await asking(page, 1);
-  assert.equal(
-    await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
-      ${callEntry(waiting.id)}.querySelector("input.approve").checked)`),
-    true,
-    "the main agent's call stays as chosen",
-  );
+  assert.equal((await call(page, waiting.id)).chosen, "approve", "the other stays as chosen");
 });
 
 test("a decision waiting is a page notice, announced and linked from the header while another route shows, cleared once decided", async (t) => {
@@ -2472,12 +2471,10 @@ test("a decision waiting is a page notice, announced and linked from the header 
   await asking(page, 1);
   assert.equal(await page.evaluate(`document.querySelector(".notices-live").textContent`), notice);
 
-  await choose(page, `${callEntry(ASKING.asked[0].id)}.querySelector("input.approve")`);
-  await choose(page, `${DECISIONS}.shadowRoot.querySelector("a.elsewhere")`);
+  await decide(page, ASKING.asked[0].id, "approve");
+  await follow(page);
   await asking(page, 1);
-  await choose(page, `${callEntry(ASKING.asked[1].id)}.querySelector("input.approve")`);
-  await until(page, `!${sendButton}.disabled`);
-  await choose(page, sendButton);
+  await decide(page, ASKING.asked[1].id, "approve");
   await until(page, `${NOTICES_BUTTON}.querySelector(".notices-count").hidden`);
   assert.deepEqual(await noticesShown(page), {
     label: "Notices",

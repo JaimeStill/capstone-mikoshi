@@ -59,16 +59,19 @@
 // cancel the answer, the thread keeping what was committed and the messages the answer took back in
 // the queued strip, which a read that comes before the service has them back leaves as it is. When
 // the answer stops for a person's decisions (`interaction_required`), or the session's read lists
-// calls with no decision yet, sl-call-decisions, slotted after the thread's items, inside its
+// calls with no decision yet, sl-waiting-calls, slotted after the thread's items, inside its
 // frame, asks for a decision on each call of the agent shown, the main agent's in its thread and a
-// sub-agent's in the sub-agent's: its tool, its arguments, and whose call it is, named from the
-// sub-agents the answer started or the read lists. Every choice, in any agent's thread, goes into
-// the session's one draft, the page's (answers.ts), so switching agents or views keeps it; until
-// each call is chosen it says how many are, links to an agent whose calls still wait, and holds
-// Send decisions, which then sends every decision together, their resumed answer streaming through
-// the page's answers as a message's does; a refusal shows its problem in the alert, the choices
-// kept, as they are for each call that still waits once an answer stops. While the answer streams,
-// a paused sub-agent's calls (`subagent_paused`) show in its thread as waiting, not yet decidable.
+// sub-agent's in the sub-agent's: its tool, who asks, named from the sub-agents the answer started
+// or the read lists, where it acts, as the paths have it that the view reads anew for each call it
+// shows (call-places.ts), and its arguments. Every choice, in any agent's thread, goes into the
+// session's one draft, the page's (answers.ts), so switching agents or views keeps it, and links
+// lead to the other agents whose calls wait. The press on the last call without a choice sends
+// every decision together, as the line over it counted them, their resumed answer streaming
+// through the page's answers as a message's does. A press is taken only while every call acts
+// where it was shown to; else the calls are shown anew. A refusal shows its problem in the alert,
+// the choices kept but the one pressed last, as they are for each call that still waits once an
+// answer stops. While the answer streams, a paused sub-agent's calls (`subagent_paused`) show in
+// its thread as waiting, not yet decidable.
 // The view notes the calls its read finds undecided, and those it finds none, to the page's notices
 // of decisions waiting (answers.ts), and follows the `agent` query parameter as the location
 // changes, as a notice's link or the link to an agent still waiting changes it. An answer that
@@ -106,8 +109,10 @@ import {
   answers,
   chooseDecision,
   decisionDraft,
+  decisionSends,
   beginSession,
   isBeforeReturn,
+  isSending,
   keepChoices,
   noticeDecisions,
   sendAgain,
@@ -118,20 +123,17 @@ import { api, problemText } from "../api.ts";
 import { ChatActions, UNDER_WAY } from "../chat-actions.ts";
 import "../components/answer-saves.ts";
 import type { SavedAnalysis } from "../components/answer-saves.ts";
-import "../components/call-decisions.ts";
+import { choicesNow, placesOf, reachOf } from "../components/call-places.ts";
+import type { PathRead, Reach } from "../components/call-places.ts";
 import "../components/chat-list.ts";
 import type { OpenChatDetail } from "../components/chat-list.ts";
-import type { PendingCall, WaitingAgent } from "../components/call-decisions.ts";
 import "../components/citations.ts";
 import "../components/unsent-messages.ts";
 import type { Citation } from "../components/origin-fields.ts";
-import {
-  agentCalls,
-  chosenCount,
-  decisionsOf,
-  threadOf,
-  unchosenAgents,
-} from "../components/pending-calls.ts";
+import { agentCalls, chosenCount, threadOf } from "../components/pending-calls.ts";
+import type { PendingCall } from "../components/pending-calls.ts";
+import "../components/waiting-calls.ts";
+import type { ChooseDetail, OtherAgent } from "../components/waiting-calls.ts";
 import {
   AGENT_PARAM,
   MAIN_AGENT,
@@ -152,7 +154,7 @@ import {
   undecided,
 } from "../domains/chat.ts";
 import type { Message, Session, SessionItem, Transcript as SessionRead } from "../domains/chat.ts";
-import { contextsService } from "../page-contexts.ts";
+import { contextPaths, contextsService } from "../page-contexts.ts";
 import { typedTexts } from "../page-texts.ts";
 import { pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
@@ -562,7 +564,7 @@ class AppSession extends HTMLElement {
   #named = new Set<string>();
   #agent = "";
   #transcripts = new Map<string, Transcript | undefined>();
-  #targets = new Set<string>();
+  #targets = new Map<string, PathRead>();
   #targetNames: Record<string, string> = {};
   #analyses: Record<number, SavedAnalysis> = {};
   #results = new Set<string>();
@@ -629,7 +631,7 @@ class AppSession extends HTMLElement {
     askingHeading.id = "session-decisions-title";
     askingHeading.className = "visually-hidden";
     askingHeading.textContent = "Decisions";
-    const decisions = document.createElement("sl-call-decisions");
+    const decisions = document.createElement("sl-waiting-calls");
     asking.append(askingHeading, decisions);
     thread.append(asking);
     const status = document.createElement("p");
@@ -702,7 +704,7 @@ class AppSession extends HTMLElement {
     this.#named = new Set();
     this.#agent = queryParam(AGENT_PARAM) ?? "";
     this.#transcripts = new Map();
-    this.#targets = new Set();
+    this.#targets = new Map();
     this.#targetNames = {};
     this.#analyses = {};
     this.#results = new Set();
@@ -752,17 +754,22 @@ class AppSession extends HTMLElement {
           render();
         });
     };
-    const nameTargets = (subagents: readonly SubAgent[]) => {
-      for (const { target } of subagents) {
+    const nameTargets = (targets: readonly string[]) => {
+      for (const target of targets) {
         if (this.#targets.has(target)) continue;
-        this.#targets.add(target);
+        this.#targets.set(target, "reading");
         void contextsService()
           .path(target, listening.signal)
           .then((result) => {
-            if (listening.signal.aborted || !result.ok) return;
-            const named = pathNames(result.data).join("/") || (result.data.at(-1)?.name ?? target);
-            this.#targetNames = { ...this.#targetNames, [target]: named };
-            showAgents();
+            if (listening.signal.aborted) return;
+            this.#targets.set(target, result.ok ? "read" : "unread");
+            if (result.ok) {
+              const named =
+                pathNames(result.data).join("/") || (result.data.at(-1)?.name ?? target);
+              this.#targetNames = { ...this.#targetNames, [target]: named };
+              showAgents();
+            }
+            showCalls();
           });
       }
     };
@@ -824,10 +831,62 @@ class AppSession extends HTMLElement {
       const shown = shownAgent()?.agent ?? "";
       if (switcher.value !== shown) switcher.value = shown;
     };
+    const reaches = (): Map<string, Reach> => {
+      const { pending, subagents } = this.#thread;
+      const calls = [...pending, ...subagents.flatMap(({ waiting = [] }) => waiting)];
+      nameTargets(placesOf(calls, { context, agents: subagents }));
+      const at = {
+        context,
+        agents: subagents,
+        paths: contextPaths,
+        readOf: (id: string) => this.#targets.get(id) ?? "reading",
+      };
+      return new Map(calls.map((call) => [call.id, reachOf(call, at)]));
+    };
+    const showCalls = () => {
+      waitingAgents = this.#decide(
+        context,
+        session,
+        shownAgent(),
+        this.#thread,
+        streaming,
+        reaches(),
+        decisions,
+      );
+      const isShown = decisions.calls.length + decisions.waiting.length + decisions.all.length > 0;
+      const hadFocus = document.activeElement === decisions;
+      asking.hidden = !isShown;
+      if (hadFocus && !isShown)
+        thread.renderRoot.querySelector<HTMLElement>(".frame")?.focus({ preventScroll: true });
+      showAgents();
+      void bringCall();
+    };
+    let brought = "";
+    const bringCall = async () => {
+      const ids = decisions.calls.map(({ id }) => id).join();
+      const isRead = this.#agent === "" || this.#transcripts.get(this.#agent) !== undefined;
+      const now = `${ids} ${isRead}`;
+      if (now === brought) return;
+      brought = now;
+      const frame = thread.renderRoot.querySelector(".frame");
+      if (ids === "" || !frame) return;
+      await thread.updateComplete;
+      await new Promise((drawn) => requestAnimationFrame(drawn));
+      await new Promise((drawn) => requestAnimationFrame(drawn));
+      const isAtEnd = frame.scrollHeight - frame.clientHeight - frame.scrollTop <= 2;
+      const place = await decisions.firstOpen();
+      if (!place || !isAtEnd || turn !== undefined || brought !== now) return;
+      const above = frame.getBoundingClientRect().top + frame.clientTop - place.top;
+      if (above <= 0) return;
+      frame.scrollTop -= above;
+      kept?.moved();
+    };
+    const isAsShown = () =>
+      JSON.stringify([...reaches()]) === JSON.stringify([...decisions.reaches]);
     const render = () => {
-      const { items, turns, citations: cites, queued, pending, subagents, threads } = this.#thread;
+      const { items, turns, citations: cites, queued, subagents, threads } = this.#thread;
       const agent = shownAgent();
-      nameTargets(subagents);
+      nameTargets(subagents.map(({ target }) => target));
       let own: Transcript = { items, citations: cites };
       if (agent !== undefined) {
         const live = threads[agent.agent];
@@ -859,18 +918,7 @@ class AppSession extends HTMLElement {
       queuedList.replaceChildren(...queued.map((message) => queuedEntry(message, names)));
       waiting.hidden = queued.length === 0;
       showNotSent(names);
-      waitingAgents = this.#decide(
-        context,
-        session,
-        agent,
-        subagents,
-        pending,
-        streaming,
-        decisions,
-      );
-      showAgents();
-      asking.hidden =
-        decisions.calls.length === 0 && decisions.waiting.length === 0 && decisions.total === 0;
+      showCalls();
       citations.itemHref = href;
       citations.citations = own.citations;
       this.#name(citations, own.citations, listening.signal);
@@ -991,6 +1039,7 @@ class AppSession extends HTMLElement {
         const { session: of, asked, transcript } = (event as CustomEvent<ChatReadDetail>).detail;
         if (of !== session) return;
         know(transcript, asked);
+        for (const [id, how] of this.#targets) if (how === "unread") this.#targets.delete(id);
         if (isOlder(transcript, this.#latest)) return;
         this.#latest = transcript;
         if (!ready) return;
@@ -1053,28 +1102,44 @@ class AppSession extends HTMLElement {
       },
       listening.signal,
     );
+    const take = ({ id, choice }: ChooseDetail): boolean => {
+      const isMeant = !isSending(session) && isAsShown();
+      const { always = false, ...kept } = decisionDraft(session).get(id) ?? {};
+      if (isMeant) chooseDecision(session, id, choice);
+      else if (!isSending(session)) {
+        chooseDecision(session, id, { ...kept, always, note: choice.note });
+      }
+      showCalls();
+      return isMeant;
+    };
+    decisions.addEventListener("choose", (event) => void take(event.detail), {
+      signal: listening.signal,
+    });
     decisions.addEventListener(
-      "choose",
-      (event) => {
-        chooseDecision(session, event.detail.id, event.detail.choice);
-        render();
+      "decide",
+      async ({ detail }) => {
+        if (!take(detail)) return;
+        alert.textContent = "";
+        const { id, decisions: decided } = detail;
+        const refused = await sendDecisions(context, session, decided, id, startingFrom());
+        if (listening.signal.aborted) return;
+        if (refused !== undefined) alert.textContent = refused;
       },
       { signal: listening.signal },
     );
-    decisions.addEventListener(
-      "decide",
-      async () => {
-        const decided = decisionsOf(this.#thread.pending, decisionDraft(session));
-        if (decided === undefined) return;
-        alert.textContent = "";
-        decisions.busy = true;
-        const refused = await sendDecisions(context, session, decided, startingFrom());
-        if (listening.signal.aborted) return;
-        decisions.busy = false;
-        if (refused !== undefined) alert.textContent = refused;
-        render();
+    decisionSends.addEventListener(
+      "change",
+      (event) => {
+        if ((event as CustomEvent<AnswerChangeDetail>).detail.session === session) showCalls();
       },
       { signal: listening.signal },
+    );
+    document.addEventListener(
+      "close",
+      () => {
+        if (decisions.reaches.size > 0 && !isAsShown()) showCalls();
+      },
+      { capture: true, signal: listening.signal },
     );
     saves.addEventListener(
       "save",
@@ -1175,30 +1240,34 @@ class AppSession extends HTMLElement {
     context: string,
     session: string,
     agent: SubAgent | undefined,
-    subagents: readonly SubAgent[],
-    pending: readonly PendingCall[],
+    { pending, subagents }: Shown,
     streaming: boolean,
-    decisions: HTMLElementTagNameMap["sl-call-decisions"],
+    reaches: ReadonlyMap<string, Reach>,
+    decisions: HTMLElementTagNameMap["sl-waiting-calls"],
   ): Set<string> {
-    const open = streaming ? [] : pending;
+    const open: readonly PendingCall[] = streaming ? [] : pending;
     const draft = decisionDraft(session);
-    const hrefOf = (id: string | undefined) => {
-      const href = sessionHref(context, session);
-      return id === undefined ? href : `${href}?${new URLSearchParams({ [AGENT_PARAM]: id })}`;
-    };
-    const agentOf = (id: string | undefined): WaitingAgent => ({
-      name: subagents.find((sub) => sub.agent === id)?.name ?? MAIN_AGENT,
-      href: hrefOf(id),
-    });
-    const others = unchosenAgents(open, draft, subagents).filter((id) => id !== agent?.agent);
+    const now = choicesNow(open, draft, reaches);
+    const href = sessionHref(context, session);
+    const threads = new Set(open.map((call) => threadOf(call, subagents)));
+    const others = [...threads].filter((id) => id !== agent?.agent);
     decisions.calls = agentCalls(open, agent?.agent, subagents);
     decisions.waiting = streaming ? (agent?.waiting ?? []) : [];
+    decisions.all = open;
     decisions.agents = subagents;
+    decisions.reaches = reaches;
     decisions.choices = draft;
-    decisions.chosen = chosenCount(open, draft);
-    decisions.total = open.length;
-    decisions.elsewhere = others.length === 0 ? undefined : agentOf(others[0]);
-    const waiting = new Set(open.map((call) => threadOf(call, subagents) ?? ""));
+    decisions.busy = isSending(session);
+    decisions.others = others.map((id): OtherAgent => {
+      const own = agentCalls(open, id, subagents);
+      return {
+        name: subagents.find((sub) => sub.agent === id)?.name ?? MAIN_AGENT,
+        href: id === undefined ? href : `${href}?${new URLSearchParams({ [AGENT_PARAM]: id })}`,
+        chosen: chosenCount(own, now),
+        total: own.length,
+      };
+    });
+    const waiting = new Set([...threads].map((id) => id ?? ""));
     if (streaming) {
       for (const sub of subagents) if ((sub.waiting?.length ?? 0) > 0) waiting.add(sub.agent);
     }

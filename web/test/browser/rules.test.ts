@@ -44,6 +44,7 @@ import type { FixtureOptions } from "./support/api.ts";
 import { click, clickAt, mounted, openWith, pathLines, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { CARD, press as decide, waits } from "./support/waiting.ts";
 
 type Context = { after(fn: () => Promise<void>): void };
 
@@ -406,29 +407,14 @@ test("a rule an always approval writes shows the next time the dialog opens", as
   assert.equal((await shown(page)).empty, "No rules on this context.");
   await closeRules(page);
 
-  const decisions = `document.querySelector("main > app-session sl-call-decisions")`;
-  const entry = (call: string) =>
-    `${decisions}.shadowRoot.querySelector(${JSON.stringify(`li[data-call="${call}"]`)})`;
-  const choose = async (element: string) => {
-    await page.evaluate(`${decisions}.updateComplete.then(() =>
-      (${element}).scrollIntoView({ block: "center" }))`);
-    await clickAt(page, element);
-  };
   const [waiting, , held] = CHATS.asking.pending;
-  await until(page, `${decisions}?.shadowRoot?.querySelector('li[data-call]') != null`);
-  await choose(`${entry(waiting.id)}.querySelector("input.approve")`);
-  await choose(`${entry(waiting.id)}.querySelector("input.always")`);
-  await choose(`${decisions}.shadowRoot.querySelector("a.elsewhere")`);
+  await waits(page, [waiting.id]);
+  await decide(page, waiting.id, "allows");
+  await decide(page, waiting.id, "approve");
+  await clickAt(page, `${CARD}.shadowRoot.querySelector("a.elsewhere")`);
   await until(page, `location.search.includes(${JSON.stringify(ASKING_AGENTS.held.id)})`);
-  await until(
-    page,
-    `document.querySelector("main > app-session sl-chat-thread").items.length === 2 &&
-      ${decisions}.shadowRoot.querySelectorAll("li[data-call]").length === 1 &&
-      ${entry(held.id)} != null`,
-  );
-  await choose(`${entry(held.id)}.querySelector("input.approve")`);
-  await until(page, `!${decisions}.shadowRoot.querySelector("button.send").disabled`);
-  await choose(`${decisions}.shadowRoot.querySelector("button.send")`);
+  await waits(page, [held.id]);
+  await decide(page, held.id, "approve");
   await until(page, `document.querySelector("main > app-session .session-decisions").hidden`);
 
   await openRules(page);
@@ -769,7 +755,7 @@ test("an allow added on the target from the dialog lets the next chat call start
   );
   assert.deepEqual(await waitingCalls(page), [sub.call_id], "only the sub-agent's call waits");
   assert.equal(
-    await page.evaluate(`document.querySelector("main > app-session sl-call-decisions").shadowRoot
+    await page.evaluate(`document.querySelector("main > app-session sl-waiting-calls").shadowRoot
       .querySelector(${JSON.stringify(`li[data-call="${main.id}"]`)})`),
     null,
     "no decision is asked for the main agent's call",

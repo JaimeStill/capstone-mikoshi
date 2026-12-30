@@ -6,7 +6,7 @@
 // is scroll they stay whole and the block scrolls sideways in its own box; under either, nothing
 // else scrolls sideways: not the page, the main pane, or the session's thread. The schema is
 // LONG_SCHEMA's, an extraction the fixture's `items` option adds; the arguments are LONG_ARGUMENTS,
-// set on the stored asking session's sl-call-decisions in place of its waiting call's.
+// those of the call that waits in a chat of its own.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -14,10 +14,11 @@ import { after, before, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { CHATS, CONTEXTS, LONG_SCHEMA } from "./support/api.ts";
+import { CONTEXTS, LONG_SCHEMA } from "./support/api.ts";
 import { mounted, openWith, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { openChat, waitingCall, waitingChat, waits } from "./support/waiting.ts";
 
 const KEY = "web-foundation.preferences";
 
@@ -63,27 +64,14 @@ async function open(path: string, tag: string, width: number, t: Context): Promi
 const ORIGIN = `document.querySelector("main > app-item sl-analysis-origin")`;
 const SCHEMA = `${ORIGIN}.shadowRoot.querySelector('[data-field="schema"] pre')`;
 const SESSION_VIEW = `document.querySelector("main > app-session")`;
-const DECISIONS = `${SESSION_VIEW}?.querySelector("sl-call-decisions")`;
+const DECISIONS = `${SESSION_VIEW}?.querySelector("sl-waiting-calls")`;
 const ARGUMENTS = `${DECISIONS}.shadowRoot.querySelector("li[data-call] pre.arguments")`;
 const FRAME = `${SESSION_VIEW}.querySelector("sl-chat-thread").shadowRoot.querySelector(".frame")`;
 
 const schemaPath = `contexts/${CONTEXTS.intelligence.id}/items/${LONG_SCHEMA.item.id}`;
-const sessionPath = `contexts/${CHATS.asking.session.context_id}/chat/${CHATS.asking.session.id}`;
 
 async function showSchema(page: Page): Promise<void> {
   await until(page, `!!${ORIGIN}?.shadowRoot?.querySelector('[data-field="schema"] pre')`);
-}
-
-async function showArguments(page: Page): Promise<void> {
-  await until(page, `${DECISIONS}?.shadowRoot?.querySelectorAll("li[data-call]").length === 1`);
-  await page.evaluate(`(() => {
-    const decisions = ${DECISIONS};
-    decisions.calls = decisions.calls.map((call) => ({
-      ...call,
-      arguments: ${JSON.stringify(LONG_ARGUMENTS)},
-    }));
-    return decisions.updateComplete;
-  })()`);
 }
 
 interface Block {
@@ -179,8 +167,10 @@ for (const width of [1280, 390]) {
   });
 
   test(`at ${width}px, a pending call's arguments wrap, or scroll in their own box, as the code lines choice says`, async (t) => {
-    const page = await open(sessionPath, "app-session", width, t);
-    await showArguments(page);
+    const call = { ...waitingCall("extract", {}), arguments: LONG_ARGUMENTS };
+    const chat = waitingChat(CONTEXTS.intelligence, [call]);
+    const page = await openChat(browser, t, chat, { width, height: 720 });
+    await waits(page, [call.id]);
     followsTheChoice(await eachChoice(page, DECISIONS, ARGUMENTS, { thread: FRAME }), `${width}px`);
   });
 }
