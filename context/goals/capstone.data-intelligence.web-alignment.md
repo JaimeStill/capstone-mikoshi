@@ -164,7 +164,7 @@ Two-way: nothing is released, no address changes, and all that is new in storage
 
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
-places: slices 3/6 (1, 2, 4), on `places` in `.agent/worktrees/places/`; 3 there, 4 done on `places-chat`, to merge
+places: slices 4/6, on `places` in `.agent/worktrees/places/`; 5 is being built
 - decided without the architect: text typed and not sent is kept, while the page is open, for each chat;
   T always leads to the list of all chats, as drawn, where the native code now goes to the last chat.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat.
