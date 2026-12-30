@@ -686,12 +686,13 @@ grow, are followed while the reader is at the end, and a reader who scrolled up 
 The queued strip is at most a quarter of the height over the composer and scrolls on its own.
 
 The status bar sits directly under the thread's frame, `--space-3xs` from the rows on either side,
-and is one line of the small type tall in every state. At its inline start, the status line says
-"Answering…", "The answer stopped before it ended.", "The answer waits for your decisions.", or
-nothing; it cuts its text to the line with an ellipsis, and the polite region announces the whole
-text. At its inline end, `.session-usage` is the slot that the `chat-usage` task fills with the
-context's usage; it stays empty until then. The alert and the ended agent's note take room only
-while they have something to say; the note sits with the composer it disables.
+and is one line of the small type tall in every state. Until the session is read, only "Reading the
+chat…" shows there, since a long name may move the bar as it comes. At its inline start, the status
+line says "Answering…", "The answer stopped before it ended.", "The answer waits for your
+decisions.", or nothing; it cuts its text to the line with an ellipsis, and the polite region
+announces the whole text. At its inline end, `.session-usage` is the slot that the `chat-usage` task
+fills with the context's usage; it stays empty until then. The alert and the ended agent's note take
+room only while they have something to say; the note sits with the composer it disables.
 
 The citations and the answers to save open in modal dialogs from the heading, not below the
 column. At 390px no part of the view, nor

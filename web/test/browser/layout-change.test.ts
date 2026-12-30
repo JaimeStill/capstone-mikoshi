@@ -371,7 +371,15 @@ for (const [name, opening, change] of CHANGES) {
 describe("the list of all chats", () => {
   const look = `(() => {
     const from = ${REGION}.getBoundingClientRect().top;
-    const row = ${ROWS}.find((row) => row.getBoundingClientRect().bottom > from + 1);
+    const row = ${ROWS}.find((row) => {
+      const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const lines = document.createRange();
+      while (texts.nextNode()) {
+        lines.selectNodeContents(texts.currentNode);
+        if ([...lines.getClientRects()].some((line) => line.bottom > from)) return true;
+      }
+      return false;
+    });
     return {
       words: ${LIST}.querySelector("input").value,
       rows: ${ROWS}.length,
