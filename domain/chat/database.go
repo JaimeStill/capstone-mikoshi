@@ -808,7 +808,7 @@ func (s *store) addPendingIn(ctx context.Context, tx *sqlate.Tx, id string, pend
 	return nil
 }
 
-func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func([]pendingCall) error) error {
+func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func(pending []pendingCall, stopped func(session string) ([]Turn, error)) error) error {
 	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
 		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "opening": nil})
 		if err != nil {
@@ -825,7 +825,10 @@ func (s *store) open(ctx context.Context, contextID, id, holder string, lease ti
 		if len(pending) == 0 {
 			return struct{}{}, fmt.Errorf("%w: %s", ErrNothingPending, id)
 		}
-		if err := check(pending); err != nil {
+		stopped := func(session string) ([]Turn, error) {
+			return s.turnRows.All(ctx, tx, query.Args{"session_id": session})
+		}
+		if err := check(pending, stopped); err != nil {
 			return struct{}{}, err
 		}
 		took, err := s.takeDecide.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease})

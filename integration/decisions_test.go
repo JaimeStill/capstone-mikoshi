@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"reflect"
 	"slices"
@@ -194,7 +195,7 @@ func TestChat_TwoCallsOfOneAgentWithOneCallIDCanOnlyBeDeniedTogether(t *testing.
 				t.Fatalf("interactions = %+v, want one agent's two calls that share %s", waiting, callID)
 			}
 			a, b := waiting[0].ID, waiting[1].ID
-			const refused = "can't be approved, because another pending call of its agent has the same call_id"
+			const refused = "can't be approved, because another call in its agent's turn has the same call_id"
 			wantRefused(t, client, source.ID, session.ID, waiting, []refusal{
 				{"both approved", []chat.Decision{{ID: a, Decision: approve}, {ID: b, Decision: approve}}, refused},
 				{"the first approved", []chat.Decision{{ID: a, Decision: approve}, {ID: b, Decision: deny}}, refused},
@@ -284,5 +285,78 @@ func TestChat_ASubAgentsDeniedPairWaitingForASlotIsDeniedOnceASlotIsFree(t *test
 	}
 	if got := finishedOf(t, events); len(got) != 1 || got[0].Agent != meadow || got[0].Status != chat.ChildFinished {
 		t.Errorf("subagent_finished = %+v, want the meadow finished after its denials", got)
+	}
+}
+
+func TestChat_ACallThatSharesItsCallIDWithOneThatRanCanOnlyBeDenied(t *testing.T) {
+	const text = "not that list"
+	search, list := modelCall{"twin", "search", `{"query":"harbor"}`}, modelCall{"twin", "list", `{}`}
+	for name, order := range map[string][2]modelCall{"ran first": {search, list}, "ran last": {list, search}} {
+		for _, child := range []bool{false, true} {
+			for _, interrupt := range []bool{false, true} {
+				t.Run(name+map[bool]string{false: ", the main agent's", true: ", a sub-agent's"}[child]+map[bool]string{false: ", by id", true: ", by a message"}[interrupt], func(t *testing.T) {
+					db := integration.Database(t)
+					both := twoCalls(t, order[0], order[1])
+					turns, callID := []mainTurn{{"go", both}}, "twin"
+					if child {
+						turns, callID = []mainTurn{{"go", toolReply(t, modelCall{"call-1", "start_subagent", boundArguments("/harbor")})}}, "call-1/twin"
+					}
+					endpoint := subagentEndpoint(t, turns, map[string][]aitest.Reply{harborTask: {both, textReply(t, boundFindings)}})
+					s := integration.Start(t, boundOptions(t, db, endpoint))
+					c := s.Client()
+					source := createContext(t, c, explicit(contexts.Root, "desk"))
+					target := createContext(t, c, explicit(contexts.Root, "harbor"))
+					addRule(t, c, source.ID, `{"tool":"start_subagent","argument":"target","values":["`+target.ID+`"],"effect":"allow"}`)
+					addRule(t, c, source.ID, `{"tool":"list","effect":"ask"}`)
+					addRule(t, c, target.ID, `{"tool":"list","effect":"ask"}`)
+					session := createSession(t, c, source.ID)
+
+					waiting := askedIn(t, s, source.ID, session.ID, "go")
+					if len(waiting) != 1 || waiting[0].CallID != callID || waiting[0].Name != "list" || (waiting[0].Agent != nil) != child {
+						t.Fatalf("interactions = %+v, want the list alone, as %s", waiting, callID)
+					}
+					id := waiting[0].ID
+					const refused = "can't be approved, because another call in its agent's turn has the same call_id"
+					wantRefused(t, c, source.ID, session.ID, waiting, []refusal{
+						{"approved by id", []chat.Decision{{ID: id, Decision: approve}}, refused},
+						{"approved by call_id", []chat.Decision{{CallID: callID, Decision: approve}}, refused},
+						{"always approved", []chat.Decision{{ID: id, Decision: approve, Always: true}}, refused},
+					})
+
+					var events []sse.Event
+					if interrupt {
+						var err error
+						if events, err = openMessage(t, t.Context(), s, messagesOf(source.ID, session.ID), chat.SendMessage{Text: text, Interrupt: true}).rest(); err != nil {
+							t.Fatalf("read the stream: %v", err)
+						}
+					} else {
+						events = decide(t, s, decisionsOf(source.ID, session.ID), chat.Decision{ID: id, Decision: deny, Note: text})
+					}
+					wantDone(t, events)
+					wantDecided(t, db, id, deny, text)
+					asker := ""
+					if child {
+						asker = *waiting[0].Agent
+					}
+					denied := `{"error":"the person denied the call","note":"` + text + `"}`
+					if got := outputsOf(t, events, asker, "twin"); !slices.Equal(got, []string{denied}) {
+						t.Errorf("outputs = %v, want the denial alone: nothing runs", got)
+					}
+					var told []string
+					for _, m := range sentRequests(t, endpoint, !child)[1] {
+						if m.Role == "tool" {
+							var content string
+							if err := json.Unmarshal(m.Content, &content); err != nil {
+								t.Fatal(err)
+							}
+							told = append(told, content)
+						}
+					}
+					if len(told) != 2 || !strings.Contains(told[0], `"hits"`) || told[1] != denied {
+						t.Errorf("the model reads outputs %v, want the search's as it was, then the denial", told)
+					}
+				})
+			}
+		}
 	}
 }

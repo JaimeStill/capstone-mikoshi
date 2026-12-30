@@ -41,8 +41,8 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   extension, for which the service's role must own the database or have `CREATE` on it. Stop every
   earlier version first, and take a dump: v0.2.0 refuses to start on the migrated schema.
 - A decision whose `call_id` two waiting calls share is refused with a 400 that says to decide by
-  `id`, where it decided both. Two waiting calls of one agent with one `call_id` can't be approved, only
-  denied, both of them.
+  `id`, where it decided both. A waiting call whose `call_id` another call in the same turn of its agent
+  has, waiting or already run, can't be approved, only denied.
 - The key `c` shows and hides the contexts, in place of `t`.
 - A context's Chat tab lists its own chats by when they were last active, marks those where a decision
   waits, and has its message field under them.

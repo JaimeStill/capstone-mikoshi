@@ -233,9 +233,9 @@
 // approved calls' tools all suspend them again appends no turn, and
 // records its decisions in a transaction of their own. Decisions that do not
 // decide each pending call exactly once, a call_id that two pending calls
-// share, an approval of either of two pending calls of one agent with one
-// call_id, which can only be denied together, a decision other than
-// approve or deny, and always on a denial are a 400; a session with
+// share, an approval of a call whose call_id another call in the same turn
+// of its agent has, pending or already run, a decision other than approve
+// or deny, and always on a denial are a 400; a session with
 // nothing pending, or whose lease another answer holds, a 409.
 //
 // The start_subagent tool takes a target context, by id or by its path of

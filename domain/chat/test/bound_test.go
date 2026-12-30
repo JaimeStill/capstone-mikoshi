@@ -543,7 +543,7 @@ func TestAnswer_AnApprovalStartsTheChildAtOnceAndItsResultWakesTheParent(t *test
 	turn, pending := stopBound(t)
 	g := newAgents([]aitest.Reply{textReply(t, "Started it."), textReply(t, "Saved it.")}, map[string][]aitest.Reply{harborTask: {textReply(t, findings)}})
 	s, rec := serviceWith(t, g.policy(t, 4), script(
-		opened(pending),
+		approving(turn, pending),
 		read(turn),
 		[]sqltest.Response{contextOf(contexts.Root, "", "root", "explicit"), target(), pathRows()},
 		childStarted(childID), waiting(),
@@ -761,7 +761,7 @@ func TestAnswer_ATargetThatNamesAnotherContextSinceTheApprovalIsRefused(t *testi
 	turn, pending := stopBound(t)
 	const movedID = "0190a5d1-7a2b-7c3d-8e4f-0000000000c8"
 	s, rec := serviceWith(t, agentPolicy(t, 4, textReply(t, "It moved.")), script(
-		opened(pending),
+		approving(turn, pending),
 		read(turn),
 		[]sqltest.Response{contextOf(contexts.Root, "", "root", "explicit"), contextOf(movedID, contexts.Root, "harbor", "explicit"), pathRows()},
 		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
@@ -2196,7 +2196,7 @@ func TestAnswer_DecisionsResumePausedSubAgentsUpToTheFreeSlotsAndTheRestWaitUnas
 	opts := g.policy(t, 4)
 	opts.MaxSubagents = 1
 	s, rec := serviceWith(t, opts, script(
-		[]sqltest.Response{affected(1), asks(ownAsk, harborAsk, meadowAsk), affected(1)},
+		[]sqltest.Response{affected(1), asks(ownAsk, harborAsk, meadowAsk), turnRows(turnJSON(t, callItem("k2", "read", readArgs))), affected(1)},
 		read(mainTurn), pausedChild(t), pausedMeadow(t),
 		[]sqltest.Response{affected(1), affected(1), affected(1), affected(1), affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		[]sqltest.Response{affected(1), queuedRows()},

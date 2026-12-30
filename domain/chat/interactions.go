@@ -119,10 +119,11 @@ func (r *resumption) approved(session, callID string) (*items.Approval, string) 
 // key, and decisions that do not decide each pending call exactly once
 // are ErrValidation. So are a decision that names no call, or two; one
 // that names, by call id alone, more than one pending call; and an
-// approval of a call whose call id another pending call of the same agent
-// has, since the two can't be told apart once they run: such calls can
-// only be denied, all of them, each output then carrying their notes, a
-// line each. After a refusal every call is still pending. No configured
+// approval of a call whose call id another call in the same turn of its
+// agent has, pending or already run, since the two can't be told apart
+// once the turn goes on: such a call can only be denied, with every
+// pending call that shares the id, each output then carrying their notes,
+// a line each. After a refusal every call is still pending. No configured
 // agent is ErrNoAgent; a session that does not exist, or belongs to
 // another context, ErrSessionNotFound; a session holding no pending call
 // ErrNothingPending; and a session whose live lease another answer holds
@@ -150,8 +151,8 @@ func (s *Service) Resume(ctx context.Context, contextID, id string, in Decisions
 	}
 	r := newResumption(ctx)
 	holder := uuid.NewV7().String()
-	err := s.store.open(ctx, contextID, id, holder, s.policy.Lease, func(pending []pendingCall) error {
-		calls, err := matchDecisions(pending, in.Decisions, keys)
+	err := s.store.open(ctx, contextID, id, holder, s.policy.Lease, func(pending []pendingCall, stopped func(string) ([]Turn, error)) error {
+		calls, err := matchDecisions(pending, in.Decisions, keys, stopped)
 		r.calls = calls
 		return err
 	})
@@ -178,7 +179,7 @@ func denial(ctx context.Context, pending []pendingCall, note string) *resumption
 	return r
 }
 
-func matchDecisions(pending []pendingCall, decisions []Decision, keys map[string]string) ([]decidedCall, error) {
+func matchDecisions(pending []pendingCall, decisions []Decision, keys map[string]string, stopped func(session string) ([]Turn, error)) ([]decidedCall, error) {
 	byID := make(map[string]Decision, len(decisions))
 	for _, d := range decisions {
 		p, err := decidedBy(pending, d)
@@ -190,7 +191,7 @@ func matchDecisions(pending []pendingCall, decisions []Decision, keys map[string
 		}
 		byID[p.ID] = d
 	}
-	if err := inseparable(pending, byID); err != nil {
+	if err := inseparable(pending, byID, stopped); err != nil {
 		return nil, err
 	}
 	var undecided []string
@@ -238,18 +239,39 @@ func decidedBy(pending []pendingCall, d Decision) (pendingCall, error) {
 	return pendingCall{}, fmt.Errorf("%w: %d pending calls share the call_id %q; decide each by its id", ErrValidation, len(named), d.CallID)
 }
 
-func inseparable(pending []pendingCall, decided map[string]Decision) error {
+func inseparable(pending []pendingCall, decided map[string]Decision, stopped func(session string) ([]Turn, error)) error {
+	turns := map[string][]Turn{}
 	for _, p := range pending {
 		if decided[p.ID].Decision != DecisionApprove {
 			continue
 		}
-		for _, other := range pending {
-			if other.ID != p.ID && other.SessionID == p.SessionID && other.call == p.call {
-				return fmt.Errorf("%w: call %q can't be approved, because another pending call of its agent has the same call_id, %q; deny each by its id", ErrValidation, p.ID, p.CallID)
+		if _, ok := turns[p.SessionID]; !ok {
+			read, err := stopped(p.SessionID)
+			if err != nil {
+				return err
 			}
+			turns[p.SessionID] = read
+		}
+		if callsInTurn(turns[p.SessionID], p.call) > 1 {
+			return fmt.Errorf("%w: call %q can't be approved, because another call in its agent's turn has the same call_id, %q; deny it by its id", ErrValidation, p.ID, p.CallID)
 		}
 	}
 	return nil
+}
+
+func callsInTurn(turns []Turn, callID string) int {
+	for _, t := range slices.Backward(turns) {
+		n := 0
+		for _, item := range t.Items {
+			if fc, ok := item.(protocol.FunctionCall); ok && fc.CallID == callID {
+				n++
+			}
+		}
+		if n > 0 {
+			return n
+		}
+	}
+	return 0
 }
 
 func sharing(pending []pendingCall, callID string) []pendingCall {

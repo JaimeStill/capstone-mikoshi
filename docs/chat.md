@@ -617,11 +617,15 @@ The response is refused with a 400, and every call still waits, when a decision
 - names a `call_id` alone that two pending calls share, for which the detail says to decide each
   by its `id`;
 - names a call that another decision names already, by either name;
-- approves one of two pending calls of the same agent that share a `call_id`.
+- approves a call whose `call_id` another call in the same turn of its agent has, whether that one is
+  pending or has already run.
 
-Two pending calls of one agent with one `call_id` can't be told apart once they run, so they can
-only be denied, both of them, by `id` or by an interrupting message. Each one's own note is recorded, and the output of each gives
-the model both notes, a line each, or one when they are equal.
+Calls in one turn with one `call_id` can't be told apart once the turn goes on: approving the one that
+waits could run the other again. So such a call can only be denied, by `id` or by an interrupting
+message, and two pending ones only together. Neither then runs, and the output of one that has already
+run stays as it was. Each denial's own note is recorded, and each denied call's output gives the model
+the notes of both, a line each, or one when they are equal. When the other call had already run, the
+denial's `tool_result` has the right `call_id` but may carry the other call's `name`.
 
 The call-0 turn's transaction records each call's decision, its note, the response's decision id,
 the time it was decided, and the request's id, with no approver. It emits one
