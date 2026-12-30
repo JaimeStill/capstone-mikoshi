@@ -159,7 +159,7 @@ person who does it, so 11 and 12 are tested before they merge.
 ## Progress
 
 library: merged, and web-components v0.17.0 released
-chats: slices 7/9 (1 to 6, 8), on `chats` in `.agent/worktrees/chats/`; 7 and 9 are left; no pin
+chats: slices 8/9, on `chats` in `.agent/worktrees/chats/`; 9 is left, with the one live run; no pin
 was held
 - decided without the architect: a message id that the service recognizes, so that a person's resend
   can't double, is proposed as later service work. Until then the client says "may have arrived".
