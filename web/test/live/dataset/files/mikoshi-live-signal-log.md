@@ -1,0 +1,405 @@
+# Signal log, station Lantern
+
+A made-up watch log. Each entry gives the watch, the station heard, the band, the frequency, and what was heard.
+On watch 200 station Lantern moved its reporting channel from 21.4 kHz to 23.8 kHz.
+
+- Watch 1: Meridian Quay on LF at 23.7 kHz: channel shift announced for the next watch.
+- Watch 2: Lantern Hill on HF at 27.4 kHz: routine survey report passed.
+- Watch 3: Quarry Point on VHF at 31.1 kHz: fading for two minutes, then clear.
+- Watch 4: Harbor North on LF at 34.8 kHz: convoy beacon heard, bearing unchanged.
+- Watch 5: Meridian Quay on HF at 38.5 kHz: short call, answered at once.
+- Watch 6: Lantern Hill on VHF at 42.2 kHz: short call, answered at once.
+- Watch 7: Quarry Point on VLF at 45.9 kHz: carrier steady, no traffic.
+- Watch 8: Harbor North on HF at 49.6 kHz: channel shift announced for the next watch.
+- Watch 9: Meridian Quay on VHF at 53.3 kHz: routine survey report passed.
+- Watch 10: Lantern Hill on VLF at 57.0 kHz: fading for two minutes, then clear.
+- Watch 11: Quarry Point on LF at 60.7 kHz: convoy beacon heard, bearing unchanged.
+- Watch 12: Harbor North on VHF at 64.4 kHz: convoy beacon heard, bearing unchanged.
+- Watch 13: Meridian Quay on VLF at 68.1 kHz: short call, answered at once.
+- Watch 14: Lantern Hill on LF at 71.8 kHz: carrier steady, no traffic.
+- Watch 15: Quarry Point on HF at 75.5 kHz: channel shift announced for the next watch.
+- Watch 16: Harbor North on VLF at 79.2 kHz: routine survey report passed.
+- Watch 17: Meridian Quay on LF at 22.9 kHz: fading for two minutes, then clear.
+- Watch 18: Lantern Hill on HF at 26.6 kHz: fading for two minutes, then clear.
+- Watch 19: Quarry Point on VHF at 30.3 kHz: convoy beacon heard, bearing unchanged.
+- Watch 20: Harbor North on LF at 34.0 kHz: short call, answered at once.
+- Watch 21: Meridian Quay on HF at 37.7 kHz: carrier steady, no traffic.
+- Watch 22: Lantern Hill on VHF at 41.4 kHz: channel shift announced for the next watch.
+- Watch 23: Quarry Point on VLF at 45.1 kHz: routine survey report passed.
+- Watch 24: Harbor North on HF at 48.8 kHz: routine survey report passed.
+- Watch 25: Meridian Quay on VHF at 52.5 kHz: fading for two minutes, then clear.
+- Watch 26: Lantern Hill on VLF at 56.2 kHz: convoy beacon heard, bearing unchanged.
+- Watch 27: Quarry Point on LF at 59.9 kHz: short call, answered at once.
+- Watch 28: Harbor North on VHF at 63.6 kHz: carrier steady, no traffic.
+- Watch 29: Meridian Quay on VLF at 67.3 kHz: channel shift announced for the next watch.
+- Watch 30: Lantern Hill on LF at 71.0 kHz: channel shift announced for the next watch.
+- Watch 31: Quarry Point on HF at 74.7 kHz: routine survey report passed.
+- Watch 32: Harbor North on VLF at 78.4 kHz: fading for two minutes, then clear.
+- Watch 33: Meridian Quay on LF at 22.1 kHz: convoy beacon heard, bearing unchanged.
+- Watch 34: Lantern Hill on HF at 25.8 kHz: short call, answered at once.
+- Watch 35: Quarry Point on VHF at 29.5 kHz: carrier steady, no traffic.
+- Watch 36: Harbor North on LF at 33.2 kHz: carrier steady, no traffic.
+- Watch 37: Meridian Quay on HF at 36.9 kHz: channel shift announced for the next watch.
+- Watch 38: Lantern Hill on VHF at 40.6 kHz: routine survey report passed.
+- Watch 39: Quarry Point on VLF at 44.3 kHz: fading for two minutes, then clear.
+- Watch 40: Harbor North on HF at 48.0 kHz: convoy beacon heard, bearing unchanged.
+- Watch 41: Meridian Quay on VHF at 51.7 kHz: short call, answered at once.
+- Watch 42: Lantern Hill on VLF at 55.4 kHz: short call, answered at once.
+- Watch 43: Quarry Point on LF at 59.1 kHz: carrier steady, no traffic.
+- Watch 44: Harbor North on VHF at 62.8 kHz: channel shift announced for the next watch.
+- Watch 45: Meridian Quay on VLF at 66.5 kHz: routine survey report passed.
+- Watch 46: Lantern Hill on LF at 70.2 kHz: fading for two minutes, then clear.
+- Watch 47: Quarry Point on HF at 73.9 kHz: convoy beacon heard, bearing unchanged.
+- Watch 48: Harbor North on VLF at 77.6 kHz: convoy beacon heard, bearing unchanged.
+- Watch 49: Meridian Quay on LF at 21.3 kHz: short call, answered at once.
+- Watch 50: Lantern Hill on HF at 25.0 kHz: carrier steady, no traffic.
+- Watch 51: Quarry Point on VHF at 28.7 kHz: channel shift announced for the next watch.
+- Watch 52: Harbor North on LF at 32.4 kHz: routine survey report passed.
+- Watch 53: Meridian Quay on HF at 36.1 kHz: fading for two minutes, then clear.
+- Watch 54: Lantern Hill on VHF at 39.8 kHz: fading for two minutes, then clear.
+- Watch 55: Quarry Point on VLF at 43.5 kHz: convoy beacon heard, bearing unchanged.
+- Watch 56: Harbor North on HF at 47.2 kHz: short call, answered at once.
+- Watch 57: Meridian Quay on VHF at 50.9 kHz: carrier steady, no traffic.
+- Watch 58: Lantern Hill on VLF at 54.6 kHz: channel shift announced for the next watch.
+- Watch 59: Quarry Point on LF at 58.3 kHz: routine survey report passed.
+- Watch 60: Harbor North on VHF at 62.0 kHz: routine survey report passed.
+- Watch 61: Meridian Quay on VLF at 65.7 kHz: fading for two minutes, then clear.
+- Watch 62: Lantern Hill on LF at 69.4 kHz: convoy beacon heard, bearing unchanged.
+- Watch 63: Quarry Point on HF at 73.1 kHz: short call, answered at once.
+- Watch 64: Harbor North on VLF at 76.8 kHz: carrier steady, no traffic.
+- Watch 65: Meridian Quay on LF at 20.5 kHz: channel shift announced for the next watch.
+- Watch 66: Lantern Hill on HF at 24.2 kHz: channel shift announced for the next watch.
+- Watch 67: Quarry Point on VHF at 27.9 kHz: routine survey report passed.
+- Watch 68: Harbor North on LF at 31.6 kHz: fading for two minutes, then clear.
+- Watch 69: Meridian Quay on HF at 35.3 kHz: convoy beacon heard, bearing unchanged.
+- Watch 70: Lantern Hill on VHF at 39.0 kHz: short call, answered at once.
+- Watch 71: Quarry Point on VLF at 42.7 kHz: carrier steady, no traffic.
+- Watch 72: Harbor North on HF at 46.4 kHz: carrier steady, no traffic.
+- Watch 73: Meridian Quay on VHF at 50.1 kHz: channel shift announced for the next watch.
+- Watch 74: Lantern Hill on VLF at 53.8 kHz: routine survey report passed.
+- Watch 75: Quarry Point on LF at 57.5 kHz: fading for two minutes, then clear.
+- Watch 76: Harbor North on VHF at 61.2 kHz: convoy beacon heard, bearing unchanged.
+- Watch 77: Meridian Quay on VLF at 64.9 kHz: short call, answered at once.
+- Watch 78: Lantern Hill on LF at 68.6 kHz: short call, answered at once.
+- Watch 79: Quarry Point on HF at 72.3 kHz: carrier steady, no traffic.
+- Watch 80: Harbor North on VLF at 76.0 kHz: channel shift announced for the next watch.
+- Watch 81: Meridian Quay on LF at 79.7 kHz: routine survey report passed.
+- Watch 82: Lantern Hill on HF at 23.4 kHz: fading for two minutes, then clear.
+- Watch 83: Quarry Point on VHF at 27.1 kHz: convoy beacon heard, bearing unchanged.
+- Watch 84: Harbor North on LF at 30.8 kHz: convoy beacon heard, bearing unchanged.
+- Watch 85: Meridian Quay on HF at 34.5 kHz: short call, answered at once.
+- Watch 86: Lantern Hill on VHF at 38.2 kHz: carrier steady, no traffic.
+- Watch 87: Quarry Point on VLF at 41.9 kHz: channel shift announced for the next watch.
+- Watch 88: Harbor North on HF at 45.6 kHz: routine survey report passed.
+- Watch 89: Meridian Quay on VHF at 49.3 kHz: fading for two minutes, then clear.
+- Watch 90: Lantern Hill on VLF at 53.0 kHz: fading for two minutes, then clear.
+- Watch 91: Quarry Point on LF at 56.7 kHz: convoy beacon heard, bearing unchanged.
+- Watch 92: Harbor North on VHF at 60.4 kHz: short call, answered at once.
+- Watch 93: Meridian Quay on VLF at 64.1 kHz: carrier steady, no traffic.
+- Watch 94: Lantern Hill on LF at 67.8 kHz: channel shift announced for the next watch.
+- Watch 95: Quarry Point on HF at 71.5 kHz: routine survey report passed.
+- Watch 96: Harbor North on VLF at 75.2 kHz: routine survey report passed.
+- Watch 97: Meridian Quay on LF at 78.9 kHz: fading for two minutes, then clear.
+- Watch 98: Lantern Hill on HF at 22.6 kHz: convoy beacon heard, bearing unchanged.
+- Watch 99: Quarry Point on VHF at 26.3 kHz: short call, answered at once.
+- Watch 100: Harbor North on LF at 30.0 kHz: carrier steady, no traffic.
+- Watch 101: Meridian Quay on HF at 33.7 kHz: channel shift announced for the next watch.
+- Watch 102: Lantern Hill on VHF at 37.4 kHz: channel shift announced for the next watch.
+- Watch 103: Quarry Point on VLF at 41.1 kHz: routine survey report passed.
+- Watch 104: Harbor North on HF at 44.8 kHz: fading for two minutes, then clear.
+- Watch 105: Meridian Quay on VHF at 48.5 kHz: convoy beacon heard, bearing unchanged.
+- Watch 106: Lantern Hill on VLF at 52.2 kHz: short call, answered at once.
+- Watch 107: Quarry Point on LF at 55.9 kHz: carrier steady, no traffic.
+- Watch 108: Harbor North on VHF at 59.6 kHz: carrier steady, no traffic.
+- Watch 109: Meridian Quay on VLF at 63.3 kHz: channel shift announced for the next watch.
+- Watch 110: Lantern Hill on LF at 67.0 kHz: routine survey report passed.
+- Watch 111: Quarry Point on HF at 70.7 kHz: fading for two minutes, then clear.
+- Watch 112: Harbor North on VLF at 74.4 kHz: convoy beacon heard, bearing unchanged.
+- Watch 113: Meridian Quay on LF at 78.1 kHz: short call, answered at once.
+- Watch 114: Lantern Hill on HF at 21.8 kHz: short call, answered at once.
+- Watch 115: Quarry Point on VHF at 25.5 kHz: carrier steady, no traffic.
+- Watch 116: Harbor North on LF at 29.2 kHz: channel shift announced for the next watch.
+- Watch 117: Meridian Quay on HF at 32.9 kHz: routine survey report passed.
+- Watch 118: Lantern Hill on VHF at 36.6 kHz: fading for two minutes, then clear.
+- Watch 119: Quarry Point on VLF at 40.3 kHz: convoy beacon heard, bearing unchanged.
+- Watch 120: Harbor North on HF at 44.0 kHz: convoy beacon heard, bearing unchanged.
+- Watch 121: Meridian Quay on VHF at 47.7 kHz: short call, answered at once.
+- Watch 122: Lantern Hill on VLF at 51.4 kHz: carrier steady, no traffic.
+- Watch 123: Quarry Point on LF at 55.1 kHz: channel shift announced for the next watch.
+- Watch 124: Harbor North on VHF at 58.8 kHz: routine survey report passed.
+- Watch 125: Meridian Quay on VLF at 62.5 kHz: fading for two minutes, then clear.
+- Watch 126: Lantern Hill on LF at 66.2 kHz: fading for two minutes, then clear.
+- Watch 127: Quarry Point on HF at 69.9 kHz: convoy beacon heard, bearing unchanged.
+- Watch 128: Harbor North on VLF at 73.6 kHz: short call, answered at once.
+- Watch 129: Meridian Quay on LF at 77.3 kHz: carrier steady, no traffic.
+- Watch 130: Lantern Hill on HF at 21.0 kHz: channel shift announced for the next watch.
+- Watch 131: Quarry Point on VHF at 24.7 kHz: routine survey report passed.
+- Watch 132: Harbor North on LF at 28.4 kHz: routine survey report passed.
+- Watch 133: Meridian Quay on HF at 32.1 kHz: fading for two minutes, then clear.
+- Watch 134: Lantern Hill on VHF at 35.8 kHz: convoy beacon heard, bearing unchanged.
+- Watch 135: Quarry Point on VLF at 39.5 kHz: short call, answered at once.
+- Watch 136: Harbor North on HF at 43.2 kHz: carrier steady, no traffic.
+- Watch 137: Meridian Quay on VHF at 46.9 kHz: channel shift announced for the next watch.
+- Watch 138: Lantern Hill on VLF at 50.6 kHz: channel shift announced for the next watch.
+- Watch 139: Quarry Point on LF at 54.3 kHz: routine survey report passed.
+- Watch 140: Harbor North on VHF at 58.0 kHz: fading for two minutes, then clear.
+- Watch 141: Meridian Quay on VLF at 61.7 kHz: convoy beacon heard, bearing unchanged.
+- Watch 142: Lantern Hill on LF at 65.4 kHz: short call, answered at once.
+- Watch 143: Quarry Point on HF at 69.1 kHz: carrier steady, no traffic.
+- Watch 144: Harbor North on VLF at 72.8 kHz: carrier steady, no traffic.
+- Watch 145: Meridian Quay on LF at 76.5 kHz: channel shift announced for the next watch.
+- Watch 146: Lantern Hill on HF at 20.2 kHz: routine survey report passed.
+- Watch 147: Quarry Point on VHF at 23.9 kHz: fading for two minutes, then clear.
+- Watch 148: Harbor North on LF at 27.6 kHz: convoy beacon heard, bearing unchanged.
+- Watch 149: Meridian Quay on HF at 31.3 kHz: short call, answered at once.
+- Watch 150: Lantern Hill on VHF at 35.0 kHz: short call, answered at once.
+- Watch 151: Quarry Point on VLF at 38.7 kHz: carrier steady, no traffic.
+- Watch 152: Harbor North on HF at 42.4 kHz: channel shift announced for the next watch.
+- Watch 153: Meridian Quay on VHF at 46.1 kHz: routine survey report passed.
+- Watch 154: Lantern Hill on VLF at 49.8 kHz: fading for two minutes, then clear.
+- Watch 155: Quarry Point on LF at 53.5 kHz: convoy beacon heard, bearing unchanged.
+- Watch 156: Harbor North on VHF at 57.2 kHz: convoy beacon heard, bearing unchanged.
+- Watch 157: Meridian Quay on VLF at 60.9 kHz: short call, answered at once.
+- Watch 158: Lantern Hill on LF at 64.6 kHz: carrier steady, no traffic.
+- Watch 159: Quarry Point on HF at 68.3 kHz: channel shift announced for the next watch.
+- Watch 160: Harbor North on VLF at 72.0 kHz: routine survey report passed.
+- Watch 161: Meridian Quay on LF at 75.7 kHz: fading for two minutes, then clear.
+- Watch 162: Lantern Hill on HF at 79.4 kHz: fading for two minutes, then clear.
+- Watch 163: Quarry Point on VHF at 23.1 kHz: convoy beacon heard, bearing unchanged.
+- Watch 164: Harbor North on LF at 26.8 kHz: short call, answered at once.
+- Watch 165: Meridian Quay on HF at 30.5 kHz: carrier steady, no traffic.
+- Watch 166: Lantern Hill on VHF at 34.2 kHz: channel shift announced for the next watch.
+- Watch 167: Quarry Point on VLF at 37.9 kHz: routine survey report passed.
+- Watch 168: Harbor North on HF at 41.6 kHz: routine survey report passed.
+- Watch 169: Meridian Quay on VHF at 45.3 kHz: fading for two minutes, then clear.
+- Watch 170: Lantern Hill on VLF at 49.0 kHz: convoy beacon heard, bearing unchanged.
+- Watch 171: Quarry Point on LF at 52.7 kHz: short call, answered at once.
+- Watch 172: Harbor North on VHF at 56.4 kHz: carrier steady, no traffic.
+- Watch 173: Meridian Quay on VLF at 60.1 kHz: channel shift announced for the next watch.
+- Watch 174: Lantern Hill on LF at 63.8 kHz: channel shift announced for the next watch.
+- Watch 175: Quarry Point on HF at 67.5 kHz: routine survey report passed.
+- Watch 176: Harbor North on VLF at 71.2 kHz: fading for two minutes, then clear.
+- Watch 177: Meridian Quay on LF at 74.9 kHz: convoy beacon heard, bearing unchanged.
+- Watch 178: Lantern Hill on HF at 78.6 kHz: short call, answered at once.
+- Watch 179: Quarry Point on VHF at 22.3 kHz: carrier steady, no traffic.
+- Watch 180: Harbor North on LF at 26.0 kHz: carrier steady, no traffic.
+- Watch 181: Meridian Quay on HF at 29.7 kHz: channel shift announced for the next watch.
+- Watch 182: Lantern Hill on VHF at 33.4 kHz: routine survey report passed.
+- Watch 183: Quarry Point on VLF at 37.1 kHz: fading for two minutes, then clear.
+- Watch 184: Harbor North on HF at 40.8 kHz: convoy beacon heard, bearing unchanged.
+- Watch 185: Meridian Quay on VHF at 44.5 kHz: short call, answered at once.
+- Watch 186: Lantern Hill on VLF at 48.2 kHz: short call, answered at once.
+- Watch 187: Quarry Point on LF at 51.9 kHz: carrier steady, no traffic.
+- Watch 188: Harbor North on VHF at 55.6 kHz: channel shift announced for the next watch.
+- Watch 189: Meridian Quay on VLF at 59.3 kHz: routine survey report passed.
+- Watch 190: Lantern Hill on LF at 63.0 kHz: fading for two minutes, then clear.
+- Watch 191: Quarry Point on HF at 66.7 kHz: convoy beacon heard, bearing unchanged.
+- Watch 192: Harbor North on VLF at 70.4 kHz: convoy beacon heard, bearing unchanged.
+- Watch 193: Meridian Quay on LF at 74.1 kHz: short call, answered at once.
+- Watch 194: Lantern Hill on HF at 77.8 kHz: carrier steady, no traffic.
+- Watch 195: Quarry Point on VHF at 21.5 kHz: channel shift announced for the next watch.
+- Watch 196: Harbor North on LF at 25.2 kHz: routine survey report passed.
+- Watch 197: Meridian Quay on HF at 28.9 kHz: fading for two minutes, then clear.
+- Watch 198: Lantern Hill on VHF at 32.6 kHz: fading for two minutes, then clear.
+- Watch 199: Quarry Point on VLF at 36.3 kHz: convoy beacon heard, bearing unchanged.
+- Watch 200: Lantern Hill on VLF at 23.8 kHz: the reporting channel moves here from 21.4 kHz.
+- Watch 201: Meridian Quay on VHF at 43.7 kHz: carrier steady, no traffic.
+- Watch 202: Lantern Hill on VLF at 47.4 kHz: channel shift announced for the next watch.
+- Watch 203: Quarry Point on LF at 51.1 kHz: routine survey report passed.
+- Watch 204: Harbor North on VHF at 54.8 kHz: routine survey report passed.
+- Watch 205: Meridian Quay on VLF at 58.5 kHz: fading for two minutes, then clear.
+- Watch 206: Lantern Hill on LF at 62.2 kHz: convoy beacon heard, bearing unchanged.
+- Watch 207: Quarry Point on HF at 65.9 kHz: short call, answered at once.
+- Watch 208: Harbor North on VLF at 69.6 kHz: carrier steady, no traffic.
+- Watch 209: Meridian Quay on LF at 73.3 kHz: channel shift announced for the next watch.
+- Watch 210: Lantern Hill on HF at 77.0 kHz: channel shift announced for the next watch.
+- Watch 211: Quarry Point on VHF at 20.7 kHz: routine survey report passed.
+- Watch 212: Harbor North on LF at 24.4 kHz: fading for two minutes, then clear.
+- Watch 213: Meridian Quay on HF at 28.1 kHz: convoy beacon heard, bearing unchanged.
+- Watch 214: Lantern Hill on VHF at 31.8 kHz: short call, answered at once.
+- Watch 215: Quarry Point on VLF at 35.5 kHz: carrier steady, no traffic.
+- Watch 216: Harbor North on HF at 39.2 kHz: carrier steady, no traffic.
+- Watch 217: Meridian Quay on VHF at 42.9 kHz: channel shift announced for the next watch.
+- Watch 218: Lantern Hill on VLF at 46.6 kHz: routine survey report passed.
+- Watch 219: Quarry Point on LF at 50.3 kHz: fading for two minutes, then clear.
+- Watch 220: Harbor North on VHF at 54.0 kHz: convoy beacon heard, bearing unchanged.
+- Watch 221: Meridian Quay on VLF at 57.7 kHz: short call, answered at once.
+- Watch 222: Lantern Hill on LF at 61.4 kHz: short call, answered at once.
+- Watch 223: Quarry Point on HF at 65.1 kHz: carrier steady, no traffic.
+- Watch 224: Harbor North on VLF at 68.8 kHz: channel shift announced for the next watch.
+- Watch 225: Meridian Quay on LF at 72.5 kHz: routine survey report passed.
+- Watch 226: Lantern Hill on HF at 76.2 kHz: fading for two minutes, then clear.
+- Watch 227: Quarry Point on VHF at 79.9 kHz: convoy beacon heard, bearing unchanged.
+- Watch 228: Harbor North on LF at 23.6 kHz: convoy beacon heard, bearing unchanged.
+- Watch 229: Meridian Quay on HF at 27.3 kHz: short call, answered at once.
+- Watch 230: Lantern Hill on VHF at 31.0 kHz: carrier steady, no traffic.
+- Watch 231: Quarry Point on VLF at 34.7 kHz: channel shift announced for the next watch.
+- Watch 232: Harbor North on HF at 38.4 kHz: routine survey report passed.
+- Watch 233: Meridian Quay on VHF at 42.1 kHz: fading for two minutes, then clear.
+- Watch 234: Lantern Hill on VLF at 45.8 kHz: fading for two minutes, then clear.
+- Watch 235: Quarry Point on LF at 49.5 kHz: convoy beacon heard, bearing unchanged.
+- Watch 236: Harbor North on VHF at 53.2 kHz: short call, answered at once.
+- Watch 237: Meridian Quay on VLF at 56.9 kHz: carrier steady, no traffic.
+- Watch 238: Lantern Hill on LF at 60.6 kHz: channel shift announced for the next watch.
+- Watch 239: Quarry Point on HF at 64.3 kHz: routine survey report passed.
+- Watch 240: Harbor North on VLF at 68.0 kHz: routine survey report passed.
+- Watch 241: Meridian Quay on LF at 71.7 kHz: fading for two minutes, then clear.
+- Watch 242: Lantern Hill on HF at 75.4 kHz: convoy beacon heard, bearing unchanged.
+- Watch 243: Quarry Point on VHF at 79.1 kHz: short call, answered at once.
+- Watch 244: Harbor North on LF at 22.8 kHz: carrier steady, no traffic.
+- Watch 245: Meridian Quay on HF at 26.5 kHz: channel shift announced for the next watch.
+- Watch 246: Lantern Hill on VHF at 30.2 kHz: channel shift announced for the next watch.
+- Watch 247: Quarry Point on VLF at 33.9 kHz: routine survey report passed.
+- Watch 248: Harbor North on HF at 37.6 kHz: fading for two minutes, then clear.
+- Watch 249: Meridian Quay on VHF at 41.3 kHz: convoy beacon heard, bearing unchanged.
+- Watch 250: Lantern Hill on VLF at 45.0 kHz: short call, answered at once.
+- Watch 251: Quarry Point on LF at 48.7 kHz: carrier steady, no traffic.
+- Watch 252: Harbor North on VHF at 52.4 kHz: carrier steady, no traffic.
+- Watch 253: Meridian Quay on VLF at 56.1 kHz: channel shift announced for the next watch.
+- Watch 254: Lantern Hill on LF at 59.8 kHz: routine survey report passed.
+- Watch 255: Quarry Point on HF at 63.5 kHz: fading for two minutes, then clear.
+- Watch 256: Harbor North on VLF at 67.2 kHz: convoy beacon heard, bearing unchanged.
+- Watch 257: Meridian Quay on LF at 70.9 kHz: short call, answered at once.
+- Watch 258: Lantern Hill on HF at 74.6 kHz: short call, answered at once.
+- Watch 259: Quarry Point on VHF at 78.3 kHz: carrier steady, no traffic.
+- Watch 260: Harbor North on LF at 22.0 kHz: channel shift announced for the next watch.
+- Watch 261: Meridian Quay on HF at 25.7 kHz: routine survey report passed.
+- Watch 262: Lantern Hill on VHF at 29.4 kHz: fading for two minutes, then clear.
+- Watch 263: Quarry Point on VLF at 33.1 kHz: convoy beacon heard, bearing unchanged.
+- Watch 264: Harbor North on HF at 36.8 kHz: convoy beacon heard, bearing unchanged.
+- Watch 265: Meridian Quay on VHF at 40.5 kHz: short call, answered at once.
+- Watch 266: Lantern Hill on VLF at 44.2 kHz: carrier steady, no traffic.
+- Watch 267: Quarry Point on LF at 47.9 kHz: channel shift announced for the next watch.
+- Watch 268: Harbor North on VHF at 51.6 kHz: routine survey report passed.
+- Watch 269: Meridian Quay on VLF at 55.3 kHz: fading for two minutes, then clear.
+- Watch 270: Lantern Hill on LF at 59.0 kHz: fading for two minutes, then clear.
+- Watch 271: Quarry Point on HF at 62.7 kHz: convoy beacon heard, bearing unchanged.
+- Watch 272: Harbor North on VLF at 66.4 kHz: short call, answered at once.
+- Watch 273: Meridian Quay on LF at 70.1 kHz: carrier steady, no traffic.
+- Watch 274: Lantern Hill on HF at 73.8 kHz: channel shift announced for the next watch.
+- Watch 275: Quarry Point on VHF at 77.5 kHz: routine survey report passed.
+- Watch 276: Harbor North on LF at 21.2 kHz: routine survey report passed.
+- Watch 277: Meridian Quay on HF at 24.9 kHz: fading for two minutes, then clear.
+- Watch 278: Lantern Hill on VHF at 28.6 kHz: convoy beacon heard, bearing unchanged.
+- Watch 279: Quarry Point on VLF at 32.3 kHz: short call, answered at once.
+- Watch 280: Harbor North on HF at 36.0 kHz: carrier steady, no traffic.
+- Watch 281: Meridian Quay on VHF at 39.7 kHz: channel shift announced for the next watch.
+- Watch 282: Lantern Hill on VLF at 43.4 kHz: channel shift announced for the next watch.
+- Watch 283: Quarry Point on LF at 47.1 kHz: routine survey report passed.
+- Watch 284: Harbor North on VHF at 50.8 kHz: fading for two minutes, then clear.
+- Watch 285: Meridian Quay on VLF at 54.5 kHz: convoy beacon heard, bearing unchanged.
+- Watch 286: Lantern Hill on LF at 58.2 kHz: short call, answered at once.
+- Watch 287: Quarry Point on HF at 61.9 kHz: carrier steady, no traffic.
+- Watch 288: Harbor North on VLF at 65.6 kHz: carrier steady, no traffic.
+- Watch 289: Meridian Quay on LF at 69.3 kHz: channel shift announced for the next watch.
+- Watch 290: Lantern Hill on HF at 73.0 kHz: routine survey report passed.
+- Watch 291: Quarry Point on VHF at 76.7 kHz: fading for two minutes, then clear.
+- Watch 292: Harbor North on LF at 20.4 kHz: convoy beacon heard, bearing unchanged.
+- Watch 293: Meridian Quay on HF at 24.1 kHz: short call, answered at once.
+- Watch 294: Lantern Hill on VHF at 27.8 kHz: short call, answered at once.
+- Watch 295: Quarry Point on VLF at 31.5 kHz: carrier steady, no traffic.
+- Watch 296: Harbor North on HF at 35.2 kHz: channel shift announced for the next watch.
+- Watch 297: Meridian Quay on VHF at 38.9 kHz: routine survey report passed.
+- Watch 298: Lantern Hill on VLF at 42.6 kHz: fading for two minutes, then clear.
+- Watch 299: Quarry Point on LF at 46.3 kHz: convoy beacon heard, bearing unchanged.
+- Watch 300: Harbor North on VHF at 50.0 kHz: convoy beacon heard, bearing unchanged.
+- Watch 301: Meridian Quay on VLF at 53.7 kHz: short call, answered at once.
+- Watch 302: Lantern Hill on LF at 57.4 kHz: carrier steady, no traffic.
+- Watch 303: Quarry Point on HF at 61.1 kHz: channel shift announced for the next watch.
+- Watch 304: Harbor North on VLF at 64.8 kHz: routine survey report passed.
+- Watch 305: Meridian Quay on LF at 68.5 kHz: fading for two minutes, then clear.
+- Watch 306: Lantern Hill on HF at 72.2 kHz: fading for two minutes, then clear.
+- Watch 307: Quarry Point on VHF at 75.9 kHz: convoy beacon heard, bearing unchanged.
+- Watch 308: Harbor North on LF at 79.6 kHz: short call, answered at once.
+- Watch 309: Meridian Quay on HF at 23.3 kHz: carrier steady, no traffic.
+- Watch 310: Lantern Hill on VHF at 27.0 kHz: channel shift announced for the next watch.
+- Watch 311: Quarry Point on VLF at 30.7 kHz: routine survey report passed.
+- Watch 312: Harbor North on HF at 34.4 kHz: routine survey report passed.
+- Watch 313: Meridian Quay on VHF at 38.1 kHz: fading for two minutes, then clear.
+- Watch 314: Lantern Hill on VLF at 41.8 kHz: convoy beacon heard, bearing unchanged.
+- Watch 315: Quarry Point on LF at 45.5 kHz: short call, answered at once.
+- Watch 316: Harbor North on VHF at 49.2 kHz: carrier steady, no traffic.
+- Watch 317: Meridian Quay on VLF at 52.9 kHz: channel shift announced for the next watch.
+- Watch 318: Lantern Hill on LF at 56.6 kHz: channel shift announced for the next watch.
+- Watch 319: Quarry Point on HF at 60.3 kHz: routine survey report passed.
+- Watch 320: Harbor North on VLF at 64.0 kHz: fading for two minutes, then clear.
+- Watch 321: Meridian Quay on LF at 67.7 kHz: convoy beacon heard, bearing unchanged.
+- Watch 322: Lantern Hill on HF at 71.4 kHz: short call, answered at once.
+- Watch 323: Quarry Point on VHF at 75.1 kHz: carrier steady, no traffic.
+- Watch 324: Harbor North on LF at 78.8 kHz: carrier steady, no traffic.
+- Watch 325: Meridian Quay on HF at 22.5 kHz: channel shift announced for the next watch.
+- Watch 326: Lantern Hill on VHF at 26.2 kHz: routine survey report passed.
+- Watch 327: Quarry Point on VLF at 29.9 kHz: fading for two minutes, then clear.
+- Watch 328: Harbor North on HF at 33.6 kHz: convoy beacon heard, bearing unchanged.
+- Watch 329: Meridian Quay on VHF at 37.3 kHz: short call, answered at once.
+- Watch 330: Lantern Hill on VLF at 41.0 kHz: short call, answered at once.
+- Watch 331: Quarry Point on LF at 44.7 kHz: carrier steady, no traffic.
+- Watch 332: Harbor North on VHF at 48.4 kHz: channel shift announced for the next watch.
+- Watch 333: Meridian Quay on VLF at 52.1 kHz: routine survey report passed.
+- Watch 334: Lantern Hill on LF at 55.8 kHz: fading for two minutes, then clear.
+- Watch 335: Quarry Point on HF at 59.5 kHz: convoy beacon heard, bearing unchanged.
+- Watch 336: Harbor North on VLF at 63.2 kHz: convoy beacon heard, bearing unchanged.
+- Watch 337: Meridian Quay on LF at 66.9 kHz: short call, answered at once.
+- Watch 338: Lantern Hill on HF at 70.6 kHz: carrier steady, no traffic.
+- Watch 339: Quarry Point on VHF at 74.3 kHz: channel shift announced for the next watch.
+- Watch 340: Harbor North on LF at 78.0 kHz: routine survey report passed.
+- Watch 341: Meridian Quay on HF at 21.7 kHz: fading for two minutes, then clear.
+- Watch 342: Lantern Hill on VHF at 25.4 kHz: fading for two minutes, then clear.
+- Watch 343: Quarry Point on VLF at 29.1 kHz: convoy beacon heard, bearing unchanged.
+- Watch 344: Harbor North on HF at 32.8 kHz: short call, answered at once.
+- Watch 345: Meridian Quay on VHF at 36.5 kHz: carrier steady, no traffic.
+- Watch 346: Lantern Hill on VLF at 40.2 kHz: channel shift announced for the next watch.
+- Watch 347: Quarry Point on LF at 43.9 kHz: routine survey report passed.
+- Watch 348: Harbor North on VHF at 47.6 kHz: routine survey report passed.
+- Watch 349: Meridian Quay on VLF at 51.3 kHz: fading for two minutes, then clear.
+- Watch 350: Lantern Hill on LF at 55.0 kHz: convoy beacon heard, bearing unchanged.
+- Watch 351: Quarry Point on HF at 58.7 kHz: short call, answered at once.
+- Watch 352: Harbor North on VLF at 62.4 kHz: carrier steady, no traffic.
+- Watch 353: Meridian Quay on LF at 66.1 kHz: channel shift announced for the next watch.
+- Watch 354: Lantern Hill on HF at 69.8 kHz: channel shift announced for the next watch.
+- Watch 355: Quarry Point on VHF at 73.5 kHz: routine survey report passed.
+- Watch 356: Harbor North on LF at 77.2 kHz: fading for two minutes, then clear.
+- Watch 357: Meridian Quay on HF at 20.9 kHz: convoy beacon heard, bearing unchanged.
+- Watch 358: Lantern Hill on VHF at 24.6 kHz: short call, answered at once.
+- Watch 359: Quarry Point on VLF at 28.3 kHz: carrier steady, no traffic.
+- Watch 360: Harbor North on HF at 32.0 kHz: carrier steady, no traffic.
+- Watch 361: Meridian Quay on VHF at 35.7 kHz: channel shift announced for the next watch.
+- Watch 362: Lantern Hill on VLF at 39.4 kHz: routine survey report passed.
+- Watch 363: Quarry Point on LF at 43.1 kHz: fading for two minutes, then clear.
+- Watch 364: Harbor North on VHF at 46.8 kHz: convoy beacon heard, bearing unchanged.
+- Watch 365: Meridian Quay on VLF at 50.5 kHz: short call, answered at once.
+- Watch 366: Lantern Hill on LF at 54.2 kHz: short call, answered at once.
+- Watch 367: Quarry Point on HF at 57.9 kHz: carrier steady, no traffic.
+- Watch 368: Harbor North on VLF at 61.6 kHz: channel shift announced for the next watch.
+- Watch 369: Meridian Quay on LF at 65.3 kHz: routine survey report passed.
+- Watch 370: Lantern Hill on HF at 69.0 kHz: fading for two minutes, then clear.
+- Watch 371: Quarry Point on VHF at 72.7 kHz: convoy beacon heard, bearing unchanged.
+- Watch 372: Harbor North on LF at 76.4 kHz: convoy beacon heard, bearing unchanged.
+- Watch 373: Meridian Quay on HF at 20.1 kHz: short call, answered at once.
+- Watch 374: Lantern Hill on VHF at 23.8 kHz: carrier steady, no traffic.
+- Watch 375: Quarry Point on VLF at 27.5 kHz: channel shift announced for the next watch.
+- Watch 376: Harbor North on HF at 31.2 kHz: routine survey report passed.
+- Watch 377: Meridian Quay on VHF at 34.9 kHz: fading for two minutes, then clear.
+- Watch 378: Lantern Hill on VLF at 38.6 kHz: fading for two minutes, then clear.
+- Watch 379: Quarry Point on LF at 42.3 kHz: convoy beacon heard, bearing unchanged.
+- Watch 380: Harbor North on VHF at 46.0 kHz: short call, answered at once.
+- Watch 381: Meridian Quay on VLF at 49.7 kHz: carrier steady, no traffic.
+- Watch 382: Lantern Hill on LF at 53.4 kHz: channel shift announced for the next watch.
+- Watch 383: Quarry Point on HF at 57.1 kHz: routine survey report passed.
+- Watch 384: Harbor North on VLF at 60.8 kHz: routine survey report passed.
+- Watch 385: Meridian Quay on LF at 64.5 kHz: fading for two minutes, then clear.
+- Watch 386: Lantern Hill on HF at 68.2 kHz: convoy beacon heard, bearing unchanged.
+- Watch 387: Quarry Point on VHF at 71.9 kHz: short call, answered at once.
+- Watch 388: Harbor North on LF at 75.6 kHz: carrier steady, no traffic.
+- Watch 389: Meridian Quay on HF at 79.3 kHz: channel shift announced for the next watch.
+- Watch 390: Lantern Hill on VHF at 23.0 kHz: channel shift announced for the next watch.
+- Watch 391: Quarry Point on VLF at 26.7 kHz: routine survey report passed.
+- Watch 392: Harbor North on HF at 30.4 kHz: fading for two minutes, then clear.
+- Watch 393: Meridian Quay on VHF at 34.1 kHz: convoy beacon heard, bearing unchanged.
+- Watch 394: Lantern Hill on VLF at 37.8 kHz: short call, answered at once.
+- Watch 395: Quarry Point on LF at 41.5 kHz: carrier steady, no traffic.
+- Watch 396: Harbor North on VHF at 45.2 kHz: carrier steady, no traffic.
+- Watch 397: Meridian Quay on VLF at 48.9 kHz: channel shift announced for the next watch.
+- Watch 398: Lantern Hill on LF at 52.6 kHz: routine survey report passed.
+- Watch 399: Quarry Point on HF at 56.3 kHz: fading for two minutes, then clear.
+- Watch 400: Harbor North on VLF at 60.0 kHz: convoy beacon heard, bearing unchanged.

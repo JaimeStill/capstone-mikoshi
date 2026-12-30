@@ -1,24 +1,29 @@
 // The page's chat answers: one SessionStreams (sdk/session-streams.ts) for as long as the page
 // lives, so an answer streams on while another view shows, and each message sent through the chat
 // service: while the session's answer streams it is queued behind it, and otherwise its answer
-// streams into the session's answer from the thread as it stands; and each session's decisions on
-// its pending calls, whose resumed answer streams into the session's answer the same way once the
-// service opens it. Each session's draft of its decisions, one choice per call across every agent's
-// calls, is the page's too, so it stays as views change, until its decisions are sent. A session
-// whose calls wait on decisions has a notice among the page's notices (notices.ts), linking to its
-// view: set when its answer ends with `interaction_required`, or its view's read finds calls
-// undecided, and cleared once its answer, or a read, holds none, as a resumed answer does from its
-// start.
+// streams into the session's answer from the thread as it stands. A copy of each message is kept
+// until the service has it (unsent.ts), and only a person's press sends one again. Once an answer
+// has ended the session is read, so the next message goes by it as it is; after a stop or a failure
+// it is read until it shows the messages the answer gave back to its queue. The page's too is each
+// session's decisions on its pending calls, whose resumed answer streams into the session's answer
+// the same way once the service opens it. Each session's draft of its decisions, one choice per
+// call across every agent's calls, is the page's too, so it stays as views change, until its
+// decisions are sent. A session whose calls wait on decisions has a notice among the page's notices
+// (notices.ts), linking to its view: set when its answer ends with `interaction_required`, or its
+// view's read finds calls undecided, and cleared once its answer, or a read, holds none, as a
+// resumed answer does from its start. A session that a person deleted takes its notice, its draft,
+// and the unsent messages they were told of with it; one written to it since stays, to be copied.
 // See ../../docs/chat.md
 
 import { api } from "./api.ts";
 import type { Choice, Decision, PendingCall } from "./components/pending-calls.ts";
 import { chat, decisionKey, decisionNotice } from "./domains/chat.ts";
-import type { Message, SessionItem } from "./domains/chat.ts";
+import type { Message, SessionItem, Transcript } from "./domains/chat.ts";
 import { notices } from "./notices.ts";
-import type { SubAgent, Thread } from "./sdk/answer.ts";
+import type { Answer, SubAgent, Thread } from "./sdk/answer.ts";
 import type { AnswerChangeDetail } from "./sdk/session-streams.ts";
 import { SessionStreams, refusalText } from "./sdk/session-streams.ts";
+import { readChat, unsent } from "./unsent.ts";
 import { sessionHref } from "./views/context-tabs.ts";
 
 let shared: SessionStreams<SessionItem> | undefined;
@@ -47,15 +52,46 @@ export function noticeDecisions(
   notices().set(decisionNotice(session, sessionHref(context, session), pending, subagents, items));
 }
 
+const REREADS = [0, 500, 1000, 2000, 3000];
+
+const isCutOff = ({ status }: Answer<SessionItem>) => status === "stopped" || status === "failed";
+
+/** Whether a read of a session that gave `read` came before the session had back the messages of
+ * `answer`, stopped or failed: it shows fewer queued than the answer left, and no turn since. */
+export const isBeforeReturn = (
+  { queued, turns }: Pick<Transcript, "queued" | "turns">,
+  answer: Answer<SessionItem>,
+): boolean =>
+  isCutOff(answer) && queued.length < answer.queued.length && turns.length <= answer.turns.length;
+
+async function readAfter(
+  made: SessionStreams<SessionItem>,
+  context: string,
+  session: string,
+): Promise<void> {
+  const answer = made.answer(session);
+  if (answer === undefined || (isCutOff(answer) && !answer.begun)) return;
+  for (const wait of isCutOff(answer) ? REREADS : [0]) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (made.streaming(session)) return;
+    const read = await readChat(context, session);
+    if (!read.ok) continue;
+    if (!isBeforeReturn(read.data, answer)) return;
+  }
+}
+
 /** The page's answers, made on the first call. */
 export function answers(): SessionStreams<SessionItem> {
   if (shared) return shared;
   const made = new SessionStreams<SessionItem>();
+  const running = new Set<string>();
   made.addEventListener("change", (event) => {
     const { session } = (event as CustomEvent<AnswerChangeDetail>).detail;
     const answer = made.answer(session);
     const context = contextOf.get(session);
     if (!answer || context === undefined) return;
+    if (answer.status === "streaming") running.add(session);
+    else if (running.delete(session)) void readAfter(made, context, session);
     if (answer.status === "streaming" && answer.pending.length > 0) return;
     noticeDecisions(context, session, answer.pending, answer.subagents, answer.items);
   });
@@ -73,21 +109,64 @@ export function chooseDecision(session: string, callId: string, choice: Choice):
   drafts.set(session, new Map([...decisionDraft(session), [callId, choice]]));
 }
 
-/** Sends `message` to session `session` of context `context`. While the session's answer
- * streams, the message is queued behind it; otherwise its answer streams into the page's answers
- * from `thread`. Resolves to the text of the problem that refused the message, or undefined. */
+async function sendCopy(
+  id: string,
+  context: string,
+  session: string,
+  message: Message,
+  thread: Thread<SessionItem>,
+): Promise<void> {
+  contextOf.set(session, context);
+  const open = unsent().carry(id, (signal) => chat(api()).send(context, session, message, signal));
+  const shared = answers();
+  if (!shared.start(session, thread, open, message)) await shared.queue(session, open, message);
+}
+
+/** Sends `message` to session `session` of context `context`, a copy of it kept until the service
+ * has it. While the session's answer streams, the message is queued behind it; otherwise its answer
+ * streams into the page's answers from `thread`. */
 export async function sendMessage(
   context: string,
   session: string,
   message: Message,
   thread: Thread<SessionItem>,
+): Promise<void> {
+  const { text, to } = message;
+  const id = unsent().write({ text, context, chat: session, to });
+  await sendCopy(id, context, session, message, thread);
+}
+
+async function begin(id: string, context: string, text: string): Promise<string | undefined> {
+  const session = await unsent().create(id);
+  if (session === undefined) return undefined;
+  void sendCopy(id, context, session, { text, interrupt: false }, { items: [] });
+  return session;
+}
+
+/** Sends `text` as the first message of a new session of context `context`, a copy of it kept from
+ * before the session is made. Resolves to the session's id, or to undefined when none was made. */
+export function beginSession(context: string, text: string): Promise<string | undefined> {
+  return begin(unsent().write({ text, context }), context, text);
+}
+
+/** Sends the unsent message `id` again, as a person's press asks, as a plain message to the session
+ * and the sub-agent it was written to, its answer streaming from `thread`; a first message whose
+ * session was never made begins one. Nothing is sent when the message turns out to have arrived, or
+ * may have and the person wasn't told yet. Resolves to the session it went to, or to undefined. */
+export async function sendAgain(
+  id: string,
+  thread: () => Thread<SessionItem>,
 ): Promise<string | undefined> {
-  contextOf.set(session, context);
-  const open = (signal: AbortSignal) => chat(api()).send(context, session, message, signal);
-  const shared = answers();
-  if (shared.start(session, thread, open, message)) return undefined;
-  const problem = await shared.queue(session, open, message);
-  return problem && refusalText(problem);
+  if (!(await unsent().press(id))) return undefined;
+  const copy = unsent()
+    .list()
+    .find((message) => message.id === id);
+  if (copy === undefined) return undefined;
+  const { context, chat: session, text, to } = copy;
+  if (session === undefined) return begin(id, context, text);
+  const message = { text, interrupt: false, ...(to !== undefined && { to }) };
+  void sendCopy(id, context, session, message, thread());
+  return session;
 }
 
 /** Sends `decisions` on session `session`'s pending calls, of context `context`, together. Once the
@@ -107,4 +186,13 @@ export async function sendDecisions(
   if (problem) return refusalText(problem);
   drafts.delete(session);
   return undefined;
+}
+
+/** Session `session` was deleted, and the unsent messages `messages` with it. */
+export function forgetSession(session: string, messages: readonly string[]): void {
+  notices().clear(decisionKey(session));
+  drafts.delete(session);
+  contextOf.delete(session);
+  unsent().forget(messages);
+  unsent().lost(session);
 }

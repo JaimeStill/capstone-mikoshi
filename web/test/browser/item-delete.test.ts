@@ -162,7 +162,7 @@ test("the trash glyph ends the heading row, named Delete, binding no key, and op
   assert.equal(
     await page.evaluate(`document.querySelectorAll("[data-keys]").length`),
     7,
-    "the page still binds seven keys",
+    "the page still has seven elements that bind a key",
   );
   await openDialog(page);
   await until(page, `document.activeElement === ${DIALOG}.querySelector("h2")`);

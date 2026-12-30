@@ -1,12 +1,12 @@
 // The items domain's service over the API's items reads, content, references, ingest retry, and
 // delete, as web-app-sdk's domain-service pattern writes one: each route a method returning the
 // call's Result, holding no state. It also maps an item to the document list's item: the app reads
-// the API's shape and hands the component its own, renaming nothing in the API. An item covered
-// from below the context a list shows is marked with its placement's path, which the list's item
-// carries after its content type, on the entry's quiet meta line. An analysis's origin is in the
-// shape the analysis origin element takes, which is the API's. A set of items' names is read each
-// once, an id naming an item whose read fails. Which ingest states a retry takes is the service's
-// rule, kept here.
+// the API's shape and hands the component its own, renaming nothing in the API. Its media type
+// shows in a word or two where the client has them. An item covered from below the context a list
+// shows is marked with its placement's path, which the list's item carries as a detail, on the
+// entry's quiet line. An analysis's origin is in the shape the analysis origin element takes, which
+// is the API's. A set of items is read each once, one whose read fails left out. Which ingest
+// states a retry takes is the service's rule, kept here.
 // See ../../../docs/items.md
 
 import type { Client, Page, Result } from "@standards-lab/web-app-sdk/api.js";
@@ -151,14 +151,45 @@ export function ingestTone(state: string): StatusTone | null {
   return Object.hasOwn(TONES, state) ? TONES[state as IngestState] : null;
 }
 
-/** The document list's item for `item`: its media type as the content type and its ingest state as
- * the status, toned by the state. A `mark`, when given, follows the media type, after a middle dot,
- * so the entry's meta line shows it. */
+const DOCUMENT_TYPES = new Map([
+  ["application/pdf", "PDF"],
+  ["application/msword", "Word"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Word"],
+  ["application/vnd.ms-excel", "Excel"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Excel"],
+  ["application/vnd.ms-powerpoint", "PowerPoint"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "PowerPoint"],
+  ["application/json", "JSON"],
+  ["text/csv", "CSV"],
+  ["text/html", "HTML"],
+  ["text/markdown", "Markdown"],
+  ["text/plain", "Text"],
+]);
+
+const MEDIA_FAMILIES = new Map([
+  ["audio", "Audio"],
+  ["image", "Image"],
+  ["video", "Video"],
+]);
+
+/** The words a list shows for `mediaType`, its parameters and case aside: a document type's name,
+ * as "Word" or "PDF", or "Audio", "Image", or "Video"; undefined for any other type, which shows as
+ * it is. */
+export function typeLabel(mediaType: string): string | undefined {
+  const type = mediaType.split(";", 1)[0].trim().toLowerCase();
+  return DOCUMENT_TYPES.get(type) ?? MEDIA_FAMILIES.get(type.split("/", 1)[0]);
+}
+
+/** The document list's item for `item`: its media type as the content type, which chooses its icon,
+ * and in words as the type's label, and its ingest state as the status, toned by the state. A
+ * `mark`, when given, is a detail, which the entry's quiet line shows after the type. */
 export function documentItem(item: Item, mark?: string): DocumentItem {
   return {
     id: item.id,
     name: item.name,
-    content_type: mark ? `${item.media_type} · ${mark}` : item.media_type,
+    content_type: item.media_type,
+    type_label: typeLabel(item.media_type),
+    details: mark ? [mark] : [],
     size: item.size,
     created_at: item.created_at,
     status: item.ingest,
@@ -183,19 +214,14 @@ export async function coveredMark(
   return below && `in ${pathNames(below).join("/")}`;
 }
 
-/** The names of the items `ids`, by id, each distinct id read once through `service`'s `find`, the
- * reads together; an item whose read fails is named by its id. */
-export async function itemNames(
+/** The items `ids`, by id, each distinct id read once through `service`'s `find`, the reads
+ * together; an item whose read fails is absent. */
+export async function itemsById(
   service: Pick<ReturnType<typeof items>, "find">,
   ids: Iterable<string>,
   signal?: AbortSignal,
-): Promise<Map<string, string>> {
+): Promise<Map<string, Item>> {
   const distinct = [...new Set(ids)];
   const read = await Promise.all(distinct.map((id) => service.find(id, signal)));
-  return new Map(
-    distinct.map((id, index) => {
-      const result = read[index];
-      return [id, result.ok ? result.data.name : id];
-    }),
-  );
+  return new Map(read.flatMap((result, at) => (result.ok ? [[distinct[at], result.data]] : [])));
 }

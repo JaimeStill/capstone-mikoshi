@@ -43,64 +43,75 @@
 // the interrupting ones, announced with message_started, into its second turn, and once it settles,
 // each later message starts a run of QUEUED_ANSWER on the same stream. A client that disconnects
 // ends the answer: it commits nothing more, and the messages it took that no committed turn holds
-// go back to the head of the queue, as an answer that fails leaves them. To ASKING_MESSAGE the
-// answer stops for decisions, ASKING: a sub-agent paused at a call, the answer held there until the
-// routes' answerHold settles, and a main-agent call, listed by interaction_required and by the
-// session read's pending, the sub-agent in its children; CHATS.asking waits on a main-agent call
-// and a held sub-agent's call, HELD_CALL, and holds another sub-agent's call decided already. The
-// decisions route takes each undecided call decided exactly once, refusing otherwise with 400, and
-// with 409 while nothing is pending or an answer holds the session; it streams a resumed answer:
-// each main-agent call's tool_result, turn_committed of call 0, each paused sub-agent resumed and
-// finished, the closing text, and done. The asking answer's main-agent start_subagent call is
-// decided by the rules on the session's context's path, as the service decides a call: a matching
-// deny on any context of the path wins; otherwise the nearest context with a matching rule decides,
-// a rule on the target over one on the whole tool and, among them, ask over allow; otherwise the
-// call asks, its tool's default. An allowed call starts and finishes ASKING_AGENTS.signal, and a
-// denied one's output is policyDenied's, neither waiting on a decision. An `always` approval adds
-// an allow rule, at the session's context or a sub-agent's target, which the rules read lists. The
-// rules read lists a context's own rules, in the order added, and, as inherited, its ancestors',
-// nearest first; a rule's POST adds one to the context, 201 with the rule and its Location,
-// refusing with the service's 400 a rule naming a tool TOOLS doesn't hold, an effect other than
-// allow, deny, or ask, values without an argument, an argument other than its tool's permission
-// key, or an argument with no values; a rule's DELETE removes it, 204, refusing with 404 a rule the
-// context doesn't hold, such as one already removed; and the tools read answers TOOLS, the
-// service's nine tools.
-// To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
-// then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
-// and its end, finished with the brief analysis saved, then, once resultHold settles, the main
-// agent's turn holding the sub-agent's result as the read gives it; CHATS.reported holds a finished
-// and a failed sub-agent's results and a message redirected from an ended one, as the read gives
-// them; the child read answers a sub-agent with its transcript's turns, 404 for one that is no
-// child of the session. A message's `to` names a child of the session, else 404: queued while a
-// sub-agent runs, the sub-agent takes it, and a message to one that has ended goes to the main
-// agent after message_redirected; the 202 and the read leave `to` out. A session's saved route
-// saves it (PUT) or unsaves it (DELETE), 204, which its reads then show. Saving a turn's answer
-// (POST .../analyses, `{seq, name}`) answers 201 with a new analysis item, its Location under
-// /api/items/, holding the turn's assistant text as text/markdown; charset=utf-8, named `name` or
-// `answer-<seq>.md`, placed in the session's explicit context, and its origin a saved answer's, as
-// ITEMS.summary's is: the context, the session, the turn, AGENT's model and system prompt, the
-// person's messages since the last earlier turn that called no tools, and the turn's citations. It
-// refuses a `seq` below 1 or a turn with no answer text with 400, and an unknown context, session,
-// or turn with 404. A context's search answers SEARCH_TEXTS, each text holding every word of `q`,
-// case-insensitively, as a hit, best first, at most `size`, 20 by default, its occurrences only
-// those in the items the context covers, as the covered-items read finds them, that every item
-// filter selects, through a source every source filter allows, a hit with none left out; its
-// semantic status says the ranking ran, or that it didn't, for the context's lexicalIn reason or
-// else the routes' lexicalOnly reason. It refuses with the search's 400 a blank or repeated `q`, a
-// page, cursor, or sort, a size out of range, a filter with no operator, one naming a field the
-// search doesn't take, an operator it doesn't know, or a value its field doesn't read. The events
-// read is the event relay's (relay.ts), refusing with the relay's 400 a `start` other than `end`,
-// an `item` that isn't one UUID, and a Last-Event-ID the log never gave out, as an unknown cursor,
-// and with 404 an item no route holds; each file item an upload creates is announced on it. The
-// first read of an item INGESTING names plays that item's ingesting run (relay.ts), ending as
-// INGESTING says, and the item's reads then show its ingest's state as the run moves it. An ingest
-// retry, once the routes' retryHold settles, answers 202 with the retry's data for an item whose
-// ingest is failed, cancelled, or incomplete, and the relay plays its retry run (relay.ts), ending
-// as the routes' retryOutcome says, or following the item's job again with retryFollows, the
-// item's reads showing its state as the run moves it; it refuses any other state, and an item
-// retryConflict names, with the service's 409, and an unknown item with 404. An item's DELETE
-// removes it and its references, 204, refusing with 404 an item the routes don't hold, such as one
-// already deleted. Each later client task adds the routes and fixtures its views read.
+// go back to the head of the queue, as an answer that fails leaves them. The routes' `sending` can
+// hold, refuse, or drop a session's create or a message, before or after it is stored. To
+// ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call, the answer
+// held there until the routes' answerHold settles, and a main-agent call, listed by
+// interaction_required and by the session read's pending, the sub-agent in its children;
+// CHATS.asking waits on a main-agent call and a held sub-agent's call, HELD_CALL, and holds another
+// sub-agent's call decided already. The decisions route takes each undecided call decided exactly
+// once, refusing otherwise with 400, and with 409 while nothing is pending or an answer holds the
+// session; it streams a resumed answer: each main-agent call's tool_result, turn_committed of call
+// 0, each paused sub-agent resumed and finished, the closing text, and done. The asking answer's
+// main-agent start_subagent call is decided by the rules on the session's context's path, as the
+// service decides a call: a matching deny on any context of the path wins; otherwise the nearest
+// context with a matching rule decides, a rule on the target over one on the whole tool and, among
+// them, ask over allow; otherwise the call asks, its tool's default. An allowed call starts and
+// finishes ASKING_AGENTS.signal, and a denied one's output is policyDenied's, neither waiting on a
+// decision. An `always` approval adds an allow rule, at the session's context or a sub-agent's
+// target, which the rules read lists. The rules read lists a context's own rules, in the order
+// added, and, as inherited, its ancestors', nearest first; a rule's POST adds one to the context,
+// 201 with the rule and its Location, refusing with the service's 400 a rule naming a tool TOOLS
+// doesn't hold, an effect other than allow, deny, or ask, values without an argument, an argument
+// other than its tool's permission key, or an argument with no values; a rule's DELETE removes it,
+// 204, refusing with 404 a rule the context doesn't hold, such as one already removed; and the
+// tools read answers TOOLS, the service's nine tools. To DELEGATING_MESSAGE the answer starts
+// DELEGATE and streams its tagged events, a search, a turn, then, once the answer is released, the
+// messages sent to it, its brief citing DELEGATE_CITATIONS, and its end, finished with the brief
+// analysis saved, then, once resultHold settles, the main agent's turn holding the sub-agent's
+// result as the read gives it; CHATS.reported holds a finished and a failed sub-agent's results and
+// a message redirected from an ended one, as the read gives them; the child read answers a
+// sub-agent with its transcript's turns, 404 for one that is no child of the session. A message's
+// `to` names a child of the session, else 404: queued while a sub-agent runs, the sub-agent takes
+// it, and a message to one that has ended goes to the main agent after message_redirected; the 202
+// and the read leave `to` out. A session's PUT gives it another name, on one line, 200 with the
+// session, refusing a blank one and one of more than 200 characters with 400, and its DELETE
+// removes it with all it holds, 204, refusing with 409 one an answer holds; both answer 404 for a
+// session of another context. Saving a turn's answer (POST .../analyses, `{seq, name}`) answers 201
+// with a new analysis item, its Location under /api/items/, holding the turn's assistant text as
+// text/markdown; charset=utf-8, named `name` or `answer-<seq>.md`, placed in the session's explicit
+// context, and its origin a saved answer's, as ITEMS.summary's is: the context, the session, the
+// turn, AGENT's model and system prompt, the person's messages since the last earlier turn that
+// called no tools, and the turn's citations. It refuses a `seq` below 1 or a turn with no answer
+// text with 400, and an unknown context, session, or turn with 404. A context's search answers
+// SEARCH_TEXTS, each text holding every word of `q`, case-insensitively, as a hit, best first, at
+// most `size`, 20 by default, its occurrences only those in the items the context covers, as the
+// covered-items read finds them, that every item filter selects, through a source every source
+// filter allows, a hit with none left out; its semantic status says the ranking ran, or that it
+// didn't, for the context's lexicalIn reason or else the routes' lexicalOnly reason. It refuses
+// with the search's 400 a blank or repeated `q`, a page, cursor, or sort, a size out of range, a
+// filter with no operator, one naming a field the search doesn't take, an operator it doesn't know,
+// or a value its field doesn't read. The events read is the event relay's (relay.ts), refusing with
+// the relay's 400 a `start` other than `end`, an `item` that isn't one UUID, and a Last-Event-ID
+// the log never gave out, as an unknown cursor, and with 404 an item no route holds; each file item
+// an upload creates is announced on it. The first read of an item INGESTING names plays that item's
+// ingesting run (relay.ts), ending as INGESTING says, and the item's reads then show its ingest's
+// state as the run moves it. An ingest retry, once the routes' retryHold settles, answers 202 with
+// the retry's data for an item whose ingest is failed, cancelled, or incomplete, and the relay
+// plays its retry run (relay.ts), ending as the routes' retryOutcome says, or following the item's
+// job again with retryFollows, the item's reads showing its state as the run moves it; it refuses
+// any other state, and an item retryConflict names, with the service's 409, and an unknown item
+// with 404. An item's DELETE removes it and its references, 204, refusing with 404 an item the
+// routes don't hold, such as one already deleted. The read of every context's sessions answers
+// CHATS, the latest active first, ALL_SESSIONS_PAGE a page, with their total, or those its
+// `context`, with all beneath it, and `q` leave, each with its name, its path, and whether a
+// decision waits; the search of what was said answers the turns whose messages hold each word of
+// `q`, the latest first, refusing words of one character alone; a context's delete takes its chats
+// and those beneath it. The routes' counting is asked before each read of a context's children,
+// each read of every context's sessions, and each delete of a context: it can hold the answer,
+// change the tree first, or answer in the route's place, and `meeting` does the same before the
+// read, the rename, and the delete of a session. Each later client task adds the routes and
+// fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -278,7 +289,7 @@ export const APPROVAL = {
   request_id: "c29d4a7f-6b8e-4f0a-8c3d-1e2f3a4b5c6d",
 };
 
-/** The citations of the saved session's answer, which the saved answer's origin keeps: h1 a
+/** The citations of the named session's answer, which the saved answer's origin keeps: h1 a
  * passage of the first tape's transcript, h2 one of the second's. */
 export const TAPE_CITATIONS = [
   {
@@ -698,6 +709,7 @@ const ITEMS_MAX = 100;
 export interface Session {
   id: string;
   context_id: string;
+  name: string | null;
   saved: boolean;
   created_at: string;
   active_at: string;
@@ -804,9 +816,15 @@ const HISTORY_OUTPUT = JSON.stringify({
   ],
 });
 
-const session = (id: string, context: Context, created: string, saved = false): Session => ({
+const session = (
+  id: string,
+  context: Context,
+  created: string,
+  { name = null, saved = false }: Partial<Pick<Session, "name" | "saved">> = {},
+): Session => ({
   id,
   context_id: context.id,
+  name,
   saved,
   created_at: created,
   active_at: created,
@@ -928,7 +946,7 @@ export const REPORTED = {
 };
 
 /** The fixture sessions, by a name of their own: three in share/psyops, newest first the two
- * empty ones and then the saved session the saved answer's origin names, whose turns hold the
+ * empty ones and then the named session the saved answer's origin names, whose turns hold the
  * person's messages, a search and a history call with their outputs, and the answer, citing
  * TAPE_CITATIONS; the session in share the bound analyses' origins name, with no turns; and the
  * session in share/intelligence that waits on decisions: its main agent's history call, waiting on
@@ -939,7 +957,10 @@ export const REPORTED = {
 export const CHATS = {
   psyops: {
     session: {
-      ...session(SESSIONS.psyops, CONTEXTS.psyops, "2026-11-10T09:00:00Z", true),
+      ...session(SESSIONS.psyops, CONTEXTS.psyops, "2026-11-10T09:00:00Z", {
+        name: "What do the ghost tapes say?",
+        saved: true,
+      }),
       active_at: "2026-11-10T09:05:00Z",
     },
     turns: [
@@ -998,6 +1019,7 @@ export const CHATS = {
       "e5c18dbe-0f2c-4d4e-8a7b-5c6d7e8f9a01",
       CONTEXTS.intelligence,
       "2026-11-21T10:00:00Z",
+      { name: "Which signals moved this week?" },
     ),
     turns: [
       {
@@ -1084,6 +1106,7 @@ export const CHATS = {
       "c4e5a6b7-8d9f-4a0b-8c1d-2e3f4a5b6c7d",
       CONTEXTS.intelligence,
       "2026-11-22T10:00:00Z",
+      { name: "Brief the tapes and sweep the signals." },
     ),
     turns: [
       {
@@ -1145,6 +1168,164 @@ export const CHATS = {
 
 /** How many sessions a page of the sessions read holds unless the read names a size. */
 export const SESSIONS_PAGE = 2;
+
+/** How many sessions a page of the read of every context's sessions holds unless the read names a
+ * size. */
+export const ALL_SESSIONS_PAGE = 4;
+
+const SAID_PAGE = 20;
+
+const SAID_PASSAGE = 200;
+
+/** Chats enough to overflow the list of all chats, for a server's `chats` option: a hundred in
+ * share/psyops, the latest active first by their numbers, the first named by 200 characters with no
+ * space, and the second in a context five deep. */
+export const manyChats = (deep: Context): Pick<FixtureOptions, "chats"> => ({
+  chats: Array.from({ length: 100 }, (_, index) => ({
+    session: session(
+      `d0000000-0000-4000-8000-${index.toString().padStart(12, "0")}`,
+      index === 1 ? deep : CONTEXTS.psyops,
+      new Date(Date.UTC(2026, 11, 20) - index * 60_000).toISOString(),
+      { name: index === 0 ? "ghost-tape".repeat(20) : `Many ${index}` },
+    ),
+    turns: [],
+  })),
+});
+
+/** A chat of thirty turns in share/psyops, each a question and an answer, for a server's `chats`
+ * option: every fourth turn from the second says "brake", the fifth alone "crane", and the last but
+ * one "winch"; its last answer waits on a decision, whose call stands under its items. */
+export const LONG_TALK: Chat = {
+  session: {
+    ...session("e0000000-0000-4000-8000-000000000001", CONTEXTS.psyops, "2026-12-01T08:00:00Z", {
+      name: "What the harbor's inspection found",
+    }),
+    active_at: "2026-12-01T09:00:00Z",
+  },
+  turns: Array.from({ length: 30 }, (_, index) => {
+    const seq = index + 1;
+    const subject =
+      seq === 5 ? "second crane" : seq === 29 ? "winch" : seq % 4 === 2 ? "brake" : "quay";
+    return {
+      seq,
+      items: [
+        userMessage(`Question ${seq}: what did they find?`),
+        assistantMessage(
+          `Answer ${seq}: the **${subject}** was inspected in September. ${"It held under its full load, and nothing was replaced. ".repeat(8)}`,
+        ),
+      ],
+      created_at: new Date(Date.UTC(2026, 11, 1, 8, seq)).toISOString(),
+      citations: [],
+    };
+  }),
+  pending: [
+    {
+      id: "e0000000-0000-4000-8000-000000000002",
+      call_id: "call-long",
+      name: "history",
+      arguments: JSON.stringify({ types: ["mikoshi.item.created"] }),
+    },
+  ],
+};
+
+const partsOf = (item: unknown): string => {
+  const { content } = item as { content?: readonly { text?: string }[] };
+  return (content ?? []).map(({ text }) => text ?? "").join("");
+};
+
+const saidTurns = (
+  query: URLSearchParams,
+  chats: readonly Chat[],
+  pathOf: (id: string) => Context[] | undefined,
+): Answer => {
+  const invalid = (why: string) => problem(400, `invalid session request: ${why}`);
+  const within = query.get("context") || undefined;
+  const q = query.get("q") ?? "";
+  if (within !== undefined && !UUID.test(within)) return invalid("context must be a UUID");
+  if (within !== undefined && !pathOf(within)) return problem(404, "context not found");
+  if ([...q].length > 200) return invalid("q must be at most 200 characters");
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.some((word) => [...word].length > 1)) {
+    return invalid("q must hold a word of at least 2 characters");
+  }
+  const held = (text: string) => words.filter((word) => text.toLowerCase().includes(word)).length;
+  const all = chats
+    .flatMap(({ session, turns }) => turns.map((turn) => ({ session, turn })))
+    .flatMap(({ session: { id, context_id, name }, turn }) => {
+      const path = (pathOf(context_id) ?? []).map(({ id, name }) => ({ id, name }));
+      if (within !== undefined && !path.some(({ id }) => id === within)) return [];
+      const messages = (turn.items as { type: string; role: "user" | "assistant" }[])
+        .filter(({ type }) => type === "message")
+        .map((item) => ({ role: item.role, text: partsOf(item) }));
+      if (held(messages.map(({ text }) => text).join("\n")) < words.length) return [];
+      const [{ role, text }] = messages.toSorted((a, b) => held(b.text) - held(a.text));
+      const line = text.replace(/\s+/g, " ").trim();
+      const passage = line.length > SAID_PASSAGE ? `${line.slice(0, SAID_PASSAGE)}…` : line;
+      const { seq, created_at: said_at } = turn;
+      return [{ said_at, session_id: id, seq, context_id, name, path, role, passage }];
+    })
+    .sort((a, b) => b.said_at.localeCompare(a.said_at));
+  const size = Number(query.get("size") || SAID_PAGE);
+  const from = Number(/^said:(\d+)$/.exec(query.get("cursor") ?? "")?.[1] ?? 0);
+  const more = from + size < all.length;
+  return {
+    status: 200,
+    body: {
+      items: all.slice(from, from + size),
+      size,
+      more,
+      ...(more && { next: `said:${from + size}` }),
+    },
+  };
+};
+
+const allSessions = (
+  query: URLSearchParams,
+  chats: readonly Chat[],
+  pathOf: (id: string) => Context[] | undefined,
+): Answer => {
+  const invalid = (why: string) => problem(400, `invalid session request: ${why}`);
+  for (const name of query.keys()) {
+    if (!["q", "context", "size", "page", "cursor"].includes(name)) {
+      return invalid("the filters are context and q alone");
+    }
+  }
+  const within = query.get("context") || undefined;
+  const q = query.get("q") ?? "";
+  if (within !== undefined && !UUID.test(within)) return invalid("context must be a UUID");
+  if (within !== undefined && !pathOf(within)) return problem(404, "context not found");
+  if ([...q].length > 200) return invalid("q must be at most 200 characters");
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = chats
+    .map(({ session, pending = [] }) => ({
+      ...session,
+      expires_at: null,
+      path: (pathOf(session.context_id) ?? []).map(({ id, name }) => ({ id, name })),
+      needs_decision: pending.some(({ decision }) => decision === undefined),
+    }))
+    .filter(({ path }) => within === undefined || path.some(({ id }) => id === within))
+    .filter(({ name, path }) => {
+      const text = [name ?? "", ...path.slice(1).map((context) => context.name)].join(" ");
+      return words.every((word) => text.toLowerCase().includes(word));
+    })
+    .sort((a, b) => b.active_at.localeCompare(a.active_at) || a.id.localeCompare(b.id));
+  const size = Number(query.get("size") || ALL_SESSIONS_PAGE);
+  const cursor = query.get("cursor") || undefined;
+  const from = cursor ? all.findIndex(({ id }) => cursor === `after:${id}`) + 1 : 0;
+  if (cursor && from === 0) return problem(400, "cursor: not one the read issued");
+  const items = all.slice(from, from + size);
+  const more = from + size < all.length;
+  return {
+    status: 200,
+    body: {
+      items,
+      size,
+      more,
+      ...(!cursor && { page: 1, total: all.length }),
+      ...(more && { next: `after:${items.at(-1)?.id}` }),
+    },
+  };
+};
 
 /** The scripted answer the message route streams to any message but FAILING_MESSAGE: the person's
  * message, the opening text, a sub-agent's text the main thread doesn't show, then, once the
@@ -1512,6 +1693,7 @@ const TITLES: Record<number, string> = {
   409: "Conflict",
   413: "Request Entity Too Large",
   415: "Unsupported Media Type",
+  503: "Service Unavailable",
 };
 
 /** A problem document's answer, as go-web-sdk writes one, with `extras` merged in at its top
@@ -1767,9 +1949,18 @@ interface Upload {
  * completed by default; `retryFollows`, whether each retry run follows the item's job again,
  * with no queueing or start, as a retry of a running job does, false by default;
  * `retryConflict`, the ids of items whose retry the route refuses with the service's 409 whatever
- * their state, as though their ingest had moved on, none by default; and `items`, items added to
- * ITEMS, none by default. */
+ * their state, as though their ingest had moved on, none by default; `items`, items added to ITEMS,
+ * none by default; `chats`, chats added to CHATS, none by default; `listing`, which answers a read
+ * of every context's sessions in the fixture's place, by its query, unless it gives nothing, so a
+ * case can hold or refuse one; `saying`, the same for a search of what was said; `counting`, asked
+ * before the routes a context's delete counts and deletes by, none by default; `meeting`, asked
+ * before the read, the rename, and the delete of a session, none by default; and `sending`, what
+ * goes wrong with each request that sends a message, nothing by default. */
 export interface FixtureOptions {
+  sending?: Sending;
+  chats?: readonly Chat[];
+  listing?: (query: URLSearchParams) => Promise<Answer | undefined> | Answer | undefined;
+  saying?: (query: URLSearchParams) => Promise<Answer | undefined> | Answer | undefined;
   appendDelay?: number;
   answerHold?: Promise<unknown>;
   resultHold?: Promise<unknown>;
@@ -1785,7 +1976,69 @@ export interface FixtureOptions {
   retryFollows?: boolean;
   retryConflict?: readonly string[];
   items?: readonly Placed[];
+  counting?: Counting;
+  meeting?: Meeting;
 }
+
+/** What goes wrong with a request that sends a message: the route waits for `hold` first; then it
+ * answers `refused` in place of its own; or it drops the connection with no answer, `before` it
+ * makes the session or stores the message, or `after`, the message then queued with no answer
+ * holding the session. */
+export interface SendTrouble {
+  hold?: Promise<unknown>;
+  refused?: Answer;
+  dropped?: "before" | "after";
+}
+
+/** Asked for each session's create, and each message with its text: what goes wrong with it,
+ * undefined when nothing does. */
+export type Sending = (request: "create" | "message", text: string) => SendTrouble | undefined;
+
+const troubled = async (
+  trouble: SendTrouble | undefined,
+  request: IncomingMessage,
+  store: () => void,
+): Promise<Answer | undefined> => {
+  await trouble?.hold;
+  if (trouble?.refused) return trouble.refused;
+  if (trouble?.dropped === undefined) return undefined;
+  if (trouble.dropped === "after") store();
+  request.socket.destroy();
+  return { status: 204 };
+};
+
+/** What comes before a route that a context's delete goes through: a read of context `id`'s
+ * children, of the chats in it and beneath it, or its delete. The route waits for it, and an answer
+ * it gives stands in the route's place. */
+export type Counting = (
+  route: "children" | "chats" | "delete",
+  id: string,
+) => Answer | undefined | Promise<Answer | undefined>;
+
+/** What comes before the read, the rename, or the delete of session `id`: the route waits for it,
+ * and an answer it gives stands in the route's place. */
+export type Meeting = (
+  route: "read" | "rename" | "delete",
+  id: string,
+) => Answer | undefined | Promise<Answer | undefined>;
+
+/** The detail of the 409 the delete of a session an answer holds answers, the chat domain's. */
+export const SESSION_BUSY = "another answer holds the session";
+
+const NAME_MAX = 200;
+
+const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
+
+const OPENING_MAX = 80;
+
+const openingOf = (text: string): string => {
+  const line = [...oneLine(text)];
+  if (line.length <= OPENING_MAX) return line.join("");
+  return `${line
+    .slice(0, OPENING_MAX - 1)
+    .join("")
+    .trimEnd()}…`;
+};
 
 const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
@@ -1814,6 +2067,12 @@ export function fixtureRoutes({
   retryFollows = false,
   retryConflict = [],
   items: added = [],
+  sending,
+  chats: talked = [],
+  listing,
+  saying,
+  counting,
+  meeting,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -1831,6 +2090,17 @@ export function fixtureRoutes({
 
   const descendantsOf = (id: string): Context[] =>
     childrenOf(id).flatMap((child) => [child, ...descendantsOf(child.id)]);
+
+  const pathOf = (id: string): Context[] | undefined => {
+    const context = byId.get(id);
+    return context && [context, ...ancestorsOf(context)].reverse();
+  };
+
+  const counted = async (
+    route: Parameters<Counting>[0],
+    id: string,
+    answer: () => Answer | Promise<Answer>,
+  ): Promise<Answer> => (await counting?.(route, id)) ?? answer();
 
   const taken = (parent: string, name: string, self?: string) =>
     childrenOf(parent).some((sibling) => sibling.name === name && sibling.id !== self);
@@ -1850,7 +2120,7 @@ export function fixtureRoutes({
     ingestHold,
   );
 
-  const chats: Chat[] = Object.values(CHATS).map((chat) => structuredClone(chat));
+  const chats: Chat[] = [...Object.values(CHATS), ...talked].map((chat) => structuredClone(chat));
 
   const chatOf = (context: Context, id: string): Chat | undefined =>
     chats.find(({ session }) => session.id === id && session.context_id === context.id);
@@ -2329,14 +2599,6 @@ export function fixtureRoutes({
 
   const read = ({ item, contexts }: Placed) => ({ ...item, contexts: [...contexts] });
 
-  const keep = (id: string, sessionId: string, saved: boolean) =>
-    found(id, (context) => {
-      const chat = chatOf(context, sessionId);
-      if (!chat) return problem(404);
-      chat.session.saved = saved;
-      return { status: 204 };
-    });
-
   const saveAnswer = (chat: Chat, seq: number, name: string): Placed | number | string => {
     const at = chat.turns.findIndex((turn) => turn.seq === seq);
     if (at === -1) return 404;
@@ -2452,25 +2714,27 @@ export function fixtureRoutes({
       method: "GET",
       path: "contexts/:id/children",
       answer: ({ id }, request) =>
-        found(id, (context) => {
-          const query = new URL(request.url ?? "/", "http://host").searchParams;
-          const cursor = query.get("cursor");
-          const after = cursor === null ? "" : /^after:(.+)$/s.exec(cursor)?.[1];
-          if (after === undefined) return problem(400, "cursor: not one the read issued");
-          const all = context.kind === "query" ? [] : childrenOf(context.id);
-          const rest = all.filter(({ name }) => cursor === null || name > after);
-          const items = rest.slice(0, CHILDREN_PAGE);
-          const more = rest.length > CHILDREN_PAGE;
-          return {
-            status: 200,
-            body: {
-              items,
-              size: CHILDREN_PAGE,
-              more,
-              ...(more && { next: `after:${items.at(-1)?.name}` }),
-            },
-          };
-        }),
+        counted("children", id, () =>
+          found(id, (context) => {
+            const query = new URL(request.url ?? "/", "http://host").searchParams;
+            const cursor = query.get("cursor");
+            const after = cursor === null ? "" : /^after:(.+)$/s.exec(cursor)?.[1];
+            if (after === undefined) return problem(400, "cursor: not one the read issued");
+            const all = context.kind === "query" ? [] : childrenOf(context.id);
+            const rest = all.filter(({ name }) => cursor === null || name > after);
+            const items = rest.slice(0, CHILDREN_PAGE);
+            const more = rest.length > CHILDREN_PAGE;
+            return {
+              status: 200,
+              body: {
+                items,
+                size: CHILDREN_PAGE,
+                more,
+                ...(more && { next: `after:${items.at(-1)?.name}` }),
+              },
+            };
+          }),
+        ),
     },
     {
       method: "GET",
@@ -2787,6 +3051,26 @@ export function fixtureRoutes({
     },
     {
       method: "GET",
+      path: "sessions",
+      answer: async (_, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        return counted(
+          "chats",
+          query.get("context") ?? "",
+          async () => (await listing?.(query)) ?? allSessions(query, chats, pathOf),
+        );
+      },
+    },
+    {
+      method: "GET",
+      path: "sessions/said",
+      answer: async (_, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        return (await saying?.(query)) ?? saidTurns(query, chats, pathOf);
+      },
+    },
+    {
+      method: "GET",
       path: "contexts/:id/sessions",
       answer: ({ id }, request) =>
         found(id, (context) => {
@@ -2822,7 +3106,13 @@ export function fixtureRoutes({
           const more = from + size < all.length;
           return {
             status: 200,
-            body: { items, size, more, ...(more && { next: `after:${items.at(-1)?.id}` }) },
+            body: {
+              items,
+              size,
+              more,
+              ...(cursor === null && { page: 1, total: all.length }),
+              ...(more && { next: `after:${items.at(-1)?.id}` }),
+            },
           };
         }),
     },
@@ -2830,10 +3120,13 @@ export function fixtureRoutes({
       method: "POST",
       path: "contexts/:id/sessions",
       answer: ({ id }, request) =>
-        found(id, (context) => {
+        found(id, async (context) => {
           const at = new Date().toISOString();
           const created = session(crypto.randomUUID(), context, at);
-          chats.push({ session: created, turns: [] });
+          const make = () => void chats.push({ session: created, turns: [] });
+          const trouble = await troubled(sending?.("create", ""), request, make);
+          if (trouble) return trouble;
+          make();
           const path = new URL(request.url ?? "/", "http://host").pathname;
           return { status: 201, body: created, headers: { location: `${path}/${created.id}` } };
         }),
@@ -2841,7 +3134,8 @@ export function fixtureRoutes({
     {
       method: "GET",
       path: "contexts/:id/sessions/:session",
-      answer: ({ id, session: sessionId }) =>
+      answer: async ({ id, session: sessionId }) =>
+        (await meeting?.("read", sessionId)) ??
         found(id, (context) => {
           const chat = chatOf(context, sessionId);
           if (!chat) return problem(404);
@@ -2870,13 +3164,40 @@ export function fixtureRoutes({
     },
     {
       method: "PUT",
-      path: "contexts/:id/sessions/:session/saved",
-      answer: ({ id, session: sessionId }) => keep(id, sessionId, true),
+      path: "contexts/:id/sessions/:session",
+      answer: async ({ id, session: sessionId }, request) => {
+        const body = await readJSON(request);
+        if (!body) return malformed;
+        const stood = await meeting?.("rename", sessionId);
+        if (stood) return stood;
+        const name = oneLine(String(body.name ?? ""));
+        const { length } = [...name];
+        if (length === 0) return problem(400, "invalid chat request: name must not be blank");
+        if (length > NAME_MAX) {
+          return problem(400, `invalid chat request: name must be at most ${NAME_MAX} characters`);
+        }
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          chat.session.name = name;
+          return { status: 200, body: chat.session };
+        });
+      },
     },
     {
       method: "DELETE",
-      path: "contexts/:id/sessions/:session/saved",
-      answer: ({ id, session: sessionId }) => keep(id, sessionId, false),
+      path: "contexts/:id/sessions/:session",
+      answer: async ({ id, session: sessionId }) => {
+        const stood = await meeting?.("delete", sessionId);
+        if (stood) return stood;
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          if (holding.has(sessionId)) return problem(409, SESSION_BUSY);
+          chats.splice(chats.indexOf(chat), 1);
+          return { status: 204 };
+        });
+      },
     },
     {
       method: "POST",
@@ -2917,14 +3238,26 @@ export function fixtureRoutes({
         if (body.to !== undefined && typeof body.to !== "string") {
           return problem(400, "invalid message: to must be a sub-agent's id");
         }
-        const message = queuedMessage(body.text, body.interrupt === true);
-        return found(id, (context) => {
+        const said = body.text;
+        const message = queuedMessage(said, body.interrupt === true);
+        return found(id, async (context) => {
           const chat = chatOf(context, sessionId);
           if (!chat) return problem(404);
           if (body.to !== undefined) {
             if (!chat.children?.some(({ id: child }) => child === body.to)) return problem(404);
             message.to = body.to as string;
           }
+          const receive = () => {
+            message.queued_at = new Date().toISOString();
+            chat.session.active_at = message.queued_at;
+            if (message.to === undefined) chat.session.name ??= openingOf(said);
+          };
+          const trouble = await troubled(sending?.("message", said), request, () => {
+            receive();
+            queueOf(chat).push(message);
+          });
+          if (trouble) return trouble;
+          receive();
           if (holding.has(chat.session.id)) {
             queueOf(chat).push(message);
             return { status: 202, body: unaddressed(message) };
@@ -3314,15 +3647,22 @@ export function fixtureRoutes({
             `${INVALID}: confirm must be one non-negative integer, not ${JSON.stringify(values)}`,
           );
         }
-        return found(id, (context) => {
-          if (context.id === ROOT) return problem(409, REFUSED.root);
-          const below = descendantsOf(context.id);
-          if (confirm !== below.length) {
-            return problem(409, REFUSED.unconfirmed, { descendants: below.length });
-          }
-          for (const gone of [context, ...below]) byId.delete(gone.id);
-          return { status: 204 };
-        });
+        return counted("delete", id, () =>
+          found(id, (context) => {
+            if (context.id === ROOT) return problem(409, REFUSED.root);
+            const below = descendantsOf(context.id);
+            if (confirm !== below.length) {
+              return problem(409, REFUSED.unconfirmed, { descendants: below.length });
+            }
+            for (const gone of [context, ...below]) {
+              byId.delete(gone.id);
+              for (const chat of chats.filter(({ session }) => session.context_id === gone.id)) {
+                chats.splice(chats.indexOf(chat), 1);
+              }
+            }
+            return { status: 204 };
+          }),
+        );
       },
     },
   ];

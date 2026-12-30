@@ -2,11 +2,12 @@
 // hit's text around the query's first occurrence, found case-insensitively, or from the start where
 // the query doesn't occur, cut at a word's edge, an ellipsis at each end it cuts short, the whole
 // text where it fits. Each hit gives one match per distinct item it occurs in, in the hits' order,
-// its id the text's SHA-256 and the item's, named by the item's name or else its id. The URL's
-// `field[op]=value` parameters are its filters, summed up on one line, a time in local time; the
-// Filters dialog's conditions are seeded from them and written back, an `in` list's entries joined,
-// the parameters no longer present deleted; a refused search names its filters as `filter[<i>]` or
-// as `field[op]`; and a lexical-only answer names its reason in a short phrase of its own.
+// its id the text's SHA-256 and the item's, named by the item's name, with its media type, or else
+// by its id. The URL's `field[op]=value` parameters are its filters, summed up on one line, a time
+// in local time; the Filters dialog's conditions are seeded from them and written back, an `in`
+// list's entries joined, the parameters no longer present deleted; a refused search names its
+// filters as `filter[<i>]` or as `field[op]`; and a lexical-only answer names its reason in a short
+// phrase of its own.
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -108,29 +109,38 @@ describe("the matches", () => {
   ];
 
   test("each hit gives one match per distinct item, in the hits' order, its id the text's and the item's", () => {
-    const names = new Map([
-      ["tape-1", "ghost-tape-no-1.ogg"],
-      ["brief", "psyops-brief.md"],
+    const found = new Map([
+      ["tape-1", { name: "ghost-tape-no-1.ogg", media_type: "audio/ogg" }],
+      ["brief", { name: "psyops-brief.md", media_type: "text/markdown" }],
     ]);
-    assert.deepEqual(matchesOf(hits, "ghost", names), [
+    assert.deepEqual(matchesOf(hits, "ghost", found), [
       {
         id: "aa/tape-1",
         name: "ghost-tape-no-1.ogg",
         field: "content",
         snippet: "The ghost tape opens.",
+        content_type: "audio/ogg",
       },
       {
         id: "aa/brief",
         name: "psyops-brief.md",
         field: "content",
         snippet: "The ghost tape opens.",
+        content_type: "text/markdown",
       },
-      { id: "bb/summary", name: "summary", field: "content", snippet: "Both ghost tapes play." },
+      {
+        id: "bb/summary",
+        name: "summary",
+        field: "content",
+        snippet: "Both ghost tapes play.",
+        content_type: undefined,
+      },
       {
         id: "bb/tape-1",
         name: "ghost-tape-no-1.ogg",
         field: "content",
         snippet: "Both ghost tapes play.",
+        content_type: "audio/ogg",
       },
     ]);
   });

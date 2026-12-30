@@ -10,10 +10,11 @@
 // output arrives; and a committed turn (`turn_committed`) completes the message in progress,
 // commits every item so far, marks the end of the session's next turn, numbered after the last turn
 // the answer holds, and adds the handles it cites to the answer's citations, those it started from
-// first, each handle once. `done` completes every item still in progress, and `error` marks them
-// incomplete and keeps its reason and message. A stopped answer keeps only its committed items, and
-// the messages it took that no committed turn holds go back to the head of its queue, as the
-// service keeps them queued. An answer that stops for a person's decision (`interaction_required`)
+// first, each handle once. `done` completes every item still in progress, and `error` keeps its
+// reason and message. A stopped or failed answer keeps only its committed items, and the messages
+// it took that no committed turn holds go back to the head of its queue, as the service keeps them
+// queued; so does the message sent to open the stream, once the stream opened, since the service
+// has it from then on. An answer that stops for a person's decision (`interaction_required`)
 // completes its items and holds the calls it waits on; the calls the thread waited on stand until
 // the stream's first event of the main agent, since a stream opened meanwhile decided them. A
 // sub-agent's start (`subagent_started`) adds the sub-agent, by its id, the call that started it,
@@ -171,7 +172,8 @@ export interface Thread<T> {
  * the handles cited, the messages queued, the calls waiting on a decision, the
  * session's sub-agents and their threads, by id, those it started from then those its stream
  * added to, the messages it took that no committed turn holds yet, the message sent to open its
- * stream until the stream announces it, its status, and, once it has failed, why. */
+ * stream until the stream announces it, whether the service opened the stream, and so has that
+ * message, its status, and, once it has failed, why. */
 export interface Answer<T = AnswerItem> {
   items: readonly (T | AnswerItem)[];
   committed: number;
@@ -183,6 +185,7 @@ export interface Answer<T = AnswerItem> {
   threads: Readonly<Record<string, AgentThread<T | AnswerItem>>>;
   taken: readonly QueuedMessage[];
   sent?: QueuedMessage;
+  begun: boolean;
   status: AnswerStatus;
   error?: AnswerError;
 }
@@ -218,8 +221,14 @@ export function startAnswer<T>(
     threads: { ...threads },
     taken: [],
     ...(sent && { sent }),
+    begun: false,
     status: "streaming",
   };
+}
+
+/** The answer `answer` once the service has opened its stream. */
+export function beginAnswer<T>(answer: Answer<T>): Answer<T> {
+  return { ...answer, begun: true };
 }
 
 /** The answer `answer` with `message` queued after the messages it holds queued. */
@@ -609,38 +618,29 @@ const cut = <T>(answer: Answer<T>): Answer<T>["threads"] =>
   );
 
 /** The streaming answer `answer` ended as `status`, with `error` when it failed. A failed or
- * stopped answer marks each sub-agent's item still in progress incomplete, and a failed one each
- * of its own too. A stopped one keeps its committed items alone and
- * queues the messages it took that no committed turn holds ahead of those queued. A queued one
- * queues the message sent to open it after those queued. An ended answer is returned as it is. */
+ * stopped answer keeps its committed items alone, marks each sub-agent's item still in progress
+ * incomplete, and queues the messages it took that no committed turn holds ahead of those queued,
+ * and after them the message sent to open it, when the stream opened and hadn't announced it yet:
+ * the service keeps all of them queued. A queued one queues the message sent to open it after those
+ * queued. An ended answer is returned as it is. */
 export function endAnswer<T>(
   answer: Answer<T>,
   status: "failed" | "stopped" | "queued",
   error?: AnswerError,
 ): Answer<T> {
   if (answer.status !== "streaming") return answer;
-  const rest = status === "queued" ? unsent(answer) : { ...unsent(answer), threads: cut(answer) };
-  switch (status) {
-    case "failed":
-      return {
-        ...rest,
-        items: settled(answer.items, "incomplete"),
-        status,
-        ...(error && { error }),
-      };
-    case "stopped":
-      return {
-        ...rest,
-        items: answer.items.slice(0, answer.committed),
-        queued: [...answer.taken, ...answer.queued],
-        taken: [],
-        status,
-      };
-    case "queued":
-      return {
-        ...rest,
-        queued: answer.sent ? [...answer.queued, answer.sent] : answer.queued,
-        status,
-      };
+  const { sent, queued, taken } = answer;
+  const last = sent ? [sent] : [];
+  if (status === "queued") {
+    return { ...unsent(answer), queued: [...queued, ...last], status };
   }
+  return {
+    ...unsent(answer),
+    threads: cut(answer),
+    items: answer.items.slice(0, answer.committed),
+    queued: [...taken, ...queued, ...(answer.begun ? last : [])],
+    taken: [],
+    status,
+    ...(error && { error }),
+  };
 }

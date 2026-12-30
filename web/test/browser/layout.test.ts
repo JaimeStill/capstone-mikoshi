@@ -9,7 +9,9 @@
 // session's thread, with messages sent through the fixture API, its agent row, status line, and
 // composer around it; and a context's search, its answer and item reads replaced with many matches
 // of long names and long snippets under long filters, its path and tabs, toolbar, filters' summary,
-// lexical-only row, and the results' status line around it, nothing scrolling sideways. A long
+// lexical-only row, and the results' status line around it, nothing scrolling sideways. A context's
+// items and a search's matches reach the main pane's edges, what their rows hold in line with the
+// view's heading. A long
 // thread that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport,
 // leaves the page the viewport, its header at the top and its panes at the foot, whether the thread
 // follows to its end or is scrolled back to its start. The header holds the search field, at 390px
@@ -134,16 +136,22 @@ const VIEWS: View[] = [
     name: "a context's chat sessions",
     path: `contexts/${CONTEXT}/chat`,
     tag: "app-chat",
-    ready: `document.querySelector("main .session-list li") !== null && !document.querySelector("main .session-list[aria-busy]")`,
-    fixed: [".context-tabs", "app-chat > sl-composer"],
-    region: REGION,
+    ready: `document.querySelector("main .chat-list-region .row") !== null`,
+    fixed: [".context-tabs", ".context-chats", "app-chat > sl-composer"],
+    region: `document.querySelector("main .chat-list-region")`,
   },
   {
     name: "a chat session",
     path: `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
     tag: "app-session",
     ready: `document.querySelector("main sl-composer")?.disabled === false`,
-    fixed: [".context-tabs", ".session-toolbar", ".session-bar", "app-session > sl-composer"],
+    fixed: [
+      ".context-tabs",
+      ".chat-head",
+      ".session-toolbar",
+      ".session-bar",
+      "app-session > sl-composer",
+    ],
     region: THREAD_FRAME,
   },
   {
@@ -162,6 +170,14 @@ const VIEWS: View[] = [
     ready: `document.querySelector("main sl-artifact-viewer")?.getAttribute("state") === "ready"`,
     fixed: [".context-tabs"],
     region: REGION,
+  },
+  {
+    name: "the list of all chats",
+    path: "chats",
+    tag: "app-chats",
+    ready: `document.querySelector("main .chat-list-region .row") !== null`,
+    fixed: ["app-chats > h2", ".chat-list-head"],
+    region: `document.querySelector("main .chat-list-region")`,
   },
   {
     name: "the signal-flow view",
@@ -271,10 +287,14 @@ const measure = (page: Page, fixed: string[], region: string): Promise<Measured>
       ]),
       wide: [view, ...view.querySelectorAll("*")]
         .filter((part) => {
-          if (!part.checkVisibility() || part.closest("svg, dialog")) return false;
+          if (!part.checkVisibility() || part.closest("svg, dialog, .visually-hidden")) return false;
           const box = part.getBoundingClientRect();
           const cut = getComputedStyle(part).textOverflow === "ellipsis";
-          return box.left < left - 0.5 || box.right > left + main.clientWidth + 0.5 ||
+          const quiet = part.closest(".row-quiet");
+          const seen = quiet
+            ? quiet.getBoundingClientRect().left - parseFloat(getComputedStyle(quiet).marginLeft)
+            : box.left;
+          return Math.max(box.left, seen) < left - 0.5 || box.right > left + main.clientWidth + 0.5 ||
             (part.scrollWidth > part.clientWidth + 1 && !cut);
         })
         .map((part) => part.localName + (part.className ? "." + part.className : "")),
@@ -567,6 +587,47 @@ for (const width of [390, 1280]) {
       });
     });
 
+    for (const { name, path, tag, ready, list, row, heading } of [
+      {
+        name: "a context's items",
+        path: `contexts/${CONTEXT}`,
+        tag: "app-context",
+        ready: `${LIST}?.getAttribute("state") === "ready"`,
+        list: LIST,
+        row: `${LIST}.shadowRoot.querySelector("sl-entry").shadowRoot.querySelector(".row")`,
+        heading: `document.querySelector("main > app-context > h2")`,
+      },
+      {
+        name: "a search's matches",
+        path: `contexts/${CONTEXT}/search?q=ghost`,
+        tag: "app-search",
+        ready: `${RESULTS}?.getAttribute("state") === "ready" && ${RESULTS}.items.length > 0`,
+        list: RESULTS,
+        row: `${RESULTS}.shadowRoot.querySelector(".row")`,
+        heading: `document.querySelector("main .search-toolbar > h2")`,
+      },
+    ]) {
+      test(`the list of ${name} reaches the main pane's edges, what its rows hold in line with the heading`, async (t) => {
+        const page = await open(width, path, tag, t);
+        await until(page, `${ready} && ${row} != null`);
+        const { sides, pane, rowStart, icon, headingStart } = await page.evaluate(`(() => {
+          const row = ${row};
+          const main = document.querySelector("main");
+          const start = main.getBoundingClientRect().left + main.clientLeft;
+          return {
+            rowStart: row.getBoundingClientRect().left,
+            sides: [${list}.getBoundingClientRect().left, ${list}.getBoundingClientRect().right],
+            icon: row.querySelector(".row-icon").getBoundingClientRect().left,
+            pane: [start, start + main.clientWidth],
+            headingStart: ${heading}.getBoundingClientRect().left,
+          };
+        })()`);
+        assert.deepEqual(sides, pane);
+        assert.equal(rowStart, pane[0]);
+        assert.equal(icon, headingStart);
+      });
+    }
+
     test("many long search matches scroll inside the results, the toolbar and rows in view and in place, nothing sideways", async (t) => {
       const page = await openWith(browser, "about:blank", async (page) => {
         await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -639,18 +700,18 @@ for (const width of [390, 1280]) {
         await sessionWith([]);
       }
       const page = await open(width, `contexts/${CONTEXT}/chat`, "app-chat", t);
-      const more = `document.querySelector("main .sessions-more")`;
+      const region = `document.querySelector("main .chat-list-region")`;
       await until(
         page,
         `(() => {
-          if (document.querySelector("main .session-list[aria-busy]")) return false;
-          if (${more}.hidden) return true;
-          ${more}.click();
-          return false;
+          const more = ${region}?.querySelector(".chat-list-more");
+          more?.click();
+          return !more && ${region}?.querySelectorAll(".row").length >= ${LONG_LIST};
         })()`,
       );
-      await scrollsInside(page, REGION, {
+      await scrollsInside(page, region, {
         "the path and tabs": `document.querySelector("main .context-tabs")`,
+        "the way to all chats": `document.querySelector("main .context-chats")`,
         "the composer": `document.querySelector("main > app-chat > sl-composer")`,
       });
     });

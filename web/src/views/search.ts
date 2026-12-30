@@ -1,14 +1,14 @@
 // The search view: a context's path and tab row, no tab current, then its toolbar, the heading and
 // the Filters button, the count of the applied filters laid over the button, then the one-line
-// summary of those filters and the lexical-only row, each one line tall whatever it holds, cut
-// with an ellipsis, its whole text its title, its fixed rows; then its one region,
-// sl-search-results, which takes the height they leave it and scrolls inside. The query is the
-// URL's `q` and the filters its `field[op]=value` parameters, read again on each change of the
-// history's entry. With no query, nothing is searched and the results prompt; with one, the
-// context's search is read with the query and the filters at the service's default size,
-// abandoning a read still running, then the name of each distinct item its hits occur in, each
-// read once, and the matches show, one per item a hit occurs in. A refused search shows its
-// problem's detail. Opening a match navigates to its item's view under the context.
+// summary of those filters and the lexical-only row, each one line tall whatever it holds, cut with
+// an ellipsis, its whole text its title, its fixed rows; then its one region, sl-search-results,
+// which takes the height they leave it and scrolls inside. The query is the URL's `q` and the
+// filters its `field[op]=value` parameters, read again on each change of the history's entry. With
+// no query, nothing is searched and the results prompt; with one, the context's search is read with
+// the query and the filters at the service's default size, abandoning a read still running, then
+// each distinct item its hits occur in, for its name and media type, each read once, and the
+// matches show, one per item a hit occurs in. A refused search shows its problem's detail. Opening
+// a match navigates to its item's view under the context.
 //
 // The Filters button opens the Filters dialog, the foundation's dialog column: its heading and
 // Close, a body holding sl-filter-editor over the search's fields, one value per field and
@@ -28,7 +28,7 @@ import "../components/filter-editor.ts";
 
 import type { FilterEditor } from "../components/filter-editor.ts";
 import { api, problemText } from "../api.ts";
-import { itemNames, items } from "../domains/items.ts";
+import { items, itemsById } from "../domains/items.ts";
 import {
   draftsOf,
   filterChanges,
@@ -43,6 +43,7 @@ import {
   SEARCH_FIELDS,
   searches,
 } from "../domains/search.ts";
+import { go } from "../navigate.ts";
 import { setQuery } from "../route-query.ts";
 import { ROOT } from "../selection.ts";
 import { QUERY_PARAM, contextTabs, itemHref } from "./context-tabs.ts";
@@ -127,7 +128,7 @@ class AppSearch extends HTMLElement {
     results.className = "search-results";
     results.addEventListener("open", (event) => {
       const { id: match } = (event as CustomEvent<SearchOpenDetail>).detail;
-      void navigation.navigate(new URL(itemHref(id, matchItem(match)), document.baseURI).href);
+      void go(itemHref(id, matchItem(match)));
     });
     this.#listening?.abort();
     const listening = new AbortController();
@@ -198,9 +199,9 @@ class AppSearch extends HTMLElement {
       return;
     }
     const { hits, semantic } = answer.data;
-    const names = await itemNames(items(api()), hitItems(hits), read.signal);
+    const found = await itemsById(items(api()), hitItems(hits), read.signal);
     if (read.signal.aborted) return;
-    const matches = matchesOf(hits, query, names);
+    const matches = matchesOf(hits, query, found);
     results.items = matches;
     results.total = matches.length;
     results.state = "ready";

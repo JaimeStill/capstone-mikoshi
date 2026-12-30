@@ -715,7 +715,10 @@ test("a refused add shows its problem in the alert, the form kept", async (t) =>
   );
   await clickAt(page, ADD);
   await until(page, `${PROBLEM}.textContent !== ""`);
-  assert.equal(await page.evaluate(`${PROBLEM}.textContent`), "Not Found");
+  assert.equal(
+    await page.evaluate(`${PROBLEM}.textContent`),
+    "This context is gone: it was deleted since this opened.",
+  );
   assert.deepEqual((({ tool, effect, add }) => ({ tool, effect, add }))(await form(page)), {
     tool: "extract",
     effect: "ask",

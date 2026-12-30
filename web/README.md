@@ -24,13 +24,15 @@ report, with no budget. The check needs no Go: its browser tier serves the build
 `NewClient` renders, and answers `/api/` from fixtures. An agent (`MISE_ENV=agent`) also has a
 `check:<step>` task for each step script in `scripts/check/`.
 
-The fixture API, `test/browser/support/api.ts`, fakes the routes the views read and the side
-pane's actions write, over a small context tree in the dataset's names. Each answer has the
+The fixture API, `test/browser/support/api.ts`, fakes the routes the views read and
+write, over a small context tree in the dataset's names. Each answer has the
 service's JSON shape, and each refusal is the service's problem document. Each later client task
 adds the routes and fixtures its views read.
 
 - **Contexts.** The children read pages two contexts at a time, so the root's three children take
-  two pages.
+  two pages. A context's delete takes its sessions and those beneath it. A server's `counting` option
+  comes before the reads that a delete counts by and the delete itself, to hold it, refuse it, or
+  change the tree first.
 - **Items.** The covered-items read pages a handful of items, three a page by default: files of a
   few media types, a record, and analyses, in every ingest state. Each item has small content of
   its own, which sets its size and SHA-256: a short Opus recording for the audio
@@ -47,19 +49,26 @@ adds the routes and fixtures its views read.
   item in an explicit context and refuses a query context with 409, and its read answers 204 when
   the item is placed in the context and 404 when it is not.
 - **Sessions.** The fixture serves the chat routes over stored sessions and scripted answers:
-  - **Reads.** The sessions read pages a context's sessions two at a time, newest first, by
-    cursor. `share/psyops`'s three take two pages: two empty sessions, then the saved session the
-    saved answer's origin names. Its turns hold the person's messages, a `search` and a `history`
-    call with their outputs, and the answer, which cites `h1` and `h2`, passages of the two tapes,
-    as the saved answer's origin does. The stored session in `share/intelligence` waits on a
-    main-agent `history` call, and its read also lists a paused sub-agent's search, already
-    decided and waiting for a slot. A create answers 201 with a new session, and a session's read
-    answers it with its turns.
+  - **Reads.** The read of every context's sessions pages four at a time by cursor, the latest active
+    first, narrowed by `context` and `q`, each with its path and whether a decision waits. The search
+    of what was said answers the turns that hold each word of `q`, the latest first, with a passage,
+    and refuses words of one character with 400. A server's `listing` and `saying` options hold or
+    refuse either, and its `chats` option adds sessions. The sessions read of one context pages two
+    at a time, newest first, by cursor. `share/psyops`'s three take two pages: two empty sessions,
+    then the named session the saved answer's origin names. Its turns hold the person's messages, a
+    `search` and a `history` call with their outputs, and the answer, which cites `h1` and `h2`,
+    passages of the two tapes, as the saved answer's origin does. The stored session in
+    `share/intelligence` waits on a main-agent `history` call, and its read also lists a paused
+    sub-agent's search, already decided and waiting for a slot. A create answers 201 with a new
+    session, and a session's read answers it with its turns.
   - **Answers.** A message answers 200 with a `text/event-stream` of a scripted answer: the
     person's message, text deltas, a sub-agent's tagged text, a `history` call and its result, two
     `turn_committed`, the second citing `h3` and `h4`, occurrences of the two tapes in
     `share/psyops`, and `done`. The fixture commits each turn to the session, with its citations,
     as it streams. The message `Fail this answer.` streams a little text and then an `error`.
+  - **Trouble in sending.** A server's `sending` says what goes wrong with a session's create or a
+    message: it is held, refused in place of the route's own answer, or dropped with no answer,
+    before or after it is stored.
   - **The queue.** An answer takes the session's queued messages ahead of its own. While an answer
     holds the session, a message is queued: it answers 202 with the queued message, and the
     session's read lists it in `queued`. The answer announces the interrupting messages with
@@ -116,8 +125,12 @@ adds the routes and fixtures its views read.
     session read gives them: a finished sub-agent's `subagent_result` with the brief analysis's
     `item_id` and its content, a failed one's with its error, and a message redirected from the
     ended sub-agent, the person's Markdown over two lines with `to` naming it.
-  - **Saving.** A session's saved route saves it (`PUT`) or unsaves it (`DELETE`) with 204, which
-    its read and the sessions read then show. Saving a turn's answer
+  - **Renaming and deleting.** A session's `PUT` with `{name}` gives it another name, on one line,
+    200 with the session, and refuses a blank one and one of more than 200 characters with 400. Its
+    `DELETE` removes it, 204, and refuses with 409 a session an answer holds. Both answer 404 for a
+    session the context doesn't hold. The `meeting` option comes before a session's read, its
+    rename, and its delete, to hold it, refuse it, or change the session first.
+  - **Saving.** Saving a turn's answer
     (`POST .../sessions/{session}/analyses`, `{seq, name}`) answers 201 with a new analysis item
     and its `Location`, `/api/items/{id}`, which the item read answers. The item holds the turn's
     assistant text as `text/markdown; charset=utf-8`, named `name` or `answer-<seq>.md`, placed in
@@ -185,46 +198,45 @@ until the page's context paths show, the side pane's context tree has finished r
 down to the selected context, a context view's list has read its first page, an item view has read
 its content and labelled its origin's links, a search view shows its matches, named, and a chat view
 has read its sessions or its session, its citations naming their items and its agent select its
-targets. The `search` page is `share/psyops`'s search for "ghost" under a filter on the items'
-creation, its matches named and its filter summed up. The `item` page is the item view of an audio
-file in `share/psyops`, and the `analysis` page the item view of a bound analysis there. The `chat`
-page is `share/psyops`'s chat sessions view, its first page and More. The `session` page is its
-saved session: its turns, their tool calls, the answer's citations, and the answer to save. The
-`session-agents` page is `share/intelligence`'s session waiting on decisions, its agent select
-naming the paused sub-agents, each with a decision waiting marked, and the main agent's call to
-decide at the end of its thread. The `session-subagent-decisions` page is the same session showing a
-paused sub-agent's thread, its call to decide at the thread's end, and the `notices` page the same
-session with the header's notices popover open, listing the decision waiting. The `session-results`
-page is `share/intelligence`'s reported session, its main thread holding a finished sub-agent's
-result line with its analysis, a failed one's with its error, and a message redirected from the
-ended one. The `session` page adds viewport captures at each width of its dialogs open and its
-toolbar: `-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px` and
-`-answers-wide`, the Answers dialog; and `-toolbar-390px` and `-toolbar-wide`, the save toggle's
-hint shown. The `search` page adds `-filters-390px` and `-filters-wide`, viewport captures of the
-Filters dialog open on its filter, and `-lexical-390px` and `-lexical-wide`, full-page captures of
-`share`'s search for "ghost", which the screenshot server's fixture answers lexical-only through
-`lexicalIn`. The `rules` page's captures are `-390px` and `-wide`, viewport captures of
-`vlf-channel-shift`'s Tool rules dialog open over `DEEP_FIXTURE`, which the screenshot server's
-fixture adds, and `-target-390px` and `-target-wide`, the same dialog adding a `start_subagent` rule
-with the target tree shown and a target picked. The screenshot server's fixture also runs the busy
-relay and the long ingesting runs, `busyRelay` and `longIngest`. The `signals` page's captures are
-`-390px` and `-wide`, viewport captures of the signal-flow view once it has read the busy relay's
-run: forty jobs in its select, the latest named past 120 characters and retried many times. Its
-`-events-390px` and `-events-wide` are the same view with its Events dialog open, holding over two
-hundred events. The `stages` page is the item view of the Word document in `share`, and the
-`stages-failed` page the item view of the Markdown notes in `share/intelligence`, each viewport
-captures at each width once its ingesting run has ended, the Stages open and scrolled to the top:
-the one completed on attempt 3, its replicas named past 80 characters, and the other failed, its
-reason past 300 characters. The screenshot server's fixture also ends each retry run failed, through
-`retryOutcome`, and adds `LONG_NAMED` and `WIDELY_PLACED` through `items`. The `retry` page is
-`LONG_NAMED`'s item view in `share`, Retry shown after its failed state, and the `stages-retried`
-page the Markdown notes' item view once Retry was pressed after its run failed and the retry run
-failed too, at attempt 3, its reason past 300 characters, Retry shown again, the Stages open and the
-metadata scrolled to the top; each viewport captures at each width. The `delete` page is
-`LONG_NAMED`'s item view, its name wrapping beside the Delete glyph, and its `-dialog` the same view
-with the Delete dialog open; the `delete-placed` page is `WIDELY_PLACED`'s Delete dialog open,
-saying five contexts lose it; each viewport captures at each width. The captures go to
-`screenshots/`, which git ignores. The check never runs the screenshots.
+targets. The captures go to `screenshots/`, which git ignores. The check never runs the
+screenshots.
+
+A capture is of the full page, or, where marked *viewport*, of the viewport at each width. The pages
+beyond `root` and `context` are:
+
+- **Search.** `search` is `share/psyops`'s search for "ghost" under a filter on the items' creation.
+  It adds `-filters` (*viewport*), the Filters dialog open, and `-lexical`, `share`'s search for
+  "ghost", which the fixture answers lexical-only through `lexicalIn`.
+- **The lists of chats.** `chat` is `share/psyops`'s Chat tab. `chats` is the list of all chats, one
+  named by 200 characters and one in a context five deep among them. `chats-said` is that list
+  narrowed to `share` and to "tapes", with what was said beneath the names.
+- **A chat.** `session` is `share/psyops`'s named session: its turns, tool calls, citations, and the
+  answer to save. It adds `-citations`, `-answers`, `-rename`, and `-delete` (*viewport*), each with
+  that dialog open. `session-unsent` (*viewport*) is a session with two messages that weren't sent
+  over its composer, the first a long one, which the fixture refuses through `sending`.
+- **Sub-agents and decisions.** `session-agents` is `share/intelligence`'s session waiting on
+  decisions, its agent select naming the paused sub-agents and the main agent's call at the end of
+  its thread. `session-subagent-decisions` is the same session showing a paused sub-agent's thread
+  and its call, and `notices` (*viewport*) the same session with the notices
+  popover open. `session-results` is
+  `share/intelligence`'s reported session: a finished sub-agent's result with its analysis, a failed
+  one's with its error, and a message redirected from the ended one.
+- **Items.** `item` is an audio file's item view in `share/psyops`, and `analysis` a bound analysis's
+  there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping beside the Delete
+  glyph, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
+  Delete dialog, saying five contexts lose it.
+- **Stages** (*viewport*), the Stages open. `stages` is the Word document in `share`, completed on
+  attempt 3, its replicas named past 80 characters. `stages-failed` is the Markdown notes in
+  `share/intelligence`, failed, the reason past 300 characters. `retry` is `LONG_NAMED`'s item view,
+  Retry shown. `stages-retried` is the Markdown notes after a retry that failed too.
+- **Tool rules** (*viewport*). `rules` is `vlf-channel-shift`'s Tool rules dialog over
+  `DEEP_FIXTURE`, and its `-target` the same dialog adding a `start_subagent` rule, a target picked.
+- **Signals** (*viewport*). `signals` is the signal-flow view over the busy relay: forty jobs in its
+  select, the latest named past 120 characters and retried many times. Its `-events` has the Events
+  dialog open, holding over two hundred events.
+
+The screenshot server turns on the fixture options these need: `busyRelay`, `longIngest`,
+`retryOutcome`, `items`, `sending`, `lexicalIn`, and `DEEP_FIXTURE`.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -250,68 +262,70 @@ pinned chrome-headless-shell against the client a running Mikoshi serves, at the
 `MIKOSHI_URL` is unset, which the unit tier proves, and the check never runs it. The browser
 reaches only the loopback, so the Mikoshi must run on this host.
 
-It reads capstone-data-intelligence's dataset definition and the live files:
+It walks a small dataset of its own, [`test/live/dataset/`](test/live/dataset/), in the format of
+capstone-data-intelligence's dataset tool, which loads and resets it:
 
-- The definition is `dataset/dataset.json` in that repository's checkout beside this one, unless
-  `DATASET_DEFINITION` names another.
-- The live files come from the dataset's cache, as `dataset source fetch` fills it: `.cache`
-  beside the definition, unless `DATASET_CACHE` names another.
+- The definition is `dataset.json`, and its files are in `files/`. Its top-level context and
+  its files have names that start with `mikoshi-live`, so a reset with it deletes nothing of the demo
+  dataset, which the unit tier proves.
+- `DATASET_DEFINITION` names another definition. Its files then come from its cache, as
+  `dataset source fetch` fills it: `.cache` beside it, unless `DATASET_CACHE` names another. Its live
+  files must share a context below the root. The walk interrupts only an upload whose file id is
+  `mikoshi-live-signal-log`.
 
 Over the tree `dataset tree load` leaves, it:
 
 1. Performs the definition's live steps in the side pane's dialogs, each opened by its action's
-   accessible name: creates `share/intelligence/vlf-channel-shift`, renames
-   `share/information-operations` to `information-advantage`, and moves
-   `share/operations-planning/exercise-quiet-harbor` under `share`.
-2. Uploads each live file from the header's Upload dialog, opened on the view of its context, at
-   the path the context has after the steps, so OPORD v2 goes to `share/exercise-quiet-harbor`, and
-   checks the context covers an
-   item with the file's SHA-256 and name: a new one, or the one an earlier run created, which the
-   upload's completion names. A script the DevTools Protocol adds to each new document rewrites
-   `#app-config` once the document is parsed, before the app's modules run, to set an
-   `uploadChunkSize` of 1 MiB, below the Ghost Tape's 3,228,201 bytes; the service's configuration
-   is unchanged. The protocol's request interception holds the Ghost Tape's third append while the
-   page reloads, so the server has the first two. The dialog, opened again, lists the upload as
-   waiting for its file, and picking the same file again finishes it.
-3. Presses Enter in the composer of `share`'s chat sessions view, `share` being the context
-   covering both uploads, to send a short message that creates a session and opens its view. There
-   the answer streams to its `done`: the composer is no longer busy, and the view shows no status
-   and no problem. Then Enter in the session view's composer sends the question about the uploads,
-   and its answer streams to its `done` the same way. The model writes the answer's words, so the
-   walk checks its structure: at least one answer turn offered to save, and each citation, when the
-   answer cites any, an item `share` covers, linked under it. An answer cites only chunks ingest
-   committed, so the citation check runs only against a Mikoshi with ingest on, its `bunrei` block
-   naming a `base_url` ([Ingest](../docs/ingest.md#configuration)). The walk then saves the last
-   answer turn from the Answers dialog as the analysis `live-answer.md`, follows the link to its
-   item view, and checks its origin: a saved answer, its context, session, and turn.
-4. Deletes an item from its item view. The Upload dialog on `share`'s view uploads a Markdown file
-   the walk writes, named for the run. Its item view's trash glyph opens the `item-delete` dialog,
-   which names the file and says a context loses it, and its red Delete lands on `share`'s view,
-   whose list no longer holds the item. `share` no longer covers it, and its read answers 404.
-5. Kills Bunrei mid-job and watches the ingest recover. On `share`'s view, F opens the signal-flow
-   view, and the header's Upload dialog uploads a Markdown file the walk writes, its text new on
-   each run so its ingest submits a job of its own, long enough that the job still runs when the
-   kill lands. A second page opens the file's item view; once its Stages show Processing active at
-   attempt 1, the walk runs `docker compose kill bunrei`, then `docker compose start bunrei`, with
-   the service's `compose.yml`, which names the compose project
+   accessible name: creates `mikoshi-live/signals/channel-shift`, renames `mikoshi-live/reports` to
+   `bulletins`, and moves `mikoshi-live/planning/harbor-exercise` under `mikoshi-live`.
+2. Uploads each live file from the header's Upload dialog, opened on the view of its context, at the
+   path the context has after the steps, so the harbor order goes to `mikoshi-live/harbor-exercise`,
+   and checks the context covers an item with the file's SHA-256 and name: a new one, or the one an
+   earlier run created, which the upload's completion names. A script the DevTools Protocol adds to
+   each new document rewrites `#app-config` once the document is parsed, before the app's modules
+   run, to set an `uploadChunkSize` of 8 KiB, below the signal log's 32,318 bytes; the service's
+   configuration is unchanged. The protocol's request interception holds the signal log's third
+   append while the page reloads, so the server has the first two. The dialog, opened again, lists
+   the upload as waiting for its file, and picking the same file again finishes it.
+3. Presses Enter in the composer of `mikoshi-live`'s chat sessions view, `mikoshi-live` being the
+   context covering both uploads, to send a short message that creates a session and opens its view.
+   There the answer streams to its `done`: the composer is no longer busy, and the view shows no
+   status and no problem. Then Enter in the session view's composer sends the question about the
+   uploads, and its answer streams to its `done` the same way. The model writes the answer's words,
+   so the walk checks its structure: at least one answer turn offered to save, and each citation,
+   when the answer cites any, an item `mikoshi-live` covers, linked under it. An answer cites only
+   chunks ingest committed, so the citation check runs only against a Mikoshi with ingest on, its
+   `bunrei` block naming a `base_url` ([Ingest](../docs/ingest.md#configuration)). The walk then
+   saves the last answer turn from the Answers dialog as the analysis `live-answer.md`, follows the
+   link to its item view, and checks its origin: a saved answer, its context, session, and turn.
+4. Deletes an item from its item view. The Upload dialog on `mikoshi-live`'s view uploads a Markdown
+   file the walk writes, named for the run. Its item view's trash glyph opens the `item-delete`
+   dialog, which names the file and says a context loses it, and its red Delete lands on
+   `mikoshi-live`'s view, whose list no longer holds the item. `mikoshi-live` no longer covers it,
+   and its read answers 404.
+5. Kills Bunrei mid-job and watches the ingest recover. On `mikoshi-live`'s view, F opens the
+   signal-flow view, and the header's Upload dialog uploads a Markdown file the walk writes, its
+   text new on each run so its ingest submits a job of its own, long enough that the job still runs
+   when the kill lands. A second page opens the file's item view; once its Stages show Processing
+   active at attempt 1, the walk runs `docker compose kill bunrei`, then
+   `docker compose start bunrei`, with the service's `compose.yml`, which names the compose project
    ([`test/live/support/stack.ts`](test/live/support/stack.ts)). Bunrei redelivers the job after its
    `ack_wait`, so Processing re-enters at attempt 2 and the ingest ends Ingested. The signal-flow
    view, open throughout, then lists `attempt 2 of <file> on <replica>` among the retries, and the
    job's waterfall has a bar in its upload, queue, batch commit, and relay to browser lanes, and in
    docproc or docinfer. The step needs docker on this host and the service's development stack,
-   `mise run stack:up`, its Bunrei running. It skips when Mikoshi's `/readyz` lists no
-   `ingest submitter` (ingest is off), when docker compose can't be reached, or when the stack's
-   Bunrei isn't running.
+   `mise run stack:up`, its Bunrei running. It skips when Mikoshi's `/readyz` lists no `ingest
+   submitter` (ingest is off), when docker compose can't be reached, or when the stack's Bunrei
+   isn't running.
 6. Cancels a job and retries its ingest. From the signal-flow view, as in step 5, the Upload dialog
    uploads another long Markdown file the walk writes, and the view's Job select names its job by
    the file. The item view opens, and once its Stages show Processing active, the walk cancels the
-   job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address
-   `docker compose port bunrei 8080` gives
-   ([`test/live/support/stack.ts`](test/live/support/stack.ts)). The Ingest field shows `cancelled`,
-   Processing and Ingested fail, and Retry shows. Pressing Retry moves the field to `pending` or
-   `running` with no problem shown, the Stages restart, and Mikoshi resubmits the content under
-   `mikoshi/<profile>/<sha256>/1` ([Ingest](../docs/ingest.md#retry)): the job ends Ingested, the
-   field `completed`, and Retry hides. It skips as step 5 does.
+   job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address `docker compose port
+   bunrei 8080` gives ([`test/live/support/stack.ts`](test/live/support/stack.ts)). The Ingest field
+   shows `cancelled`, Processing and Ingested fail, and Retry shows. Pressing Retry moves the field
+   to `pending` or `running` with no problem shown, the Stages restart, and Mikoshi resubmits the
+   content under `mikoshi/<profile>/<sha256>/1` ([Ingest](../docs/ingest.md#retry)): the job ends
+   Ingested, the field `completed`, and Retry hides. It skips as step 5 does.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:
@@ -319,17 +333,19 @@ names what is already there. To run it:
 ```sh
 mise run stack:up                    # in the service's root: PostgreSQL, SeaweedFS, NATS, and Bunrei
 mise run serve                       # in the service's root, with AI_GATEWAY_TOKEN from fnox
-mise run dataset -- tree load        # in the service's root, through capstone-data-intelligence
+definition=$PWD/web/test/live/dataset/dataset.json    # in the service's root
+mise run dataset -- tree reset "$definition"          # before every run but the first
+mise run dataset -- tree load "$definition"
 MIKOSHI_URL=http://localhost:8080 mise -C web run live
 ```
 
 `mise run dataset` runs capstone-data-intelligence's dataset command in its checkout beside this
 repository, against the Mikoshi `mise run serve` starts
-([Staging the demo dataset](../docs/stack.md#staging-the-demo-dataset));
-`mise run dataset -- source fetch` fills the cache the live files come from. Before a second run,
-`mise run dataset -- tree reset`, then `tree load`. The uploaded items and the saved analysis stay
-in the service, so a second run's uploads resolve to the items the first created and place them in
-the reloaded tree.
+([Staging the demo dataset](../docs/stack.md#staging-the-demo-dataset)). The command runs in that
+checkout, so the definition's path is absolute; without it, the reset deletes the demo dataset.
+Every file of the definition is live, so the load uploads none and needs no cache. The reset deletes
+the uploaded live files with the contexts. The saved analysis and the files the walk writes stay in
+the service, in no context.
 
 ## Config
 
@@ -355,8 +371,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   paints. Its header's buttons act through invoker commands (`commandfor` and `command`): Upload,
   Help, and Settings open their dialogs, and Contexts shows and hides the side pane. Notices opens
   the notices popover by `popovertarget`, and the entry navigates to the signal-flow view when
-  Signals is pressed. Their `data-keys`, and the search field's, bind T, U, N, F, ?, S, and /
-  through the foundation's `keys.js`, and Help's `sl-shortcuts` lists the seven keys. Each glyph is
+  Signals is pressed. Their `data-keys`, and the search field's, bind C, U, N, F, ?, S, and /
+  through the foundation's `keys.js`. T, which no header button shows, is bound the same way and opens the
+  list of all chats, and Help's `sl-shortcuts` lists the eight keys. Each glyph is
   the markup of web-icons' module for its icon, as no build fills a page the service renders.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
@@ -375,9 +392,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   80ch reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
   context and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
-  context's path too. The tab row and the side pane each read `GET /api/contexts/{id}/path`
-  through the contexts service, `src/domains/contexts.ts`, over web-app-sdk's client, which
-  `src/api.ts` makes from the config's `apiBase`. The path shows in `sl-context-path`, a lit
+  context's path too. The paths come from `GET /api/contexts/{id}/path` through the contexts
+  service, `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the
+  config's `apiBase`. The page calls it as `src/page-contexts.ts`, which keeps the paths it has met. The path shows in `sl-context-path`, a lit
   element in `src/components`: "root" for the root context, and the id for a context whose path
   can't be read. A line breaks it only after a `/`: a hyphen and the letter after it share a
   `nowrap` span, so a hyphenated name stays whole unless it alone outgrows the line.
@@ -395,10 +412,12 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - The side pane's actions ([Client](../docs/client.md#the-context-actions)),
   `src/context-actions.ts`, are glyph buttons in the side pane's head. They act on the selected
   context through the contexts service's create, rename, move, and delete, each in a native dialog
-  that `src/page.ts` draws. New context writes a query context's filter in `sl-filter-editor`
-  (`src/components/filter-editor.ts`), whose fields, each field's operators and values, and the
-  conditions it refuses before sending are pure logic in `src/components/filter-conditions.ts`.
-  Move picks the new parent in a second `sl-context-tree` over a `ContextTreeModel` of its own.
+  that `src/page.ts` draws. What Delete counts, and whether a press deletes, is `ContextDeletion` in
+  `src/context-deletion.ts`, which the unit tier tests. New context writes a query context's filter
+  in `sl-filter-editor` (`src/components/filter-editor.ts`), whose fields, each field's operators
+  and values, and the conditions it refuses before sending are pure logic in
+  `src/components/filter-conditions.ts`. Move picks the new parent in a second `sl-context-tree`
+  over a `ContextTreeModel` of its own.
 - The side pane's Tool rules action opens the Tool rules dialog
   ([Client](../docs/client.md#the-tool-rules-dialog)), `src/rules-dialog.ts`. Each time it opens
   and after each Remove, the dialog reads the tools and the selected context's rules through the
@@ -444,12 +463,19 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   context's sessions and a session's turns through the chat service, `src/domains/chat.ts`, and
   show the turns in web-components' `sl-chat-thread` with an `sl-composer`. Their own elements, in
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
+  - **The lists.** The list of all chats (`src/views/chats.ts`) and a context's Chat tab show their
+    sessions in `sl-chat-list` (`src/components/chat-list.ts`). It draws into the page's own tree, so
+    web-components' `row.css`, which `src/main.ts` links, styles its rows. The sessions are read
+    through the sessions service, `src/domains/sessions.ts`, by a `ChatFinder`, and what was said
+    beside them by a `ChatSearch` (`src/sdk/chat-finder.ts`). When each looks, and which answer shows,
+    is logic the unit tier tests with a clock and a service of its own.
   - **Layout and keys.** A session's view is a `.fixed-rows` column the main pane's height
-    (`.session-work` in `src/app.css`). It stacks the toolbar, the thread (`.session-thread`),
-    held to the height left it so its frame is the view's only region,
-    the status bar, the queued strip, and the composer. The agent's decisions sit in the thread's
+    (`.session-work` in `src/app.css`). It stacks the heading
+    (`src/views/chat-head.ts`), the toolbar, the thread (`.session-thread`), held to the height left
+    it so its frame is the view's only region, the status bar, the queued strip, the messages that
+    weren't sent, and the composer. The agent's decisions sit in the thread's
     `after` slot, and the thread follows its own end. The citations and the answers to save open
-    in dialogs from the toolbar. `sl-composer` binds no key, so the views bind Enter, Shift+Enter,
+    in dialogs from the heading. `sl-composer` binds no key, so the views bind Enter, Shift+Enter,
     Ctrl+Enter (⌘+Enter on macOS), and Escape on it (`bindComposerKeys` in `src/views/chat.ts`),
     passing over a key an input method composes.
   - **Answers.** A message's answer streams through `src/answers.ts`, which keeps one
@@ -457,11 +483,16 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     another view shows. `SessionStreams` folds each of the stream's events into the answer's items
     and its citations with `applyEvent` (`src/sdk/answer.ts`), pure logic the unit tier tests, and
     exposes `abort` for a session's running answer.
+  - **Messages that weren't sent.** `src/unsent.ts` keeps one `UnsentMessages`
+    (`src/sdk/unsent-messages.ts`) for the page, which takes its storage, its locks
+    (`src/sdk/page-locks.ts`), its clock, and the chat service as arguments, so the unit tier tests a
+    message's whole fate without a browser. `src/answers.ts` sends every message through it, and
+    `sl-unsent-messages` (`src/components/unsent-messages.ts`) shows those that stand.
   - **Citations.** A session's view links each `[hN]` its answers cite to the cited item's view
     by rewriting the text before `sl-chat-thread` renders it (`linkedItems` in
     `src/domains/chat.ts`, which the unit tier tests). It lists the citations in `sl-citations`
     (`src/components/citations.ts`), which takes the citations, the items' names, and how to link
-    them, in a `<dialog>` the toolbar's Citations glyph button opens by the `show-modal` command.
+    them, in a `<dialog>` the heading's Citations button opens.
   - **Decisions.** When an answer stops for decisions, or the session's read lists calls with no
     `decision`, the view asks for them in `sl-call-decisions` (`src/components/call-decisions.ts`),
     slotted after the thread's items, inside its frame, the agent shown's calls alone. The element
@@ -495,12 +526,13 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     from the turns the answer started from; `turnMarks` (`src/domains/chat.ts`) marks a read's
     turns, and `savableAnswers` takes each marked turn's answer text, both pure logic the unit tier
     tests. The view lists those answers in `sl-answer-saves` (`src/components/answer-saves.ts`),
-    in a `<dialog>` the toolbar's Answers glyph button opens. The element takes the answers and the
+    in a `<dialog>` the heading's Answers button opens. The element takes the answers and the
     analyses saved from them, previews each as plain text through `plainText`
     (`src/components/plain-text.ts`, pure logic the unit tier tests), and fires `save` with a turn
-    and the name given. The view saves the answer through the chat service's `saveAnswer`, and
-    saves or unsaves the session through its `keep`, from the toolbar's save toggle, a glyph button
-    whose `aria-pressed` is the session's saved state.
+    and the name given. The view saves the answer through the chat service's `saveAnswer`.
+  - **Renaming and deleting.** The page's `chat-rename` and `chat-delete` dialogs (`src/page.ts`)
+    answer the heading's Rename and Delete through `src/chat-actions.ts`. What Delete shows, and
+    whether a press deletes, is `ChatDeletion` in `src/chat-deletion.ts`, which the unit tier tests.
 - The signal-flow view ([Client](../docs/client.md#the-signal-flow-view)), `src/views/signals.ts`,
   reads the relay from its end through web-app-sdk's `sseSequence`, kept in an `EventFeed`
   (`src/sdk/event-feed.ts`), a stateful service that holds each event a read delivers with the
@@ -547,12 +579,12 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   tree, the filter editor, the chat's elements, and the latency waterfall, `sl-waterfall`, and
   imports only itself, lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client
   services bound for web-app-sdk, among them the stored queue of unfinished uploads, the side
-  pane's stored collapse flag, the page's chat answers, the page's notices, and the views' event
-  feeds (`event-feed.ts`), and imports only itself. The app, the rest of `src/`, among it the
-  domains in `src/domains/`, from `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`,
-  imports itself, both layers, and the dependencies `package.json` declares. The
-  `layers` table in `eslint.config.js` defines the rule, and `test/unit/layers.test.ts` proves it
-  by linting a tree of allowed and forbidden imports.
+  pane's stored collapse flag, the page's chat answers, its unsent messages and their locks, the
+  finder of chats, the page's notices, and the views' event feeds (`event-feed.ts`), and imports
+  only itself. The app, the rest of `src/`, among it the domains in `src/domains/`, from
+  `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`, imports itself, both layers, and the
+  dependencies `package.json` declares. The `layers` table in `eslint.config.js` defines the rule,
+  and `test/unit/layers.test.ts` proves it by linting a tree of allowed and forbidden imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's
   sha256 and size from its download by hand. mise caches downloads by checksum, so a bump that
   keeps the old sha256 installs the old build; the browser tier refuses a binary whose version

@@ -1,7 +1,7 @@
-// The demo dataset as the live tier reads it: capstone-data-intelligence's definition, at the path
-// DATASET_DEFINITION names, by default dataset/dataset.json in that repository's checkout beside
-// this one, and its file cache, at the path DATASET_CACHE names, by default .cache beside the
-// definition, which holds each file under its SHA-256, as `dataset source fetch` fills it.
+// The dataset the live tier walks: by default its own definition, dataset/dataset.json beside
+// support/, whose files are in dataset/files/ under their names. DATASET_DEFINITION names another
+// definition, in the format of capstone-data-intelligence's dataset tool, and DATASET_CACHE the
+// cache its files come from, each under its SHA-256, by default .cache beside that definition.
 
 import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
@@ -26,21 +26,30 @@ export interface DatasetFile {
 
 /** The parts of the definition the live tier reads. */
 export interface Dataset {
+  contexts: { name: string }[];
   files: DatasetFile[];
-  live_steps: LiveStep[];
+  records?: { id: string }[];
+  live_steps?: LiveStep[];
 }
 
-/** The definition's path: DATASET_DEFINITION, or dataset/dataset.json in the
- * capstone-data-intelligence checkout beside this repository's. */
-export const definitionPath = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.DATASET_DEFINITION ||
-  fileURLToPath(
-    new URL("../../../../../capstone-data-intelligence/dataset/dataset.json", import.meta.url),
-  );
+const OWN = fileURLToPath(new URL("../dataset/dataset.json", import.meta.url));
 
-/** The file cache's path: DATASET_CACHE, or .cache beside the definition. */
-export const cachePath = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.DATASET_CACHE || join(dirname(definitionPath(env)), ".cache");
+/** The definition's path: DATASET_DEFINITION, or the live tier's own dataset/dataset.json. */
+export const definitionPath = (env: NodeJS.ProcessEnv = process.env): string =>
+  env.DATASET_DEFINITION || OWN;
+
+/** The path of `file`'s content: under its SHA-256 in the cache DATASET_CACHE names, or in .cache
+ * beside the definition DATASET_DEFINITION names; with neither set, under its name in files/
+ * beside the live tier's own definition. */
+export function contentPath(
+  file: Pick<DatasetFile, "name" | "sha256">,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const beside = dirname(definitionPath(env));
+  if (env.DATASET_CACHE) return join(env.DATASET_CACHE, file.sha256);
+  if (env.DATASET_DEFINITION) return join(beside, ".cache", file.sha256);
+  return join(beside, "files", file.name);
+}
 
 /** Reads the definition at `path`. */
 export const readDataset = (path: string): Dataset => JSON.parse(readFileSync(path, "utf8"));
@@ -56,4 +65,16 @@ export function afterSteps(path: string, steps: readonly LiveStep[]): string {
     const name = step.op === "rename" ? step.name : posix.basename(step.path);
     return `${parent === "." ? "" : `${parent}/`}${name}${rest}`;
   }, path);
+}
+
+/** The path of the deepest context that covers every one of `paths`, or "" when only the root
+ * does. */
+export function covering(paths: readonly string[]): string {
+  if (paths.length === 0) return "";
+  return paths.reduce((common, path) => {
+    const names = path.split("/");
+    const shared = common.split("/");
+    const end = shared.findIndex((name, n) => name !== names[n]);
+    return (end < 0 ? shared : shared.slice(0, end)).join("/");
+  });
 }

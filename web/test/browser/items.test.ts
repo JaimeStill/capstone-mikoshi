@@ -1,11 +1,11 @@
 // A context's view lists the items it covers in sl-document-list, over the fixture API's covered
 // read, which pages three items at a time by default: each entry is the item mapped, its media type
-// the content type and its ingest state the status, in its state's tone, and the list pages forward
-// and back and by a page size chosen. An item covered from below is marked, after its media type,
-// with its placement's path, and its own context's list doesn't mark it. Opening an item navigates
-// to its item view under the context. A query context lists the items its filter selects, a context
-// that covers none shows the list's empty state, and a context the API doesn't know shows the
-// list's error.
+// the content type, shown in words, and its ingest state the status, in its state's tone, and the
+// list pages forward and back and by a page size chosen. An item covered from below is marked,
+// after its type, with its placement's path, and its own context's list doesn't mark it. Opening an
+// item navigates to its item view under the context. A query context lists the items its filter
+// selects, a context that covers none shows the list's empty state, and a context the API doesn't
+// know shows the list's error.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -55,6 +55,8 @@ interface Shown {
   id: string;
   name: string;
   content_type: string;
+  label: string;
+  details: string[];
   status: string;
   tone: string | null;
   text: string;
@@ -73,6 +75,8 @@ async function shown(page: Page): Promise<Shown[]> {
     id: entry.item.id,
     name: entry.item.name,
     content_type: entry.item.content_type,
+    label: entry.item.type_label,
+    details: entry.item.details,
     status: entry.item.status,
     tone: entry.getAttribute("status-tone"),
     text: entry.shadowRoot.textContent.replace(/\\s+/g, " ").trim(),
@@ -97,14 +101,16 @@ test("the root context's view lists the first page of its items, each mapped and
     ORDER.slice(0, ITEMS_PAGE).map((item, index) => ({
       id: item.id,
       name: item.name,
-      content_type: `${item.media_type} · ${MARKS[index]}`,
+      content_type: item.media_type,
+      label: ["Audio", "Word", "PDF"][index],
+      details: [MARKS[index]],
       status: item.ingest,
       tone: ["complete", "active", "failed"][index],
     })),
   );
-  for (const { text, status, content_type } of first) {
+  for (const { text, status, label } of first) {
     assert.ok(text.includes(status), `the entry shows its status, ${status}: ${text}`);
-    assert.ok(text.includes(content_type), `the entry shows its type, ${content_type}: ${text}`);
+    assert.ok(text.includes(label), `the entry shows its type, ${label}: ${text}`);
   }
   assert.equal(await summary(page), `Showing 1–${ITEMS_PAGE} of ${ORDER.length}`);
 });
@@ -117,24 +123,20 @@ test("the root's list marks a nested item with its placement's path, and its own
   const psyops = await open(`contexts/${CONTEXTS.psyops.id}`, t);
   const [own] = await shown(psyops);
   assert.equal(own.id, ITEMS.tape1.item.id);
-  assert.equal(own.content_type, ITEMS.tape1.item.media_type);
+  assert.deepEqual(own.details, []);
   assert.ok(!own.text.includes(" in "), `the entry shows no placement: ${own.text}`);
   const share = await open(`contexts/${CONTEXTS.share.id}`, t);
   assert.deepEqual(
-    (await shown(share)).map(({ content_type }) => content_type),
-    [
-      `${ITEMS.tape1.item.media_type} · in share/psyops`,
-      ITEMS.opord.item.media_type,
-      `${ITEMS.plan.item.media_type} · in share/intelligence`,
-    ],
+    (await shown(share)).map(({ details }) => details),
+    [["in share/psyops"], [], ["in share/intelligence"]],
   );
 });
 
 test("a query context's match outside the context's placements is not marked", async (t) => {
   const page = await open(`contexts/${CONTEXTS.views.id}`, t);
   assert.deepEqual(
-    (await shown(page)).map(({ content_type }) => content_type),
-    [ITEMS.tape1.item.media_type, ITEMS.tape2.item.media_type],
+    (await shown(page)).map(({ details }) => details),
+    [[], []],
   );
 });
 

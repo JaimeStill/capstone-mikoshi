@@ -4,9 +4,9 @@
 // search view's URL holds its filters in the same form, which the view reads, counts, and sums up
 // on one line, a time in local time, which the Filters dialog edits as the filter editor's
 // conditions and writes back, and whose refused ones a search's problem names, as `field[op]` or
-// as `filter[<i>]`. Each hit becomes one match per distinct item it occurs in,
-// named by the item's name, its snippet a window of the hit's text around the query's first
-// occurrence. A search the semantic ranking didn't join says why in a plain phrase.
+// as `filter[<i>]`. Each hit becomes one match per distinct item it occurs in, with the item's name
+// and media type, its snippet a window of the hit's text around the query's first occurrence. A
+// search the semantic ranking didn't join says why in a plain phrase.
 // See ../../../docs/search.md
 
 import type { Client, Problem } from "@standards-lab/web-app-sdk/api.js";
@@ -17,6 +17,7 @@ import type { Condition, Draft, FilterField, Operator } from "../components/filt
 import { browserZone, utcToLocal } from "../components/local-time.ts";
 import type { Zone } from "../components/local-time.ts";
 import { refusedConditions } from "./contexts.ts";
+import type { Item } from "./items.ts";
 
 /** docproc's routes at v0.12.0, the values a search's `route` suggests. */
 export const ROUTES: readonly string[] = [
@@ -269,20 +270,21 @@ export function hitItems(hits: readonly Hit[]): string[] {
 
 /** The matches of `hits` for `query`, in the hits' order: one per distinct item each hit occurs
  * in, its id the hit's text's SHA-256 and the item's id joined by a slash, found in the content,
- * named by `names`, or by the item's id where `names` has none, its snippet the hit's text's for
- * the query. */
+ * its name and media type the item's in `found`, or its name the item's id and its media type
+ * absent where `found` has none, its snippet the hit's text's for the query. */
 export function matchesOf(
   hits: readonly Hit[],
   query: string,
-  names: ReadonlyMap<string, string>,
+  found: ReadonlyMap<string, Pick<Item, "name" | "media_type">>,
 ): SearchMatch[] {
   return hits.flatMap(({ text_sha256, text, occurrences }) => {
     const shown = snippet(text, query);
     return [...new Set(occurrences.map(({ item_id }) => item_id))].map((item) => ({
       id: `${text_sha256}/${item}`,
-      name: names.get(item) ?? item,
+      name: found.get(item)?.name ?? item,
       field: "content" as const,
       snippet: shown,
+      content_type: found.get(item)?.media_type,
     }));
   });
 }

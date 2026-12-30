@@ -1,13 +1,17 @@
 // The chat views, each a context's path and tab row, the chat link current. The chat sessions view
-// holds a composer that starts a session, then the context's sessions, newest first, a page at a
-// time, read through the chat service (domains/chat.ts), each linking to its session's view and a
-// saved one marked, in the view's one region, under its fixed rows; More, at the list's end, reads
-// the next page from the last page's cursor. The first message sent creates a session, sends the
-// message through the page's answers (answers.ts), and opens the session's view, where its answer
-// streams; a refused create shows its problem and gives the text back to the composer. A session's
-// view is a column of fixed rows filling the main pane, .session-work: the path and tab row, then a
-// toolbar, the agent select at its start and its actions at its end, then the session's turns in
-// sl-chat-thread, verbose, so each tool call and its output shows, taking the rest of the pane's
+// holds the way to the list of all chats, then the context's own chats, the latest active first, a
+// page at a time, in the rows of that list without the path (sl-chat-list, `own`), the view's one
+// region, read by a ChatFinder (sdk/chat-finder.ts) through the sessions service
+// (domains/sessions.ts), each opening its session's view, and at its foot a composer that starts a
+// session. The first message sent creates a session, sends the message through the page's answers
+// (answers.ts), and opens the session's view, where its answer streams. In both views the messages
+// that weren't sent, or may not have been, stand directly over the composer, whose text they never
+// touch (sl-unsent-messages, unsent.ts), each to send again, to copy, or to discard: in the
+// sessions view the first messages whose session was never made, and in a session's view its own. A
+// session's view is a column of fixed rows filling the main pane, .session-work: the path and tab
+// row, then its heading, its name with what can be done with it (chat-head.ts), then a toolbar, the
+// agent select at its start and a sub-agent's saved analysis at its end, then the session's turns
+// in sl-chat-thread, verbose, so each tool call and its output shows, taking the rest of the pane's
 // height, its frame the view's one region, which the thread follows while the reader is at its end
 // and brings there for a message sent, the agent's calls waiting on decisions slotted after its
 // items, and each sub-agent's result its line, its analysis linked under its target by the
@@ -25,80 +29,92 @@
 // marked, until the answer's `message_started` takes it into the thread; the session's read lists
 // its queued messages the same way, so they show after a reload. Each `[hN]` an answer cites links
 // to the view of the item of the handle's first occurrence, under the session's context. The
-// toolbar's actions, at its end, are glyph buttons, each with its hint: Citations, Answers, and the
-// save toggle. Citations, shown while the agent shown cites anything, opens a modal dialog where
-// sl-citations lists each handle the agent's answers cite with its occurrences, each item named as
-// its read arrives and linked to its view, from the turns' citations once the session is read and
-// from each committed turn's as the answer streams, then the placeholder that stands for what
-// lineage adds. Following a link in either dialog closes it and navigates. The answer belongs to
-// the page: a session's view that mounts while the session's answer streams shows the answer as it
-// stands, and follows it, in place of reading the session. While the answer streams, the status
-// line says so; the stop control, and Escape while no modal dialog or drawer is open, cancel the
-// answer, the thread keeping what was committed and the messages the answer took back in the queued
-// strip. When the answer stops for a person's decisions (`interaction_required`), or the session's
-// read lists calls with no decision yet, sl-call-decisions, slotted after the thread's items,
-// inside its frame, asks for a decision on each call of the agent shown, the main agent's in its
-// thread and a sub-agent's in the sub-agent's: its tool, its arguments, and whose call it is, named
-// from the sub-agents the answer started or the read lists. Every choice, in any agent's thread,
-// goes into the session's one draft, the page's (answers.ts), so switching agents or views keeps
-// it; until each call is chosen it says how many are, links to an agent whose calls still wait, and
-// holds Send decisions, which then sends every decision together, their resumed answer streaming
-// through the page's answers as a message's does; a refusal shows its problem in the alert, the
-// choices kept. While the answer streams, a paused sub-agent's calls (`subagent_paused`) show in
-// its thread as waiting, not yet decidable. The view notes the calls its read finds undecided, and
-// those it finds none, to the page's notices of decisions waiting (answers.ts), and follows the
-// `agent` query parameter as the location changes, as a notice's link or the link to an agent still
-// waiting changes it. An answer that fails shows its message in the alert above the composer, as
-// does a message the service refuses, its text given back to the composer. The agent select, a
-// native select labelled Agent, always shown, has an option for the main agent, then one for each
+// heading's actions are Citations, Answers, Rename, and, apart, Delete, each of which stays and
+// says why while it can't be used: Citations while the agent shown cites nothing, Answers while the
+// main agent has committed no answer text or a sub-agent shows, Delete while an answer streams, and
+// all of them until the session is read. Rename and Delete open the page's dialogs
+// (chat-actions.ts); a rename shows at once, and a deleted session's view gives way to its
+// context's chat sessions. The name is the session's as last read, or, while its first message
+// goes, the beginning of that message, which will name it, or its time while it has none. Until the
+// first read ends, the heading, the toolbar, and the thread keep out of sight, so nothing in sight
+// moves as the name arrives. The `turn` query parameter, which a press on something said in the
+// list of all chats gives, opens the main agent's thread at that turn in place of its end, once
+// what stands under its items is drawn; a turn that the session doesn't hold, and one looked for
+// while a sub-agent shows, is said in the alert, the thread at its end. A message sent and another
+// agent chosen drop the parameter, so a reload doesn't go back to the turn. Citations opens a modal
+// dialog where sl-citations lists each handle the agent's answers cite with its occurrences, each
+// item named as its read arrives and linked to its view, from the turns' citations once the session
+// is read and from each committed turn's as the answer streams, then the placeholder that stands
+// for what lineage adds. Following a link in either dialog closes it and navigates. The answer
+// belongs to the page: a session's view that mounts while the session's answer streams shows the
+// answer as it stands, and follows it, in place of reading the session. While the answer streams,
+// the status line says so; the stop control, and Escape while no modal dialog or drawer is open,
+// cancel the answer, the thread keeping what was committed and the messages the answer took back in
+// the queued strip, which a read that comes before the service has them back leaves as it is. When
+// the answer stops for a person's decisions (`interaction_required`), or the session's read lists
+// calls with no decision yet, sl-call-decisions, slotted after the thread's items, inside its
+// frame, asks for a decision on each call of the agent shown, the main agent's in its thread and a
+// sub-agent's in the sub-agent's: its tool, its arguments, and whose call it is, named from the
+// sub-agents the answer started or the read lists. Every choice, in any agent's thread, goes into
+// the session's one draft, the page's (answers.ts), so switching agents or views keeps it; until
+// each call is chosen it says how many are, links to an agent whose calls still wait, and holds
+// Send decisions, which then sends every decision together, their resumed answer streaming through
+// the page's answers as a message's does; a refusal shows its problem in the alert, the choices
+// kept. While the answer streams, a paused sub-agent's calls (`subagent_paused`) show in its thread
+// as waiting, not yet decidable. The view notes the calls its read finds undecided, and those it
+// finds none, to the page's notices of decisions waiting (answers.ts), and follows the `agent`
+// query parameter as the location changes, as a notice's link or the link to an agent still waiting
+// changes it. An answer that fails once it began shows its message in the alert above the composer;
+// a message the service refuses stands among those that weren't sent. The agent select, a native
+// select labelled Agent, always shown, has an option for the main agent, then one for each
 // sub-agent with its name, its target's path, and its status, as the answer's events or the
 // session's read give them, each agent with a decision waiting marked; its options change in place
 // as events arrive, so the one chosen and focus stay. The view shows one agent's thread at a time,
 // the one chosen kept in the `agent` query parameter so a reload shows it again. A sub-agent's
 // thread is built from its tagged events while the session's answer streams and, otherwise, from
 // its transcript, read again once the answer ends; its `[hN]` links and its citations point at
-// items under its target, and its saved analysis links to its item view under the target, from the
-// toolbar. The composer sends to the agent shown, a sub-agent's id as the message's `to`; while the
-// sub-agent shown has ended, the composer is disabled and a note says so. A queued message sent to
-// a sub-agent names it. The save toggle, a bookmark pressed while the session is saved, as its read
-// gives it, saves or unsaves the session, its hint saying that a session is kept either way, and
-// a refusal shows its problem in the view's alert. Answers, shown while the main agent
-// shows and has committed answer text, opens a modal dialog where sl-answer-saves lists each turn
-// the main agent committed with answer text, previewed as plain text, the turns numbered from the
-// session's read and from each committed turn the answer streams, and saves one as an analysis
-// under the name given or the service's default, then links to the analysis's item view under the
-// session's context; a refused save shows its problem in the dialog's alert. It opens on the first
-// unsaved answer's name field, or on its heading once every answer is saved; Citations opens on its
-// heading. Each dialog's header stays fixed over its body, which scrolls. Their routes set the
-// context's id as the `context` attribute, and a session's route its id as `session`. They render
-// into light DOM, as the context view does. Loaded on the first visit to either.
+// items under its target, and its saved analysis links to its item view under the target, at the
+// toolbar's end. The composer sends to the agent shown, a sub-agent's id as the message's `to`;
+// while the sub-agent shown has ended, the composer is disabled and a note says so. A queued
+// message sent to a sub-agent names it. Answers opens a modal dialog where sl-answer-saves lists
+// each turn the main agent committed with answer text, previewed as plain text, the turns numbered
+// from the session's read and from each committed turn the answer streams, and saves one as an
+// analysis under the name given or the service's default, then links to the analysis's item view
+// under the session's context; a refused save shows its problem in the dialog's alert. It opens on
+// the first unsaved answer's name field, or on its heading once every answer is saved; Citations
+// opens on its heading. Each dialog's header stays fixed over its body, which scrolls. Their routes
+// set the context's id as the `context` attribute, and a session's route its id as `session`. They
+// render into light DOM, as the context view does. Loaded on the first visit to either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";
 import "@standards-lab/web-components/composer.js";
+import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
-import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 import { register } from "@standards-lab/web-foundation/keys.js";
-import bookmarkFill from "@standards-lab/web-icons/octicon/bookmark-fill-16";
-import bookmark from "@standards-lab/web-icons/octicon/bookmark-16";
-import note from "@standards-lab/web-icons/octicon/note-16";
-import quote from "@standards-lab/web-icons/octicon/quote-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
 import {
   answers,
   chooseDecision,
   decisionDraft,
+  beginSession,
+  isBeforeReturn,
   noticeDecisions,
+  sendAgain,
   sendDecisions,
   sendMessage,
 } from "../answers.ts";
 import { api, problemText } from "../api.ts";
+import { ChatActions, UNDER_WAY } from "../chat-actions.ts";
 import "../components/answer-saves.ts";
 import type { SavedAnalysis } from "../components/answer-saves.ts";
 import "../components/call-decisions.ts";
+import "../components/chat-list.ts";
+import type { OpenChatDetail } from "../components/chat-list.ts";
 import type { PendingCall, WaitingAgent } from "../components/call-decisions.ts";
 import "../components/citations.ts";
+import "../components/unsent-messages.ts";
 import type { Citation } from "../components/origin-fields.ts";
 import {
   agentCalls,
@@ -110,28 +126,43 @@ import {
 import {
   AGENT_PARAM,
   MAIN_AGENT,
+  TURN_PARAM,
   agentNames,
   agentOption,
   chat,
+  chatName,
   linkedItems,
   hasEnded,
+  openingName,
   savableAnswers,
   shownItems,
   subagentsOf,
   threadItems,
   turnCitations,
   turnMarks,
+  turnSpan,
   undecided,
 } from "../domains/chat.ts";
-import type { Message, Session, SessionItem } from "../domains/chat.ts";
-import { contexts, pathNames } from "../domains/contexts.ts";
+import type { Message, Session, SessionItem, Transcript as SessionRead } from "../domains/chat.ts";
+import { contextsService } from "../page-contexts.ts";
+import { pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
+import { chatRow, ownSessions } from "../domains/sessions.ts";
+import type { ListedSession } from "../domains/sessions.ts";
+import { go } from "../navigate.ts";
 import { placeholder } from "../placeholder.ts";
 import { queryParam, setQuery } from "../route-query.ts";
 import type { AgentThread, QueuedMessage, SubAgent, Thread } from "../sdk/answer.ts";
+import { ChatFinder } from "../sdk/chat-finder.ts";
 import type { AnswerChangeDetail } from "../sdk/session-streams.ts";
+import type { Home } from "../sdk/unsent-messages.ts";
 import { ROOT } from "../selection.ts";
-import { contextTabs, itemHref, sessionHref } from "./context-tabs.ts";
+import { chatReads, notSentAt, readChat, unsent } from "../unsent.ts";
+import type { ChatReadDetail } from "../unsent.ts";
+import { ChatHead } from "./chat-head.ts";
+import type { Refusals } from "./chat-head.ts";
+import { allChats, contextHref, contextTabs, itemHref, sessionHref } from "./context-tabs.ts";
+import { glyphButton } from "./glyph-button.ts";
 
 const MAC = /mac|iphone|ipad/i.test(
   (navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform ??
@@ -143,9 +174,6 @@ export const chatTag = "app-chat";
 
 /** One chat session's view's tag, which the router mounts. */
 export const sessionTag = "app-session";
-
-/** What a context's sessions list says while it holds none. */
-export const NO_SESSIONS = "No sessions yet: send a message to start one.";
 
 /** What a session's status line says while its answer streams. */
 export const ANSWERING = "Answering…";
@@ -160,26 +188,42 @@ export const ASKING = "The answer waits for your decisions.";
 export const AGENT_ENDED =
   "This sub-agent has ended, so it takes no more messages: switch to the main agent to send one.";
 
+/** What a session's view says when the turn it was to open at isn't in the session. */
+export const TURN_GONE = "What you looked for is no longer in this chat. This is its end.";
+
+/** What it says when a sub-agent shows, whose thread the turn isn't in. */
+export const TURN_ELSEWHERE =
+  "What you looked for is in the main agent's part of this chat: switch to the main agent to read it.";
+
 /** What the toolbar's agent select is labelled. */
 export const AGENT_LABEL = "Agent";
 
-/** What the toolbar's button that opens a session's citations is named. */
+/** What the dialog of a session's citations is called. */
 export const CITATIONS_LABEL = "Citations";
 
-/** What the toolbar's button that opens a session's answers to save is named. */
+/** What the dialog of a session's answers to save is called. */
 export const ANSWERS_LABEL = "Answers";
 
-/** What the toolbar's toggle that saves a session is named; it is pressed while the session is
- * saved. */
-export const KEEP_LABEL = "Save session";
+/** Why the chat's actions can't be used while its session is read. */
+export const READING = "The chat is being read.";
 
-/** What the save toggle's hint says while the session isn't saved. */
-export const KEEP_HINT = "Save session — a mark only: every session is kept until it is deleted";
+/** Why they can't be used when its session couldn't be read. */
+export const NOT_READ = "The chat couldn't be read.";
 
-/** What the save toggle's hint says while the session is saved. */
-export const UNKEEP_HINT = "Unsave session — it is kept all the same";
+/** Why they can't be used when its session is gone. */
+export const NO_CHAT = "This chat is gone.";
 
-export { AGENT_PARAM } from "../domains/chat.ts";
+/** Why Citations can't be used while the agent shown cites nothing. */
+export const NOTHING_CITED = "No answer here cites anything.";
+
+/** Why Answers can't be used while the main agent shows and no answer has ended. */
+export const NO_ANSWERS = "This chat has no finished answer yet.";
+
+/** Why Answers can't be used while a sub-agent shows. */
+export const AGENT_SHOWN = "Choose the main agent to save its answers.";
+
+/** What a session's heading says when its name couldn't be read. */
+export const UNNAMED = "Chat";
 
 /** What the key binding that cancels a streaming answer is labelled. */
 export const STOP_LABEL = "Stop the answer";
@@ -233,49 +277,6 @@ function bindComposerKeys(
   );
 }
 
-const go = (href: string) => navigation.navigate(new URL(href, document.baseURI).href);
-
-const time = (at: string): HTMLTimeElement => {
-  const element = document.createElement("time");
-  element.dateTime = at;
-  element.textContent = formatDateTime(new Date(at));
-  return element;
-};
-
-function glyphButton(
-  label: string,
-  glyph: string,
-  hintId: string,
-  hintText: string,
-): [HTMLButtonElement, HTMLElement] {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "glyph-button";
-  button.setAttribute("aria-label", label);
-  button.setAttribute("aria-description", "");
-  button.setAttribute("interestfor", hintId);
-  button.innerHTML = glyph;
-  const hint = document.createElement("div");
-  hint.id = hintId;
-  hint.className = "glyph-hint";
-  hint.setAttribute("popover", "hint");
-  hint.setAttribute("aria-hidden", "true");
-  hint.textContent = hintText;
-  return [button, hint];
-}
-
-function dialogOpener(
-  dialog: HTMLDialogElement,
-  label: string,
-  glyph: string,
-): [HTMLButtonElement, HTMLElement] {
-  const [button, hint] = glyphButton(label, glyph, `${dialog.id}-hint`, label);
-  button.setAttribute("commandfor", dialog.id);
-  button.setAttribute("command", "show-modal");
-  button.hidden = true;
-  return [button, hint];
-}
-
 const followed = (event: MouseEvent): boolean =>
   event.button === 0 &&
   !event.ctrlKey &&
@@ -300,7 +301,7 @@ function sessionDialog(
   title.tabIndex = -1;
   title.autofocus = true;
   title.textContent = heading;
-  const [close, hint] = glyphButton("Close", x, `${id}-close-hint`, "Close");
+  const [close, hint] = glyphButton("Close", x, `${id}-close-hint`);
   close.setAttribute("commandfor", id);
   close.setAttribute("command", "close");
   const keys = document.createElement("span");
@@ -320,47 +321,69 @@ function sessionDialog(
   return [dialog, title];
 }
 
-function sessionEntry(context: string, session: Session): HTMLLIElement {
-  const entry = document.createElement("li");
-  entry.className = "session-entry";
-  entry.dataset.session = session.id;
-  const link = document.createElement("a");
-  link.href = sessionHref(context, session.id);
-  link.append("Session of ", time(session.created_at));
-  const active = document.createElement("span");
-  active.className = "session-active";
-  active.append("active ", time(session.active_at));
-  entry.append(link, " ", active);
-  if (session.saved) {
-    const saved = document.createElement("span");
-    saved.className = "session-saved";
-    saved.textContent = "Saved";
-    entry.append(" ", saved);
-  }
-  return entry;
+const names = new Map<string, string>();
+
+type NotSent = HTMLElementTagNameMap["sl-unsent-messages"];
+
+function notSentStrip(
+  home: Home,
+  composer: HTMLElementTagNameMap["sl-composer"],
+  again: (id: string) => void,
+  signal: AbortSignal,
+): [NotSent, (names?: ReadonlyMap<string, string>) => void] {
+  const strip = document.createElement("sl-unsent-messages");
+  strip.className = "chat-unsent scroll-frame";
+  let named: ReadonlyMap<string, string> = new Map();
+  const show = async (names = named) => {
+    named = names;
+    const hadFocus = document.activeElement === strip;
+    strip.messages = notSentAt(home, named);
+    strip.hidden = strip.messages.length === 0;
+    if (!hadFocus) return;
+    await strip.updateComplete;
+    if (strip.shadowRoot?.activeElement == null) composer.focus();
+  };
+  const messages = unsent();
+  messages.addEventListener("change", () => void show(), { signal });
+  strip.addEventListener("again", (event) => again(event.detail.id), { signal });
+  strip.addEventListener("discard", (event) => void messages.discard(event.detail.id), { signal });
+  strip.addEventListener("restore", (event) => messages.restore(event.detail.id), { signal });
+  const sized = new ResizeObserver(() => {
+    strip.style.setProperty("--composer-size", `${composer.offsetHeight}px`);
+  });
+  sized.observe(composer);
+  signal.addEventListener(
+    "abort",
+    () => {
+      sized.disconnect();
+      messages.leave(home);
+    },
+    { once: true },
+  );
+  void show();
+  return [strip, (names) => void show(names)];
 }
 
 class AppChat extends HTMLElement {
-  #read?: AbortController;
+  #finder?: ChatFinder<ListedSession, Problem>;
   #listening?: AbortController;
 
   connectedCallback() {
     const id = this.getAttribute("context") ?? ROOT;
     const heading = document.createElement("h2");
+    heading.className = "visually-hidden";
     heading.textContent = "Chat";
     const composer = document.createElement("sl-composer");
     composer.className = "chat-composer";
     composer.label = "Message";
     composer.placeholder = "Ask about this context";
-    const alert = document.createElement("p");
-    alert.className = "chat-problem";
-    alert.setAttribute("role", "alert");
     const listening = new AbortController();
     this.#listening = listening;
     composer.addEventListener(
       "send",
       (event) => {
-        void this.#start(id, (event as CustomEvent<SendDetail>).detail.text, composer, alert);
+        const { text } = (event as CustomEvent<SendDetail>).detail;
+        void this.#start(id, composer, text, listening.signal);
       },
       { signal: listening.signal },
     );
@@ -370,69 +393,66 @@ class AppChat extends HTMLElement {
       { streaming: () => false, send, queue: send, interrupt: send, stop: () => {} },
       listening.signal,
     );
-    const listed = document.createElement("h2");
-    listed.textContent = "Sessions";
-    const status = document.createElement("p");
-    status.className = "sessions-status status-line";
-    status.setAttribute("role", "status");
-    const list = document.createElement("ul");
-    list.className = "session-list";
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className = "sessions-more";
-    more.textContent = "More sessions";
-    more.hidden = true;
-    const region = document.createElement("div");
-    region.className = "view-region scroll-frame";
-    region.append(list, more);
+    const [notSent] = notSentStrip(
+      { context: id },
+      composer,
+      (message) =>
+        void sendAgain(message, () => ({ items: [] })).then((session) =>
+          this.#open(id, session, listening.signal),
+        ),
+      listening.signal,
+    );
+    const list = document.createElement("sl-chat-list");
+    list.own = true;
+    const finder = new ChatFinder(ownSessions(api(), id), () => () => {});
+    this.#finder = finder;
+    const on = (type: string, answer: (event: Event) => void) =>
+      list.addEventListener(type, answer, { signal: listening.signal });
+    finder.addEventListener(
+      "change",
+      () => {
+        const { items, state, rest, problem } = finder;
+        const now = new Date();
+        list.chats = items.map((session) => chatRow(session, now));
+        list.state = state === "idle" ? "reading" : state;
+        list.rest = rest;
+        list.problem = problem ? problemText(problem) : "";
+      },
+      { signal: listening.signal },
+    );
+    on("open", (event) =>
+      this.#open(id, (event as CustomEvent<OpenChatDetail>).detail.id, listening.signal),
+    );
+    on("more", () => void finder.more());
+    on("again", () => finder.again());
     this.classList.add("fixed-rows");
-    this.replaceChildren(contextTabs(id, "chat"), heading, composer, alert, listed, status, region);
-    const page = async (cursor?: string) => {
-      this.#read?.abort();
-      const read = new AbortController();
-      this.#read = read;
-      list.setAttribute("aria-busy", "true");
-      more.disabled = true;
-      status.textContent = "Reading the sessions…";
-      const result = await chat(api()).sessions(id, { cursor }, read.signal);
-      if (read.signal.aborted) return;
-      list.removeAttribute("aria-busy");
-      more.disabled = false;
-      if (!result.ok) {
-        status.textContent = problemText(result.problem);
-        return;
-      }
-      list.append(...result.data.items.map((session) => sessionEntry(id, session)));
-      status.textContent = list.childElementCount === 0 ? NO_SESSIONS : "";
-      const next = result.data.next;
-      more.hidden = next === undefined;
-      more.onclick = next === undefined ? null : () => void page(next);
-    };
-    void page();
+    this.replaceChildren(contextTabs(id, "chat"), heading, allChats(), list, notSent, composer);
+    finder.look({ words: "", within: id });
   }
 
   disconnectedCallback() {
-    this.#read?.abort();
+    this.#finder?.stop();
     this.#listening?.abort();
   }
 
   async #start(
     context: string,
-    text: string,
     composer: HTMLElementTagNameMap["sl-composer"],
-    alert: HTMLElement,
+    text: string,
+    left: AbortSignal,
   ): Promise<void> {
     composer.disabled = true;
-    alert.textContent = "";
-    const created = await chat(api()).create(context);
+    const session = await beginSession(context, text);
     composer.disabled = false;
-    if (!created.ok) {
-      alert.textContent = problemText(created.problem);
-      composer.value = text;
-      return;
-    }
-    void sendMessage(context, created.data.id, { text, interrupt: false }, { items: [] });
-    void go(sessionHref(context, created.data.id));
+    if (session !== undefined) names.set(session, openingName(text));
+    this.#open(context, session, left);
+    if (session !== undefined) return;
+    await composer.updateComplete;
+    composer.focus();
+  }
+
+  #open(context: string, session: string | undefined, left: AbortSignal): void {
+    if (session !== undefined && !left.aborted) void go(sessionHref(context, session));
   }
 }
 
@@ -464,6 +484,11 @@ function queuedEntry(
 
 type Shown = Required<Thread<SessionItem>>;
 
+const NOT_FOUND = 404;
+
+const isOlder = (read: SessionRead, than: SessionRead | undefined): boolean =>
+  than !== undefined && Date.parse(read.active_at) < Date.parse(than.active_at);
+
 const untold = (items: readonly SessionItem[]): boolean =>
   items.some(
     (item) =>
@@ -488,6 +513,7 @@ const NO_TRANSCRIPT: Transcript = { items: [], citations: [] };
 
 class AppSession extends HTMLElement {
   #read?: AbortController;
+  #latest?: SessionRead;
   #listening?: AbortController;
   #unbind?: () => void;
   #thread: Shown = EMPTY;
@@ -503,10 +529,6 @@ class AppSession extends HTMLElement {
   connectedCallback() {
     const context = this.getAttribute("context") ?? ROOT;
     const session = this.getAttribute("session") ?? "";
-    const [keep, keepHint] = glyphButton(KEEP_LABEL, bookmark, "session-keep-hint", KEEP_HINT);
-    keep.classList.add("session-keep");
-    keep.setAttribute("aria-pressed", "false");
-    keep.hidden = true;
     const switcher = document.createElement("select");
     switcher.className = "session-agents";
     const switchLabel = document.createElement("label");
@@ -537,20 +559,15 @@ class AppSession extends HTMLElement {
       CITATIONS_LABEL,
       citations,
       placeholder({
-        view: "a chat session's lineage walk",
+        view: "a chat's lineage walk",
         fills: [
           { task: "lineage", uses: ["the lineage walk, a new element in web/src/components"] },
         ],
       }),
     );
-    const [citing, citingHint] = dialogOpener(cited, CITATIONS_LABEL, quote);
-    const [answering, answeringHint] = dialogOpener(answered, ANSWERS_LABEL, note);
-    const toolbarActions = document.createElement("div");
-    toolbarActions.className = "session-toolbar-actions";
-    toolbarActions.append(analysis, citing, citingHint, answering, answeringHint, keep, keepHint);
     const toolbar = document.createElement("div");
     toolbar.className = "session-toolbar";
-    toolbar.append(toolbarStart, toolbarActions);
+    toolbar.append(toolbarStart, analysis);
     const thread = document.createElement("sl-chat-thread");
     thread.className = "session-thread";
     thread.verbose = true;
@@ -593,22 +610,48 @@ class AppSession extends HTMLElement {
     composer.label = "Message";
     composer.placeholder = FOLLOW_UP;
     composer.disabled = true;
+    const listening = new AbortController();
+    this.#listening = listening;
+    const shared = answers();
+    const actions = new ChatActions(
+      context,
+      session,
+      {
+        answering: () => shared.streaming(session),
+        renamed: (renamed) => know(renamed, performance.now()),
+        deleted: () => void go(contextHref(context, "chat"), "replace"),
+      },
+      listening.signal,
+    );
+    const head = new ChatHead((action) => {
+      if (action === "citations") cited.showModal();
+      else if (action === "answers") answered.showModal();
+      else if (known && action === "rename") actions.rename(known.name);
+      else if (known) actions.delete(chatName(known));
+    }, listening.signal);
+    const [notSent, showNotSent] = notSentStrip(
+      { context, chat: session },
+      composer,
+      (message) => void sendAgain(message, startingFrom),
+      listening.signal,
+    );
     this.classList.add("fixed-rows", "session-work");
     this.replaceChildren(
       contextTabs(context, "chat"),
+      head.element,
       toolbar,
       thread,
       bar,
       alert,
       ended,
       waiting,
+      notSent,
       composer,
       cited,
       answered,
     );
-    const listening = new AbortController();
-    this.#listening = listening;
     this.#thread = EMPTY;
+    this.#latest = undefined;
     this.#named = new Set();
     this.#agent = queryParam(AGENT_PARAM) ?? "";
     this.#transcripts = new Map();
@@ -617,6 +660,12 @@ class AppSession extends HTMLElement {
     this.#analyses = {};
     this.#results = new Set();
     this.#resultNames = {};
+    let known: Session | undefined;
+    let knownAt = 0;
+    let unread = READING;
+    let isNaming = false;
+    let turn = queryParam(TURN_PARAM);
+    let missed = "";
     let ready = false;
     let streaming = false;
     let generation = 0;
@@ -660,7 +709,7 @@ class AppSession extends HTMLElement {
       for (const { target } of subagents) {
         if (this.#targets.has(target)) continue;
         this.#targets.add(target);
-        void contexts(api())
+        void contextsService()
           .path(target, listening.signal)
           .then((result) => {
             if (listening.signal.aborted || !result.ok) return;
@@ -670,12 +719,46 @@ class AppSession extends HTMLElement {
           });
       }
     };
-    const showKept = (saved: boolean) => {
-      keep.hidden = false;
-      keep.setAttribute("aria-pressed", String(saved));
-      keep.innerHTML = saved ? bookmarkFill : bookmark;
-      keepHint.textContent = saved ? UNKEEP_HINT : KEEP_HINT;
-      keep.setAttribute("aria-description", keepHint.textContent);
+    const showHead = () => {
+      const isRunning = shared.streaming(session);
+      const awaited = known === undefined || isRunning ? names.get(session) : undefined;
+      const name = known?.name ?? awaited ?? (known && chatName(known));
+      const isPlaced = name !== undefined || unread !== READING;
+      head.element.classList.toggle("session-unplaced", !isPlaced);
+      const notRead = known === undefined ? unread : undefined;
+      const refusals: Refusals = {
+        citations: ready ? (citations.citations.length > 0 ? undefined : NOTHING_CITED) : unread,
+        answers: ready
+          ? saves.answers.length > 0
+            ? undefined
+            : shownAgent() === undefined
+              ? NO_ANSWERS
+              : AGENT_SHOWN
+          : unread,
+        rename: notRead,
+        delete: notRead ?? (isRunning ? UNDER_WAY : undefined),
+      };
+      head.show(name ?? UNNAMED, refusals);
+    };
+    const know = (read: Session, asked: number) => {
+      if (asked < knownAt) return;
+      knownAt = asked;
+      known = read;
+      if (read.name !== null) names.set(session, read.name);
+      showHead();
+    };
+    const learnName = () => {
+      const asked = performance.now();
+      void chat(api())
+        .find(context, session, listening.signal)
+        .then((result) => {
+          if (listening.signal.aborted) return;
+          if (result.ok) return know(result.data, asked);
+          if (known !== undefined) return;
+          unread = result.problem.status === NOT_FOUND ? NO_CHAT : NOT_READ;
+          alert.textContent = problemText(result.problem);
+          showHead();
+        });
     };
     const showAgents = () => {
       const entries: [string, string][] = [
@@ -719,7 +802,6 @@ class AppSession extends HTMLElement {
       saves.answers = agent === undefined ? savableAnswers(items, turns) : [];
       saves.saved = this.#analyses;
       answersTitle.autofocus = saves.answers.every(({ seq }) => seq in saves.saved);
-      answering.hidden = saves.answers.length === 0;
       analysis.hidden = agent?.item_id === undefined;
       if (agent?.item_id !== undefined) {
         analysisLink.href = itemHref(agent.target, agent.item_id);
@@ -729,6 +811,7 @@ class AppSession extends HTMLElement {
       const names = new Map(subagents.map(({ agent: id, name }) => [id, name]));
       queuedList.replaceChildren(...queued.map((message) => queuedEntry(message, names)));
       waiting.hidden = queued.length === 0;
+      showNotSent(names);
       waitingAgents = this.#decide(
         context,
         session,
@@ -743,9 +826,26 @@ class AppSession extends HTMLElement {
         decisions.calls.length === 0 && decisions.waiting.length === 0 && decisions.total === 0;
       citations.itemHref = href;
       citations.citations = own.citations;
-      citing.hidden = own.citations.length === 0;
       this.#name(citations, own.citations, listening.signal);
       sendable();
+      showHead();
+    };
+    const miss = (text: string) => {
+      if (alert.textContent === missed) alert.textContent = text;
+      missed = text;
+    };
+    const toTurn = async () => {
+      miss("");
+      if (turn === undefined) return;
+      if (shownAgent() !== undefined) return miss(TURN_ELSEWHERE);
+      const sought = turn;
+      const span = turnSpan(this.#thread.turns, Number(sought));
+      if (span === undefined) return miss(TURN_GONE);
+      await Promise.all([decisions.updateComplete, notSent.updateComplete]);
+      if (listening.signal.aborted || turn !== sought || shownAgent() !== undefined) return;
+      for (let index = span.start; index < span.end; index += 1) {
+        if (thread.showItem(index)) return;
+      }
     };
     const display: Display = (shown, now = false) => {
       if (streaming && !now) {
@@ -760,9 +860,13 @@ class AppSession extends HTMLElement {
       "currententrychange",
       () => {
         const agent = queryParam(AGENT_PARAM) ?? "";
-        if (agent === this.#agent) return;
-        this.#agent = agent;
-        render();
+        const before = turn;
+        turn = queryParam(TURN_PARAM);
+        if (agent !== this.#agent) {
+          this.#agent = agent;
+          render();
+        } else if (turn === before) return;
+        if (ready) void toTurn();
       },
       { signal: listening.signal },
     );
@@ -770,19 +874,31 @@ class AppSession extends HTMLElement {
       "change",
       () => {
         this.#agent = switcher.value;
-        setQuery({ [AGENT_PARAM]: this.#agent === "" ? undefined : this.#agent });
+        setQuery({
+          [AGENT_PARAM]: this.#agent === "" ? undefined : this.#agent,
+          [TURN_PARAM]: undefined,
+        });
         render();
       },
       { signal: listening.signal },
     );
-    const shared = answers();
     const stop = () => shared.abort(session);
-    const opened = (saved: boolean) => {
-      ready = true;
-      showKept(saved);
-      sendable();
+    const place = (isPlaced: boolean) => {
+      for (const part of [toolbar, thread]) part.classList.toggle("session-unplaced", !isPlaced);
     };
-    const read = () => void this.#show(context, session, thread, status, alert, display, opened);
+    const opened = (failed?: string) => {
+      ready = failed === undefined;
+      unread = failed ?? unread;
+      place(true);
+      sendable();
+      showHead();
+      if (ready) void toTurn();
+    };
+    const read = () => {
+      place(false);
+      showHead();
+      void this.#show(context, session, thread, status, alert, display, opened);
+    };
     let following = false;
     const show = () => {
       const answer = shared.answer(session);
@@ -791,25 +907,49 @@ class AppSession extends HTMLElement {
       if (!following) return;
       this.#read?.abort();
       thread.removeAttribute("aria-busy");
+      place(true);
       const now = answer.status === "streaming";
-      const ended = streaming && !now;
       ready = true;
+      if (!now) isNaming = false;
+      else if (answer.begun && !isNaming && known?.name === null) {
+        isNaming = true;
+        learnName();
+      }
       display(answer, now);
       composer.busy = now;
       composer.placeholder = now ? STREAMING_PLACEHOLDER : FOLLOW_UP;
       sendable();
       status.textContent = now
         ? ANSWERING
-        : answer.status === "stopped"
+        : answer.status === "stopped" && answer.begun
           ? STOPPED
           : answer.pending.length > 0
             ? ASKING
             : "";
-      alert.textContent = answer.error?.message ?? "";
+      alert.textContent = (answer.begun && answer.error?.message) || missed;
+      actions.answered();
       if (now) this.#unbind ??= register("Escape", STOP_LABEL, stop);
       else this.#release();
-      if (ended && answer.status !== "stopped" && untold(answer.items)) read();
     };
+    chatReads.addEventListener(
+      "read",
+      (event) => {
+        const { session: of, asked, transcript } = (event as CustomEvent<ChatReadDetail>).detail;
+        if (of !== session) return;
+        know(transcript, asked);
+        if (isOlder(transcript, this.#latest)) return;
+        this.#latest = transcript;
+        if (!ready) return;
+        const answer = shared.answer(session);
+        if (answer?.status === "streaming") return;
+        if (following && answer && isBeforeReturn(transcript, answer)) return;
+        const isWhole = answer?.status === "done" || answer?.status === "asking";
+        if (following && isWhole && !untold(answer.items)) return;
+        this.#read?.abort();
+        display(this.#shownOf(context, session, transcript));
+      },
+      { signal: listening.signal },
+    );
     shared.addEventListener(
       "change",
       (event) => {
@@ -824,14 +964,12 @@ class AppSession extends HTMLElement {
       return { ...this.#thread, threads: { ...this.#thread.threads, ...Object.fromEntries(read) } };
     };
     const send = async (message: Message) => {
-      alert.textContent = "";
+      alert.textContent = missed = "";
+      if (turn !== undefined) setQuery({ [TURN_PARAM]: undefined });
       const to = shownAgent()?.agent;
+      if (known?.name === null && to === undefined) names.set(session, openingName(message.text));
       const sent = { ...message, ...(to !== undefined && { to }) };
-      const refused = await sendMessage(context, session, sent, startingFrom());
-      if (refused === undefined || listening.signal.aborted) return;
-      alert.textContent = refused;
-      if (composer.value === "") composer.value = message.text;
-      sendable();
+      await sendMessage(context, session, sent, startingFrom());
     };
     const sendDraft = (asInterrupt: boolean) => {
       const text = composer.value;
@@ -901,33 +1039,11 @@ class AppSession extends HTMLElement {
       },
       { signal: listening.signal },
     );
-    keep.addEventListener(
-      "click",
-      async () => {
-        const saved = keep.getAttribute("aria-pressed") !== "true";
-        alert.textContent = "";
-        keep.disabled = true;
-        const result = await chat(api()).keep(context, session, saved);
-        if (listening.signal.aborted) return;
-        keep.disabled = false;
-        if (!result.ok) {
-          alert.textContent = problemText(result.problem);
-          return;
-        }
-        showKept(saved);
-      },
-      { signal: listening.signal },
-    );
     sendable();
     if (shared.streaming(session)) {
       show();
-      void chat(api())
-        .find(context, session, listening.signal)
-        .then((result) => {
-          if (listening.signal.aborted) return;
-          if (result.ok) showKept(result.data.saved);
-          else alert.textContent = problemText(result.problem);
-        });
+      learnName();
+      void toTurn();
     } else read();
   }
 
@@ -949,22 +1065,36 @@ class AppSession extends HTMLElement {
     status: HTMLElement,
     alert: HTMLElement,
     display: Display,
-    opened: (saved: boolean) => void,
+    opened: (failed?: string) => void,
   ): Promise<void> {
     const read = new AbortController();
     this.#read = read;
     thread.setAttribute("aria-busy", "true");
-    status.textContent = "Reading the session…";
-    const result = await chat(api()).find(context, session, read.signal);
+    status.textContent = "Reading the chat…";
+    const result = await readChat(context, session);
     if (read.signal.aborted) return;
     thread.removeAttribute("aria-busy");
     status.textContent = "";
     if (!result.ok) {
-      alert.textContent = problemText(result.problem);
+      alert.textContent = result.trouble.text;
+      const isGone = result.trouble.status === NOT_FOUND;
+      if (isGone) unsent().lost(session);
+      opened(isGone ? NO_CHAT : NOT_READ);
       return;
     }
-    const { turns, pending, children, saved } = result.data;
-    const queued = result.data.queued.map(({ id, text, interrupt }) => ({
+    const latest = this.#latest ?? result.data;
+    const shown = this.#shownOf(context, session, latest);
+    display(shown);
+    if (shown.pending.length > 0) status.textContent = ASKING;
+    opened();
+  }
+
+  #shownOf(
+    context: string,
+    session: string,
+    { turns, pending, children, queued: waiting }: SessionRead,
+  ): Shown {
+    const queued = waiting.map(({ id, text, interrupt }) => ({
       id,
       text,
       interrupt,
@@ -973,7 +1103,7 @@ class AppSession extends HTMLElement {
     const subagents = subagentsOf(children);
     const items = threadItems(turns);
     noticeDecisions(context, session, asked, subagents, items);
-    display({
+    return {
       items,
       turns: turnMarks(turns),
       citations: turnCitations(turns),
@@ -981,9 +1111,7 @@ class AppSession extends HTMLElement {
       pending: asked,
       subagents,
       threads: {},
-    });
-    if (asked.length > 0) status.textContent = ASKING;
-    opened(saved);
+    };
   }
 
   #decide(

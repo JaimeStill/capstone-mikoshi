@@ -17,9 +17,9 @@ no other home. The goal's limits and checkpoints are in its goal brief, under `#
 
 | Failure | Guarded by | Not guarded yet |
 |---|---|---|
-| A message a person wrote is lost, or sent twice | `web/test/unit/session-streams.test.ts`; "messages sent while an answer streams show as queued…" in `web/test/browser/chat.test.ts` | A message that opens an answer and is refused is lost today, in a new chat and in an existing one: `web/src/views/chat.ts` has emptied the composer and keeps no copy. A new chat's refused message also leaves a nameless chat: keep the text there, to be sent again by the person. The service takes a repeated message as a new one, so no client may resend by itself |
+| A message a person wrote is lost, or sent twice | `web/test/unit/unsent-messages.test.ts` and `web/test/browser/unsent.test.ts`; `web/test/unit/session-streams.test.ts`; "messages sent while an answer streams show as queued…" and "a read that comes before the stopped answer gave its messages back…" in `web/test/browser/chat.test.ts` | The service takes a repeated message as a new one, so no client may resend by itself, and a message that may have arrived can go twice when a person sends it again |
 | A call is approved that nobody meant to approve | "each agent's calls wait at the end of its thread…" and "a stored session asks only its undecided calls…" in `web/test/browser/chat.test.ts`. The first ends in "Send decisions sends them all", which one press replaces: the task on approvals writes its successor before that test goes | A press just after a button appears or moves. A call that waits names its target by id and doesn't say when it lies outside the chat's context. The service lists a sub-agent's call as its start call's id, a `/`, and its own id, but a model's own id may hold a `/` too: go by the turn that holds the call, and where none does, say that it isn't known. |
-| Something is deleted that wasn't asked for and shown | `web/test/browser/item-delete.test.ts`, and `actions.test.ts` for a context | Deleting a chat, which no screen offers yet |
+| Something is deleted that wasn't asked for and shown | In `web/test/browser/`, `item-delete.test.ts`, `actions.test.ts` for a context, and `chat-head.test.ts` for a chat; in `web/test/unit/`, `context-deletion.test.ts` and `chat-deletion.test.ts` | What changes between the last read and the delete, in a chat or a context, goes unsaid: the service checks only the number of contexts beneath a context |
 | A secret is shown or committed | `scripts/check/secrets.sh` | It reads the fnox files and looks for age keys, so a gateway key pasted into any other file passes. Captures: use the fixtures' made-up data alone |
 
 All the browser tests answer from `web/test/browser/support/api.ts`. Only the live tier shows that the real
@@ -58,17 +58,17 @@ marathon's profiles hold. Beyond them:
   `mise-tasks/serve` sets it.
 - **The local Mikoshi's data needs no protecting:** the architect said so on 2026-12-29. `mise run dataset --
   tree load` adds the contexts, files and records that are missing, and `-- tree reset` deletes them. With
-  ingest on, each file's reading calls the lab's models: check the gateway first, and reload only when the live
-  tier needs a fresh tree, as each run after its first does. Before a checkpoint the lead adds chats and a
-  failing file. In a worktree, set `CAPSTONE_ROOT` to capstone-data-intelligence's checkout.
+  ingest on, each file's reading calls the lab's models, so check the gateway first. Before a checkpoint the
+  lead adds chats and a failing file. In a worktree, set `CAPSTONE_ROOT` to capstone-data-intelligence's checkout.
 - **Real answers and uploads** use the lab's own models, free, one request at a time. When a model is down the
   gateway goes to Azure, which is paid. Before a live run, send one request to each alias it uses (agent,
   vision, audio) at `https://<host>/<alias>/v1`, the alias as its model and the host of `agent.base_url` in
   `config.local.json`, with `AI_GATEWAY_TOKEN` from fnox, and read the headers with `curl -D -`. Don't start if
   any has `x-gateway-overflow: azure`.
-- **The live tier** opens a context's list of sessions and reads an item's Stages. A task that moves either
-  changes `web/test/live/demo.test.ts` with it, and runs it before the checkpoint. Set `DATASET_DEFINITION` to
-  its own definition and `DATASET_CACHE` to `dataset/.cache` in capstone-data-intelligence, as full paths.
+- **The live tier** opens a context's Chat tab and reads an item's Stages. A task that moves either
+  changes `web/test/live/demo.test.ts` with it, and runs it before the checkpoint. It walks a small dataset of
+  its own, reset and loaded by its path before each run (`web/README.md`). A reset without the path deletes
+  the demo.
 - **The drawings** that the architect chose from say how a changed screen looks and behaves. The goal
   record's Decisions link them and give the choices.
 - **What takes long:** the whole check, `integration`, and `live`. CI runs the first on each pull request and
@@ -81,8 +81,7 @@ marathon's profiles hold. Beyond them:
 
 The reasons are where each links.
 
-- One list of all chats, and one field over it that finds a chat by its name, its context, or what was said in
-  it; names and contexts answer first ([D31][p]). It must not promise what a sub-agent said.
+- The list of all chats must not promise to find what a sub-agent said ([D31][p]).
 - One press on Approve or Deny decides, once its button has stood still for half a second ([D23][p]). The
   service refuses an answer that leaves a waiting call undecided (`docs/chat.md`, "The decisions"), so with
   several waiting each press is kept, and the last one sends them all, on a button that says so. For that half
@@ -91,11 +90,11 @@ The reasons are where each links.
 - An item's details open beside its content and are closed until asked for, with two tabs, Metadata and Events;
   a drawer where there is no room, the whole screen on a phone ([D20][p]).
 - A question of design is drawn, so that it can be tried, before it is built ([Leading][l]).
-- Chats stay until a person deletes them, so "Save session" goes ([A50][q]).
+- Chats stay until a person deletes them ([A50][q]).
 - Two layouts, `standard`, the default, and `places`, chosen in Settings ([D15, D32][p]). Every screen is
   written once for both. The chat's page look (D21) isn't wanted now.
-- `docs/client.md` on the chat as a tab, and on no pane beside the view, is older: what the drawings settle
-  replaces it, and its tests.
+- Where `docs/client.md` rules out a pane beside the view, it is older: what the drawings settle replaces it, and
+  its tests.
 - **Refused:** a guard against double clicks on every button ([Leading][l]); messages that float and leave by a
   timer ([D24][p]).
 

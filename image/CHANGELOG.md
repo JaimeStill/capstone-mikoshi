@@ -12,20 +12,56 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - NATS credentials: `MIKOSHI_NATS_USER` and `MIKOSHI_NATS_PASSWORD`, `MIKOSHI_NATS_TOKEN`, or
   `MIKOSHI_NATS_CREDS_FILE`, and the same under `MIKOSHI_INGEST_NATS_QUEUE_` and
   `MIKOSHI_BUNREI_NATS_`, through go-messaging's `nats` v0.11.0.
-- The settings dialog's Code lines row, wrap or scroll, through web-components v0.11.0.
+- The list of all chats, `/chats`, bound to `t`: every context's chats, the latest active first, found by
+  name, by context, and by what was said in them. A press on something said opens the chat at that turn.
+- Rename and Delete for a chat, beside its name at the top of its view.
+- A message that wasn't sent, or may not have been, is kept in the browser until the service has it or the
+  person discards it. It stands over the chat's message field with its reason, Send again, Copy, and
+  Discard, and a notice leads to it.
+- `GET /api/sessions` reads every context's sessions, which the client calls chats, the latest active first, each with its name,
+  its context's path, and `needs_decision`, narrowed by `context` and by `q`, words of its name and
+  its contexts'.
+- `GET /api/sessions/said` finds the turns in which the words of `q` were said, each with a passage.
+  A search past 5 s answers 504.
+- A session has a `name`, which its first message gives it, those stored before included, and
+  `PUT /api/contexts/{id}/sessions/{session}` changes; `DELETE` there deletes the session with all it
+  holds, or answers 409 while an answer runs in it.
+- `GET /api/items/{id}/ingest` tells what happened to an item's content, a run for the first
+  submission and each retry, with ingest off too.
+- The events `mikoshi.chat.session.created`, `.renamed`, and `.deleted`, and
+  `mikoshi.chat.interaction.required`, a session that began to wait on a decision.
+- The settings dialog's Code lines row, wrap or scroll, through web-components v0.17.0.
 
 ### Changed
 
+- The first start migrates the database, once for all stored turns, and installs the `pg_trgm`
+  extension, for which the service's role must own the database or have `CREATE` on it. Stop every
+  earlier version first, and take a dump: v0.2.0 refuses to start on the migrated schema.
+- The key `c` shows and hides the contexts, in place of `t`.
+- A context's Chat tab lists its own chats by when they were last active, marks those where a decision
+  waits, and has its message field under them.
+- Deleting a context first counts and shows the contexts beneath it and the chats in all of them.
+  Delete stays disabled until both are counted.
 - A JSON command body whose strings, object names included, hold invalid UTF-8 or an unpaired
   surrogate escape such as `\ud800` is refused with a 400 and changes nothing, where it was decoded
   with U+FFFD in their place.
 - A counted page past the last, or an empty one, reports its `total`.
-- A chat code block wraps long lines by default.
+- A chat code block wraps long lines by default, as do an item view's text, source, and JSON.
+- A context's items and a search's matches are rows with an icon and a line under each, in place of
+  frames. An item's row names its type in a word, such as "Word", where it has one, and shows its
+  date without the time.
 - Runs against pgvector 1.0.0; the migrator updates the `vector` extension at start. Search still
   sets `hnsw.iterative_scan` to `relaxed_order` in each search transaction.
-- The image builds the web client on Node.js 26.15.0 and pnpm 12.29.0, and takes go-database
+- The image builds the web client on Node.js 26.15.1 and pnpm 12.31.0, and takes go-database
   v0.14.0, go-messaging v0.11.0, go-storage v0.9.0, go-web-sdk v0.22.0, sqlate v0.9.0, docinfer
-  v0.9.0, docproc v0.14.1, web-components v0.11.0, and web-foundation v0.6.0.
+  v0.9.0, docproc v0.14.1, web-components v0.17.0, and web-foundation v0.6.0.
+
+### Removed
+
+- The expiry of chats: a chat stays until a person deletes it, or its context, and
+  `saved` is a mark that keeps nothing. A configuration file that still holds
+  `sweep.sessions` is refused at startup, and `MIKOSHI_SWEEP_SESSIONS_*` is ignored.
+- The client's Save session.
 
 ## [v0.2.0] - 2026-12-02
 

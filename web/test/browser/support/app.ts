@@ -17,11 +17,13 @@ export const route = (page: Page): Promise<Route> =>
     "({ path: location.pathname, tag: document.querySelector('main')?.firstElementChild?.localName ?? null })",
   );
 
-/** Resolves once the page's router has mounted `tag`. */
+/** Resolves once the page's router has mounted `tag` and no navigation, whose address stands before
+ * its view does, is under way. */
 export const mounted = (page: Page, tag: string): Promise<unknown> =>
   until(
     page,
-    `document.querySelector('main')?.firstElementChild?.localName === ${JSON.stringify(tag)}`,
+    `!navigation.transition &&
+      document.querySelector('main')?.firstElementChild?.localName === ${JSON.stringify(tag)}`,
   );
 
 /** Clicks the element `selector` finds, as a mouse does, at its center. */
@@ -29,9 +31,26 @@ export async function click(page: Page, selector: string): Promise<void> {
   await clickAt(page, `document.querySelector(${JSON.stringify(selector)})`);
 }
 
-/** Clicks the element the page expression `element` evaluates to, as a mouse does, at its center:
- * an element inside a shadow root, say. */
+/** Clicks the element the page expression `element` evaluates to, as a mouse does, at its center,
+ * once a press there reaches it: an element inside a shadow root, say. */
 export async function clickAt(page: Page, element: string): Promise<void> {
+  await until(
+    page,
+    `(() => {
+      const it = ${element};
+      if (!it?.checkVisibility({ visibilityProperty: true }) || it.disabled) return false;
+      const { x, y, width, height } = it.getBoundingClientRect();
+      const at = [x + width / 2, y + height / 2];
+      let hit = document.elementFromPoint(...at);
+      while (hit?.shadowRoot) {
+        const inner = hit.shadowRoot.elementFromPoint(...at);
+        if (!inner || inner === hit) break;
+        hit = inner;
+      }
+      for (let up = hit; up; up = up.parentNode ?? up.host) if (up === it) return true;
+      return false;
+    })()`,
+  );
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
     const box = (${element}).getBoundingClientRect();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -50,6 +69,7 @@ const KEYS = {
   u: { key: "u", code: "KeyU", windowsVirtualKeyCode: 85, text: "u" },
   "/": { key: "/", code: "Slash", windowsVirtualKeyCode: 191, text: "/" },
   "?": { key: "?", code: "Slash", windowsVirtualKeyCode: 191, modifiers: 8, text: "?" },
+  Tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
   Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
   "Shift+Enter": {

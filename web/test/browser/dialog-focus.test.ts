@@ -1,19 +1,20 @@
-// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the thirteen
+// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the fifteen
 // dialogs, opened as a person opens it, focuses its first control that edits or chooses, or else
 // its heading, held out of the Tab order, and never its Close: Help its heading, Settings
 // sl-settings' checked colour, Upload its target tree's current row, New context and Rename their
 // Name field, Move its tree's current row, Delete its heading, Tool rules its Tool select, a
-// session's Citations its heading, Answers its first unsaved answer's name field, a search's
-// Filters its first condition's field select, or Add condition with no condition, an item view's
-// Delete its heading, and the signal-flow view's Events its heading. Below 48rem the modal Contexts
-// drawer opens on the side tree's current row; docked, the drawer takes no focus. At 390px and at
-// 1280px, 720px tall, text at 100%, Move, its tree taller than the dialog holds, scrolls the tree
-// inside its body, and New context and Filters, their filters longer than the dialog holds, scroll
-// their bodies, each between its header and its actions row, which stay in view, the dialog inside
-// the viewport and nothing in it scrolling sideways; and Events, over a busy relay's two hundred
-// events and more, holds its size as they arrive, its body's frame holding the event log to the
-// frame's height, so the log follows the newest at its end and the wheel over it scrolls the log's
-// own frame back, its header and actions in place.
+// session's Citations its heading, Answers its first unsaved answer's name field, Rename its Name
+// field, Delete its heading, a search's Filters its first condition's field select, or Add
+// condition with no condition, an item view's Delete its heading, and the signal-flow view's Events
+// its heading. Below 48rem the modal Contexts drawer opens on the side tree's current row; docked,
+// the drawer takes no focus. At 390px and at 1280px, 720px tall, text at 100%, Move, its tree
+// taller than the dialog holds, scrolls the tree inside its body, and New context and Filters,
+// their filters longer than the dialog holds, scroll their bodies, each between its header and its
+// actions row, which stay in view, the dialog inside the viewport and nothing in it scrolling
+// sideways; and Events, over a busy relay's two hundred events and more, holds its size as they
+// arrive, its body's frame holding the event log to the frame's height, so the log follows the
+// newest at its end and the wheel over it scrolls the log's own frame back, its header and actions
+// in place.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -141,7 +142,7 @@ describe("each dialog opens on its first control that edits or chooses, or else 
     }
   });
 
-  test("a session's Citations and Answers", async (t) => {
+  test("a session's Citations, Answers, Rename, and Delete", async (t) => {
     const page = await open(
       `contexts/${CONTEXTS.psyops.id}/chat/${CHATS.psyops.session.id}`,
       "app-session",
@@ -150,9 +151,11 @@ describe("each dialog opens on its first control that edits or chooses, or else 
     for (const [id, focus] of [
       ["session-citations", "heading #session-citations-title, held"],
       ["session-answers", "name 3"],
+      ["chat-rename", "input#chat-rename-name"],
+      ["chat-delete", "heading #chat-delete-title, held"],
     ]) {
-      const button = `main [commandfor="${id}"][command="show-modal"]`;
-      await until(page, `document.querySelector('${button}')?.hidden === false`);
+      const button = `main .chat-actions > [data-action="${id.replace(/^\w+-/, "")}"]`;
+      await until(page, `document.querySelector('${button}:not([aria-disabled])') !== null`);
       await lands(page, id, () => click(page, button), focus);
     }
   });
@@ -402,6 +405,7 @@ for (const width of [390, 1280]) {
       true,
       "the log holds more than its frame shows",
     );
+    await page.evaluate(`${logFrame}.scrollTop = ${logFrame}.scrollHeight`);
     await until(page, `${logFrame}.scrollTop >= ${end} - 2`);
     const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
       const box = ${logFrame}.getBoundingClientRect();

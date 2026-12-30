@@ -1,21 +1,21 @@
 // An answer folds its stream's events into items: a person's message, text growing one assistant
 // message in progress, a tool call completed by its output, a committed turn completing the
 // message, and `done` ending it, each event returning a new answer and leaving the old one as it
-// was. An `error` ends it failed with its reason and message, and ending it stopped or failed marks
-// what is in progress incomplete. Each main-agent turn committed marks the session's next turn,
-// numbered after the last the answer holds, and a sub-agent's marks none. Each committed turn adds
-// the handles it cites to those the answer started from, each handle once, and a malformed citation
-// is skipped. An unknown type, data that isn't a JSON object, and an `agent` that isn't an id are
-// skipped, and an ended answer takes no event. A person's message the stream announces leaves the
-// queue, matched by its id, else by its text, else as the message sent to open the stream; a stop
-// keeps the committed items and queues the messages taken since ahead of the rest; and an answer
-// the service queued queues the message sent to open it. An answer that stops for decisions ends
-// asking, its items completed and the calls listed held; the calls the thread waited on stand until
-// the stream's first event of the main agent. A sub-agent's start adds the sub-agent, once by its
-// id, running, a restart keeping its place, and its thread begins with the start call's
-// instruction. Its tagged events build its own thread and citations, its pause and end mark its
-// status, its end holding its analysis and adding its result to the main thread, ahead of the main
-// agent's message in progress, its pause holding the calls it waits on, by its start call,
+// was. An `error` ends it failed with its reason and message. Each main-agent turn committed marks
+// the session's next turn, numbered after the last the answer holds, and a sub-agent's marks none.
+// Each committed turn adds the handles it cites to those the answer started from, each handle once,
+// and a malformed citation is skipped. An unknown type, data that isn't a JSON object, and an
+// `agent` that isn't an id are skipped, and an ended answer takes no event. A person's message the
+// stream announces leaves the queue, matched by its id, else by its text, else as the message sent
+// to open the stream; a stop or a failure keeps the committed items and queues the messages taken
+// since ahead of the rest, and the message sent to open the stream after them once the stream
+// opened; and an answer the service queued queues the message sent to open it. An answer that stops
+// for decisions ends asking, its items completed and the calls listed held; the calls the thread
+// waited on stand until the stream's first event of the main agent. A sub-agent's start adds the
+// sub-agent, once by its id, running, a restart keeping its place, and its thread begins with the
+// start call's instruction. Its tagged events build its own thread and citations, its pause and end
+// mark its status, its end holding its analysis and adding its result to the main thread, ahead of
+// the main agent's message in progress, its pause holding the calls it waits on, by its start call,
 // until it starts again or ends, and a message it takes leaves the queue for its thread, never
 // going back on a stop.
 
@@ -24,6 +24,7 @@ import { test } from "node:test";
 
 import {
   applyEvent,
+  beginAnswer,
   endAnswer,
   mergeCitations,
   queueMessage,
@@ -63,6 +64,7 @@ test("an answer starts streaming from the thread's items", () => {
     subagents: [],
     threads: {},
     taken: [],
+    begun: false,
     status: "streaming",
   });
 });
@@ -189,22 +191,23 @@ test("each event returns a new answer and leaves the one it was given as it was"
   assert.deepEqual(grown.items, [assistant("One two", "in_progress")]);
 });
 
-test("an error ends the answer failed, with its reason and message, what was in progress incomplete", () => {
+test("an error ends the answer failed, with its reason and message, the message it took queued again", () => {
   const answer = fold(startAnswer({ items: [] }), [
     event("message_started", { id: "m1", text: "Go" }),
     event("text_delta", { delta: "Start" }),
     event("error", { reason: "model_error", message: "the model call failed" }),
   ]);
   assert.deepEqual(answer, {
-    items: [user("Go", "m1"), assistant("Start", "incomplete")],
+    items: [],
     committed: 0,
     turns: [],
     citations: [],
-    queued: [],
+    queued: [{ id: "m1", text: "Go", interrupt: false }],
     pending: [],
     subagents: [],
     threads: {},
-    taken: [{ id: "m1", text: "Go", interrupt: false }],
+    taken: [],
+    begun: false,
     status: "failed",
     error: { reason: "model_error", message: "the model call failed" },
   });
@@ -213,7 +216,7 @@ test("an error ends the answer failed, with its reason and message, what was in 
 test("ending a streaming answer stops or fails it, and an ended answer stays as it is", () => {
   const streaming = fold(startAnswer({ items: [] }), [event("text_delta", { delta: "Part" })]);
   const failed = endAnswer(streaming, "failed", { reason: "client", message: "lost" });
-  assert.deepEqual(failed.items, [assistant("Part", "incomplete")]);
+  assert.deepEqual([failed.items, failed.error?.message], [[], "lost"]);
   const stopped = endAnswer(streaming, "stopped");
   assert.deepEqual(stopped, {
     items: [],
@@ -225,6 +228,7 @@ test("ending a streaming answer stops or fails it, and an ended answer stays as 
     subagents: [],
     threads: {},
     taken: [],
+    begun: false,
     status: "stopped",
   });
   assert.equal(endAnswer(stopped, "failed", { reason: "client", message: "late" }), stopped);
@@ -292,6 +296,19 @@ test("a stop keeps the committed items and queues the messages taken since ahead
   assert.deepEqual(stopped.queued, [queued("Second", false, "m2"), queued("Later", false, "q9")]);
   assert.deepEqual(stopped.taken, []);
   assert.equal(stopped.status, "stopped");
+});
+
+test("a stop or a failure queues the message sent to open the stream, once the stream opened", () => {
+  const sent = startAnswer(
+    { items: [], queued: [queued("Before", false, "q1")] },
+    queued("Go", true),
+  );
+  for (const status of ["stopped", "failed"] as const) {
+    assert.deepEqual(endAnswer(sent, status).queued, [queued("Before", false, "q1")]);
+    const ended = endAnswer(beginAnswer(sent), status);
+    assert.deepEqual(ended.queued, [queued("Before", false, "q1"), queued("Go", true)]);
+    assert.equal(ended.sent, undefined);
+  }
 });
 
 test("an answer the service queued queues the message sent to open it, after those queued", () => {

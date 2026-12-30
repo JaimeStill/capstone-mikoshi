@@ -1,14 +1,19 @@
 // mise run screenshots' capture description, which web-tooling's web-screenshots bin runs: each
 // route's page, the root context's view at the base and, for the fixture API's share/psyops, a
-// context's view, its search, its chat sessions, a file's item view, and an analysis's, then two
-// session views and the signal-flow view, each at 390px and at 1280px, text at 100%, served by the
-// browser tier's shell server, which renders NewClient's shell over dist/ and answers /api/ from
-// fixtures, with no service. The `search` page searches share/psyops for "ghost" under a filter on
-// the items' creation, its matches named and its filter summed up, and adds viewport captures at
-// each width of its Filters dialog open on that filter and whole-page captures at each width of
-// share's search for ghost, which the server's fixture answers lexical-only. The `session` page is
-// share/psyops's saved session: its turns with their tool calls, the answer's citations, and its
-// answer to save. The `session-agents` page is share/intelligence's session that waits on
+// context's view, its search, its chat sessions, a file's item view, and an analysis's, then the
+// list of all chats, session views, and the signal-flow view, each at 390px and at 1280px, text at
+// 100%, served by the browser tier's shell server, which renders NewClient's shell over dist/ and
+// answers /api/ from fixtures, with no service. The `search` page searches share/psyops for "ghost"
+// under a filter on the items' creation, its matches named and its filter summed up, and adds
+// viewport captures at each width of its Filters dialog open on that filter and whole-page captures
+// at each width of share's search for ghost, which the server's fixture answers lexical-only. The
+// `session` page is share/psyops's named session: its turns with their tool calls, the answer's
+// citations, and its answer to save. The `chats` page is the list of all chats, one named by 200
+// characters and one in a context five deep among them, and the `chats-said` page the same list
+// narrowed to share and to "tapes", what was said beneath the names. The `session-unsent` page is a
+// session's view over which two messages stand that the service refused, the first a long one,
+// viewport captures at each width, whose copies leave the storage once they show, so no later
+// capture has them. The `session-agents` page is share/intelligence's session that waits on
 // decisions: the agent select naming its paused sub-agents and its main agent's call to decide at
 // the end of the main thread; the `session-subagent-decisions` page is the same session showing its
 // held sub-agent's thread, that sub-agent's call to decide at its end; and the `notices` page is
@@ -16,7 +21,7 @@
 // `session-results` page is share/intelligence's reported session: its main thread's result lines,
 // a finished sub-agent's and a failed one's, and a message redirected from the ended one. The
 // `session` page adds viewport captures at each width of its Citations dialog open, its Answers
-// dialog open, and its toolbar with the save toggle's hint shown. The `rules` page is a deep
+// dialog open, its Rename dialog open, and its Delete dialog open. The `rules` page is a deep
 // context's Tool rules dialog, its rules overflowing, and the same dialog adding a start_subagent
 // rule, its target's tree shown and a target picked, viewport captures at each width. The `signals`
 // page is the signal-flow view over the server's busy relay, viewport captures at each width once
@@ -56,8 +61,11 @@ import {
   ITEMS,
   LONG_NAMED,
   WIDELY_PLACED,
+  manyChats,
+  problem,
 } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
+import { COPY_KEY } from "../src/sdk/unsent-messages.ts";
 import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "../test/browser/support/relay.ts";
 
 const REGISTERED_PROFILES = `(() => {
@@ -75,7 +83,9 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
   results.getAttribute("state") === "ready" && results.items.length > 0,
 ) && [...document.querySelectorAll("main sl-artifact-viewer")].every((viewer) =>
   viewer.getAttribute("state") === "ready",
-) && !document.querySelector("main :is(.session-list, sl-chat-thread)[aria-busy]",
+) && !document.querySelector("main sl-chat-thread[aria-busy]",
+) && [...document.querySelectorAll("main sl-chat-list")].every((list) =>
+  list.state === "ready" && list.saidState !== "reading",
 ) && [...document.querySelectorAll("main sl-citations")].every((citations) =>
   citations.shadowRoot && [...citations.shadowRoot.querySelectorAll("a")].every((link) =>
     !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent),
@@ -97,8 +107,8 @@ const dialogOpen =
   (dialog: string): Step =>
   async (page) => {
     await shown(page);
-    const opener = `document.querySelector('main .session-toolbar-actions [commandfor="${dialog}"]')`;
-    await until(page, `${opener} && !${opener}.hidden`);
+    const opener = `document.querySelector('main .chat-actions > [data-action="${dialog.replace("session-", "")}"]')`;
+    await until(page, `${opener} && ${opener}.ariaDisabled !== "true"`);
     await page.evaluate(`${opener}.click()`);
     await until(page, `document.getElementById(${JSON.stringify(dialog)}).open`);
     await page.evaluate(SETTLED);
@@ -122,12 +132,48 @@ const lexicalShown: Step = async (page) => {
   await shown(page);
 };
 
-const toolbarHint: Step = async (page) => {
+const headingOpen =
+  (action: "rename" | "delete"): Step =>
+  async (page) => {
+    await shown(page);
+    const dialog = `document.querySelector("dialog#chat-${action}")`;
+    await page.evaluate(`(() => {
+      const own = document.querySelector('main .chat-actions > [data-action="${action}"]');
+      if (own.checkVisibility()) return own.click();
+      document.querySelector("main .chat-more").click();
+      document.querySelector('main .chat-menu [data-action="${action}"]').click();
+    })()`);
+    await until(page, `${dialog}.open && !${dialog}.querySelector("[type=submit]").disabled`);
+    await page.evaluate(SETTLED);
+  };
+
+const UNSENT = new Map([
+  [
+    `Write me a table of every record we keep, and who keeps it now. ${"Say where each one lies. ".repeat(20)}`,
+    problem(400, "the message is too long"),
+  ],
+  ["And which of them came in this week?", problem(409, "another answer holds the session")],
+]);
+
+const unsentShown: Step = async (page) => {
   await shown(page);
-  const keep = `document.querySelector("main .session-toolbar-actions .session-keep")`;
-  await until(page, `${keep} && !${keep}.hidden`);
-  await page.evaluate(`document.getElementById(${keep}.getAttribute("interestfor"))
-    .showPopover({ source: ${keep} })`);
+  const composer = `document.querySelector("main sl-composer")`;
+  const strip = `document.querySelector("main sl-unsent-messages")`;
+  for (const [at, text] of [...UNSENT.keys()].entries()) {
+    await until(page, `!${composer}.disabled && !${composer}.busy`);
+    await page.evaluate(`(async () => {
+      const composer = ${composer};
+      composer.value = ${JSON.stringify(text)};
+      await composer.updateComplete;
+      composer.send();
+    })()`);
+    await until(page, `${strip}.shadowRoot?.querySelectorAll("li").length === ${at + 1}`);
+  }
+  await page.evaluate(`(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(${JSON.stringify(COPY_KEY)})) localStorage.removeItem(key);
+    }
+  })()`);
   await page.evaluate(SETTLED);
 };
 
@@ -274,39 +320,27 @@ const wide = { width: 1280, height: 720 };
 const sessionStates = (name: string, caption: string): DescribedState[] => [
   ...(
     [
-      ["citations", "its Citations dialog open", "session-citations"],
-      ["answers", "its Answers dialog open", "session-answers"],
+      ["citations", "its Citations dialog open", dialogOpen("session-citations")],
+      ["answers", "its Answers dialog open", dialogOpen("session-answers")],
+      ["rename", "its Rename dialog open", headingOpen("rename")],
+      ["delete", "its Delete dialog open", headingOpen("delete")],
     ] as const
-  ).flatMap(([part, shows, dialog]) => [
+  ).flatMap(([part, shows, open]) => [
     {
       name: `${name}-${part}-390px`,
       caption: `${caption}, ${shows}, 390px`,
       viewport: narrow,
       full: false,
-      open: dialogOpen(dialog),
+      open,
     },
     {
       name: `${name}-${part}-wide`,
       caption: `${caption}, ${shows}, 1280px`,
       viewport: wide,
       full: false,
-      open: dialogOpen(dialog),
+      open,
     },
   ]),
-  {
-    name: `${name}-toolbar-390px`,
-    caption: `${caption}, its save toggle's hint shown, 390px`,
-    viewport: narrow,
-    full: false,
-    open: toolbarHint,
-  },
-  {
-    name: `${name}-toolbar-wide`,
-    caption: `${caption}, its save toggle's hint shown, 1280px`,
-    viewport: wide,
-    full: false,
-    open: toolbarHint,
-  },
 ];
 
 const searchStates = (name: string, caption: string): DescribedState[] => [
@@ -465,6 +499,7 @@ const layoutStates = (name: string, caption: string): DescribedState[] => [
 
 const CONTEXT = CONTEXTS.psyops.id;
 const SESSION = CHATS.psyops.session.id;
+const QUIET = CHATS.quiet.session;
 const ASKING = CHATS.asking.session;
 const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
@@ -473,6 +508,7 @@ const ANALYSIS = ITEMS.brief.item.id;
 type Kind =
   | "search"
   | "session"
+  | "unsent"
   | "notices"
   | "rules"
   | "signals"
@@ -493,6 +529,18 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ],
   ["chat", "a context's chat sessions", `contexts/${CONTEXT}/chat`],
   ["session", "a chat session", `contexts/${CONTEXT}/chat/${SESSION}`, "session"],
+  ["chats", "the list of all chats", "chats"],
+  [
+    "chats-said",
+    "the chats of a context found by a word, what was said beneath their names",
+    `chats?q=tapes&context=${CONTEXTS.share.id}`,
+  ],
+  [
+    "session-unsent",
+    "a chat session with two messages that weren't sent",
+    `contexts/${QUIET.context_id}/chat/${QUIET.id}`,
+    "unsent",
+  ],
   [
     "session-agents",
     "a chat session with sub-agents, its main agent's call waiting on a decision",
@@ -580,8 +628,8 @@ const description: Description = {
             ? signalsStates(name, caption)
             : kind === "stages"
               ? stagesStates(name, caption)
-              : kind === "retry"
-                ? viewportStates(name, caption, retryShown)
+              : kind === "retry" || kind === "unsent"
+                ? viewportStates(name, caption, kind === "retry" ? retryShown : unsentShown)
                 : kind === "retried"
                   ? viewportStates(name, caption, retriedShown)
                   : kind === "delete"
@@ -621,6 +669,8 @@ const description: Description = {
         longIngest: true,
         retryOutcome: "failed",
         items: [LONG_NAMED, WIDELY_PLACED],
+        chats: manyChats(DEEP_CONTEXTS.findings).chats?.slice(0, 2),
+        sending: (_, text) => ({ refused: UNSENT.get(text) }),
       },
     });
     return { origin: `${served.origin}${served.base}`, stop: served.stop };

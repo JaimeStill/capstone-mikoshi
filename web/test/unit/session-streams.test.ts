@@ -173,6 +173,7 @@ test("a refused stream fails the answer with its problem", async () => {
     subagents: [],
     threads: {},
     taken: [],
+    begun: false,
     status: "failed",
     error: { reason: CLIENT_FAILURE, message: "Service Unavailable: no agent is configured" },
   });

@@ -1,14 +1,15 @@
-// The app's mapping of an item to the document list's item: the media type becomes the content
-// type and the ingest state the status, toned by the state, each of the six states its own tone,
-// and the API's other fields pass through or drop, renaming nothing in the item. An item covered
-// from below the listed context is marked with the path of its first placement under it, after its
-// content type; one placed in the context itself, or selected by a query context alone, is not.
+// The app's mapping of an item to the document list's item: the media type becomes the content type
+// and the ingest state the status, toned by the state, each of the six states its own tone, and the
+// API's other fields pass through or drop, renaming nothing in the item. An item covered from below
+// the listed context is marked with the path of its first placement under it, a detail after its
+// type; the type shows in words where the client has them; one placed in the context itself, or
+// selected by a query context alone, is not.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Context } from "../../src/domains/contexts.ts";
-import { coveredMark, documentItem, ingestTone } from "../../src/domains/items.ts";
+import { coveredMark, documentItem, ingestTone, typeLabel } from "../../src/domains/items.ts";
 import type { IngestState, Item } from "../../src/domains/items.ts";
 
 const ITEM: Item = {
@@ -31,6 +32,8 @@ test("an item maps to the list's item, its media type the content type and its i
     id: ITEM.id,
     name: "ghost-tape-no-1.ogg",
     content_type: "audio/ogg",
+    type_label: "Audio",
+    details: [],
     size: 2_481_204,
     created_at: "2026-11-01T10:00:00Z",
     status: "completed",
@@ -39,6 +42,22 @@ test("an item maps to the list's item, its media type the content type and its i
   assert.equal(ITEM.media_type, "audio/ogg");
   assert.equal(ITEM.ingest, "completed");
 });
+
+const LABELS: [string, string | undefined][] = [
+  ["application/pdf", "PDF"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Word"],
+  ["text/markdown; charset=utf-8", "Markdown"],
+  ["Image/PNG", "Image"],
+  ["video/mp4", "Video"],
+  ["application/zip", undefined],
+  ["application/x-audio", undefined],
+];
+
+for (const [type, label] of LABELS) {
+  test(`${type} shows ${label ? `as ${label}` : "as it is"}`, () => {
+    assert.equal(typeLabel(type), label);
+  });
+}
 
 const TONES: [IngestState, string | null][] = [
   ["pending", null],
@@ -103,7 +122,9 @@ test("an item covered from below is marked with its placement's path from the ro
   const placed = { ...ITEM, contexts: ["psyops"] };
   assert.equal(await coveredMark(placed, "root", pathOf), "in share/psyops");
   assert.equal(await coveredMark(placed, "share", pathOf), "in share/psyops");
-  assert.equal(documentItem(placed, "in share/psyops").content_type, "audio/ogg · in share/psyops");
+  const marked = documentItem(placed, "in share/psyops");
+  assert.deepEqual(marked.details, ["in share/psyops"]);
+  assert.equal(marked.content_type, "audio/ogg");
 });
 
 test("an item placed in the listed context itself is not marked, and reads no path", async () => {
@@ -127,5 +148,5 @@ test("an item no placement under the context covers, a query context's match, is
   assert.equal(await coveredMark({ ...ITEM, contexts: ["psyops"] }, "views", pathOf), undefined);
   assert.equal(await coveredMark(ITEM, "views", pathOf), undefined);
   assert.equal(await coveredMark({ ...ITEM, contexts: ["gone"] }, "root", pathOf), undefined);
-  assert.equal(documentItem(ITEM, undefined).content_type, "audio/ogg");
+  assert.deepEqual(documentItem(ITEM, undefined).details, []);
 });

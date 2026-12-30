@@ -16,7 +16,7 @@
 // answer starts.
 // See ../../../docs/chat.md
 
-import { applyEvent, endAnswer, queueMessage, startAnswer } from "./answer.ts";
+import { applyEvent, beginAnswer, endAnswer, queueMessage, startAnswer } from "./answer.ts";
 import type { Answer, AnswerItem, QueuedMessage, StreamEvent, Thread } from "./answer.ts";
 
 /** The problem that refused a stream: its title, its detail, and the response's status, 0 or
@@ -158,6 +158,7 @@ export class SessionStreams<T = never> extends EventTarget {
     const { signal } = run.abort;
     try {
       const opened = await open(signal);
+      if (opened.ok) run.answer = beginAnswer(run.answer);
       if (signal.aborted) return this.#end(session, run, "stopped");
       if (!opened.ok) {
         if (isQueued(opened.problem)) return this.#end(session, run, "queued");

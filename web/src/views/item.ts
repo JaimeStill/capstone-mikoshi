@@ -47,10 +47,12 @@ import type { Origin } from "../components/analysis-origin.ts";
 import { ROOT_LABEL } from "../components/context-path.ts";
 import { originIds } from "../components/origin-fields.ts";
 import { api, problemText } from "../api.ts";
-import { contexts, pathNames } from "../domains/contexts.ts";
+import { contextsService } from "../page-contexts.ts";
+import { pathNames } from "../domains/contexts.ts";
 import { INGEST_STATES, items, retryable } from "../domains/items.ts";
 import type { FoundItem, IngestState } from "../domains/items.ts";
 import { ingestOf, stagesOf } from "../domains/stages.ts";
+import { go } from "../navigate.ts";
 import { placeholder } from "../placeholder.ts";
 import { find } from "../find.ts";
 import { EventFeed } from "../sdk/event-feed.ts";
@@ -230,6 +232,7 @@ class AppItem extends HTMLElement {
     this.#feed = undefined;
     this.#listening?.abort();
     this.#deleting?.abort();
+    find<HTMLDialogElement>(document, "dialog#item-delete").close();
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
   }
@@ -317,8 +320,7 @@ class AppItem extends HTMLElement {
               return;
             }
             dialog.close();
-            const href = new URL(contextHref(context, "context"), document.baseURI).href;
-            void navigation.navigate(href, { history: "replace" });
+            void go(contextHref(context, "context"), "replace");
           });
       },
       { signal },
@@ -416,7 +418,7 @@ class AppItem extends HTMLElement {
     };
     const { contexts: contextIds, items: itemIds } = originIds(data);
     for (const id of contextIds) {
-      void contexts(api())
+      void contextsService()
         .path(id, signal)
         .then((result) => {
           if (!result.ok) return;

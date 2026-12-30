@@ -20,10 +20,11 @@ import type {
 } from "@standards-lab/web-components/pagination.js";
 
 import { api, problemText } from "../api.ts";
-import { contexts } from "../domains/contexts.ts";
+import { contextsService } from "../page-contexts.ts";
 import type { Context } from "../domains/contexts.ts";
 import { coveredMark, documentItem, items } from "../domains/items.ts";
 import type { PageQuery } from "../domains/items.ts";
+import { go } from "../navigate.ts";
 import { ROOT } from "../selection.ts";
 import { uploads } from "../uploads.ts";
 import type { PlacedDetail } from "../uploads.ts";
@@ -59,7 +60,7 @@ class AppContext extends HTMLElement {
     });
     list.addEventListener("open", (event) => {
       const { id: item } = (event as CustomEvent<OpenDetail>).detail;
-      void navigation.navigate(new URL(itemHref(id, item), document.baseURI).href);
+      void go(itemHref(id, item));
     });
     const shared = uploads();
     const listening = new AbortController();
@@ -85,7 +86,7 @@ class AppContext extends HTMLElement {
   #pathOf = (id: string): Promise<Context[] | undefined> => {
     let path = this.#paths.get(id);
     if (!path) {
-      path = contexts(api())
+      path = contextsService()
         .path(id)
         .then((result) => (result.ok ? result.data : undefined));
       this.#paths.set(id, path);

@@ -221,13 +221,13 @@ export class AnalysisOrigin extends LitElement {
           ? this.#row("target-context", "Target context", this.#context(origin.target_context_id))
           : nothing
       }
-      ${this.#row("session", "Session", html`<code>${origin.session_id}</code>`)}
+      ${this.#row("session", "Chat", html`<code>${origin.session_id}</code>`)}
       ${has(origin.turn_seq) ? this.#row("turn", "Turn", String(origin.turn_seq)) : nothing}
       ${
         origin.subagent_session_id
           ? this.#row(
               "subagent-session",
-              "Sub-agent session",
+              "Sub-agent chat",
               html`<code>${origin.subagent_session_id}</code>`,
             )
           : nothing

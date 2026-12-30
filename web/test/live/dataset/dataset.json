@@ -1,0 +1,40 @@
+{
+  "contexts": [
+    {
+      "name": "mikoshi-live",
+      "contexts": [
+        { "name": "signals" },
+        { "name": "reports" },
+        { "name": "planning", "contexts": [{ "name": "harbor-exercise" }] }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "id": "mikoshi-live-signal-log",
+      "name": "mikoshi-live-signal-log.md",
+      "contexts": ["mikoshi-live/reports"],
+      "live": true,
+      "manual": ["Copy files/mikoshi-live-signal-log.md from beside this definition"],
+      "sha256": "1964b0537d5ba5889144382d5d1bf9a4314103d29841884ee9b232d23fab9999",
+      "bytes": 32318,
+      "credit": "Made up for Mikoshi's live tier"
+    },
+    {
+      "id": "mikoshi-live-harbor-order",
+      "name": "mikoshi-live-harbor-order.md",
+      "contexts": ["mikoshi-live/planning/harbor-exercise"],
+      "live": true,
+      "manual": ["Copy files/mikoshi-live-harbor-order.md from beside this definition"],
+      "sha256": "0ba92f7e8c0457792b60c32b41d690a4af6e6516d1d178326e64b0113ffe1740",
+      "bytes": 549,
+      "credit": "Made up for Mikoshi's live tier"
+    }
+  ],
+  "records": [],
+  "live_steps": [
+    { "op": "create", "path": "mikoshi-live/signals/channel-shift" },
+    { "op": "rename", "path": "mikoshi-live/reports", "name": "bulletins" },
+    { "op": "move", "path": "mikoshi-live/planning/harbor-exercise", "parent": "mikoshi-live" }
+  ]
+}
