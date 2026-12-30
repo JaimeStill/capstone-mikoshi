@@ -165,7 +165,7 @@ Two-way: nothing is released, no address changes, and all that is new in storage
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held. Its one live run waits while the gateway overflows to
 Azure, and runs before the second checkpoint
-places: slices 0/6, on `places` in `.agent/worktrees/places/`
+places: slices 2/6, on `places` in `.agent/worktrees/places/`; 3 there, 4 on `places-chat` beside it
 - decided without the architect: text typed and not sent is kept, while the page is open, for each chat;
   T always leads to the list of all chats, as drawn, where the native code now goes to the last chat.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat.
