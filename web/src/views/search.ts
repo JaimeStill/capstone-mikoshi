@@ -43,6 +43,7 @@ import {
   SEARCH_FIELDS,
   searches,
 } from "../domains/search.ts";
+import { go } from "../navigate.ts";
 import { setQuery } from "../route-query.ts";
 import { ROOT } from "../selection.ts";
 import { QUERY_PARAM, contextTabs, itemHref } from "./context-tabs.ts";
@@ -127,7 +128,7 @@ class AppSearch extends HTMLElement {
     results.className = "search-results";
     results.addEventListener("open", (event) => {
       const { id: match } = (event as CustomEvent<SearchOpenDetail>).detail;
-      void navigation.navigate(new URL(itemHref(id, matchItem(match)), document.baseURI).href);
+      void go(itemHref(id, matchItem(match)));
     });
     this.#listening?.abort();
     const listening = new AbortController();

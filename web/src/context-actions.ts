@@ -14,6 +14,8 @@ import "./components/context-path.ts";
 import "./components/context-tree.ts";
 import "./components/filter-editor.ts";
 
+import { actionDialog, paragraph } from "./action-dialog.ts";
+import type { ActionDialog } from "./action-dialog.ts";
 import type { ContextPath } from "./components/context-path.ts";
 import type { ContextTree, TreeEventDetail } from "./components/context-tree.ts";
 import type { FilterEditor } from "./components/filter-editor.ts";
@@ -71,30 +73,6 @@ const CHANGED = "Nothing was deleted: the numbers changed. These are the numbers
 
 const COUNTED = { contexts: "The contexts beneath it", chats: "The chats in it" };
 
-function paragraph(text: string, className = ""): HTMLElement {
-  const element = document.createElement("p");
-  element.className = className;
-  element.textContent = text;
-  return element;
-}
-
-interface Dialog {
-  dialog: HTMLDialogElement;
-  form: HTMLFormElement;
-  problem: HTMLElement;
-  submit: HTMLButtonElement;
-}
-
-function dialogOf(id: string): Dialog {
-  const dialog = find<HTMLDialogElement>(document, `dialog#${id}`);
-  return {
-    dialog,
-    form: find(dialog, "form"),
-    problem: find(dialog, ".context-problem"),
-    submit: find(dialog, "button[type=submit]"),
-  };
-}
-
 /** The actions in `side`, the side pane, over `service` and `chats`, telling `host` what
  * changed. */
 export class ContextActions {
@@ -145,7 +123,7 @@ export class ContextActions {
     return this.#path?.at(-1);
   }
 
-  #opening(parts: Dialog, open: (context: Context) => void): void {
+  #opening(parts: ActionDialog, open: (context: Context) => void): void {
     parts.dialog.addEventListener("command", (event) => {
       const context = this.#context;
       if ((event as CommandEvent).command !== "show-modal") return;
@@ -164,7 +142,7 @@ export class ContextActions {
     });
   }
 
-  #submitting(parts: Dialog, submit: (context: Context) => Promise<void>): void {
+  #submitting(parts: ActionDialog, submit: (context: Context) => Promise<void>): void {
     parts.form.addEventListener("submit", (event) => {
       event.preventDefault();
       const context = this.#context;
@@ -180,7 +158,7 @@ export class ContextActions {
   }
 
   #create(): void {
-    const parts = dialogOf("context-create");
+    const parts = actionDialog("context-create");
     const name = find<HTMLInputElement>(parts.form, "input[name=name]");
     const editor = find<FilterEditor>(parts.form, "sl-filter-editor");
     editor.fields = FILTER_FIELDS;
@@ -217,7 +195,7 @@ export class ContextActions {
   }
 
   #rename(): void {
-    const parts = dialogOf("context-rename");
+    const parts = actionDialog("context-rename");
     const name = find<HTMLInputElement>(parts.form, "input[name=name]");
     this.#opening(parts, (context) => {
       name.value = context.name;
@@ -234,7 +212,7 @@ export class ContextActions {
   }
 
   #move(): void {
-    const parts = dialogOf("context-move");
+    const parts = actionDialog("context-move");
     const tree = find<ContextTree>(parts.form, "sl-context-tree");
     const target = find<ContextPath>(parts.form, ".context-target sl-context-path");
     let model: ContextTreeModel | undefined;
@@ -274,7 +252,7 @@ export class ContextActions {
   }
 
   #delete(): void {
-    const parts = dialogOf("context-delete");
+    const parts = actionDialog("context-delete");
     const title = find<HTMLElement>(parts.dialog, "h2");
     const costs = find<HTMLElement>(parts.form, ".context-costs-now");
     const service: DeletionService = {

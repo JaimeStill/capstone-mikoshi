@@ -23,6 +23,7 @@ import type { TreeEventDetail } from "../components/context-tree.ts";
 import { ContextTreeModel } from "../context-tree.ts";
 import { contexts, pathNames } from "../domains/contexts.ts";
 import { SAID_SIZE, chatRow, saidRow, sessions } from "../domains/sessions.ts";
+import { go } from "../navigate.ts";
 import { queryParam, setQuery } from "../route-query.ts";
 import { ChatSearch } from "../sdk/chat-finder.ts";
 import { ROOT } from "../selection.ts";
@@ -34,8 +35,6 @@ export const chatsTag = "app-chats";
 const DIALOG_ID = "chats-context";
 
 const TOO_LONG = 504;
-
-const go = (href: string) => navigation.navigate(new URL(href, document.baseURI).href);
 
 const wait = (ms: number, work: () => void): (() => void) => {
   const timer = setTimeout(work, ms);

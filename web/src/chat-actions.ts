@@ -8,6 +8,7 @@
 // go with it.
 // See ../../docs/chat.md
 
+import { actionDialog, paragraph } from "./action-dialog.ts";
 import { forgetSession } from "./answers.ts";
 import { api, problemText } from "./api.ts";
 import { ChatDeletion } from "./chat-deletion.ts";
@@ -68,30 +69,6 @@ const NOT_FOUND = 404;
 
 const GONE = "This chat is gone already.";
 
-interface Dialog {
-  dialog: HTMLDialogElement;
-  form: HTMLFormElement;
-  problem: HTMLElement;
-  submit: HTMLButtonElement;
-}
-
-function dialogOf(id: string): Dialog {
-  const dialog = find<HTMLDialogElement>(document, `dialog#${id}`);
-  return {
-    dialog,
-    form: find(dialog, "form"),
-    problem: find(dialog, ".context-problem"),
-    submit: find(dialog, "button[type=submit]"),
-  };
-}
-
-function paragraph(text: string, className = ""): HTMLElement {
-  const element = document.createElement("p");
-  element.className = className;
-  element.textContent = text;
-  return element;
-}
-
 /** The actions on session `session` of context `context`, until `signal` aborts, which closes their
  * dialogs. */
 export class ChatActions {
@@ -99,8 +76,8 @@ export class ChatActions {
   #session: string;
   #host: ChatHost;
   #signal: AbortSignal;
-  #rename = dialogOf("chat-rename");
-  #delete = dialogOf("chat-delete");
+  #rename = actionDialog("chat-rename");
+  #delete = actionDialog("chat-delete");
   #opened = 0;
   #deletion: ChatDeletion | undefined;
 
@@ -209,8 +186,9 @@ export class ChatActions {
         void deletion.delete().then((gone) => {
           if (!gone) return;
           forgetSession(this.#session, gone.unsent);
+          if (this.#signal.aborted) return;
           dialog.close();
-          if (!this.#signal.aborted) this.#host.deleted();
+          this.#host.deleted();
         });
       },
       { signal: this.#signal },

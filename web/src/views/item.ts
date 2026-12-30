@@ -51,6 +51,7 @@ import { contexts, pathNames } from "../domains/contexts.ts";
 import { INGEST_STATES, items, retryable } from "../domains/items.ts";
 import type { FoundItem, IngestState } from "../domains/items.ts";
 import { ingestOf, stagesOf } from "../domains/stages.ts";
+import { go } from "../navigate.ts";
 import { placeholder } from "../placeholder.ts";
 import { find } from "../find.ts";
 import { EventFeed } from "../sdk/event-feed.ts";
@@ -317,8 +318,7 @@ class AppItem extends HTMLElement {
               return;
             }
             dialog.close();
-            const href = new URL(contextHref(context, "context"), document.baseURI).href;
-            void navigation.navigate(href, { history: "replace" });
+            void go(contextHref(context, "context"), "replace");
           });
       },
       { signal },
