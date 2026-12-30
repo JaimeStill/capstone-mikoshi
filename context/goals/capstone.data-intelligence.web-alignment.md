@@ -159,7 +159,8 @@ person who does it, so 11 and 12 are tested before they merge.
 ## Progress
 
 library: merged, and web-components v0.17.0 released
-chats: slices 1/9, on `chats` in `.agent/worktrees/chats/`; no pin was held
+chats: slices 3/9, on `chats` in `.agent/worktrees/chats/`; 4 there, 6 on `chats-list` in `chats-live/`,
+8 on `chats-count` in `chats-count/`; no pin was held
 - decided without the architect: a message id that the service recognizes, so that a person's resend
   can't double, is proposed as later service work. Until then the client says "may have arrived".
 - marathon v0.29.0 is released, with the quiet rules, and isn't installed here yet: 0.28.0 is.
