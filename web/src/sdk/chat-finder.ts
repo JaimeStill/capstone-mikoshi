@@ -1,14 +1,22 @@
 // Finds rows by words and by a context, a page at a time, through a service and by a clock that are
-// both passed in: the chats, by their names and contexts. Words are looked for once the person has
-// stopped typing for FIND_DELAY, and a context at once. Each look drops the one before it, so the
-// newest alone is ever shown. The rows found stay while newer words are looked for, so that a quick
-// answer moves nothing, and go once it has taken SLOW, or at once when the context is another.
+// both passed in: the chats, by their names and contexts, and the turns, by what was said in them.
+// Words are looked for once the person has stopped typing for FIND_DELAY, and a context at once.
+// Each look drops the one before it, so the newest alone is ever shown. The rows found stay while
+// newer words are looked for, so that a quick answer moves nothing, and go once it has taken SLOW,
+// or at once when the context is another. A ChatSearch looks for the same in both: what was said is
+// asked for after a longer pause, SAID_DELAY, only by words that its service takes, and shown once
+// the names are, so that nothing found late moves what stands over it, and either half can fail
+// while the other holds. No search here asks a model.
 
 /** The milliseconds after the last change of the words before they are looked for. */
 export const FIND_DELAY = 150;
 
 /** The milliseconds after which the rows of older words go while newer ones are looked for. */
 export const SLOW = 600;
+
+/** The milliseconds after the last change of the words before what was said is searched for them,
+ * which costs the service more than the names do. */
+export const SAID_DELAY = 300;
 
 /** What is looked for: words, blank for any, in a context and those beneath it, undefined for
  * all. */
@@ -45,8 +53,17 @@ export type FinderService<T, P> = (
  * called first. */
 export type FinderClock = (ms: number, work: () => void) => () => void;
 
-/** Where a finder's first page stands. */
-export type FinderState = "reading" | "ready" | "failed";
+/** How a finder looks: `delay` in place of FIND_DELAY, `slow` in place of SLOW, 0 for rows that go
+ * at once, and `takes`, whether its service is asked for what is looked for, always by default. */
+export interface FinderManner {
+  delay?: number;
+  slow?: number;
+  takes?: (sought: Sought) => boolean;
+}
+
+/** Where a finder's first page stands: `idle` while its service isn't asked for what is looked
+ * for. */
+export type FinderState = "idle" | "reading" | "ready" | "failed";
 
 /** Where the page after those read stands: there is none, it can be read, it is being read, or its
  * read failed and can be tried again. */
@@ -60,6 +77,7 @@ const sameWords = (words: string): string => words.trim().split(/\s+/).join(" ")
 export class ChatFinder<T, P> extends EventTarget {
   readonly #service: FinderService<T, P>;
   readonly #clock: FinderClock;
+  readonly #manner: Required<FinderManner>;
   #sought: Sought | undefined;
   #found: Sought = { words: "" };
   #items: readonly T[] = [];
@@ -71,10 +89,11 @@ export class ChatFinder<T, P> extends EventTarget {
   #read: AbortController | undefined;
   #waits: (() => void)[] = [];
 
-  constructor(service: FinderService<T, P>, clock: FinderClock) {
+  constructor(service: FinderService<T, P>, clock: FinderClock, manner: FinderManner = {}) {
     super();
     this.#service = service;
     this.#clock = clock;
+    this.#manner = { delay: FIND_DELAY, slow: SLOW, takes: () => true, ...manner };
   }
 
   /** The rows read so far, in the service's order. */
@@ -114,13 +133,21 @@ export class ChatFinder<T, P> extends EventTarget {
     if (before && before.words === next.words && before.within === within) return;
     this.#sought = next;
     this.#drop();
-    if (this.#state !== "ready" || before?.within !== within) this.#clear();
+    const { delay, slow, takes } = this.#manner;
+    if (!takes(next)) {
+      this.#clear();
+      this.#state = "idle";
+      this.#found = next;
+      this.#changed();
+      return;
+    }
+    if (this.#state !== "ready" || before?.within !== within || slow === 0) this.#clear();
     else {
       this.#rest = "none";
-      this.#waits.push(this.#clock(SLOW, () => this.#emptied()));
+      this.#waits.push(this.#clock(slow, () => this.#emptied()));
     }
     if (!before || before.within !== within || next.words === "") void this.#first(next);
-    else this.#waits.push(this.#clock(FIND_DELAY, () => void this.#first(next)));
+    else this.#waits.push(this.#clock(delay, () => void this.#first(next)));
     this.#changed();
   }
 
@@ -145,7 +172,7 @@ export class ChatFinder<T, P> extends EventTarget {
 
   /** Looks for the same again from its first page, as after a failure. */
   again(): void {
-    if (!this.#sought) return;
+    if (!this.#sought || this.#state === "idle") return;
     this.#drop();
     this.#clear();
     void this.#first(this.#sought);
@@ -208,5 +235,54 @@ export class ChatFinder<T, P> extends EventTarget {
 
   #changed(): void {
     this.dispatchEvent(new Event("change"));
+  }
+}
+
+/** Where the search of what was said stands: `none` while no words are looked for, `short` for
+ * words too short for it, `reading`, `ready`, or `failed`. */
+export type SaidState = "none" | "short" | "reading" | "ready" | "failed";
+
+const isLongEnough = ({ words }: Sought): boolean =>
+  words.split(" ").some((word) => [...word].length > 1);
+
+/** The search of the chats: `names`, a finder of the chats by their names and contexts through
+ * `names`, and `said`, one of the turns by what was said in them through `said`, both waiting by
+ * `clock`. `look` has both look for the same and `stop` stops both. Dispatches `change` after each
+ * change of either. */
+export class ChatSearch<T, S, P> extends EventTarget {
+  /** The chats found by name and context. */
+  readonly names: ChatFinder<T, P>;
+  /** The turns found by what was said, read only while words of two characters are looked for. */
+  readonly said: ChatFinder<S, P>;
+  #words = "";
+
+  constructor(names: FinderService<T, P>, said: FinderService<S, P>, clock: FinderClock) {
+    super();
+    this.names = new ChatFinder(names, clock);
+    this.said = new ChatFinder(said, clock, { delay: SAID_DELAY, slow: 0, takes: isLongEnough });
+    for (const half of [this.names, this.said]) {
+      half.addEventListener("change", () => this.dispatchEvent(new Event("change")));
+    }
+  }
+
+  /** Where the search of what was said stands, `reading` until the names answer the same words. */
+  get saidState(): SaidState {
+    if (this.#words === "") return "none";
+    if (this.said.state === "idle") return "short";
+    const isBehind = this.names.state === "reading" || this.names.found.words !== this.#words;
+    return isBehind ? "reading" : this.said.state;
+  }
+
+  /** Looks for `words` in `within` in both. */
+  look(sought: Sought): void {
+    this.#words = sameWords(sought.words);
+    this.names.look(sought);
+    this.said.look(sought);
+  }
+
+  /** Drops what either reads or waits for. */
+  stop(): void {
+    this.names.stop();
+    this.said.stop();
   }
 }

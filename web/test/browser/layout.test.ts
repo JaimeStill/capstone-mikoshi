@@ -136,9 +136,9 @@ const VIEWS: View[] = [
     name: "a context's chat sessions",
     path: `contexts/${CONTEXT}/chat`,
     tag: "app-chat",
-    ready: `document.querySelector("main .session-list li") !== null && !document.querySelector("main .session-list[aria-busy]")`,
-    fixed: [".context-tabs", "app-chat > sl-composer"],
-    region: REGION,
+    ready: `document.querySelector("main .chat-list-region .row") !== null`,
+    fixed: [".context-tabs", ".context-chats", "app-chat > sl-composer"],
+    region: `document.querySelector("main .chat-list-region")`,
   },
   {
     name: "a chat session",
@@ -287,7 +287,7 @@ const measure = (page: Page, fixed: string[], region: string): Promise<Measured>
       ]),
       wide: [view, ...view.querySelectorAll("*")]
         .filter((part) => {
-          if (!part.checkVisibility() || part.closest("svg, dialog")) return false;
+          if (!part.checkVisibility() || part.closest("svg, dialog, .visually-hidden")) return false;
           const box = part.getBoundingClientRect();
           const cut = getComputedStyle(part).textOverflow === "ellipsis";
           const quiet = part.closest(".row-quiet");
@@ -700,18 +700,18 @@ for (const width of [390, 1280]) {
         await sessionWith([]);
       }
       const page = await open(width, `contexts/${CONTEXT}/chat`, "app-chat", t);
-      const more = `document.querySelector("main .sessions-more")`;
+      const region = `document.querySelector("main .chat-list-region")`;
       await until(
         page,
         `(() => {
-          if (document.querySelector("main .session-list[aria-busy]")) return false;
-          if (${more}.hidden) return true;
-          ${more}.click();
-          return false;
+          const more = ${region}?.querySelector(".chat-list-more");
+          more?.click();
+          return !more && ${region}?.querySelectorAll(".row").length >= ${LONG_LIST};
         })()`,
       );
-      await scrollsInside(page, REGION, {
+      await scrollsInside(page, region, {
         "the path and tabs": `document.querySelector("main .context-tabs")`,
+        "the way to all chats": `document.querySelector("main .context-chats")`,
         "the composer": `document.querySelector("main > app-chat > sl-composer")`,
       });
     });

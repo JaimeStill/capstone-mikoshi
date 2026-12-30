@@ -1,6 +1,7 @@
-// The chat views against the fixture API's sessions. The chat sessions view lists a context's
-// sessions newest first, a page at a time, each linking to its session's view. A session's view
-// shows its turns in sl-chat-thread: the person's messages as Markdown, their line breaks kept, the
+// The chat views against the fixture API's sessions. The chat sessions view lists the context's own
+// chats, the latest active first, in the rows of the list of all chats, without the path and
+// without those of the contexts beneath, each opening its session's view. A session's view shows
+// its turns in sl-chat-thread: the person's messages as Markdown, their line breaks kept, the
 // answer as Markdown, and each tool call and output, the history tool's among them, as verbose
 // items. A message sent from the sessions view's composer creates a session and opens its view,
 // where the answer streams: its text grows in place, shown as streaming, a sub-agent's tagged text
@@ -93,6 +94,7 @@ import {
   REPORTED_AGENTS,
   TAPE_CITATIONS,
   deniedOutput,
+  problem,
 } from "./support/api.ts";
 import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
@@ -160,15 +162,21 @@ const SESSIONS_VIEW = `document.querySelector("main > app-chat")`;
 const SESSION_VIEW = `document.querySelector("main > app-session")`;
 const THREAD = `${SESSION_VIEW}?.querySelector("sl-chat-thread")`;
 
+const ROWS = `[...${SESSIONS_VIEW}.querySelectorAll("sl-chat-list .row-main")]`;
+
 interface Entry {
-  href: string;
-  text: string;
+  id: string;
+  name: string;
+  quiet: string;
+  waits: boolean;
 }
 
 const entries = (page: Page): Promise<Entry[]> =>
-  page.evaluate(`[...${SESSIONS_VIEW}.querySelectorAll(".session-list li")].map((entry) => ({
-    href: entry.querySelector("a").href,
-    text: entry.querySelector("a").textContent,
+  page.evaluate(`${ROWS}.map((row) => ({
+    id: row.dataset.key,
+    name: row.querySelector(".row-name").textContent,
+    quiet: row.querySelector(".row-quiet").textContent.trim(),
+    waits: row.querySelector(".row-status") !== null,
   }))`);
 
 interface Shown {
@@ -255,27 +263,28 @@ const interruptKey = async (page: Page): Promise<"Ctrl+Enter" | "Meta+Enter"> =>
 const withoutBodies = (items: Shown[]): Shown[] =>
   items.map((item) => (item.kind === "verbose" ? { ...item, text: "" } : item));
 
-test("the sessions view lists a context's sessions newest first, a page at a time", async (t) => {
+test("the Chat tab lists the context's own chats, the latest active first, without the path", async (t) => {
   const { app } = await serve(t);
   const page = await open(app, `contexts/${CONTEXT}/chat`, "app-chat", t);
-  await until(page, `${SESSIONS_VIEW}.querySelectorAll(".session-list li").length === 2`);
-  const href = (id: string) => `${app.origin}${app.base}contexts/${CONTEXT}/chat/${id}`;
-  const first = await entries(page);
+  await until(page, `${ROWS}.length === 3`);
+  const listed = await entries(page);
   assert.deepEqual(
-    first.map(({ href }) => href),
-    [href(CHATS.latest.session.id), href(CHATS.quiet.session.id)],
+    listed.map(({ id }) => id),
+    [CHATS.latest, CHATS.quiet, CHATS.psyops].map(({ session }) => session.id),
   );
-  assert.match(first[0].text, /^Session of /);
-  await clickAt(page, `${SESSIONS_VIEW}.querySelector(".sessions-more")`);
-  await until(page, `${SESSIONS_VIEW}.querySelectorAll(".session-list li").length === 3`);
-  const all = await entries(page);
-  assert.equal(all.at(-1)?.href, href(CHATS.psyops.session.id));
+  assert.match(listed[0].name, /^Chat of /);
+  assert.equal(listed[2].name, "What do the ghost tapes say?");
+  for (const { quiet } of listed) assert.match(quiet, /^\w{3} \d{1,2}, \d{4}$/);
   assert.equal(
-    await page.evaluate(`${SESSIONS_VIEW}.querySelector(".sessions-more").hidden`),
+    await page.evaluate(
+      `${SESSIONS_VIEW}.querySelector("sl-chat-list :is(input, .row sl-context-path)") === null`,
+    ),
     true,
-    "no more after the last page",
   );
-  await clickAt(page, `${SESSIONS_VIEW}.querySelector(".session-list li:last-child a")`);
+  await page.evaluate(`${ROWS}[0].focus()`);
+  await press(page, "ArrowUp");
+  await press(page, "End");
+  await press(page, "Enter");
   await mounted(page, "app-session");
   assert.equal(
     await page.evaluate("location.pathname"),
@@ -283,17 +292,46 @@ test("the sessions view lists a context's sessions newest first, a page at a tim
   );
 });
 
-test("a context with no sessions says so", async (t) => {
+test("the Chat tab leaves out the chats of the contexts beneath, and marks those that wait", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(app, `contexts/${CONTEXTS.share.id}/chat`, "app-chat", t);
+  await until(page, `${ROWS}.length > 0`);
+  assert.deepEqual(
+    (await entries(page)).map(({ id }) => id),
+    [CHATS.share.session.id],
+  );
+  await go(page, app, `contexts/${CONTEXTS.intelligence.id}/chat`, "app-chat");
+  await until(page, `${ROWS}.length === 2`);
+  assert.deepEqual(
+    (await entries(page)).filter(({ waits }) => waits).map(({ id }) => id),
+    [CHATS.asking.session.id],
+  );
+});
+
+test("a context's own chats that can't be read say why, and are read again", async (t) => {
+  let refusals = 1;
+  const app = await serveBuild({
+    fixture: { listing: () => (refusals-- > 0 ? problem(503, "unreachable") : undefined) },
+  });
+  t.after(() => app.stop());
+  const page = await open(app, `contexts/${CONTEXT}/chat`, "app-chat", t);
+  const region = `${SESSIONS_VIEW}.querySelector(".chat-list-region")`;
+  await until(
+    page,
+    `${region}.innerText.includes("Couldn't read the chats. Service Unavailable: unreachable")`,
+  );
+  await clickAt(page, `${region}.querySelector("button")`);
+  await until(page, `${ROWS}.length === 3`);
+  assert.equal(await page.evaluate(`document.activeElement === ${region}`), true);
+});
+
+test("a context with no chats says so", async (t) => {
   const { app } = await serve(t);
   const page = await open(app, `contexts/${CONTEXTS.tour.id}/chat`, "app-chat", t);
   await until(
     page,
-    `${SESSIONS_VIEW}.querySelector(".sessions-status").textContent !== "" &&
-    !${SESSIONS_VIEW}.querySelector(".session-list").hasAttribute("aria-busy")`,
-  );
-  assert.equal(
-    await text(page, "main > app-chat .sessions-status"),
-    "No sessions yet: send a message to start one.",
+    `${SESSIONS_VIEW}.querySelector(".chat-list-empty")?.textContent.trim() ===
+      "No chats in this context yet. Ask below about what it holds."`,
   );
 });
 
@@ -365,9 +403,9 @@ test("a message from the sessions view creates a session, opens its view, and st
   assert.deepEqual(withoutBodies(await shown(page)), answered(message), "read back");
 
   await go(page, app, `contexts/${CONTEXT}/chat`, "app-chat");
-  await until(page, `${SESSIONS_VIEW}.querySelectorAll(".session-list li").length === 2`);
+  await until(page, `${ROWS}.length === 4`);
   const [newest] = await entries(page);
-  assert.equal(newest.href, `${app.origin}${path}`, "the new session lists first");
+  assert.ok(path.endsWith(`/${newest.id}`), "the new session lists first");
 });
 
 test("an answer streams on while an item shows, and its session's view shows it still streaming", async (t) => {

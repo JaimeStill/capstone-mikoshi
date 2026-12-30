@@ -1,9 +1,9 @@
-// The list of all chats with the field that finds one, Lit, drawn into the page's own tree rather
-// than a shadow root: its rows are web-components' row, whose sheet, row.css, a page links to give
-// a list of its own the same row, and this layer imports no sheet of web-components. The page's
-// sheet lays out the rest, by the classes that start with chat-list. It fetches nothing and knows
-// no page or address: it takes the chats, the words, and the context it shows, and tells what was
-// pressed, so a view or a side pane can hold it.
+// The list of all chats with the field that finds one, or one context's own chats alone, Lit, drawn
+// into the page's own tree rather than a shadow root: its rows are web-components' row, whose
+// sheet, row.css, a page links to give a list of its own the same row, and this layer imports no
+// sheet of web-components. The page's sheet lays out the rest, by the classes that start with
+// chat-list. It fetches nothing and knows no page or address: it takes the chats, the words, and
+// the context it shows, and tells what was pressed, so a view or a side pane can hold it.
 // See ../../../docs/client.md
 
 import { html, LitElement, nothing, type PropertyDeclarations } from "lit";
@@ -16,7 +16,7 @@ import plus from "@standards-lab/web-icons/octicon/plus-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 import { define, emit } from "@standards-lab/web-foundation/dom.js";
 
-import type { ChatRow } from "./chat-row.ts";
+import type { ChatRow, SaidRow } from "./chat-row.ts";
 import "./context-path.ts";
 
 /** The tag the element defines. */
@@ -25,7 +25,11 @@ export const tagName = "sl-chat-list";
 /** Where the chats' first page stands. */
 export type ChatListState = "reading" | "ready" | "failed";
 
-/** Where the page after the chats shown stands. */
+/** Where the search of what was said stands: `none` while there is none, and `short` for words too
+ * short for it. */
+export type ChatListSaid = "none" | "short" | "reading" | "ready" | "failed";
+
+/** Where the page after the rows shown stands. */
 export type ChatListRest = "none" | "more" | "reading" | "failed";
 
 /** `find`'s detail: the words the field holds. */
@@ -33,9 +37,11 @@ export interface FindDetail {
   words: string;
 }
 
-/** `open`'s detail: the id of the chat that was pressed. */
+/** `open`'s detail: the id of the chat that was pressed, and for something said the number of the
+ * turn that holds it. */
 export interface OpenChatDetail {
   id: string;
+  turn?: number;
 }
 
 /** The most characters the field takes, the service's own limit. */
@@ -44,33 +50,52 @@ export const WORDS_LENGTH = 200;
 /** What marks a chat in which a decision waits. */
 export const WAITING = "Waiting for you";
 
+/** Who said a passage, as a row names them. */
+export const SPEAKERS = { user: "User", assistant: "Assistant" } as const;
+
+type Half = "chats" | "said";
+
 const ROWS = "button.row-main";
 
+const keyOf = (id: string, turn?: number): string => (turn === undefined ? id : `${id} ${turn}`);
+
 /**
- * The list of all chats. Over the rows, the field that finds one by its name and its context,
- * holding `words`; New chat; and the context that narrows the list, `within`, its path of names
- * below the root, or all contexts while it is undefined, with a button beside it that goes back to
- * all. While `within` is empty, the path still being read, it says so there and keeps its region
- * out of sight, so that a path of many lines moves nothing in sight. Then its one region: `chats`
- * in the order given, each its name, WAITING where a decision waits, its context's path, and when
- * it was last active, and under them More chats while `rest` says that more follow. While `state`
- * is `reading` it says so, and once `failed` it says why, by `problem`, and offers to try again;
- * `ready` with no chats, it says what was looked for, by `found`, the words that `chats` answers,
- * and offers the next step. `total` is how many were found, which it announces while words or a
- * context narrow the list.
+ * The list of all chats. Over the rows, the field that finds one by its name, its context, and what
+ * was said in it, holding `words`; New chat; and the context that narrows the list, `within`, its
+ * path of names below the root, or all contexts while it is undefined, with a button beside it that
+ * goes back to all. While `within` is empty, the path still being read, it says so there and keeps
+ * its region out of sight, so that a path of many lines moves nothing in sight. Then its one
+ * region: `chats` in the order given, each its name, WAITING where a decision waits, its context's
+ * path, and when it was last active, and under them More chats while `rest` says that more follow.
+ * While `state` is `reading` it says so, and once `failed` it says why, by `problem`, and offers to
+ * try again; `ready` with no chats, it says what was looked for, by `found`, the words that `chats`
+ * answers, and offers the next step. `total` is how many were found, which it announces while words
+ * or a context narrow the list.
+ *
+ * While `chats` answers words, they stand under a heading, and what was said beneath, under
+ * another, as `saidState` says: `none`, with no such part; `short`, that a word takes two letters;
+ * `reading`; `failed`, why, by `saidProblem`, with a way to try again, the chats staying; or
+ * `ready`, `said` in the order given, each its chat's name, its context's path, when it was said,
+ * and who said the passage, and under them More of what was said while `saidRest` says that more
+ * follow. Nothing found by either, it says so once.
+ *
+ * With `own` it is a context's own chats: the rows alone, without the field and all over them, and
+ * without the path, which would be the same in each.
  *
  * It fires, each bubbling and composed: `find`, a FindDetail, as the field changes; `open`, an
- * OpenChatDetail, for a chat pressed; `choose-context`, to choose what narrows the list;
- * `all-contexts`, to narrow it no more; `new-chat`; `more`, for the next page; and `again`, after a
- * failure.
+ * OpenChatDetail, for a row pressed; `choose-context`, to choose what narrows the list;
+ * `all-contexts`, to narrow it no more; `new-chat`; `more`, for the next page; `again`, after a
+ * failure; and `more-said` and `again-said`, the same for what was said.
  *
- * The rows are one stop in the Tab order. The down arrow goes from the field to the first row, the
- * arrows, Home, and End between the rows, and the up arrow from the first row back to the field,
- * where Enter opens the first chat found and Escape clears the words. Where the control pressed
- * goes away, the focus goes to the field, and after More chats to the first chat added.
+ * The rows of both parts are one stop in the Tab order. The down arrow goes from the field to the
+ * first row, the arrows, Home, and End between the rows, and the up arrow from the first row back
+ * to the field, where Enter opens the first row found and Escape clears the words. Where the
+ * control pressed goes away, the focus goes to the field, or to the rows' region without one, and
+ * after a page more to the first row added.
  */
 export class ChatList extends LitElement {
   static properties = {
+    own: { type: Boolean },
     chats: { attribute: false },
     total: { attribute: false },
     words: { attribute: false },
@@ -79,9 +104,14 @@ export class ChatList extends LitElement {
     state: { attribute: false },
     rest: { attribute: false },
     problem: { attribute: false },
+    said: { attribute: false },
+    saidState: { attribute: false },
+    saidRest: { attribute: false },
+    saidProblem: { attribute: false },
     _stop: { state: true },
   } satisfies PropertyDeclarations;
 
+  declare own: boolean;
   declare chats: readonly ChatRow[];
   declare total: number | undefined;
   declare words: string;
@@ -90,12 +120,17 @@ export class ChatList extends LitElement {
   declare state: ChatListState;
   declare rest: ChatListRest;
   declare problem: string;
+  declare said: readonly SaidRow[];
+  declare saidState: ChatListSaid;
+  declare saidRest: ChatListRest;
+  declare saidProblem: string;
   declare _stop: string | undefined;
 
-  #added: number | undefined;
+  #added: { half: Half; from: number } | undefined;
 
   constructor() {
     super();
+    this.own = false;
     this.chats = [];
     this.total = undefined;
     this.words = "";
@@ -104,6 +139,10 @@ export class ChatList extends LitElement {
     this.state = "reading";
     this.rest = "none";
     this.problem = "";
+    this.said = [];
+    this.saidState = "none";
+    this.saidRest = "none";
+    this.saidProblem = "";
     this._stop = undefined;
   }
 
@@ -111,20 +150,35 @@ export class ChatList extends LitElement {
     return this;
   }
 
-  /** Puts the cursor in the field. */
+  /** Puts the cursor in the field, or without one the focus on the rows' region. */
   focus(options?: FocusOptions): void {
-    this.querySelector<HTMLInputElement>(".chat-list-find > input")?.focus(options);
+    const target = this.own ? ".chat-list-region" : ".chat-list-find > input";
+    this.querySelector<HTMLElement>(target)?.focus(options);
   }
 
   render() {
     return html`
-      <div class="chat-list-head">
+      ${this.own ? nothing : this.#head()}
+      <p class="visually-hidden" role="status">${this.#told()}</p>
+      <div
+        class="chat-list-region scroll-frame${this.#unplaced ? " chat-list-unplaced" : ""}"
+        tabindex=${this.own ? -1 : nothing}
+        @keydown=${this.#inRows}
+        @focusin=${this.#stopped}
+      >
+        ${this.#content()}
+      </div>
+    `;
+  }
+
+  #head(): TemplateResult {
+    return html`<div class="chat-list-head">
         <div class="chat-list-field">
           <div class="chat-list-find">
             <input
               type="search"
-              aria-label="Find a chat by its name or its context"
-              placeholder="Name or context"
+              aria-label="Find a chat by its name, its context, or words from a message or an answer"
+              placeholder="Name, context or words"
               autocomplete="off"
               spellcheck="false"
               maxlength=${WORDS_LENGTH}
@@ -162,20 +216,16 @@ export class ChatList extends LitElement {
               : this.#cross("chat-list-everywhere", "Look in all contexts", this.#everywhere)
           }
         </div>
-      </div>
-      <p class="visually-hidden" role="status">${this.#said()}</p>
-      <div class="chat-list-region scroll-frame${this.#unplaced ? " chat-list-unplaced" : ""}">
-        ${this.#content()}
-      </div>
-    `;
+      </div>`;
   }
 
   protected updated(): void {
-    const from = this.#added;
-    if (from === undefined || this.rest === "reading") return;
+    if (this.#added === undefined) return;
+    const { half, from } = this.#added;
+    if ((half === "chats" ? this.rest : this.saidRest) === "reading") return;
     this.#added = undefined;
     const held = document.activeElement;
-    const added = this.#rows()[from];
+    const added = this.querySelectorAll<HTMLButtonElement>(`[data-half="${half}"] ${ROWS}`)[from];
     if (added && (held === document.body || held?.matches(".chat-list-more"))) {
       added.focus({ preventScroll: true });
     }
@@ -212,20 +262,52 @@ export class ChatList extends LitElement {
       <div id="${name}-hint" class="glyph-hint" popover="hint" aria-hidden="true">${label}</div>`;
   }
 
-  #said(): string {
+  #told(): string {
     if (this.state === "reading") return "Reading the chats…";
     if (this.state === "failed" || (this.found === "" && this.within === undefined)) return "";
     const count = this.total ?? this.chats.length;
-    if (count === 0) return "No chats found";
-    return count === 1 ? "1 chat found" : `${count} chats found`;
+    const isSaid = this.saidState === "ready" && this.said.length > 0;
+    if (count === 0 && this.saidState === "ready" && !isSaid) return "No chats found";
+    const chats = `${count === 0 ? "No" : count} ${count === 1 ? "chat" : "chats"} found`;
+    if (this.saidState === "none") return chats;
+    return `${chats} by name or context${isSaid ? ", and more in what was said" : ""}`;
   }
 
   #content(): TemplateResult {
-    if (this.state === "reading") {
-      return html`<p class="chat-list-waiting">
-        <span class="chat-list-dot motion-pulse"></span>Reading the chats…
-      </p>`;
+    if (this.found === "" || this.state === "reading") return this.#listed();
+    const { found, chats, said, saidState } = this;
+    const isSearched = saidState !== "none";
+    const isBare = saidState === "ready" && said.length === 0;
+    if (this.state === "ready" && chats.length === 0 && (!isSearched || isBare)) {
+      return this.#empty();
     }
+    const isNameless = this.state === "ready" && chats.length === 0;
+    return html`<section>
+        <h3>Names and contexts</h3>
+        ${
+          isNameless
+            ? html`<p class="chat-list-line">No name or context has “${found}”.</p>`
+            : this.#listed()
+        }
+      </section>
+      ${
+        isSearched
+          ? html`<section>
+            <h3>Messages and answers</h3>
+            ${this.#saying()}
+          </section>`
+          : nothing
+      }`;
+  }
+
+  #waiting(what: string): TemplateResult {
+    return html`<p class="chat-list-waiting">
+      <span class="chat-list-dot motion-pulse"></span>${what}
+    </p>`;
+  }
+
+  #listed(): TemplateResult {
+    if (this.state === "reading") return this.#waiting("Reading the chats…");
     if (this.state === "failed") {
       return html`<div class="chat-list-failure" role="alert">
         <p><strong>Couldn't read the chats.</strong> ${this.problem}</p>
@@ -234,17 +316,52 @@ export class ChatList extends LitElement {
       </div>`;
     }
     if (this.chats.length === 0) return this.#empty();
-    const stop = this.chats.some(({ id }) => id === this._stop) ? this._stop : this.chats[0]?.id;
-    return html`<section>
-      <ul class="list-bare" aria-label="Chats" @keydown=${this.#inRows} @focusin=${this.#stopped}>
+    const stop = this.#stop;
+    return html`<ul
+        class="list-bare"
+        data-half="chats"
+        aria-label=${this.own ? "Chats of this context" : "Chats"}
+      >
         ${repeat(
           this.chats,
           ({ id }) => id,
           (chat) => this.#row(chat, chat.id === stop),
         )}
       </ul>
-      ${this.rest === "none" ? nothing : this.#more()}
-    </section>`;
+      ${this.#more("chats", "more chats", this.rest, this.problem)}`;
+  }
+
+  #saying(): TemplateResult {
+    const { found, said, saidState } = this;
+    if (saidState === "short") {
+      return html`<p class="chat-list-line">Type two letters of a word to look here too.</p>`;
+    }
+    if (saidState === "reading") return this.#waiting("Looking through what was said…");
+    if (saidState === "failed") {
+      return html`<div class="chat-list-failure" role="alert">
+        <p><strong>Couldn't look through what was said.</strong> ${this.saidProblem}</p>
+        ${this.#next("Try again", () => emit(this, "again-said", undefined))}
+      </div>`;
+    }
+    if (said.length === 0) return html`<p class="chat-list-line">Nothing said has “${found}”.</p>`;
+    const stop = this.#stop;
+    return html`<ul class="list-bare" data-half="said" aria-label="Messages and answers">
+        ${repeat(
+          said,
+          ({ id, turn }) => keyOf(id, turn),
+          (row) => this.#saidRow(row, keyOf(row.id, row.turn) === stop),
+        )}
+      </ul>
+      ${this.#more("said", "more of what was said", this.saidRest, this.saidProblem)}`;
+  }
+
+  get #stop(): string | undefined {
+    const said = this.found !== "" && this.saidState === "ready" ? this.said : [];
+    const keys = [
+      ...(this.state === "ready" ? this.chats.map(({ id }) => keyOf(id)) : []),
+      ...said.map(({ id, turn }) => keyOf(id, turn)),
+    ];
+    return this._stop !== undefined && keys.includes(this._stop) ? this._stop : keys[0];
   }
 
   #row({ id, name, waits, path, active, when }: ChatRow, stop: boolean): TemplateResult {
@@ -252,9 +369,9 @@ export class ChatList extends LitElement {
       <button
         type="button"
         class="row-main"
-        data-chat=${id}
+        data-key=${keyOf(id)}
         tabindex=${stop ? 0 : -1}
-        @click=${() => this.#open(id)}
+        @click=${() => this.#open({ id })}
       >
         <span class="row-words"
           ><span class="row-name">${name}</span>${
@@ -263,38 +380,82 @@ export class ChatList extends LitElement {
               : nothing
           }
           <span class="row-quiet"
-            ><span class="row-part"><sl-context-path .names=${path}></sl-context-path></span
-            ><span class="row-part"><time datetime=${active}>${when}</time></span></span
+            >${this.own ? nothing : this.#pathOf(path)}<span class="row-part"
+              ><time datetime=${active}>${when}</time></span
+            ></span
           ></span
         >
       </button>
     </li>`;
   }
 
-  #more(): TemplateResult {
-    const reading = this.rest === "reading";
+  #saidRow(
+    { id, turn, name, path, at, when, role, passage }: SaidRow,
+    stop: boolean,
+  ): TemplateResult {
+    return html`<li class="row">
+      <button
+        type="button"
+        class="row-main"
+        data-key=${keyOf(id, turn)}
+        tabindex=${stop ? 0 : -1}
+        @click=${() => this.#open({ id, turn })}
+      >
+        <span class="row-words"
+          ><span class="row-name">${name}</span>
+          <span class="row-quiet"
+            >${this.#pathOf(path)}<span class="row-part"><time datetime=${at}>${when}</time></span>
+          </span>
+          <span class="chat-list-passage"
+            ><span class="chat-list-speaker">${SPEAKERS[role]}:</span> ${passage}</span
+          ></span
+        >
+      </button>
+    </li>`;
+  }
+
+  #pathOf(path: readonly string[]): TemplateResult {
+    return html`<span class="row-part"
+      ><sl-context-path .names=${path}></sl-context-path
+    ></span>`;
+  }
+
+  #more(
+    half: Half,
+    what: string,
+    rest: ChatListRest,
+    problem: string,
+  ): TemplateResult | typeof nothing {
+    if (rest === "none") return nothing;
+    const reading = rest === "reading";
+    const label = `M${what.slice(1)}`;
     return html`<button
         type="button"
         class="button chat-list-more"
         aria-disabled=${reading ? "true" : nothing}
         @click=${() => {
           if (reading) return;
-          this.#added = this.chats.length;
-          emit(this, "more", undefined);
+          this.#added = { half, from: this[half].length };
+          emit(this, half === "chats" ? "more" : "more-said", undefined);
         }}
       >
-        ${reading ? "Reading more chats…" : "More chats"}
+        ${reading ? `Reading ${what}…` : label}
       </button>
       ${
-        this.rest === "failed"
+        rest === "failed"
           ? html`<p class="chat-list-problem" role="alert">
-            <strong>Couldn't read more chats.</strong> ${this.problem} Press More chats to try again.
+            <strong>Couldn't read ${what}.</strong> ${problem} Press ${label} to try again.
           </p>`
           : nothing
       }`;
   }
 
   #empty(): TemplateResult {
+    if (this.own) {
+      return html`<div class="chat-list-empty">
+        <p>No chats in this context yet. Ask below about what it holds.</p>
+      </div>`;
+    }
     const { found, within } = this;
     const place = within && html`<sl-context-path .names=${within}></sl-context-path>`;
     const says =
@@ -323,8 +484,8 @@ export class ChatList extends LitElement {
     </button>`;
   }
 
-  #open(id: string): void {
-    emit<OpenChatDetail>(this, "open", { id });
+  #open(detail: OpenChatDetail): void {
+    emit<OpenChatDetail>(this, "open", detail);
   }
 
   #find(words: string): void {
@@ -350,7 +511,7 @@ export class ChatList extends LitElement {
       this.#rows()[0]?.focus();
     } else if (event.key === "Enter" && this.words.trim() !== "") {
       const answers = this.found === this.words.trim().split(/\s+/).join(" ");
-      if (answers && this.chats[0]) this.#open(this.chats[0].id);
+      if (answers) this.#rows()[0]?.click();
     }
   };
 
@@ -362,12 +523,12 @@ export class ChatList extends LitElement {
     const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[event.key];
     if (to === undefined) return;
     event.preventDefault();
-    if (to < 0) this.focus();
-    else rows[to]?.focus();
+    if (to >= 0) rows[to]?.focus();
+    else if (!this.own) this.focus();
   };
 
   #stopped = (event: FocusEvent): void => {
-    this._stop = (event.target as Element).closest<HTMLElement>(ROWS)?.dataset.chat ?? this._stop;
+    this._stop = (event.target as Element).closest<HTMLElement>(ROWS)?.dataset.key ?? this._stop;
   };
 }
 

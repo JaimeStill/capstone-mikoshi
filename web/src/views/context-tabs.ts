@@ -1,15 +1,16 @@
 // The heading every context view opens with: the context's path of names, read through the contexts
 // service's path route, then a tab row linking its views, context and chat, the current view's link
 // marked aria-current="page", and none marked on a view that isn't one of the two, as an item's or
-// its search. On the chat view, the row ends in the way to the list of all chats, which the entry
-// binds to T. A path that can't be read shows the context's id. Each link is relative to the
-// document's base, which the router takes.
+// its search. The way to the list of all chats, which the entry binds to T, is a row of its own,
+// which a context's Chat tab has under the tabs. A path that can't be read shows the context's id.
+// Each link is relative to the document's base, which the router takes.
 
 import "../components/context-path.ts";
 import type { ContextPath } from "../components/context-path.ts";
 import { api } from "../api.ts";
 import { contexts, pathNames } from "../domains/contexts.ts";
 import type { Context } from "../domains/contexts.ts";
+import { TURN_PARAM } from "../domains/chat.ts";
 import { ROOT } from "../selection.ts";
 
 /** A context's views, in the tab row's order. */
@@ -59,6 +60,13 @@ export function sessionHref(context: string, session: string): string {
   return `${contextHref(context, "chat")}/${session}`;
 }
 
+/** The href of session `session`'s view under context `context`, opened at its turn `turn`,
+ * relative to the base: `contexts/{context}/chat/{session}?turn={turn}`. */
+export function turnHref(context: string, session: string, turn: number): string {
+  const query = new URLSearchParams({ [TURN_PARAM]: String(turn) });
+  return `${sessionHref(context, session)}?${query.toString()}`;
+}
+
 const reads = new WeakMap<ContextPath, AbortController>();
 
 /** Shows context `id`'s path of names in `element`: clears it, then reads the path and shows its
@@ -83,7 +91,8 @@ export function showContextPath(element: ContextPath, id: string): Promise<Conte
     });
 }
 
-function allChats(): HTMLElement {
+/** The way to the list of all chats, `.context-chats`: its link, then its key. */
+export function allChats(): HTMLElement {
   const way = document.createElement("p");
   way.className = "context-chats";
   const link = document.createElement("a");
@@ -97,8 +106,7 @@ function allChats(): HTMLElement {
 }
 
 /** The `.context-tabs` block for context `id` with `current` the view shown, if it is one of the
- * two: the path, then a navigation landmark of the views' links, then, on the chat view, the link
- * to all chats. */
+ * two: the path, then a navigation landmark of the views' links. */
 export function contextTabs(id: string, current?: ContextView): HTMLElement {
   const block = document.createElement("div");
   block.className = "context-tabs";
@@ -123,6 +131,5 @@ export function contextTabs(id: string, current?: ContextView): HTMLElement {
   );
   nav.append(list);
   block.append(path, nav);
-  if (current === "chat") block.append(allChats());
   return block;
 }

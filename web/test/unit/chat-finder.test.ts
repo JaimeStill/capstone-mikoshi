@@ -2,13 +2,19 @@
 // words wait until the typing stops, a context doesn't; the newest look alone is shown, whichever
 // answers last; the rows found stay while newer words are looked for, but not once that is slow or
 // the context is another; a page more is added after those read; and a failure of either can be
-// tried again.
+// tried again. The search of what was said waits longer, asks only for words that its service
+// takes, shows once the names answer the same words, and fails or holds apart from them.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ChatFinder, FIND_DELAY, SLOW } from "../../src/sdk/chat-finder.ts";
-import type { FinderAnswer, FinderQuery } from "../../src/sdk/chat-finder.ts";
+import { ChatFinder, ChatSearch, FIND_DELAY, SAID_DELAY, SLOW } from "../../src/sdk/chat-finder.ts";
+import type {
+  FinderAnswer,
+  FinderClock,
+  FinderManner,
+  FinderQuery,
+} from "../../src/sdk/chat-finder.ts";
 
 type Answer = FinderAnswer<string, string>;
 
@@ -25,37 +31,46 @@ const page = (items: string[], next?: string): Answer => ({
 
 const refused = (problem: string): Answer => ({ ok: false, problem });
 
-function start() {
+const pending = () => {
   const asked: Asked[] = [];
+  const service = (query: FinderQuery, signal: AbortSignal) =>
+    new Promise<Answer>((resolve) => {
+      asked.push({
+        query,
+        signal,
+        answer: async (answer) => {
+          resolve(answer);
+          await new Promise((done) => setImmediate(done));
+        },
+      });
+    });
+  return { asked, service };
+};
+
+const clockwork = () => {
   let now = 0;
   let timers: { at: number; work: () => void }[] = [];
-  const finder = new ChatFinder<string, string>(
-    (query, signal) =>
-      new Promise((resolve) => {
-        asked.push({
-          query,
-          signal,
-          answer: async (answer) => {
-            resolve(answer);
-            await new Promise((done) => setImmediate(done));
-          },
-        });
-      }),
-    (ms, work) => {
-      const timer = { at: now + ms, work };
-      timers.push(timer);
-      return () => {
-        timers = timers.filter((it) => it !== timer);
-      };
-    },
-  );
+  const wait: FinderClock = (ms, work) => {
+    const timer = { at: now + ms, work };
+    timers.push(timer);
+    return () => {
+      timers = timers.filter((it) => it !== timer);
+    };
+  };
   const pass = (ms: number) => {
     now += ms;
     const due = timers.filter(({ at }) => at <= now);
     timers = timers.filter(({ at }) => at > now);
     for (const { work } of due) work();
   };
-  return { finder, asked, pass, waiting: () => timers.length };
+  return { wait, pass, waiting: () => timers.length };
+};
+
+function start(manner?: FinderManner) {
+  const { asked, service } = pending();
+  const { wait, pass, waiting } = clockwork();
+  const finder = new ChatFinder<string, string>(service, wait, manner);
+  return { finder, asked, pass, waiting };
 }
 
 async function found(items = ["a", "b"], next?: string) {
@@ -213,4 +228,135 @@ test("stopped, it drops the read and what it waits for", async () => {
   pass(FIND_DELAY);
   finder.stop();
   assert.equal(asked[1].signal.aborted, true);
+});
+
+test("what its service isn't asked for reads nothing, and more words are waited for", async () => {
+  const { finder, asked, pass } = start({ takes: ({ words }) => words.length > 1 });
+  finder.look({ words: "c" });
+  assert.equal(finder.state, "idle");
+  finder.again();
+  finder.look({ words: "cr" });
+  assert.equal(finder.state, "reading");
+  assert.equal(asked.length, 0);
+  pass(FIND_DELAY);
+  assert.equal(asked.length, 1);
+  await asked[0].answer(page(["a"]));
+  finder.look({ words: "" });
+  assert.equal(finder.state, "idle");
+  assert.deepEqual(finder.items, []);
+});
+
+function startSearch() {
+  const names = pending();
+  const said = pending();
+  const clock = clockwork();
+  const search = new ChatSearch<string, string, string>(names.service, said.service, clock.wait);
+  return { search, names: names.asked, said: said.asked, pass: clock.pass };
+}
+
+async function searched(words = "crane") {
+  const started = startSearch();
+  started.search.look({ words: "" });
+  await started.names[0].answer(page(["all"]));
+  started.search.look({ words });
+  started.pass(SAID_DELAY);
+  return started;
+}
+
+test("what was said is searched after the names, once the typing stops, and not without words", async () => {
+  const { search, names, said, pass } = startSearch();
+  search.look({ words: "" });
+  await names[0].answer(page(["all"]));
+  assert.equal(search.saidState, "none");
+  for (const words of ["cr", "crane"]) {
+    search.look({ words });
+    pass(SAID_DELAY - 1);
+  }
+  assert.equal(said.length, 0);
+  assert.equal(search.saidState, "reading");
+  pass(1);
+  assert.deepEqual(
+    said.map(({ query }) => query),
+    [{ words: "crane", within: undefined }],
+  );
+  search.look({ words: "" });
+  assert.equal(search.saidState, "none");
+  assert.equal(said[0].signal.aborted, true);
+});
+
+test("words of one letter each are too short for what was said, counted as a reader sees them", async () => {
+  const { search, said, pass } = await searched("a 🏗");
+  assert.equal(search.saidState, "short");
+  assert.equal(said.length, 0);
+  search.look({ words: "a 起重" });
+  pass(SAID_DELAY);
+  assert.equal(said.length, 1);
+});
+
+test("what was said shows only once the names answer the same words", async () => {
+  const { search, names, said } = await searched();
+  await said[0].answer(page(["turn"]));
+  assert.equal(search.said.state, "ready");
+  assert.equal(search.saidState, "reading");
+  await names[1].answer(page(["a"]));
+  assert.equal(search.saidState, "ready");
+  assert.deepEqual(search.said.items, ["turn"]);
+});
+
+test("words changed under way drop what was said for the old ones, whichever answers last", async () => {
+  const { search, names, said, pass } = await searched("old");
+  await names[1].answer(page(["a"]));
+  await said[0].answer(page(["old turn"]));
+  search.look({ words: "new" });
+  assert.deepEqual(search.said.items, []);
+  assert.equal(search.saidState, "reading");
+  pass(SAID_DELAY);
+  search.look({ words: "newest" });
+  pass(SAID_DELAY);
+  assert.equal(said[1].signal.aborted, true);
+  await names.at(-1)?.answer(page(["b"]));
+  await said[2].answer(page(["newest turn"]));
+  await said[1].answer(page(["new turn"]));
+  assert.deepEqual(search.said.items, ["newest turn"]);
+  assert.equal(search.saidState, "ready");
+});
+
+test("the names hold when the search of what was said fails, which is tried again alone", async () => {
+  const { search, names, said } = await searched();
+  await names[1].answer(page(["a"]));
+  await said[0].answer(refused("too slow"));
+  assert.equal(search.saidState, "failed");
+  assert.equal(search.said.problem, "too slow");
+  assert.deepEqual(search.names.items, ["a"]);
+  search.said.again();
+  assert.equal(search.saidState, "reading");
+  await said[1].answer(page(["turn"]));
+  assert.equal(search.saidState, "ready");
+  assert.equal(names.length, 2);
+});
+
+test("what was said holds when the names fail", async () => {
+  const { search, names, said } = await searched();
+  await said[0].answer(page(["turn"]));
+  await names[1].answer(refused("unreachable"));
+  assert.equal(search.names.state, "failed");
+  assert.equal(search.saidState, "ready");
+  search.names.again();
+  assert.equal(search.saidState, "reading");
+  await names[2].answer(page(["a"]));
+  assert.equal(search.saidState, "ready");
+  assert.equal(said.length, 1);
+});
+
+test("stopped, both halves drop what they read, and each change of either is told", async () => {
+  const { search, names, said } = await searched();
+  let changes = 0;
+  search.addEventListener("change", () => (changes += 1));
+  await names[1].answer(page(["a"]));
+  assert.equal(changes, 1);
+  await said[0].answer(page(["turn"], "after"));
+  assert.equal(changes, 2);
+  void search.said.more();
+  search.stop();
+  assert.equal(said[1].signal.aborted, true);
 });

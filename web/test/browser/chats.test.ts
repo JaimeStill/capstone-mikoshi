@@ -3,11 +3,12 @@
 // the latest active first, each its name or "Chat of" and its time, "Waiting for you" where a
 // decision waits, its context's path, and when it was last active; More chats adds a page and the
 // focus goes on to the first chat added. The field finds chats by name and context as a person
-// types, a context chosen in a dialog narrows the list to it and those beneath it, and both are in
-// the address, so a reload and Back keep them. Reading, unreadable, more unreadable, empty, and
-// nothing found each say so in the list with the next step. The arrows go between the field and the
-// rows. At 390px and 1280px a hundred rows, a name of 200 characters, and a path six deep scroll
-// inside the list, nothing sideways, and nothing over the rows moves as they arrive.
+// types, with what was said in them beneath (said.test.ts), a context chosen in a dialog narrows
+// the list to it and those beneath it, and both are in the address, so a reload and Back keep them.
+// Reading, unreadable, more unreadable, empty, and nothing found each say so in the list with the
+// next step. The arrows go between the field and the rows. At 390px and 1280px a hundred rows, a
+// name of 200 characters, and a path six deep scroll inside the list, nothing sideways, and nothing
+// over the rows moves as they arrive.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -36,7 +37,7 @@ interface Case {
 
 const LIST = `document.querySelector("main sl-chat-list")`;
 const FIELD = `${LIST}.querySelector("input")`;
-const ROWS = `[...${LIST}.querySelectorAll(".row-main")]`;
+const ROWS = `[...${LIST}.querySelectorAll('[data-half="chats"] .row-main')]`;
 const FOCUSED = `document.activeElement`;
 
 let browser: Browser;
@@ -247,9 +248,9 @@ describe("finding", () => {
     await listed(page, [BRIEF, TAPES]);
     await type(page, " psyops");
     await listed(page, [TAPES]);
-    assert.equal(
-      await page.evaluate(`${LIST}.querySelector('[role="status"]').textContent`),
-      "1 chat found",
+    await until(
+      page,
+      `${LIST}.querySelector('[role="status"]').textContent === "1 chat found by name or context"`,
     );
     assert.equal(
       await page.evaluate(`new URLSearchParams(location.search).get("q")`),

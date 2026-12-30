@@ -221,6 +221,10 @@ export function undecided(pending: readonly Pending[]): PendingCall[] {
  * agent. */
 export const AGENT_PARAM = "agent";
 
+/** The query parameter that names the turn of its main agent's a session's view opens at, absent
+ * for the end. */
+export const TURN_PARAM = "turn";
+
 /** The key of session `session`'s notice that a decision waits. */
 export const decisionKey = (session: string): string => `decisions:${session}`;
 
@@ -378,6 +382,16 @@ export function turnMarks(turns: readonly Turn[]): TurnMark[] {
     end += items.length;
     return { seq, end };
   });
+}
+
+/** Where turn `seq` begins and ends in the thread's items that `turns` marks; undefined when they
+ * hold no such turn. */
+export function turnSpan(
+  turns: readonly TurnMark[],
+  seq: number,
+): { start: number; end: number } | undefined {
+  const at = turns.findIndex((turn) => turn.seq === seq);
+  return at === -1 ? undefined : { start: turns[at - 1]?.end ?? 0, end: turns[at].end };
 }
 
 /** A committed turn's answer: the turn's number and its text. */

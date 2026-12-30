@@ -75,7 +75,9 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
   results.getAttribute("state") === "ready" && results.items.length > 0,
 ) && [...document.querySelectorAll("main sl-artifact-viewer")].every((viewer) =>
   viewer.getAttribute("state") === "ready",
-) && !document.querySelector("main :is(.session-list, sl-chat-thread)[aria-busy]",
+) && !document.querySelector("main sl-chat-thread[aria-busy]",
+) && [...document.querySelectorAll("main sl-chat-list")].every((list) =>
+  list.state === "ready" && list.saidState !== "reading",
 ) && [...document.querySelectorAll("main sl-citations")].every((citations) =>
   citations.shadowRoot && [...citations.shadowRoot.querySelectorAll("a")].every((link) =>
     !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent),

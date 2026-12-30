@@ -106,12 +106,13 @@
 // removes it and its references, 204, refusing with 404 an item the routes don't hold, such as one
 // already deleted. The read of every context's sessions answers CHATS, the latest active first,
 // ALL_SESSIONS_PAGE a page, with their total, or those its `context`, with all beneath it, and `q`
-// leave, each with its name, its path, and whether a decision waits; a context's delete takes its
-// chats and those beneath it. The routes' counting is asked before each read of a context's
-// children, each read of every context's sessions, and each delete of a context: it can hold the
-// answer, change the tree first, or answer in the route's place, and `meeting` does the same
-// before the read, the rename, and the delete of a session. Each later client task adds the routes
-// and fixtures its views read.
+// leave, each with its name, its path, and whether a decision waits; the search of what was said
+// answers the turns whose messages hold each word of `q`, the latest first, refusing words of one
+// character alone; a context's delete takes its chats and those beneath it. The routes' counting is
+// asked before each read of a context's children, each read of every context's sessions, and each
+// delete of a context: it can hold the answer, change the tree first, or answer in the route's
+// place, and `meeting` does the same before the read, the rename, and the delete of a session. Each
+// later client task adds the routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -1173,6 +1174,10 @@ export const SESSIONS_PAGE = 2;
  * size. */
 export const ALL_SESSIONS_PAGE = 4;
 
+const SAID_PAGE = 20;
+
+const SAID_PASSAGE = 200;
+
 /** Chats enough to overflow the list of all chats, for a server's `chats` option: a hundred in
  * share/psyops, the latest active first by their numbers, the first named by 200 characters with no
  * space, and the second in a context five deep. */
@@ -1187,6 +1192,93 @@ export const manyChats = (deep: Context): Pick<FixtureOptions, "chats"> => ({
     turns: [],
   })),
 });
+
+/** A chat of thirty turns in share/psyops, each a question and an answer, for a server's `chats`
+ * option: every fourth turn from the second says "brake", the fifth alone "crane", and the last but
+ * one "winch"; its last answer waits on a decision, whose call stands under its items. */
+export const LONG_TALK: Chat = {
+  session: {
+    ...session("e0000000-0000-4000-8000-000000000001", CONTEXTS.psyops, "2026-12-01T08:00:00Z", {
+      name: "What the harbor's inspection found",
+    }),
+    active_at: "2026-12-01T09:00:00Z",
+  },
+  turns: Array.from({ length: 30 }, (_, index) => {
+    const seq = index + 1;
+    const subject =
+      seq === 5 ? "second crane" : seq === 29 ? "winch" : seq % 4 === 2 ? "brake" : "quay";
+    return {
+      seq,
+      items: [
+        userMessage(`Question ${seq}: what did they find?`),
+        assistantMessage(
+          `Answer ${seq}: the **${subject}** was inspected in September. ${"It held under its full load, and nothing was replaced. ".repeat(8)}`,
+        ),
+      ],
+      created_at: new Date(Date.UTC(2026, 11, 1, 8, seq)).toISOString(),
+      citations: [],
+    };
+  }),
+  pending: [
+    {
+      id: "e0000000-0000-4000-8000-000000000002",
+      call_id: "call-long",
+      name: "history",
+      arguments: JSON.stringify({ types: ["mikoshi.item.created"] }),
+    },
+  ],
+};
+
+const partsOf = (item: unknown): string => {
+  const { content } = item as { content?: readonly { text?: string }[] };
+  return (content ?? []).map(({ text }) => text ?? "").join("");
+};
+
+const saidTurns = (
+  query: URLSearchParams,
+  chats: readonly Chat[],
+  pathOf: (id: string) => Context[] | undefined,
+): Answer => {
+  const invalid = (why: string) => problem(400, `invalid session request: ${why}`);
+  const within = query.get("context") || undefined;
+  const q = query.get("q") ?? "";
+  if (within !== undefined && !UUID.test(within)) return invalid("context must be a UUID");
+  if (within !== undefined && !pathOf(within)) return problem(404, "context not found");
+  if ([...q].length > 200) return invalid("q must be at most 200 characters");
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.some((word) => [...word].length > 1)) {
+    return invalid("q must hold a word of at least 2 characters");
+  }
+  const held = (text: string) => words.filter((word) => text.toLowerCase().includes(word)).length;
+  const all = chats
+    .flatMap(({ session, turns }) => turns.map((turn) => ({ session, turn })))
+    .flatMap(({ session: { id, context_id, name }, turn }) => {
+      const path = (pathOf(context_id) ?? []).map(({ id, name }) => ({ id, name }));
+      if (within !== undefined && !path.some(({ id }) => id === within)) return [];
+      const messages = (turn.items as { type: string; role: "user" | "assistant" }[])
+        .filter(({ type }) => type === "message")
+        .map((item) => ({ role: item.role, text: partsOf(item) }));
+      if (held(messages.map(({ text }) => text).join("\n")) < words.length) return [];
+      const [{ role, text }] = messages.toSorted((a, b) => held(b.text) - held(a.text));
+      const line = text.replace(/\s+/g, " ").trim();
+      const passage = line.length > SAID_PASSAGE ? `${line.slice(0, SAID_PASSAGE)}…` : line;
+      const { seq, created_at: said_at } = turn;
+      return [{ said_at, session_id: id, seq, context_id, name, path, role, passage }];
+    })
+    .sort((a, b) => b.said_at.localeCompare(a.said_at));
+  const size = Number(query.get("size") || SAID_PAGE);
+  const from = Number(/^said:(\d+)$/.exec(query.get("cursor") ?? "")?.[1] ?? 0);
+  const more = from + size < all.length;
+  return {
+    status: 200,
+    body: {
+      items: all.slice(from, from + size),
+      size,
+      more,
+      ...(more && { next: `said:${from + size}` }),
+    },
+  };
+};
 
 const allSessions = (
   query: URLSearchParams,
@@ -1861,14 +1953,15 @@ interface Upload {
  * their state, as though their ingest had moved on, none by default; `items`, items added to ITEMS,
  * none by default; `chats`, chats added to CHATS, none by default; `listing`, which answers a read
  * of every context's sessions in the fixture's place, by its query, unless it gives nothing, so a
- * case can hold or refuse one; `counting`, asked before the routes a context's delete counts and
- * deletes by, none by default; `meeting`, asked before the read, the rename, and the delete of a
- * session, none by default; and `sending`, what goes wrong with each request that sends a
- * message, nothing by default. */
+ * case can hold or refuse one; `saying`, the same for a search of what was said; `counting`, asked
+ * before the routes a context's delete counts and deletes by, none by default; `meeting`, asked
+ * before the read, the rename, and the delete of a session, none by default; and `sending`, what
+ * goes wrong with each request that sends a message, nothing by default. */
 export interface FixtureOptions {
   sending?: Sending;
   chats?: readonly Chat[];
   listing?: (query: URLSearchParams) => Promise<Answer | undefined> | Answer | undefined;
+  saying?: (query: URLSearchParams) => Promise<Answer | undefined> | Answer | undefined;
   appendDelay?: number;
   answerHold?: Promise<unknown>;
   resultHold?: Promise<unknown>;
@@ -1967,6 +2060,7 @@ export function fixtureRoutes({
   sending,
   chats: talked = [],
   listing,
+  saying,
   counting,
   meeting,
 }: FixtureOptions = {}): Route[] {
@@ -2958,6 +3052,18 @@ export function fixtureRoutes({
     },
     {
       method: "GET",
+      path: "sessions/said",
+      answer: async (_, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const pathOf = (id: string) => {
+          const context = byId.get(id);
+          return context && [context, ...ancestorsOf(context)].reverse();
+        };
+        return (await saying?.(query)) ?? saidTurns(query, chats, pathOf);
+      },
+    },
+    {
+      method: "GET",
       path: "contexts/:id/sessions",
       answer: ({ id }, request) =>
         found(id, (context) => {
@@ -2993,7 +3099,13 @@ export function fixtureRoutes({
           const more = from + size < all.length;
           return {
             status: 200,
-            body: { items, size, more, ...(more && { next: `after:${items.at(-1)?.id}` }) },
+            body: {
+              items,
+              size,
+              more,
+              ...(cursor === null && { page: 1, total: all.length }),
+              ...(more && { next: `after:${items.at(-1)?.id}` }),
+            },
           };
         }),
     },

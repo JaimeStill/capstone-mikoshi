@@ -1,11 +1,12 @@
 // A session's turns mark where each ends in the thread's items, and each marked turn's answer is
 // the text of its assistant messages, joined in order; a turn with none, of tool calls or a
 // person's messages alone, has no answer to save, and items after the last mark belong to no turn.
+// A turn is found among them by its number.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { savableAnswers, threadItems, turnMarks } from "../../src/domains/chat.ts";
+import { savableAnswers, threadItems, turnMarks, turnSpan } from "../../src/domains/chat.ts";
 import type { SessionItem, Turn } from "../../src/domains/chat.ts";
 
 const user = (text: string): SessionItem => ({
@@ -60,4 +61,16 @@ test("each marked turn's answer is its assistant messages' text, a turn with non
     { seq: 3, text: "Both tapes play the same message [h1]." },
   ]);
   assert.deepEqual(savableAnswers([user("Hello.")], []), []);
+});
+
+test("a turn spans its items, by its number, and one the marks lack spans none", () => {
+  const marks = turnMarks([
+    turn(1, [user("a"), assistant("b")]),
+    turn(3, [call, output, user("c")]),
+  ]);
+  assert.deepEqual(turnSpan(marks, 1), { start: 0, end: 2 });
+  assert.deepEqual(turnSpan(marks, 3), { start: 2, end: 5 });
+  assert.equal(turnSpan(marks, 2), undefined);
+  assert.equal(turnSpan(marks, NaN), undefined);
+  assert.equal(turnSpan([], 1), undefined);
 });

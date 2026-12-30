@@ -1,14 +1,16 @@
 // The list of all chats, which no one context holds: its heading, then the list itself,
-// sl-chat-list, whose head is fixed over its one region. A ChatFinder (sdk/chat-finder.ts) reads
+// sl-chat-list, whose head is fixed over its one region. A ChatSearch (sdk/chat-finder.ts) reads
 // the chats through the sessions service (domains/sessions.ts), the latest active first, a page at
-// a time. The words looked for and the context that narrows the list are the address's `q` and
+// a time, and, while words are looked for, the turns in which they were said, the latest first. The
+// words looked for and the context that narrows the list are the address's `q` and
 // `context`, so a reload and Back find them again: words replace the history's entry as they are
 // typed, and a context adds one. A context in the address shows by its path once that is read, the
 // chats waiting for it, or by its id when it can't be read. The context is chosen in a dialog of
-// the view's own, over a context tree of its own. A chat pressed opens its session's view, and New
-// chat opens the chat view of the context that narrows the list, or else of the selected context,
-// which the entry sets as the `selected` attribute, with the cursor in its field. It renders into
-// light DOM, as the context view does. Loaded on its first visit.
+// the view's own, over a context tree of its own. A chat pressed opens its session's view,
+// something said the same view at its turn, and New chat opens the chat view of the context that
+// narrows the list, or else of the selected context, which the entry sets as the `selected`
+// attribute, with the cursor in its field. It renders into light DOM, as the context view does.
+// Loaded on its first visit.
 // See ../../../docs/chat.md
 
 import x from "@standards-lab/web-icons/octicon/x-16";
@@ -20,16 +22,18 @@ import "../components/context-tree.ts";
 import type { TreeEventDetail } from "../components/context-tree.ts";
 import { ContextTreeModel } from "../context-tree.ts";
 import { contexts, pathNames } from "../domains/contexts.ts";
-import { chatRow, sessions } from "../domains/sessions.ts";
+import { SAID_SIZE, chatRow, saidRow, sessions } from "../domains/sessions.ts";
 import { queryParam, setQuery } from "../route-query.ts";
-import { ChatFinder } from "../sdk/chat-finder.ts";
+import { ChatSearch } from "../sdk/chat-finder.ts";
 import { ROOT } from "../selection.ts";
-import { CONTEXT_PARAM, QUERY_PARAM, contextHref, sessionHref } from "./context-tabs.ts";
+import { CONTEXT_PARAM, QUERY_PARAM, contextHref, sessionHref, turnHref } from "./context-tabs.ts";
 
 /** The view's tag, which the router mounts. */
 export const chatsTag = "app-chats";
 
 const DIALOG_ID = "chats-context";
+
+const TOO_LONG = 504;
 
 const go = (href: string) => navigation.navigate(new URL(href, document.baseURI).href);
 
@@ -41,7 +45,11 @@ const wait = (ms: number, work: () => void): (() => void) => {
 class AppChats extends HTMLElement {
   #list = document.createElement("sl-chat-list");
   #dialog = document.createElement("dialog");
-  #finder = new ChatFinder(sessions(api()).all, wait);
+  #search = new ChatSearch(
+    sessions(api()).all,
+    (query, signal) => sessions(api()).said({ ...query, size: SAID_SIZE }, signal),
+    wait,
+  );
   #within: string | undefined;
   #path: string[] | undefined;
   #reading?: AbortController;
@@ -72,30 +80,37 @@ class AppChats extends HTMLElement {
   }
 
   disconnectedCallback() {
-    this.#finder.stop();
+    this.#search.stop();
     this.#reading?.abort();
     this.#listening?.abort();
   }
 
   #listen(signal: AbortSignal): void {
     const list = this.#list;
-    const finder = this.#finder;
+    const search = this.#search;
     const on = (type: string, answer: (event: Event) => void) =>
       list.addEventListener(type, answer, { signal });
-    finder.addEventListener("change", () => this.#show(), { signal });
+    search.addEventListener("change", () => this.#show(), { signal });
     on("find", (event) => {
       const { words } = (event as CustomEvent<FindDetail>).detail;
       setQuery({ [QUERY_PARAM]: words || undefined });
-      finder.look({ words, within: this.#within });
+      search.look({ words, within: this.#within });
     });
     on("choose-context", () => this.#dialog.showModal());
     on("all-contexts", () => this.#narrow(undefined));
-    on("more", () => void finder.more());
-    on("again", () => finder.again());
+    on("more", () => void search.names.more());
+    on("again", () => search.names.again());
+    on("more-said", () => void search.said.more());
+    on("again-said", () => search.said.again());
     on("open", (event) => {
-      const { id } = (event as CustomEvent<OpenChatDetail>).detail;
-      const chat = finder.items.find((session) => session.id === id);
-      if (chat) void go(sessionHref(chat.context_id, id));
+      const { id, turn } = (event as CustomEvent<OpenChatDetail>).detail;
+      if (turn === undefined) {
+        const chat = search.names.items.find((session) => session.id === id);
+        if (chat) void go(sessionHref(chat.context_id, id));
+        return;
+      }
+      const said = search.said.items.find((it) => it.session_id === id && it.seq === turn);
+      if (said) void go(turnHref(said.context_id, id, turn));
     });
     on("new-chat", () => void this.#start());
   }
@@ -119,7 +134,7 @@ class AppChats extends HTMLElement {
       this.#reading?.abort();
       if (within !== undefined) void this.#name(within);
     }
-    this.#finder.look({ words, within });
+    this.#search.look({ words, within });
     this.#show();
   }
 
@@ -134,16 +149,25 @@ class AppChats extends HTMLElement {
 
   #show(): void {
     const list = this.#list;
-    const { items, total, found, state, rest, problem } = this.#finder;
+    const { names, said, saidState } = this.#search;
+    const { items, total, found, state, rest, problem } = names;
     const now = new Date();
     const unnamed = this.#within !== undefined && this.#path === undefined;
     list.within = this.#within === undefined ? undefined : (this.#path ?? []);
     list.chats = items.map((session) => chatRow(session, now));
     list.total = total;
     list.found = found.words;
-    list.state = unnamed ? "reading" : state;
+    list.state = unnamed || state === "idle" ? "reading" : state;
     list.rest = rest;
     list.problem = problem ? problemText(problem) : "";
+    list.said = said.items.map((turn) => saidRow(turn, now));
+    list.saidState = saidState;
+    list.saidRest = said.rest;
+    list.saidProblem = !said.problem
+      ? ""
+      : said.problem.status === TOO_LONG
+        ? "It took too long."
+        : problemText(said.problem);
   }
 
   async #start(): Promise<void> {

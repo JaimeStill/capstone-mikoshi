@@ -159,7 +159,7 @@ const isListed = async (t: Case, world: World, name: string): Promise<boolean> =
   const page = await open(t, world, `chats?q=${encodeURIComponent(name)}`, { isReady: false });
   const list = `document.querySelector("main sl-chat-list")`;
   await until(page, `${list}?.textContent.includes("found") && ${list}.state !== "reading"`);
-  const rows = `[...${list}.querySelectorAll(".row-main")]`;
+  const rows = `[...${list}.querySelectorAll('[data-half="chats"] .row-main')]`;
   return page.evaluate(`${rows}.some((row) => row.textContent.includes(${JSON.stringify(name)}))`);
 };
 
