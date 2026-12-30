@@ -137,7 +137,9 @@ drawing is built and checked
   https://claude.ai/artifact/T4jRp3hoySSFapQx5ggPFr · details
   https://claude.ai/artifact/K3S4UhDccyWizA6hwb2RYb · screens
   https://claude.ai/artifact/3sg6NemvoeDKt6kBt72rTc
-- to ask at the checkpoint: whether the app draws its own rows for items, which the library draws.
+- checkpoint 1, the architect's answers (2026-12-30): each recommended answer but the approval's,
+  service change allowed, retro R1 to R5 ticked. Waits: how the libraries are aligned, which changes
+  the goal brief's limits.
 
 ## Decisions
 
@@ -173,9 +175,15 @@ drawing is built and checked
   one approval that covers two calls. A test has a main agent's call named like a sub-agent's, both
   waiting, one approved and one denied. Reported by the session of spike-rust-clients (its issue
   170), and confirmed in the code; no real model has been seen to do it.
-- approvals: open for the architect, at the first checkpoint: whether the service also names each
-  waiting call's agent, and takes decisions by the interaction's `id` with `call_id` still accepted.
-  It is service code, which the goal brief leaves out.
+- approvals: the architect allows one service change: each waiting call names its agent, and decisions
+  are taken by the interaction's `id`, with `call_id` still accepted (2026-12-30).
+- approvals: "I actually like the 'A marked frame and a tag' variant": a red frame, and a tag beside
+  the tool's name that says which context the call acts outside of (2026-12-30).
+- chats: in `standard`, T opens the list of all chats from anywhere, and so does "All chats" in a
+  context's Chat tab (2026-12-30).
+- item-details: Events shows the five steps alone (2026-12-30).
+- screens: every list has the native client's row, "and we should align the lower level libraries with
+  the updated component designs" (2026-12-30).
 - chats: the list keeps room for its scroll bar, or its rows move as the conversations found arrive.
   `sl-chat-thread` has no way to show a given turn, and `sl-composer` none to focus its field: both
   are proposals to web-components, and the client doesn't reach into their shadow roots. A turn can
