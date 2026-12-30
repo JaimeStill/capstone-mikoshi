@@ -50,7 +50,8 @@
 // answer streams shows the answer as it stands, and follows it, in place of reading the session.
 // While the answer streams, the status line says so; the stop control, and Escape while no modal
 // dialog or drawer is open, cancel the answer, the thread keeping what was committed and the
-// messages the answer took back in the queued strip. When the answer stops for a person's decisions
+// messages the answer took back in the queued strip, which a read that comes before the service has
+// them back leaves as it is. When the answer stops for a person's decisions
 // (`interaction_required`), or the session's read lists calls with no decision yet,
 // sl-call-decisions, slotted after the thread's items, inside its frame, asks for a decision on
 // each call of the agent shown, the main agent's in its thread and a sub-agent's in the
@@ -99,6 +100,7 @@ import {
   chooseDecision,
   decisionDraft,
   beginSession,
+  isBeforeReturn,
   noticeDecisions,
   sendAgain,
   sendDecisions,
@@ -928,6 +930,7 @@ class AppSession extends HTMLElement {
         if (!ready) return;
         const answer = shared.answer(session);
         if (answer?.status === "streaming") return;
+        if (following && answer && isBeforeReturn(transcript, answer)) return;
         const isWhole = answer?.status === "done" || answer?.status === "asking";
         if (following && isWhole && !untold(answer.items)) return;
         this.#read?.abort();

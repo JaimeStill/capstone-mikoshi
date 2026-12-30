@@ -1404,10 +1404,13 @@ test("the stop control cancels the answer: the thread keeps what was committed a
     "The answer stopped before it ended.",
   );
   assert.deepEqual(await shown(page), [], "nothing was committed");
-  assert.deepEqual(await waiting(page), [
-    { text: message, interrupt: false, id: true },
-    { text: plain, interrupt: false, id: false },
-  ]);
+  assert.deepEqual(
+    (await waiting(page)).map(({ text, interrupt }) => ({ text, interrupt })),
+    [
+      { text: message, interrupt: false },
+      { text: plain, interrupt: false },
+    ],
+  );
 
   await serverQueues(page, CHATS.quiet.session.id, 2);
   await reload(page);
@@ -1433,6 +1436,47 @@ test("the stop control cancels the answer: the thread keeps what was committed a
     ["user", again],
     ["assistant", opening],
   ]);
+});
+
+test("a read that comes before the stopped answer gave its messages back takes none of them away", async (t) => {
+  let isStale = false;
+  let staleReads = 0;
+  const { session, turns } = CHATS.quiet;
+  const app = await serveBuild({
+    fixture: {
+      answerHold: new Promise(() => {}),
+      meeting: (route, id) => {
+        if (!isStale || route !== "read" || id !== session.id) return undefined;
+        staleReads += 1;
+        return {
+          status: 200,
+          body: { ...session, turns, queued: [], pending: [], children: [] },
+        };
+      },
+    },
+  });
+  t.after(() => app.stop());
+  const page = await open(app, `contexts/${CONTEXT}/chat/${session.id}`, "app-session", t);
+  const message = "Which tape is older?";
+  await send(page, SESSION_VIEW, message);
+  await threadShows(page, `items[1]?.textContent.includes(${JSON.stringify(opening)})`);
+  await page.evaluate(`(() => {
+    globalThis.fewest = Infinity;
+    const strip = ${SESSION_VIEW}.querySelector(".session-queued");
+    const count = () => (globalThis.fewest = Math.min(globalThis.fewest, strip.querySelectorAll("li").length));
+    new MutationObserver(count).observe(strip, { childList: true, subtree: true });
+  })()`);
+  isStale = true;
+  await clickAt(page, `${composer(SESSION_VIEW)}.shadowRoot.querySelector("button.action")`);
+  await queuedShown(page, 1);
+  while (staleReads < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  isStale = false;
+  await until(
+    page,
+    `${SESSION_VIEW}.querySelector(".session-queued li")?.dataset.id !== undefined`,
+  );
+  assert.deepEqual(await waiting(page), [{ text: message, interrupt: false, id: true }]);
+  assert.equal(await page.evaluate("globalThis.fewest"), 1, "it stood there throughout");
 });
 
 test("Escape cancels a streaming answer, but not while a modal dialog is open", async (t) => {

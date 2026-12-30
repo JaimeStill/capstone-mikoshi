@@ -18,7 +18,7 @@
 import { api } from "./api.ts";
 import type { Choice, Decision, PendingCall } from "./components/pending-calls.ts";
 import { chat, decisionKey, decisionNotice } from "./domains/chat.ts";
-import type { Message, SessionItem } from "./domains/chat.ts";
+import type { Message, SessionItem, Transcript } from "./domains/chat.ts";
 import { notices } from "./notices.ts";
 import type { Answer, SubAgent, Thread } from "./sdk/answer.ts";
 import type { AnswerChangeDetail } from "./sdk/session-streams.ts";
@@ -56,6 +56,14 @@ const REREADS = [0, 500, 1000, 2000, 3000];
 
 const isCutOff = ({ status }: Answer<SessionItem>) => status === "stopped" || status === "failed";
 
+/** Whether a read of a session that gave `read` came before the session had back the messages of
+ * `answer`, stopped or failed: it shows fewer queued than the answer left, and no turn since. */
+export const isBeforeReturn = (
+  { queued, turns }: Pick<Transcript, "queued" | "turns">,
+  answer: Answer<SessionItem>,
+): boolean =>
+  isCutOff(answer) && queued.length < answer.queued.length && turns.length <= answer.turns.length;
+
 async function readAfter(
   made: SessionStreams<SessionItem>,
   context: string,
@@ -68,8 +76,7 @@ async function readAfter(
     if (made.streaming(session)) return;
     const read = await readChat(context, session);
     if (!read.ok) continue;
-    const { queued, turns } = read.data;
-    if (queued.length >= answer.queued.length || turns.length > answer.turns.length) return;
+    if (!isBeforeReturn(read.data, answer)) return;
   }
 }
 
