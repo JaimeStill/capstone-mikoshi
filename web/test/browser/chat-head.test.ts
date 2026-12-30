@@ -89,7 +89,7 @@ async function open(
   t: Case,
   { app }: World,
   path: string,
-  { width = 1280, isReady = true } = {},
+  { width = 1280, scheme = "light", isReady = true } = {},
 ): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -97,6 +97,9 @@ async function open(
       height: 720,
       deviceScaleFactor: 1,
       mobile: false,
+    });
+    await page.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: scheme }],
     });
     await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
   });
@@ -245,13 +248,22 @@ describe("the heading", () => {
     assert.equal(await nameShown(page), "Which tapes came in?");
   });
 
-  for (const width of [390, 1280]) {
-    test(`at ${width}px shows 200 characters whole, nothing sideways, and nothing moves as they arrive`, async (t) => {
+  for (const [width, scheme] of [
+    [390, "light"],
+    [390, "dark"],
+    [1280, "light"],
+    [1280, "dark"],
+  ] as const) {
+    test(`at ${width}px, ${scheme}, shows 200 characters whole, nothing sideways, and nothing moves as they arrive`, async (t) => {
       const world = await serve(t, { chats: [longChat()] });
       let answer = () => {};
       const held = new Promise<undefined>((resolve) => (answer = () => resolve(undefined)));
       world.meet = () => held;
-      const page = await open(t, world, pathOf(longChat().session), { width, isReady: false });
+      const page = await open(t, world, pathOf(longChat().session), {
+        width,
+        scheme,
+        isReady: false,
+      });
       await until(page, `${COMPOSER} !== null`);
       const seen = () =>
         page.evaluate(`[...${VIEW}.children]

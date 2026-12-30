@@ -6,9 +6,11 @@
 // types, with what was said in them beneath (said.test.ts), a context chosen in a dialog narrows
 // the list to it and those beneath it, and both are in the address, so a reload and Back keep them.
 // Reading, unreadable, more unreadable, empty, and nothing found each say so in the list with the
-// next step. The arrows go between the field and the rows. At 390px and 1280px a hundred rows, a
-// name of 200 characters, and a path six deep scroll inside the list, nothing sideways, and nothing
-// over the rows moves as they arrive.
+// next step. The arrows go between the field and the rows. The list held by the side pane shows what
+// it is given and tells what was pressed, going nowhere. By keyboard alone, at both widths, a chat
+// is found, renamed, and deleted. At 390px and 1280px, light and dark, a hundred rows, a name of
+// 200 characters, and a path six deep scroll inside the list, nothing sideways, and nothing over
+// the rows moves as they arrive.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -61,7 +63,11 @@ async function serve(t: Case, fixture: FixtureOptions): Promise<Served> {
 async function open(
   t: Case,
   path = "chats",
-  { served = app, width = 1280 }: { served?: Served; width?: number } = {},
+  {
+    served = app,
+    width = 1280,
+    scheme = "light",
+  }: { served?: Served; width?: number; scheme?: string } = {},
 ): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -69,6 +75,9 @@ async function open(
       height: 720,
       deviceScaleFactor: 1,
       mobile: false,
+    });
+    await page.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: scheme }],
     });
     await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
   });
@@ -368,6 +377,104 @@ test("the arrows go from the field through the rows and back, one stop of Tab", 
   assert.equal(await page.evaluate(`${FOCUSED} === ${FIELD}`), true);
 });
 
+test("held by the side pane, it shows what it is given and tells what was pressed, going nowhere", async (t) => {
+  const page = await open(t);
+  await listed(page, await firstPage(page));
+  const held = `document.querySelector("sl-drawer > sl-chat-list")`;
+  await page.evaluate(`(() => {
+    globalThis.told = [];
+    const list = document.createElement("sl-chat-list");
+    for (const type of ["find", "open", "choose-context", "new-chat", "more"]) {
+      list.addEventListener(type, (event) => globalThis.told.push([type, event.detail]));
+    }
+    Object.assign(list, {
+      chats: [{ id: "one", name: "Held", waits: false, path: ["share"],
+        active: "2026-12-01T08:00:00Z", when: "Dec 1, 2026" }],
+      state: "ready",
+      rest: "more",
+    });
+    document.querySelector("sl-drawer").append(list);
+  })()`);
+  await until(page, `${held}.querySelector(".row-main") !== null`);
+  assert.equal(await page.evaluate(`${held}.querySelector(".row-name").textContent`), "Held");
+  const before = await page.evaluate("[location.href, history.length]");
+  await page.evaluate(`(() => {
+    for (const part of [".row-main", ".chat-list-context", ".chat-list-new", ".chat-list-more"]) {
+      ${held}.querySelector(part).click();
+    }
+    const field = ${held}.querySelector("input");
+    field.value = "tapes";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  assert.deepEqual(await page.evaluate("globalThis.told"), [
+    ["open", { id: "one" }],
+    ["choose-context", null],
+    ["new-chat", null],
+    ["more", null],
+    ["find", { words: "tapes" }],
+  ]);
+  assert.deepEqual(await page.evaluate("[location.href, history.length]"), before);
+  assert.equal((await route(page)).tag, "app-chats");
+  assert.deepEqual(await names(page), await firstPage(page), "the view's own list is as it was");
+});
+
+async function tabTo(page: Page, element: string): Promise<void> {
+  for (let presses = 0; presses < 40; presses += 1) {
+    if (await page.evaluate(`${FOCUSED} === (${element})`)) return;
+    await press(page, "Tab");
+  }
+  throw new Error(`Tab never came to ${element}`);
+}
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px, by keyboard alone, a chat is found, renamed, and deleted`, async (t) => {
+    const served = await serve(t, {});
+    const page = await open(t, "", { served, width });
+    await mounted(page, "app-context");
+    await until(page, `document.querySelector("body > header [aria-keyshortcuts]")`);
+    await press(page, "t");
+    await mounted(page, "app-chats");
+    await listed(page, await firstPage(page));
+    await tabTo(page, FIELD);
+    await type(page, "tapes psyops");
+    await listed(page, [TAPES]);
+    await press(page, "ArrowDown");
+    assert.equal(await page.evaluate(`${FOCUSED} === ${ROWS}[0]`), true);
+    await press(page, "Enter");
+    await mounted(page, "app-session");
+    const head = `document.querySelector("main .chat-head")`;
+    await until(page, `document.querySelector("main sl-composer")?.disabled === false`);
+    const act = async (name: string) => {
+      const own = `${head}.querySelector('.chat-actions > [data-action="${name}"]')`;
+      const inMenu = !(await page.evaluate(`${own}.checkVisibility()`));
+      await tabTo(page, inMenu ? `${head}.querySelector(".chat-more")` : own);
+      await press(page, "Enter");
+      if (inMenu) {
+        await until(page, `${head}.querySelector(".chat-menu").contains(${FOCUSED})`);
+        await press(page, name === "delete" ? "End" : "Home");
+        await press(page, "Enter");
+      }
+      await until(page, `document.querySelector("#chat-${name}").open`);
+    };
+    await act("rename");
+    await until(page, `${FOCUSED}.matches("#chat-rename input")`);
+    await type(page, "Both tapes");
+    await press(page, "Enter");
+    await until(page, `!document.querySelector("#chat-rename").open`);
+    const heading = await page.evaluate(`${head}.querySelector("h2").textContent`);
+    assert.match(String(heading), /Both tapes/);
+    await act("delete");
+    const sure = `document.querySelector("#chat-delete [type=submit]")`;
+    await until(page, `!${sure}.disabled`);
+    await tabTo(page, sure);
+    await press(page, "Enter");
+    await mounted(page, "app-chat");
+    const { id, context_id } = CHATS.psyops.session;
+    const gone = await fetch(`${served.origin}${API}contexts/${context_id}/sessions/${id}`);
+    assert.equal(gone.status, 404);
+  });
+}
+
 describe("in place of rows", () => {
   test("it says that it reads, then why it couldn't, and tries again", async (t) => {
     let refuse: (answer: Answer) => void = () => {};
@@ -485,46 +592,47 @@ for (const width of [390, 1280]) {
     assert.deepEqual(await inSight(parts), named);
   });
 
-  test(`at ${width}px a hundred rows, a long name, and a deep path scroll inside, and nothing moves as they arrive`, async (t) => {
-    let release: (answer: undefined) => void = () => {};
-    const held = new Promise<undefined>((resolve) => (release = resolve));
-    const served = await serve(t, {
-      ...DEEP_FIXTURE,
-      ...manyChats(DEEP_CONTEXTS.findings),
-      listing: () => held,
-    });
-    const page = await open(t, `chats?context=${CONTEXTS.root.id}`, { served, width });
-    await says(page, "Reading the chats…");
-    const boxes = (): Promise<number[][]> =>
-      page.evaluate(`["h2", ".chat-list-find", ".chat-list-within", ".chat-list-region"].map((it) => {
+  for (const scheme of ["light", "dark"])
+    test(`at ${width}px, ${scheme}, a hundred rows, a long name, and a deep path scroll inside, and nothing moves as they arrive`, async (t) => {
+      let release: (answer: undefined) => void = () => {};
+      const held = new Promise<undefined>((resolve) => (release = resolve));
+      const served = await serve(t, {
+        ...DEEP_FIXTURE,
+        ...manyChats(DEEP_CONTEXTS.findings),
+        listing: () => held,
+      });
+      const page = await open(t, `chats?context=${CONTEXTS.root.id}`, { served, width, scheme });
+      await says(page, "Reading the chats…");
+      const boxes = (): Promise<number[][]> =>
+        page.evaluate(`["h2", ".chat-list-find", ".chat-list-within", ".chat-list-region"].map((it) => {
         const { x, y, width, height } = document.querySelector("main app-chats " + it).getBoundingClientRect();
         return [x, y, width, height];
       })`);
-    const before = await boxes();
-    release(undefined);
-    await until(page, `${ROWS}.length === ${ALL_SESSIONS_PAGE}`);
-    assert.deepEqual(await boxes(), before);
-    await until(
-      page,
-      `(() => {
+      const before = await boxes();
+      release(undefined);
+      await until(page, `${ROWS}.length === ${ALL_SESSIONS_PAGE}`);
+      assert.deepEqual(await boxes(), before);
+      await until(
+        page,
+        `(() => {
         const more = ${button("More chats")};
         more?.click();
         return more === undefined && ${ROWS}.length >= 106;
       })()`,
-      20000,
-    );
-    assert.deepEqual(await boxes(), before);
-    const wide: string[] = await page.evaluate(`[
+        20000,
+      );
+      assert.deepEqual(await boxes(), before);
+      const wide: string[] = await page.evaluate(`[
       document.documentElement,
       ...document.querySelectorAll("main, main *:not(.visually-hidden, [popover], svg, svg *)"),
     ].filter((it) => it.checkVisibility() && it.scrollWidth > it.clientWidth + 1 &&
       getComputedStyle(it).display !== "inline").map((it) => it.className || it.localName)`);
-    assert.deepEqual(wide, []);
-    const scrolled: { page: number; region: boolean } = await page.evaluate(`({
+      assert.deepEqual(wide, []);
+      const scrolled: { page: number; region: boolean } = await page.evaluate(`({
       page: document.documentElement.scrollHeight - innerHeight,
       region: (({ scrollHeight, clientHeight }) => scrollHeight > clientHeight)(
         ${LIST}.querySelector(".chat-list-region")),
     })`);
-    assert.deepEqual(scrolled, { page: 0, region: true });
-  });
+      assert.deepEqual(scrolled, { page: 0, region: true });
+    });
 }

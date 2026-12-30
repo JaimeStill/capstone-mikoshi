@@ -123,6 +123,10 @@ describe("what was said", () => {
       `[...${LIST}.querySelectorAll("h3")].map((it) => it.textContent)`,
     );
     assert.deepEqual(headings, ["Names and contexts", "Messages and answers"]);
+    assert.equal(
+      await page.evaluate(`${FIELD}.ariaLabel`),
+      "Find a chat by its name, its context, or words from a message or an answer",
+    );
     const rows: string[][] = await page.evaluate(`${SAID}.map((row) => [
       row.querySelector(".row-name").textContent,
       row.querySelector("sl-context-path").shadowRoot.textContent,

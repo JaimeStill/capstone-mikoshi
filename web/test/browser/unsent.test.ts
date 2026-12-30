@@ -7,8 +7,8 @@
 // press sends once, pressed twice or in two pages, with the browser's locks and without. A stop
 // before the answer began looks for the message, and one after shows it as waiting. A page whose
 // storage is refused keeps the message and says that it doesn't last. A discarded message is put
-// back until the person leaves. By keyboard alone, and at 390px with a long message, nothing is out
-// of reach or past the pane sideways.
+// back until the person leaves, by keyboard alone. At 390px and 1280px, light and dark, with long
+// messages nothing is out of reach or past the pane sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -68,7 +68,7 @@ async function open(
   app: Served,
   path: string,
   t: Context,
-  { width = 1280, height = 720, script = "" } = {},
+  { width = 1280, height = 720, scheme = "light", script = "" } = {},
 ): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -76,6 +76,9 @@ async function open(
       height,
       deviceScaleFactor: 1,
       mobile: false,
+    });
+    await page.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: scheme }],
     });
     await page.cdp("Page.enable");
     if (script) await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source: script });
@@ -387,11 +390,16 @@ test("a message whose session is gone can only be copied or discarded", async (t
 
 const LONG = `${"Write me a table of every record we keep, and who keeps it now. ".repeat(12)}\n${"x".repeat(300)}`;
 
-for (const width of [390, 1280]) {
-  test(`at ${width}px, long messages stay in the pane, the composer in reach`, async (t) => {
+for (const [width, scheme] of [
+  [390, "light"],
+  [390, "dark"],
+  [1280, "light"],
+  [1280, "dark"],
+] as const) {
+  test(`at ${width}px, ${scheme}, long messages stay in the pane, the composer in reach`, async (t) => {
     const { app, trouble } = await serve(t);
     trouble.next = REFUSED;
-    const page = await open(app, HERE, t, { width });
+    const page = await open(app, HERE, t, { width, scheme });
     for (const [count, text] of [LONG, "Second", "Third", "Fourth"].entries()) {
       await send(page, text);
       await until(page, `${STRIP}.shadowRoot?.querySelectorAll("li").length === ${count + 1}`);

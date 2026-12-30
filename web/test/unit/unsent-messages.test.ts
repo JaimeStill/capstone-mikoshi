@@ -304,6 +304,22 @@ describe("a copy", () => {
     }
   });
 
+  test("holds where its message goes and the chat as it was last read", async () => {
+    const { origin, service, page } = await ready();
+    service.store(CHAT, "Before");
+    service.answer(CHAT);
+    const waits = service.store(CHAT, "Waiting");
+    await page.read();
+    const { activity } = service.chat(CHAT).reading;
+    page.messages.write({ text: "Hello", context: CONTEXT, chat: CHAT, to: "agent-1" });
+    const [{ text, context, chat, to, before }] = origin.copies();
+    assert.deepEqual(
+      { text, context, chat, to },
+      { text: "Hello", context: CONTEXT, chat: CHAT, to: "agent-1" },
+    );
+    assert.deepEqual(before, { activity, turn: 1, queued: [waits], same: [], known: 0 });
+  });
+
   test("of a first message exists before its chat, and holds its chat before it goes", async () => {
     const { origin, service, page } = await ready();
     const id = page.messages.write({ text: "First", context: CONTEXT });
