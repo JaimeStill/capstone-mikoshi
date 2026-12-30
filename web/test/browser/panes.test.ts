@@ -4,18 +4,18 @@
 // end; frameless, the docked side pane shows no frame and no heading, its heading still its name.
 // At 390px the drawer is a modal dialog the header's Contexts button opens and Escape closes, focus
 // back on the button, its heading shown, and the main pane fills the row, and nothing reaches past
-// the viewport. At either width the main pane, the router's outlet, holds the view's head across its
-// whole width inside its own padding, not the 80ch reading column, and Help and Settings still open on ?
-// and S. The page itself never scrolls, and the side pane's tree scrolls in its own region under
-// the header and the selected path and actions, which stay in place. Docked, the Contexts button
-// and T collapse the side pane, the main pane taking its width, and show it again, and C does
-// nothing; the choice holds across a reload, and with a storage that throws the button still works
-// for the page's life. The button's aria-expanded says whether the side pane shows. The side pane's
-// head is the selected context's path over the actions, glyph buttons each named and hinted, over
-// the context tree; at 390px and 1280px a long path breaks only after a "/", never inside a name,
-// and the head reaches past no edge. The root context's view at the base shows the path "root",
-// read from the fixture API, a tab row linking the root's context and chat views with the context
-// link current, then its heading and list, and no upload section.
+// the viewport. At either width the main pane, the router's outlet, holds the view's head across
+// its whole width inside its own padding, not the 80ch reading column, and Help and Settings still
+// open on ? and S. The page itself never scrolls, and the side pane's tree scrolls in its own
+// region under the header and the selected path and actions, which stay in place. Docked, the
+// Contexts button and C collapse the side pane, the main pane taking its width, and show it again,
+// and T does so no longer; the choice holds across a reload, and with a storage that throws the
+// button still works for the page's life. The button's aria-expanded says whether the side pane
+// shows. The side pane's head is the selected context's path over the actions, glyph buttons each
+// named and hinted, over the context tree; at 390px and 1280px a long path breaks only after a "/",
+// never inside a name, and the head reaches past no edge. The root context's view at the base shows
+// the path "root", read from the fixture API, a tab row linking the root's context and chat views
+// with the context link current, then its heading and list, and no upload section.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -342,7 +342,7 @@ describe("at 1280px", () => {
     );
   });
 
-  test("the Contexts button and T collapse the side pane and show it again, the choice kept across a reload", async (t) => {
+  test("the Contexts button and C collapse the side pane and show it again, the choice kept across a reload", async (t) => {
     const page = await open(1280, t);
     await page.evaluate(`localStorage.removeItem(${JSON.stringify(COLLAPSED_KEY)})`);
     await click(page, `body > header [commandfor="contexts"]`);
@@ -351,10 +351,10 @@ describe("at 1280px", () => {
     await reload(page);
     await settled(page);
     await docked(page, false);
-    await press(page, "t");
+    await press(page, "c");
     await docked(page, true);
     assert.equal(await stored(page), null);
-    await press(page, "t");
+    await press(page, "c");
     await docked(page, false);
     await click(page, `body > header [commandfor="contexts"]`);
     await docked(page, true);
@@ -370,38 +370,43 @@ describe("at 1280px", () => {
       `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[role="treeitem"]')`,
     );
     await page.evaluate(`document.querySelector("sl-drawer .side-tree").focus()`);
-    await press(page, "t");
+    await press(page, "c");
     await docked(page, false);
     assert.equal(await page.evaluate(`document.activeElement === ${OPENER}`), true);
-    await press(page, "t");
+    await press(page, "c");
     await docked(page, true);
   });
 
   test("with a storage that throws, the Contexts button collapses the side pane for the page's life", async (t) => {
     const page = await open(1280, t, { script: NO_STORAGE });
     await docked(page, true);
-    await press(page, "t");
+    await press(page, "c");
     await docked(page, false);
     await click(page, `body > header [commandfor="contexts"]`);
     await docked(page, true);
-    await press(page, "t");
+    await press(page, "c");
     await docked(page, false);
     await reload(page);
     await settled(page);
     await docked(page, true);
   });
 
-  test("C no longer collapses the side pane", async (t) => {
+  test("T leaves the side pane as it is and opens the list of all chats", async (t) => {
     const page = await open(1280, t);
     await page.evaluate(`localStorage.removeItem(${JSON.stringify(COLLAPSED_KEY)})`);
     await docked(page, true);
-    assert.equal(await page.evaluate(`${OPENER}.getAttribute("aria-keyshortcuts")`), "T");
-    await press(page, "c");
+    assert.equal(await page.evaluate(`${OPENER}.getAttribute("aria-keyshortcuts")`), "C");
     await press(page, "t");
-    await docked(page, false);
-    await press(page, "c");
-    await docked(page, false);
-    assert.equal(await stored(page), "true");
+    await mounted(page, "app-chats");
+    assert.deepEqual(
+      await page.evaluate(`[
+        document.body.classList.contains("side-collapsed"),
+        ${OPENER}.getAttribute("aria-expanded"),
+        document.querySelector("sl-drawer").matches(":state(docked)"),
+      ]`),
+      [false, "true", true],
+    );
+    assert.equal(await stored(page), null);
   });
 });
 
@@ -458,11 +463,11 @@ describe("at 390px", () => {
     assert.equal(await page.evaluate(`${OPENER}.getAttribute("aria-expanded")`), "false");
   });
 
-  test("T opens the drawer, and a collapse stored at a wide viewport leaves it working", async (t) => {
+  test("C opens the drawer, and a collapse stored at a wide viewport leaves it working", async (t) => {
     const page = await open(390, t, {
       script: `try { localStorage.setItem(${JSON.stringify(COLLAPSED_KEY)}, "true"); } catch {}`,
     });
-    await press(page, "t");
+    await press(page, "c");
     await until(
       page,
       `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,

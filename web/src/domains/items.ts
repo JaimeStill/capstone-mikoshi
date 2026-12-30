@@ -1,12 +1,12 @@
 // The items domain's service over the API's items reads, content, references, ingest retry, and
 // delete, as web-app-sdk's domain-service pattern writes one: each route a method returning the
 // call's Result, holding no state. It also maps an item to the document list's item: the app reads
-// the API's shape and hands the component its own, renaming nothing in the API. Its media type shows
-// in a word or two where the client has them. An item covered from below the context a list shows is
-// marked with its placement's path, which the list's item carries as a detail, on the entry's quiet
-// line. An analysis's origin is in the shape the analysis origin element takes, which is the API's.
-// A set of items is read each once, one whose read fails left out. Which ingest states a retry
-// takes is the service's rule, kept here.
+// the API's shape and hands the component its own, renaming nothing in the API. Its media type
+// shows in a word or two where the client has them. An item covered from below the context a list
+// shows is marked with its placement's path, which the list's item carries as a detail, on the
+// entry's quiet line. An analysis's origin is in the shape the analysis origin element takes, which
+// is the API's. A set of items is read each once, one whose read fails left out. Which ingest
+// states a retry takes is the service's rule, kept here.
 // See ../../../docs/items.md
 
 import type { Client, Page, Result } from "@standards-lab/web-app-sdk/api.js";

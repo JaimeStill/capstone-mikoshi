@@ -2,11 +2,12 @@
 // opens, as the page draws them (page.ts): New context creates an explicit or a query context under
 // the selected explicit context, a query context's filter written in the filter editor; Rename
 // renames the selected context; Move moves it under a parent picked in a tree browser of its own;
-// and Delete deletes it, asking again with the count of its descendants when it has any. The root
-// offers neither Rename, Move, nor Delete, and a query context, a leaf, offers no New context,
-// saying why in a note under the actions that describes the button. Each dialog's form calls the
-// contexts service, shows the problem of a refusal, the conditions a refused filter names among it,
-// and, on success, closes and tells the host what changed.
+// and Delete says how many contexts are beneath it and how many chats are in all of them, and
+// deletes it only once both are counted, asking again when a number has changed
+// (context-deletion.ts). The root offers neither Rename, Move, nor Delete, and a query context, a
+// leaf, offers no New context, saying why in a note under the actions that describes the button.
+// Each dialog's form calls the contexts service, shows the problem of a refusal, the conditions a
+// refused filter names among it, and, on success, closes and tells the host what changed.
 // See ../../docs/contexts.md
 
 import "./components/context-path.ts";
@@ -17,14 +18,19 @@ import type { ContextPath } from "./components/context-path.ts";
 import type { ContextTree, TreeEventDetail } from "./components/context-tree.ts";
 import type { FilterEditor } from "./components/filter-editor.ts";
 import { problemText } from "./api.ts";
+import { ContextDeletion } from "./context-deletion.ts";
+import type { Counts, DeletionService, DeletionState } from "./context-deletion.ts";
 import { ContextTreeModel } from "./context-tree.ts";
-import { descendants, FILTER_FIELDS, pathNames, refusedConditions } from "./domains/contexts.ts";
+import { FILTER_FIELDS, pathNames, refusedConditions } from "./domains/contexts.ts";
 import type { Context, contexts } from "./domains/contexts.ts";
 import { find } from "./find.ts";
 import { ROOT } from "./selection.ts";
 
 /** The contexts service the actions call. */
 export type ContextsService = ReturnType<typeof contexts>;
+
+/** The read that counts the chats a delete takes. */
+export type ChatCounter = Pick<DeletionService, "chats">;
 
 /** What the actions tell the app once a change lands: the context created, the context renamed or
  * moved, as the server answered it, and the context deleted, as it was. */
@@ -39,6 +45,37 @@ export interface ActionHost {
 export function refusedText(indexes: readonly number[]): string {
   const each = indexes.map((index) => `condition ${index + 1} (filter[${index}])`);
   return `The server refused ${each.join(", ")}.`;
+}
+
+const counted = (n: number, one: string): string =>
+  `${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
+
+/** What a delete takes and what it leaves, a sentence each: the contexts beneath the context, the
+ * chats in all of them, and the rules and files. */
+export function costTexts({ contexts, chats }: Counts): string[] {
+  const where = contexts === 0 ? "in it" : "in it and beneath it";
+  return [
+    contexts === 0
+      ? "No context is beneath it."
+      : `It has ${counted(contexts, "context")} beneath it, which the delete removes too.`,
+    chats === 0
+      ? `No chat is ${contexts === 0 ? "in it" : "in it or beneath it"}.`
+      : `${counted(chats, "chat")} ${where} ${chats === 1 ? "goes" : "go"} too, with everything said in ${chats === 1 ? "it" : "them"}.`,
+    contexts === 0
+      ? "Its tool rules go too. Files and saved analyses stay in Mikoshi, and only leave it."
+      : "Their tool rules go too. Files and saved analyses stay in Mikoshi, and only leave these contexts.",
+  ];
+}
+
+const CHANGED = "Nothing was deleted: the numbers changed. These are the numbers now.";
+
+const COUNTED = { contexts: "The contexts beneath it", chats: "The chats in it" };
+
+function paragraph(text: string, className = ""): HTMLElement {
+  const element = document.createElement("p");
+  element.className = className;
+  element.textContent = text;
+  return element;
 }
 
 interface Dialog {
@@ -58,17 +95,20 @@ function dialogOf(id: string): Dialog {
   };
 }
 
-/** The actions in `side`, the side pane, over `service`, telling `host` what changed. */
+/** The actions in `side`, the side pane, over `service` and `chats`, telling `host` what
+ * changed. */
 export class ContextActions {
   #service: ContextsService;
+  #chats: ChatCounter;
   #host: ActionHost;
   #buttons: Record<"create" | "rename" | "move" | "delete", HTMLButtonElement>;
   #note: HTMLElement;
   #path: Context[] | undefined;
   #busy = false;
 
-  constructor(side: ParentNode, service: ContextsService, host: ActionHost) {
+  constructor(side: ParentNode, service: ContextsService, chats: ChatCounter, host: ActionHost) {
     this.#service = service;
+    this.#chats = chats;
     this.#host = host;
     const button = (action: string) => find<HTMLButtonElement>(side, `[data-action="${action}"]`);
     this.#buttons = {
@@ -235,31 +275,71 @@ export class ContextActions {
 
   #delete(): void {
     const parts = dialogOf("context-delete");
-    const count = find<HTMLElement>(parts.form, ".context-descendants");
-    let confirm: number | undefined;
-    const ask = (n: number | undefined) => {
-      confirm = n;
-      count.hidden = n === undefined;
-      count.textContent =
-        n === undefined
-          ? ""
-          : `It has ${n} ${n === 1 ? "descendant" : "descendants"}, which the delete removes too.`;
-      parts.submit.textContent =
-        n === undefined
-          ? "Delete"
-          : `Delete it and its ${n} ${n === 1 ? "descendant" : "descendants"}`;
+    const title = find<HTMLElement>(parts.dialog, "h2");
+    const costs = find<HTMLElement>(parts.form, ".context-costs-now");
+    const service: DeletionService = {
+      children: this.#service.children,
+      chats: this.#chats.chats,
+      remove: this.#service.remove,
     };
-    this.#opening(parts, () => ask(undefined));
-    this.#submitting(parts, async (context) => {
-      const result = await this.#service.remove(context.id, confirm);
-      if (result.ok) {
-        parts.dialog.close();
-        this.#host.deleted(context);
-        return;
+    let deletion: ContextDeletion | undefined;
+    let deleting: Context | undefined;
+    const again = document.createElement("button");
+    again.type = "button";
+    again.textContent = "Count again";
+    again.addEventListener("click", () => {
+      title.focus();
+      void deletion?.count();
+    });
+    find(parts.form, ".context-costs-room").replaceChildren(
+      ...costTexts({ contexts: 1000, chats: 1000 }).map((text) => paragraph(text)),
+      paragraph(CHANGED),
+    );
+    const show = (state: DeletionState) => {
+      parts.submit.disabled = state.at !== "asking" || !state.ready;
+      parts.problem.textContent =
+        state.at === "asking" && state.problem ? problemText(state.problem) : "";
+      if (state.at === "counting") {
+        costs.replaceChildren(paragraph("Counting the contexts beneath it and the chats…"));
+      } else if (state.at === "uncounted") {
+        costs.replaceChildren(
+          ...state.failures.map(({ what, problem }) =>
+            paragraph(
+              `${COUNTED[what]} couldn't be counted${problem ? `. ${problemText(problem)}` : "."}`,
+              "context-uncounted",
+            ),
+          ),
+          paragraph("Nothing can be deleted until both are counted."),
+          again,
+        );
+      } else if (state.at === "asking" && !(state.changed && state.ready)) {
+        costs.replaceChildren(
+          ...costTexts(state.counts).map((text) => paragraph(text)),
+          ...(state.changed ? [paragraph(CHANGED, "context-changed")] : []),
+        );
       }
-      const n = descendants(result.problem);
-      if (n !== undefined) ask(n);
-      else parts.problem.textContent = problemText(result.problem);
+    };
+    this.#opening(parts, (context) => {
+      deletion?.cancel();
+      deleting = context;
+      deletion = new ContextDeletion(service, context.id, show);
+      parts.submit.disabled = true;
+      void deletion.count();
+    });
+    parts.dialog.addEventListener("close", () => {
+      if (!parts.dialog.open) deletion?.cancel();
+    });
+    parts.form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const current = deletion;
+      const context = deleting;
+      if (!current || !context || parts.submit.disabled) return;
+      title.focus();
+      void current.delete().then((deleted) => {
+        if (!deleted) return;
+        if (deletion === current) parts.dialog.close();
+        this.#host.deleted(context);
+      });
     });
   }
 }

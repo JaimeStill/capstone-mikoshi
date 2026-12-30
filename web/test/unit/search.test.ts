@@ -2,11 +2,12 @@
 // hit's text around the query's first occurrence, found case-insensitively, or from the start where
 // the query doesn't occur, cut at a word's edge, an ellipsis at each end it cuts short, the whole
 // text where it fits. Each hit gives one match per distinct item it occurs in, in the hits' order,
-// its id the text's SHA-256 and the item's, named by the item's name, with its media type, or else by its id. The URL's
-// `field[op]=value` parameters are its filters, summed up on one line, a time in local time; the
-// Filters dialog's conditions are seeded from them and written back, an `in` list's entries joined,
-// the parameters no longer present deleted; a refused search names its filters as `filter[<i>]` or
-// as `field[op]`; and a lexical-only answer names its reason in a short phrase of its own.
+// its id the text's SHA-256 and the item's, named by the item's name, with its media type, or else
+// by its id. The URL's `field[op]=value` parameters are its filters, summed up on one line, a time
+// in local time; the Filters dialog's conditions are seeded from them and written back, an `in`
+// list's entries joined, the parameters no longer present deleted; a refused search names its
+// filters as `filter[<i>]` or as `field[op]`; and a lexical-only answer names its reason in a short
+// phrase of its own.
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";

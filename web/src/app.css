@@ -18,9 +18,9 @@
  * by the page module, before its own module loads with the entry, and is kept out of sight until it
  * is defined: its track held wide, its children hidden narrow. The main pane, the router's outlet,
  * places every view on the layout's full line, the whole width inside its padding, not the 80ch
- * reading column, but a view of rows, .context-items or .search-results, whose list runs over that
- * padding to the pane's edges; its sections' headings --space-m apart, but a heading after the tab
- * row, first in a region, or in a search view's toolbar.
+ * reading column, but a view of rows, .context-items, .search-results, or sl-chat-list, whose list
+ * runs over that padding to the pane's edges; its sections' headings --space-m apart, but a heading
+ * after the tab row, first in a region, or in a search view's toolbar.
  *
  * Custom properties:
  *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
@@ -62,6 +62,20 @@
  *                   is read, over the tab row, a nav of links, the current one,
  *                   aria-current="page", underlined in the accent hook, var(--color-accent), a
  *                   space below it; a fixed row of its view.
+ *   .context-chats  the way to the list of all chats, at the inline end of the tab row's line, and
+ *                   its key at 48rem and wider; the row's hairline runs under it.
+ *   .chats-title    the list of all chats' heading, first in its view, which the view opens on: no
+ *                   control, so no outline shows its focus.
+ *   .chat-list-*    the parts of sl-chat-list, which has no sheet of its own: its head,
+ *                   .chat-list-head, the field, .chat-list-find, with the button that clears it
+ *                   inside its box, and New chat, .chat-list-new, its words left out where the head
+ *                   is narrow; under them the context that narrows the list, .chat-list-within, a
+ *                   control tall for each path of one line; then its region, .chat-list-region, out
+ *                   of sight, .chat-list-unplaced, while that path is read, which takes the height
+ *                   left and runs to the pane's edges as .context-items does, the room of its
+ *                   scroll bar held. In it, what it says in place of rows, .chat-list-waiting,
+ *                   .chat-list-empty, and .chat-list-failure, and, after the rows, .chat-list-more
+ *                   and .chat-list-problem, why more couldn't be read.
  *   .view-region    a view's .scroll-frame region, padded by --focus-reach, so the frame never
  *                   clips a focused control's outline.
  *   .context-items  a context view's sl-document-list of the items it covers, the view's region:
@@ -166,6 +180,9 @@
  *   .context-dialog an action's dialog, and the item view's Delete dialog: its body's fields
  *                   stacked --space-s apart, its strong subject wrapping anywhere, the refusal it
  *                   shows, .context-problem, in the danger hook, var(--color-danger, var(--red)),
+ *                   what a context's delete takes, .context-costs, over a hidden copy that holds
+ *                   the room it can need, .context-costs-room, a count that failed,
+ *                   .context-uncounted, in the danger hook as well,
  *                   and the move's tree browser, .move-tree, a framed .scroll-frame at least six
  *                   lines tall, so the body scrolls before the tree shrinks past them.
  *   .rules-dialog   the Tool rules dialog: its body's rows stacked --space-s apart, the context's
@@ -450,6 +467,196 @@
     }
   }
 
+  .context-tabs:has(> .context-chats) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+
+    & > .context-path {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .context-chats {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3xs);
+    margin: 0;
+    padding-inline-start: var(--space-xs);
+    border-block-end: var(--line-s) solid var(--border);
+
+    @media (width < 48rem) {
+      & > kbd {
+        display: none;
+      }
+    }
+  }
+
+  body.page-app > main .chats-title {
+    margin-block: 0 var(--space-2xs);
+    font-size: var(--text-xl);
+
+    &:focus-visible {
+      outline: none;
+    }
+  }
+
+  sl-chat-list {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3xs);
+    min-block-size: 0;
+  }
+
+  .chat-list-head {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3xs);
+    margin-inline: var(--row-inset, var(--space-xs));
+    container-type: inline-size;
+  }
+
+  .chat-list-field {
+    display: flex;
+    gap: var(--space-2xs);
+  }
+
+  .chat-list-new {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3xs);
+    padding-inline: var(--space-2xs);
+  }
+
+  @container (width < 28rem) {
+    .chat-list-new > span {
+      display: none;
+    }
+  }
+
+  .chat-list-find {
+    position: relative;
+    flex: 1 1 0;
+    min-inline-size: 0;
+
+    & > input {
+      inline-size: 100%;
+      padding-inline-end: var(--control-block-size);
+      text-overflow: ellipsis;
+
+      &::-webkit-search-cancel-button {
+        display: none;
+      }
+    }
+
+    & > .glyph-button {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: 0;
+      justify-content: center;
+      inline-size: var(--control-block-size);
+      padding: 0;
+      border-color: transparent;
+      background-color: transparent;
+    }
+  }
+
+  .chat-list-within {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: var(--space-2xs);
+    font-size: var(--text-s);
+
+    & > .glyph-button {
+      flex: none;
+    }
+  }
+
+  .chat-list-context {
+    min-inline-size: 0;
+    padding-block: calc((var(--control-block-size) - 1lh) / 2);
+    padding-inline: 0;
+    border: 0;
+    background: none;
+    color: var(--color-primary, var(--blue));
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    overflow-wrap: anywhere;
+
+    &:enabled:hover {
+      background: none;
+      text-decoration-thickness: var(--line-m);
+    }
+  }
+
+  .chat-list-unplaced {
+    visibility: hidden;
+  }
+
+  .chat-list-region {
+    flex-basis: 0;
+    min-block-size: 0;
+    border-block-start: var(--line-s) solid var(--border);
+    scrollbar-gutter: stable;
+
+    & ul {
+      margin: 0;
+    }
+  }
+
+  :is(.chat-list-waiting, .chat-list-empty, .chat-list-failure, .chat-list-problem) {
+    margin: 0;
+    padding: var(--space-xs) var(--row-inset, var(--space-xs));
+    overflow-wrap: anywhere;
+  }
+
+  .chat-list-waiting {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    color: var(--fg-2);
+  }
+
+  .chat-list-dot {
+    flex: none;
+    inline-size: var(--space-2xs);
+    block-size: var(--space-2xs);
+    border-radius: var(--radius-full);
+    background-color: var(--color-accent);
+  }
+
+  :is(.chat-list-empty, .chat-list-failure) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+
+    & > p {
+      flex: 1 0 100%;
+      margin: 0;
+    }
+  }
+
+  .chat-list-empty > p {
+    color: var(--fg-2);
+  }
+
+  :is(.chat-list-failure, .chat-list-problem) strong {
+    color: var(--color-danger, var(--red));
+  }
+
+  .chat-list-problem {
+    padding-block-start: 0;
+  }
+
+  .chat-list-more {
+    margin: var(--space-xs) var(--row-inset, var(--space-xs));
+  }
+
   .search-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -543,11 +750,11 @@
     margin: 0;
   }
 
-  .fixed-rows:has(> :is(.context-items, .search-results)) {
+  .fixed-rows:has(> :is(.context-items, .search-results, sl-chat-list)) {
     --row-inset: var(--page-gutter);
     margin-inline: calc(-1 * var(--page-gutter));
 
-    & > :not(.context-items, .search-results, dialog) {
+    & > :not(.context-items, .search-results, sl-chat-list, dialog) {
       margin-inline: var(--page-gutter);
     }
   }
@@ -893,6 +1100,33 @@
 
     & .context-problem:empty {
       display: none;
+    }
+
+    & .context-costs {
+      display: grid;
+    }
+
+    & .context-costs > * {
+      grid-area: 1 / 1;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-s);
+      min-inline-size: 0;
+    }
+
+    & .context-costs p {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    & .context-costs-room {
+      visibility: hidden;
+    }
+
+    & .context-uncounted {
+      color: var(--color-danger, var(--red));
+      white-space: pre-line;
     }
 
     & .move-tree {

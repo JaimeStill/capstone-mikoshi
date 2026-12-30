@@ -9,8 +9,12 @@
 // Delete. Rename and Move show the server's 409 for a sibling's name, a move into the context's own
 // subtree, and a move under a query context, the new parent picked in a tree browser of the
 // dialog's own; once one lands, the node shows in its new place and the side pane's and the view's
-// paths update. Delete asks again with the count of the descendants, shows the new count when it
-// changed, and opens the parent's view once the context and its subtree are gone.
+// paths update. Delete says the contexts beneath and the chats in all of them, both read before it
+// can be pressed, its dialog keeping its size as they arrive at either width; a count held,
+// refused, or incomplete leaves nothing to delete and says why, with Count again; a number that
+// changed before the delete deletes nothing and is asked with anew, its button still for half a
+// second; a dialog closed before its delete is sent sends none; and once the context and its
+// subtree are gone the parent's view opens.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -18,7 +22,8 @@ import { after, before, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { API, CONTEXTS } from "./support/api.ts";
+import { API, CHATS, CONTEXTS, problem } from "./support/api.ts";
+import type { Counting } from "./support/api.ts";
 import { click, clickAt, mounted, openWith, press, shownPath } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -37,8 +42,12 @@ interface Opened {
   app: Served;
 }
 
-async function open(path: string, t: { after(fn: () => Promise<void>): void }): Promise<Opened> {
-  const app = await serveBuild();
+async function open(
+  path: string,
+  t: { after(fn: () => Promise<void>): void },
+  counting?: Counting,
+): Promise<Opened> {
+  const app = await serveBuild({ fixture: { counting } });
   t.after(() => app.stop());
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -447,40 +456,49 @@ test("Move picks the new parent in its own tree, shows each 409, then moves the 
   await until(page, `${row(TREE, "psyops")}.getAttribute("aria-selected") === "true"`);
 });
 
-test("Delete confirms with the descendants' count, shows a changed count, then opens the parent", async (t) => {
+const DELETE = `document.querySelector("#context-delete")`;
+const COSTS = `${DELETE}.querySelector(".context-costs-now")`;
+const DELETE_BUTTON = `${DELETE}.querySelector("button[type=submit]")`;
+
+const costs = (page: Page): Promise<string[]> =>
+  page.evaluate(`[...${COSTS}.querySelectorAll("p")].map((line) => line.textContent)`);
+
+const deletable = (page: Page): Promise<unknown> => until(page, `!${DELETE_BUTTON}.disabled`);
+
+const undeletable = async (page: Page): Promise<void> => {
+  assert.equal(await page.evaluate(`${DELETE_BUTTON}.disabled`), true);
+};
+
+const size = (page: Page): Promise<number[]> =>
+  page.evaluate(`(() => {
+    const { top, height, width } = ${DELETE}.getBoundingClientRect();
+    return [top, height, width, ${DELETE_BUTTON}.getBoundingClientRect().top];
+  })()`);
+
+const STAY =
+  "Their tool rules go too. Files and saved analyses stay in Mikoshi, and only leave these contexts.";
+const CHANGED = "Nothing was deleted: the numbers changed. These are the numbers now.";
+
+const exists = (page: Page, id: string): Promise<boolean> =>
+  page.evaluate(`fetch(${JSON.stringify(`${API}contexts/${id}/path`)}).then(({ ok }) => ok)`);
+
+test("Delete says the contexts beneath and the chats in all of them, then opens the parent", async (t) => {
   const { page, app } = await open(`contexts/${CONTEXTS.share.id}`, t);
   await showing(page, TREE, ["root", "share", "tour", "More"]);
-  await openDialog(page, "delete");
-  assert.equal(await shownPath(page, "#context-delete .context-subject sl-context-path"), "share");
-  const count = () =>
-    page.evaluate(`(() => {
-      const count = document.querySelector("#context-delete .context-descendants");
-      return [count.hidden ? null : count.textContent,
-        document.querySelector("#context-delete button[type=submit]").textContent];
-    })()`);
-  assert.deepEqual(await count(), [null, "Delete"]);
-  await submit(page, "delete");
-  await until(page, `!document.querySelector("#context-delete .context-descendants").hidden`);
-  assert.deepEqual(await count(), [
-    "It has 2 descendants, which the delete removes too.",
-    "Delete it and its 2 descendants",
-  ]);
   await post(page, "contexts", {
     parent_id: CONTEXTS.intelligence.id,
-    name: "late",
+    name: "deeper",
     kind: "explicit",
     filter: null,
   });
-  await submit(page, "delete");
-  await until(
-    page,
-    `document.querySelector("#context-delete .context-descendants").textContent.includes("3")`,
-  );
-  assert.deepEqual(await count(), [
-    "It has 3 descendants, which the delete removes too.",
-    "Delete it and its 3 descendants",
+  await openDialog(page, "delete");
+  assert.equal(await shownPath(page, "#context-delete .context-subject sl-context-path"), "share");
+  await deletable(page);
+  assert.deepEqual(await costs(page), [
+    "It has 3 contexts beneath it, which the delete removes too.",
+    `${Object.keys(CHATS).length} chats in it and beneath it go too, with everything said in them.`,
+    STAY,
   ]);
-  assert.equal(await page.evaluate(`document.querySelector("#context-delete").open`), true);
   await submit(page, "delete");
   await closed(page, "delete");
   await at(page, app, CONTEXTS.root.id);
@@ -491,8 +509,163 @@ test("Delete confirms with the descendants' count, shows a changed count, then o
   await at(page, app, CONTEXTS.tour.id);
   await ready(page);
   await openDialog(page, "delete");
+  await deletable(page);
+  assert.deepEqual((await costs(page)).slice(0, 2), [
+    "No context is beneath it.",
+    "No chat is in it.",
+  ]);
   await submit(page, "delete");
   await closed(page, "delete");
   await at(page, app, CONTEXTS.root.id);
   await showing(page, TREE, ["root", "More"]);
+});
+
+test("Delete names the chats of a context with nothing beneath it", async (t) => {
+  const { page } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
+  await openDialog(page, "delete");
+  await deletable(page);
+  assert.deepEqual((await costs(page)).slice(0, 2), [
+    "No context is beneath it.",
+    "3 chats in it go too, with everything said in them.",
+  ]);
+});
+
+for (const [width, height] of [
+  [1280, 720],
+  [390, 720],
+]) {
+  test(`Delete can't be pressed until both counts arrive, its dialog keeping its size, at ${width}`, async (t) => {
+    let release = () => {};
+    const held = new Promise<undefined>((resolve) => {
+      release = () => resolve(undefined);
+    });
+    let refusing = true;
+    const { page } = await open(`contexts/${CONTEXTS.share.id}`, t, async (route) => {
+      if (route !== "chats") return undefined;
+      await held;
+      return refusing ? problem(409, "the count is refused") : undefined;
+    });
+    await page.cdp("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.evaluate(`document.querySelector('sl-drawer [data-action="delete"]').click()`);
+    await until(page, `${DELETE}.open`);
+    assert.deepEqual(await costs(page), ["Counting the contexts beneath it and the chats…"]);
+    await undeletable(page);
+    const counting = await size(page);
+
+    release();
+    await until(page, `${COSTS}.querySelector("button") !== null`);
+    assert.deepEqual(await costs(page), [
+      "The chats in it couldn't be counted. Conflict: the count is refused",
+      "Nothing can be deleted until both are counted.",
+    ]);
+    await undeletable(page);
+    assert.deepEqual(await size(page), counting);
+    await page.evaluate(`${DELETE}.querySelector("form").requestSubmit()`);
+    assert.equal(await exists(page, CONTEXTS.share.id), true);
+
+    refusing = false;
+    await clickAt(page, `${COSTS}.querySelector("button")`);
+    await deletable(page);
+    assert.equal((await costs(page)).length, 3);
+    assert.deepEqual(await size(page), counting);
+    assert.equal(
+      await page.evaluate(`document.documentElement.scrollWidth <= innerWidth &&
+        ${DELETE}.querySelector(".dialog-body").scrollWidth <= ${DELETE}.querySelector(".dialog-body").clientWidth`),
+      true,
+    );
+  });
+}
+
+test("Delete deletes nothing when a number changed after it was shown, and asks with the new one", async (t) => {
+  let change: (() => Promise<unknown>) | undefined;
+  let deletes = 0;
+  const { page, app } = await open(`contexts/${CONTEXTS.share.id}`, t, async (route) => {
+    if (route !== "delete") return undefined;
+    deletes += 1;
+    const changing = change;
+    change = undefined;
+    await changing?.();
+    return undefined;
+  });
+  const send = (path: string, body?: unknown) =>
+    fetch(`${app.origin}${API}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
+  await openDialog(page, "delete");
+  await deletable(page);
+
+  change = () =>
+    send("contexts", {
+      parent_id: CONTEXTS.intelligence.id,
+      name: "late",
+      kind: "explicit",
+      filter: null,
+    });
+  await submit(page, "delete");
+  await until(page, `${COSTS}.textContent.includes("3 contexts")`);
+  await undeletable(page);
+  assert.deepEqual(await costs(page), [
+    "It has 3 contexts beneath it, which the delete removes too.",
+    "6 chats in it and beneath it go too, with everything said in them.",
+    STAY,
+    CHANGED,
+  ]);
+  assert.equal(await page.evaluate("document.activeElement.id"), "context-delete-title");
+  assert.equal(await exists(page, CONTEXTS.share.id), true);
+  assert.equal(deletes, 1);
+
+  await deletable(page);
+  await send(`contexts/${CONTEXTS.psyops.id}/sessions`);
+  await submit(page, "delete");
+  await until(page, `${COSTS}.textContent.includes("7 chats")`);
+  assert.equal((await costs(page)).at(-1), CHANGED);
+  assert.equal(await exists(page, CONTEXTS.share.id), true);
+  assert.equal(deletes, 1, "a changed number of chats sends no delete");
+
+  await deletable(page);
+  await submit(page, "delete");
+  await closed(page, "delete");
+  await at(page, app, CONTEXTS.root.id);
+  assert.equal(await exists(page, CONTEXTS.share.id), false);
+});
+
+test("Delete sends nothing once its dialog is closed", async (t) => {
+  let release = () => {};
+  let holding: Promise<undefined> | undefined;
+  let deletes = 0;
+  let recounts = 0;
+  const { page } = await open(`contexts/${CONTEXTS.share.id}`, t, async (route) => {
+    if (route === "delete") deletes += 1;
+    if (route === "chats" && holding) {
+      recounts += 1;
+      await holding;
+    }
+    return undefined;
+  });
+  await openDialog(page, "delete");
+  await deletable(page);
+  holding = new Promise((resolve) => {
+    release = () => resolve(undefined);
+  });
+  await submit(page, "delete");
+  await undeletable(page);
+  while (recounts === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  await press(page, "Escape");
+  await closed(page, "delete");
+  release();
+  holding = undefined;
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(deletes, 0, "a closed dialog sends no delete");
+  await openDialog(page, "delete");
+  await deletable(page);
+  assert.equal((await costs(page)).length, 3);
+  assert.equal(deletes, 0);
+  assert.equal(await exists(page, CONTEXTS.share.id), true);
 });

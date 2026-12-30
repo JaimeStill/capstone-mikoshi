@@ -166,6 +166,14 @@ const VIEWS: View[] = [
     region: REGION,
   },
   {
+    name: "the list of all chats",
+    path: "chats",
+    tag: "app-chats",
+    ready: `document.querySelector("main .chat-list-region .row") !== null`,
+    fixed: ["app-chats > h2", ".chat-list-head"],
+    region: `document.querySelector("main .chat-list-region")`,
+  },
+  {
     name: "the signal-flow view",
     path: "signals",
     tag: "app-signals",
@@ -276,7 +284,11 @@ const measure = (page: Page, fixed: string[], region: string): Promise<Measured>
           if (!part.checkVisibility() || part.closest("svg, dialog")) return false;
           const box = part.getBoundingClientRect();
           const cut = getComputedStyle(part).textOverflow === "ellipsis";
-          return box.left < left - 0.5 || box.right > left + main.clientWidth + 0.5 ||
+          const quiet = part.closest(".row-quiet");
+          const seen = quiet
+            ? quiet.getBoundingClientRect().left - parseFloat(getComputedStyle(quiet).marginLeft)
+            : box.left;
+          return Math.max(box.left, seen) < left - 0.5 || box.right > left + main.clientWidth + 0.5 ||
             (part.scrollWidth > part.clientWidth + 1 && !cut);
         })
         .map((part) => part.localName + (part.className ? "." + part.className : "")),

@@ -102,7 +102,13 @@
 // item's reads showing its state as the run moves it; it refuses any other state, and an item
 // retryConflict names, with the service's 409, and an unknown item with 404. An item's DELETE
 // removes it and its references, 204, refusing with 404 an item the routes don't hold, such as one
-// already deleted. Each later client task adds the routes and fixtures its views read.
+// already deleted. The read of every context's sessions answers CHATS, the latest active first,
+// ALL_SESSIONS_PAGE a page, with their total, or those its `context`, with all beneath it, and `q`
+// leave, each with its name, its path, and whether a decision waits; a context's delete takes its
+// chats and those beneath it. The routes' counting is asked before each read of a context's
+// children, each read of every context's sessions, and each delete of a context: it can hold the
+// answer, change the tree first, or answer in the route's place. Each later client task adds the
+// routes and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -807,10 +813,15 @@ const HISTORY_OUTPUT = JSON.stringify({
   ],
 });
 
-const session = (id: string, context: Context, created: string, saved = false): Session => ({
+const session = (
+  id: string,
+  context: Context,
+  created: string,
+  { name = null, saved = false }: Partial<Pick<Session, "name" | "saved">> = {},
+): Session => ({
   id,
   context_id: context.id,
-  name: null,
+  name,
   saved,
   created_at: created,
   active_at: created,
@@ -943,7 +954,10 @@ export const REPORTED = {
 export const CHATS = {
   psyops: {
     session: {
-      ...session(SESSIONS.psyops, CONTEXTS.psyops, "2026-11-10T09:00:00Z", true),
+      ...session(SESSIONS.psyops, CONTEXTS.psyops, "2026-11-10T09:00:00Z", {
+        name: "What do the ghost tapes say?",
+        saved: true,
+      }),
       active_at: "2026-11-10T09:05:00Z",
     },
     turns: [
@@ -1002,6 +1016,7 @@ export const CHATS = {
       "e5c18dbe-0f2c-4d4e-8a7b-5c6d7e8f9a01",
       CONTEXTS.intelligence,
       "2026-11-21T10:00:00Z",
+      { name: "Which signals moved this week?" },
     ),
     turns: [
       {
@@ -1088,6 +1103,7 @@ export const CHATS = {
       "c4e5a6b7-8d9f-4a0b-8c1d-2e3f4a5b6c7d",
       CONTEXTS.intelligence,
       "2026-11-22T10:00:00Z",
+      { name: "Brief the tapes and sweep the signals." },
     ),
     turns: [
       {
@@ -1149,6 +1165,73 @@ export const CHATS = {
 
 /** How many sessions a page of the sessions read holds unless the read names a size. */
 export const SESSIONS_PAGE = 2;
+
+/** How many sessions a page of the read of every context's sessions holds unless the read names a
+ * size. */
+export const ALL_SESSIONS_PAGE = 4;
+
+/** Chats enough to overflow the list of all chats, for a server's `chats` option: a hundred in
+ * share/psyops, the latest active first by their numbers, the first named by 200 characters with no
+ * space, and the second in a context five deep. */
+export const manyChats = (deep: Context): Pick<FixtureOptions, "chats"> => ({
+  chats: Array.from({ length: 100 }, (_, index) => ({
+    session: session(
+      `d0000000-0000-4000-8000-${index.toString().padStart(12, "0")}`,
+      index === 1 ? deep : CONTEXTS.psyops,
+      new Date(Date.UTC(2026, 11, 20) - index * 60_000).toISOString(),
+      { name: index === 0 ? "ghost-tape".repeat(20) : `Many ${index}` },
+    ),
+    turns: [],
+  })),
+});
+
+const allSessions = (
+  query: URLSearchParams,
+  chats: readonly Chat[],
+  pathOf: (id: string) => Context[] | undefined,
+): Answer => {
+  const invalid = (why: string) => problem(400, `invalid session request: ${why}`);
+  for (const name of query.keys()) {
+    if (!["q", "context", "size", "page", "cursor"].includes(name)) {
+      return invalid("the filters are context and q alone");
+    }
+  }
+  const within = query.get("context") || undefined;
+  const q = query.get("q") ?? "";
+  if (within !== undefined && !UUID.test(within)) return invalid("context must be a UUID");
+  if (within !== undefined && !pathOf(within)) return problem(404, "context not found");
+  if ([...q].length > 200) return invalid("q must be at most 200 characters");
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = chats
+    .map(({ session, pending = [] }) => ({
+      ...session,
+      expires_at: null,
+      path: (pathOf(session.context_id) ?? []).map(({ id, name }) => ({ id, name })),
+      needs_decision: pending.some(({ decision }) => decision === undefined),
+    }))
+    .filter(({ path }) => within === undefined || path.some(({ id }) => id === within))
+    .filter(({ name, path }) => {
+      const text = [name ?? "", ...path.slice(1).map((context) => context.name)].join(" ");
+      return words.every((word) => text.toLowerCase().includes(word));
+    })
+    .sort((a, b) => b.active_at.localeCompare(a.active_at) || a.id.localeCompare(b.id));
+  const size = Number(query.get("size") || ALL_SESSIONS_PAGE);
+  const cursor = query.get("cursor") || undefined;
+  const from = cursor ? all.findIndex(({ id }) => cursor === `after:${id}`) + 1 : 0;
+  if (cursor && from === 0) return problem(400, "cursor: not one the read issued");
+  const items = all.slice(from, from + size);
+  const more = from + size < all.length;
+  return {
+    status: 200,
+    body: {
+      items,
+      size,
+      more,
+      ...(!cursor && { page: 1, total: all.length }),
+      ...(more && { next: `after:${items.at(-1)?.id}` }),
+    },
+  };
+};
 
 /** The scripted answer the message route streams to any message but FAILING_MESSAGE: the person's
  * message, the opening text, a sub-agent's text the main thread doesn't show, then, once the
@@ -1514,6 +1597,7 @@ const TITLES: Record<number, string> = {
   400: "Bad Request",
   404: "Not Found",
   409: "Conflict",
+  503: "Service Unavailable",
   413: "Request Entity Too Large",
   415: "Unsupported Media Type",
 };
@@ -1771,11 +1855,16 @@ interface Upload {
  * completed by default; `retryFollows`, whether each retry run follows the item's job again,
  * with no queueing or start, as a retry of a running job does, false by default;
  * `retryConflict`, the ids of items whose retry the route refuses with the service's 409 whatever
- * their state, as though their ingest had moved on, none by default; `items`, items added to
- * ITEMS, none by default; and `sending`, what goes wrong with each request that sends a message,
- * nothing by default. */
+ * their state, as though their ingest had moved on, none by default; `items`, items added to ITEMS,
+ * none by default; `chats`, chats added to CHATS, none by default; `listing`, which answers a read
+ * of every context's sessions in the fixture's place, by its query, unless it gives nothing, so a
+ * case can hold or refuse one; `counting`, asked before the routes a context's delete counts and
+ * deletes by, none by default; and `sending`, what goes wrong with each request that sends a
+ * message, nothing by default. */
 export interface FixtureOptions {
   sending?: Sending;
+  chats?: readonly Chat[];
+  listing?: (query: URLSearchParams) => Promise<Answer | undefined> | Answer | undefined;
   appendDelay?: number;
   answerHold?: Promise<unknown>;
   resultHold?: Promise<unknown>;
@@ -1791,6 +1880,7 @@ export interface FixtureOptions {
   retryFollows?: boolean;
   retryConflict?: readonly string[];
   items?: readonly Placed[];
+  counting?: Counting;
 }
 
 /** What goes wrong with a request that sends a message: the route waits for `hold` first; then it
@@ -1820,6 +1910,14 @@ const troubled = async (
   return { status: 204 };
 };
 
+/** What comes before a route that a context's delete goes through: a read of context `id`'s
+ * children, of the chats in it and beneath it, or its delete. The route waits for it, and an answer
+ * it gives stands in the route's place. */
+export type Counting = (
+  route: "children" | "chats" | "delete",
+  id: string,
+) => Answer | undefined | Promise<Answer | undefined>;
+
 const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
 /** The items whose ingest a read of their events plays, by id, and how each run ends: the running
@@ -1848,6 +1946,9 @@ export function fixtureRoutes({
   retryConflict = [],
   items: added = [],
   sending,
+  chats: talked = [],
+  listing,
+  counting,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -1865,6 +1966,12 @@ export function fixtureRoutes({
 
   const descendantsOf = (id: string): Context[] =>
     childrenOf(id).flatMap((child) => [child, ...descendantsOf(child.id)]);
+
+  const counted = async (
+    route: Parameters<Counting>[0],
+    id: string,
+    answer: () => Answer | Promise<Answer>,
+  ): Promise<Answer> => (await counting?.(route, id)) ?? answer();
 
   const taken = (parent: string, name: string, self?: string) =>
     childrenOf(parent).some((sibling) => sibling.name === name && sibling.id !== self);
@@ -1884,7 +1991,7 @@ export function fixtureRoutes({
     ingestHold,
   );
 
-  const chats: Chat[] = Object.values(CHATS).map((chat) => structuredClone(chat));
+  const chats: Chat[] = [...Object.values(CHATS), ...talked].map((chat) => structuredClone(chat));
 
   const chatOf = (context: Context, id: string): Chat | undefined =>
     chats.find(({ session }) => session.id === id && session.context_id === context.id);
@@ -2486,25 +2593,27 @@ export function fixtureRoutes({
       method: "GET",
       path: "contexts/:id/children",
       answer: ({ id }, request) =>
-        found(id, (context) => {
-          const query = new URL(request.url ?? "/", "http://host").searchParams;
-          const cursor = query.get("cursor");
-          const after = cursor === null ? "" : /^after:(.+)$/s.exec(cursor)?.[1];
-          if (after === undefined) return problem(400, "cursor: not one the read issued");
-          const all = context.kind === "query" ? [] : childrenOf(context.id);
-          const rest = all.filter(({ name }) => cursor === null || name > after);
-          const items = rest.slice(0, CHILDREN_PAGE);
-          const more = rest.length > CHILDREN_PAGE;
-          return {
-            status: 200,
-            body: {
-              items,
-              size: CHILDREN_PAGE,
-              more,
-              ...(more && { next: `after:${items.at(-1)?.name}` }),
-            },
-          };
-        }),
+        counted("children", id, () =>
+          found(id, (context) => {
+            const query = new URL(request.url ?? "/", "http://host").searchParams;
+            const cursor = query.get("cursor");
+            const after = cursor === null ? "" : /^after:(.+)$/s.exec(cursor)?.[1];
+            if (after === undefined) return problem(400, "cursor: not one the read issued");
+            const all = context.kind === "query" ? [] : childrenOf(context.id);
+            const rest = all.filter(({ name }) => cursor === null || name > after);
+            const items = rest.slice(0, CHILDREN_PAGE);
+            const more = rest.length > CHILDREN_PAGE;
+            return {
+              status: 200,
+              body: {
+                items,
+                size: CHILDREN_PAGE,
+                more,
+                ...(more && { next: `after:${items.at(-1)?.name}` }),
+              },
+            };
+          }),
+        ),
     },
     {
       method: "GET",
@@ -2818,6 +2927,22 @@ export function fixtureRoutes({
           if (!entry.contexts.includes(context.id)) entry.contexts.push(context.id);
           return { status: 204 };
         }),
+    },
+    {
+      method: "GET",
+      path: "sessions",
+      answer: async (_, request) => {
+        const query = new URL(request.url ?? "/", "http://host").searchParams;
+        const pathOf = (id: string) => {
+          const context = byId.get(id);
+          return context && [context, ...ancestorsOf(context)].reverse();
+        };
+        return counted(
+          "chats",
+          query.get("context") ?? "",
+          async () => (await listing?.(query)) ?? allSessions(query, chats, pathOf),
+        );
+      },
     },
     {
       method: "GET",
@@ -3363,15 +3488,22 @@ export function fixtureRoutes({
             `${INVALID}: confirm must be one non-negative integer, not ${JSON.stringify(values)}`,
           );
         }
-        return found(id, (context) => {
-          if (context.id === ROOT) return problem(409, REFUSED.root);
-          const below = descendantsOf(context.id);
-          if (confirm !== below.length) {
-            return problem(409, REFUSED.unconfirmed, { descendants: below.length });
-          }
-          for (const gone of [context, ...below]) byId.delete(gone.id);
-          return { status: 204 };
-        });
+        return counted("delete", id, () =>
+          found(id, (context) => {
+            if (context.id === ROOT) return problem(409, REFUSED.root);
+            const below = descendantsOf(context.id);
+            if (confirm !== below.length) {
+              return problem(409, REFUSED.unconfirmed, { descendants: below.length });
+            }
+            for (const gone of [context, ...below]) {
+              byId.delete(gone.id);
+              for (const chat of chats.filter(({ session }) => session.context_id === gone.id)) {
+                chats.splice(chats.indexOf(chat), 1);
+              }
+            }
+            return { status: 204 };
+          }),
+        );
       },
     },
   ];
