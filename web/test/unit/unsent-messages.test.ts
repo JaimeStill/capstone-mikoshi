@@ -4,9 +4,9 @@
 // in a later one. A copy goes only once the service has its message; a message that may have
 // arrived is told apart from one that didn't; and no press, twice or in two pages, with the
 // browser's locks or with claims in their place, sends a message the service already has, or sends
-// it twice. One text in a chat clears one copy, whichever message it was of, and none when it was
-// another's. A refused, a full, and an emptied storage, and an entry that can't be read, lose no
-// message the page holds.
+// it twice. A message forgotten with its chat goes alone. One text in a chat clears one copy,
+// whichever message it was of, and none when it was another's. A refused, a full, and an emptied
+// storage, and an entry that can't be read, lose no message the page holds.
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -729,6 +729,22 @@ describe("the storage", () => {
     assert.equal(only(page).lasting, false);
     assert.equal(await page.again(id, "takes"), true);
   });
+});
+
+test("forgotten with its chat, a message goes for good, and no other does", async () => {
+  const { page, origin, clock } = await ready();
+  const id = await page.send("Hello", "refuses");
+  const kept = await page.send("Another", "refuses");
+  await clock.pass(LOOKED);
+  page.messages.forget([id, "unknown"]);
+  assert.deepEqual(
+    page.messages.list().map((message) => message.id),
+    [kept],
+  );
+  assert.deepEqual(
+    origin.copies().map((copy) => copy.text),
+    ["Another"],
+  );
 });
 
 describe("a discarded message", () => {

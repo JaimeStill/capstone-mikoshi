@@ -20,9 +20,11 @@ import { contextHref, sessionHref } from "./views/context-tabs.ts";
 /** How long a read of a chat may take before it counts as unanswered, in milliseconds. */
 const READ_LASTS = 10_000;
 
-/** `read`'s detail: the session read, and what the read gave. */
+/** `read`'s detail: the session read, when it was asked for, by `performance.now()`, and what the
+ * read gave. */
 export interface ChatReadDetail {
   session: string;
+  asked: number;
   transcript: Transcript;
 }
 
@@ -34,6 +36,7 @@ export const chatReads = new EventTarget();
 /** Reads session `session` of context `context`, and tells the page's unsent messages and
  * `chatReads` what it shows. */
 export async function readChat(context: string, session: string): Promise<Asked<Transcript>> {
+  const asked = performance.now();
   const read = await chat(api()).find(context, session, AbortSignal.timeout(READ_LASTS));
   if (!read.ok) {
     return {
@@ -43,7 +46,7 @@ export async function readChat(context: string, session: string): Promise<Asked<
   }
   unsent().saw(session, readingOf(read.data, read.data));
   chatReads.dispatchEvent(
-    new CustomEvent<ChatReadDetail>("read", { detail: { session, transcript: read.data } }),
+    new CustomEvent<ChatReadDetail>("read", { detail: { session, asked, transcript: read.data } }),
   );
   return { ok: true, data: read.data };
 }

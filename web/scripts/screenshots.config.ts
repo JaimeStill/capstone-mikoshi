@@ -7,7 +7,7 @@
 // the items' creation, its matches named and its filter summed up, and adds viewport captures at
 // each width of its Filters dialog open on that filter and whole-page captures at each width of
 // share's search for ghost, which the server's fixture answers lexical-only. The `session` page is
-// share/psyops's saved session: its turns with their tool calls, the answer's citations, and its
+// share/psyops's named session: its turns with their tool calls, the answer's citations, and its
 // answer to save. The `session-agents` page is share/intelligence's session that waits on
 // decisions: the agent select naming its paused sub-agents and its main agent's call to decide at
 // the end of the main thread; the `session-subagent-decisions` page is the same session showing its
@@ -16,7 +16,7 @@
 // `session-results` page is share/intelligence's reported session: its main thread's result lines,
 // a finished sub-agent's and a failed one's, and a message redirected from the ended one. The
 // `session` page adds viewport captures at each width of its Citations dialog open, its Answers
-// dialog open, and its toolbar with the save toggle's hint shown. The `rules` page is a deep
+// dialog open, its Rename dialog open, and its Delete dialog open. The `rules` page is a deep
 // context's Tool rules dialog, its rules overflowing, and the same dialog adding a start_subagent
 // rule, its target's tree shown and a target picked, viewport captures at each width. The `signals`
 // page is the signal-flow view over the server's busy relay, viewport captures at each width once
@@ -97,8 +97,8 @@ const dialogOpen =
   (dialog: string): Step =>
   async (page) => {
     await shown(page);
-    const opener = `document.querySelector('main .session-toolbar-actions [commandfor="${dialog}"]')`;
-    await until(page, `${opener} && !${opener}.hidden`);
+    const opener = `document.querySelector('main .chat-actions > [data-action="${dialog.replace("session-", "")}"]')`;
+    await until(page, `${opener} && ${opener}.ariaDisabled !== "true"`);
     await page.evaluate(`${opener}.click()`);
     await until(page, `document.getElementById(${JSON.stringify(dialog)}).open`);
     await page.evaluate(SETTLED);
@@ -122,14 +122,20 @@ const lexicalShown: Step = async (page) => {
   await shown(page);
 };
 
-const toolbarHint: Step = async (page) => {
-  await shown(page);
-  const keep = `document.querySelector("main .session-toolbar-actions .session-keep")`;
-  await until(page, `${keep} && !${keep}.hidden`);
-  await page.evaluate(`document.getElementById(${keep}.getAttribute("interestfor"))
-    .showPopover({ source: ${keep} })`);
-  await page.evaluate(SETTLED);
-};
+const headingOpen =
+  (action: "rename" | "delete"): Step =>
+  async (page) => {
+    await shown(page);
+    const dialog = `document.querySelector("dialog#chat-${action}")`;
+    await page.evaluate(`(() => {
+      const own = document.querySelector('main .chat-actions > [data-action="${action}"]');
+      if (own.checkVisibility()) return own.click();
+      document.querySelector("main .chat-more").click();
+      document.querySelector('main .chat-menu [data-action="${action}"]').click();
+    })()`);
+    await until(page, `${dialog}.open && !${dialog}.querySelector("[type=submit]").disabled`);
+    await page.evaluate(SETTLED);
+  };
 
 const noticesOpen: Step = async (page) => {
   await shown(page);
@@ -274,39 +280,27 @@ const wide = { width: 1280, height: 720 };
 const sessionStates = (name: string, caption: string): DescribedState[] => [
   ...(
     [
-      ["citations", "its Citations dialog open", "session-citations"],
-      ["answers", "its Answers dialog open", "session-answers"],
+      ["citations", "its Citations dialog open", dialogOpen("session-citations")],
+      ["answers", "its Answers dialog open", dialogOpen("session-answers")],
+      ["rename", "its Rename dialog open", headingOpen("rename")],
+      ["delete", "its Delete dialog open", headingOpen("delete")],
     ] as const
-  ).flatMap(([part, shows, dialog]) => [
+  ).flatMap(([part, shows, open]) => [
     {
       name: `${name}-${part}-390px`,
       caption: `${caption}, ${shows}, 390px`,
       viewport: narrow,
       full: false,
-      open: dialogOpen(dialog),
+      open,
     },
     {
       name: `${name}-${part}-wide`,
       caption: `${caption}, ${shows}, 1280px`,
       viewport: wide,
       full: false,
-      open: dialogOpen(dialog),
+      open,
     },
   ]),
-  {
-    name: `${name}-toolbar-390px`,
-    caption: `${caption}, its save toggle's hint shown, 390px`,
-    viewport: narrow,
-    full: false,
-    open: toolbarHint,
-  },
-  {
-    name: `${name}-toolbar-wide`,
-    caption: `${caption}, its save toggle's hint shown, 1280px`,
-    viewport: wide,
-    full: false,
-    open: toolbarHint,
-  },
 ];
 
 const searchStates = (name: string, caption: string): DescribedState[] => [

@@ -128,14 +128,25 @@
  *   .item-origin    an item view's section of an analysis's origin, a space above it.
  *   .session-list   a chat sessions view's list of sessions, unmarked, each entry a wrapping row:
  *                   its link, then when it was last active, .session-active, in the muted text
- *                   color, then, for a saved one, .session-saved, a small label in the accent hook.
+ *                   color.
  *   .session-work   a session view, a .fixed-rows column filling the main pane: the path and tab
- *                   row, the toolbar, the thread, .session-thread, taking the rest of the height,
+ *                   row, the heading, .chat-head, the toolbar, the thread, .session-thread,
+ *                   taking the rest of the height,
  *                   then the status bar, the alert, the ended agent's note, the queued strip, and
  *                   the composer at the foot, --space-2xs apart, the status bar --space-3xs from
  *                   its neighbours, and its dialogs, out of the column; a note or alert with
  *                   nothing to say takes no room; where those leave the thread less than four lines
- *                   the column overflows the pane, and the pane scrolls.
+ *                   the column overflows the pane, and the pane scrolls. What its first read
+ *                   fills, .session-unplaced, is out of sight until then.
+ *   .chat-head      a session view's heading, a row: its name, .chat-name, which breaks anywhere,
+ *                   then its actions, .chat-actions, at the inline end, Delete a space apart. By
+ *                   its data-form the actions show their words, .chat-action-word, or their glyphs
+ *                   alone, or the last two stand in the menu of .chat-more; with data-beneath the
+ *                   name has the whole width, over the actions. An action that can't be used,
+ *                   aria-disabled, is drawn as a disabled button is.
+ *   .chat-menu      the menu of a session view's heading, under its button at the inline end: its
+ *                   items, .chat-menu-item, each a glyph and a word, and under the word why it
+ *                   can't be used, .chat-menu-why, Delete in the danger hook under a hairline.
  *   .session-bar    a session view's status bar, one line of the small type tall whatever it holds:
  *                   the status line, .session-status, at its inline start, its text kept to the
  *                   line and cut with an ellipsis, and the slot for the context's usage,
@@ -145,9 +156,8 @@
  *                   select's label, .session-agent, its text then the select, .session-agents, on
  *                   one row that never outgrows the toolbar, the select 32ch wide whatever its
  *                   options say, so they change without moving the toolbar, and narrower where the
- *                   row must be, at its inline start, and .session-toolbar-actions, the saved
- *                   analysis's link and the glyph buttons, Citations, Answers, and the save toggle,
- *                   .session-keep, at its inline end, a wrapping row aligned on their centres.
+ *                   row must be, at its inline start, and the saved analysis's link,
+ *                   .agent-analysis, at its inline end.
  *   .session-thread a session view's sl-chat-thread, held to the height the fixed rows leave it,
  *                   so its frame is the view's one region; slotted after its items, inside the
  *                   frame, .session-decisions, the agent's calls waiting on decisions.
@@ -168,8 +178,8 @@
  *                   a chat view's sl-composer, padded by --focus-reach on every side, so its
  *                   focused field's outline lies inside its box.
  *   .chat-unsent    a chat view's sl-unsent-messages, a .scroll-frame directly over its composer:
- *                   as tall as its messages, at most half the view, taking no room while there is
- *                   none.
+ *                   as tall as its messages, at most half the view, and less in a session view
+ *                   whose other rows need the height, taking no room while there is none.
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
  *                   wrapping anywhere.
  *   .upload-dialog  the Upload dialog: its body's rows stacked --space-s apart, the target's path,
@@ -178,12 +188,13 @@
  *                   so the body scrolls before the tree shrinks past them; the status line under
  *                   the dropzone, .upload-status; and why the dropzone takes no files,
  *                   .upload-note, in the muted text color.
- *   .context-dialog an action's dialog, and the item view's Delete dialog: its body's fields
- *                   stacked --space-s apart, its strong subject wrapping anywhere, the refusal it
- *                   shows, .context-problem, in the danger hook, var(--color-danger, var(--red)),
- *                   what a context's delete takes, .context-costs, over a hidden copy that holds
- *                   the room it can need, .context-costs-room, a count that failed,
- *                   .context-uncounted, in the danger hook as well,
+ *   .context-dialog an action's dialog, the item view's Delete dialog, and a chat's Rename and
+ *                   Delete: its body's fields stacked --space-s apart, its strong subject wrapping
+ *                   anywhere, the refusal it shows, .context-problem, in the danger hook,
+ *                   var(--color-danger, var(--red)), what a context's or a chat's delete takes,
+ *                   .context-costs, over a hidden copy that holds the room it can need,
+ *                   .context-costs-room, a count that failed, .context-uncounted, in the danger
+ *                   hook as well, a chat's name, .chat-rename-name, a field as wide as the dialog,
  *                   and the move's tree browser, .move-tree, a framed .scroll-frame at least six
  *                   lines tall, so the body scrolls before the tree shrinks past them.
  *   .rules-dialog   the Tool rules dialog: its body's rows stacked --space-s apart, the context's
@@ -865,11 +876,6 @@
     font-size: var(--text-s);
   }
 
-  .session-saved {
-    color: var(--color-accent);
-    font-size: var(--text-s);
-  }
-
   .session-work {
     gap: var(--space-2xs);
 
@@ -941,19 +947,122 @@
     text-overflow: ellipsis;
   }
 
-  .session-toolbar-actions {
+  .agent-analysis {
+    margin: 0;
+    margin-inline-start: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .session-unplaced {
+    visibility: hidden;
+  }
+
+  .chat-head {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: end;
-    gap: var(--space-2xs);
+    align-items: start;
+    gap: var(--space-2xs) var(--space-s);
+
+    &[data-beneath] {
+      flex-direction: column;
+    }
+
+    &[data-beneath] > .chat-name {
+      inline-size: 100%;
+      flex: none;
+      padding-block: 0;
+    }
+  }
+
+  body.page-app > main .chat-name {
+    flex: 1 1 0;
     min-inline-size: 0;
+    margin: 0;
+    padding-block: calc((var(--control-block-size) - 1lh) / 2);
+    font-size: var(--text-l);
+    overflow-wrap: anywhere;
+  }
+
+  .chat-actions {
+    flex: none;
+    display: flex;
+    gap: var(--space-2xs);
     margin-inline-start: auto;
 
-    & p {
-      margin: 0;
-      overflow-wrap: anywhere;
+    & > .glyph-button {
+      block-size: var(--control-block-size);
     }
+
+    & > [data-action="delete"] {
+      margin-inline-start: calc(var(--space-s) - var(--space-2xs));
+    }
+
+    & > [aria-disabled="true"] {
+      border-color: var(--border);
+      background-color: var(--bg);
+      color: var(--fg-2);
+      cursor: default;
+    }
+  }
+
+  .chat-head:not([data-form="words"]) .chat-action-word,
+  .chat-head:not([data-form="menu"]) :is(.chat-more, .chat-menu),
+  .chat-head[data-form="menu"]
+    > .chat-actions
+    > :is([data-action="rename"], [data-action="delete"]),
+  .chat-head[data-form="words"] :not([aria-disabled="true"]) + .glyph-hint {
+    display: none;
+  }
+
+  .chat-menu {
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block;
+    max-inline-size: min(22rem, calc(100vi - 2 * var(--page-gutter)));
+    margin: var(--space-3xs) 0 0;
+    padding: var(--space-3xs) 0;
+    border: var(--line-s) solid var(--border-2);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    color: var(--fg);
+  }
+
+  .chat-menu-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    inline-size: 100%;
+    padding: var(--space-2xs) var(--space-s);
+    border: 0;
+    border-radius: 0;
+    background: none;
+    text-align: start;
+
+    & > svg {
+      flex: none;
+    }
+
+    &:is(:hover, :focus-visible) {
+      background-color: var(--bg-2);
+    }
+
+    &:focus-visible {
+      outline-offset: calc(-1 * var(--line-m));
+    }
+
+    &[data-action="delete"] {
+      border-block-start: var(--line-s) solid var(--border);
+      color: var(--color-danger, var(--red));
+    }
+
+    &[aria-disabled="true"] {
+      color: var(--fg-2);
+      cursor: default;
+    }
+  }
+
+  .chat-menu-why {
+    display: block;
+    font-family: var(--font-body);
+    font-size: var(--text-s);
   }
 
   .session-dialog {
@@ -1021,6 +1130,11 @@
 
   .session-problem:empty {
     display: none;
+  }
+
+  .session-work > .chat-unsent {
+    flex: 0 1 auto;
+    min-block-size: 6rem;
   }
 
   .chat-unsent {
@@ -1133,6 +1247,10 @@
       border: var(--line-s) solid var(--border);
       border-radius: var(--radius-sm);
       padding: var(--space-3xs);
+    }
+
+    & .chat-rename-name {
+      inline-size: 100%;
     }
 
     & strong {

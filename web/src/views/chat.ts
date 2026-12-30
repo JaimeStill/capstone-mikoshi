@@ -1,80 +1,84 @@
 // The chat views, each a context's path and tab row, the chat link current. The chat sessions view
 // holds a composer that starts a session, then the context's sessions, newest first, a page at a
-// time, read through the chat service (domains/chat.ts), each linking to its session's view and a
-// saved one marked, in the view's one region, under its fixed rows; More, at the list's end, reads
-// the next page from the last page's cursor. The first message sent creates a session, sends the
-// message through the page's answers (answers.ts), and opens the session's view, where its answer
-// streams. In both views the messages that weren't sent, or may not have been, stand directly over
-// the composer, whose text they never touch (sl-unsent-messages, unsent.ts), each to send again, to
-// copy, or to discard: in the sessions view the first messages whose session was never made, and in
-// a session's view its own. A session's view is a column of fixed rows filling the main pane,
-// .session-work: the path and tab row, then a toolbar, the agent select at its start and its
-// actions at its end, then the session's turns in sl-chat-thread, verbose, so each tool call and
-// its output shows, taking the rest of the pane's height, its frame the view's one region, which
-// the thread follows while the reader is at its end and brings there for a message sent, the
-// agent's calls waiting on decisions slotted after its items, and each sub-agent's result its line,
-// its analysis linked under its target by the analysis's name once read, and its content or error
-// as the session's read gives it, read again once an answer that ends holds a result with neither;
-// under the thread the status bar, .session-bar, one line tall in every state, the answer's state
-// at its start, in the status line, cut to the line with the whole text announced, and at its end
-// the slot for the context's usage, .session-usage, empty for now; and at its foot the composer,
-// which sends a message whose answer streams after them. The views bind a composer's keys, since
-// sl-composer binds none: in either, Enter sends and Shift+Enter adds a newline, and a key pressed
-// while an input method composes does neither. While a session's answer streams, the composer's
-// control is Stop and its placeholder names the keys: Enter queues the composer's text as a plain
-// message, Ctrl+Enter, ⌘+Enter on macOS, sends it as an interrupting one, and Escape cancels the
-// answer. A message the service queues shows in the strip of queued messages directly above the
-// composer, an interrupting one marked, until the answer's `message_started` takes it into the
-// thread; the session's read lists its queued messages the same way, so they show after a reload.
-// Each `[hN]` an answer cites links to the view of the item of the handle's first occurrence, under
-// the session's context. The toolbar's actions, at its end, are glyph buttons, each with its hint:
-// Citations, Answers, and the save toggle. Citations, shown while the agent shown cites anything,
-// opens a modal dialog where sl-citations lists each handle the agent's answers cite with its
-// occurrences, each item named as its read arrives and linked to its view, from the turns'
-// citations once the session is read and from each committed turn's as the answer streams, then the
-// placeholder that stands for what lineage adds. Following a link in either dialog closes it and
-// navigates. The answer belongs to the page: a session's view that mounts while the session's
-// answer streams shows the answer as it stands, and follows it, in place of reading the session.
-// While the answer streams, the status line says so; the stop control, and Escape while no modal
-// dialog or drawer is open, cancel the answer, the thread keeping what was committed and the
-// messages the answer took back in the queued strip. When the answer stops for a person's decisions
-// (`interaction_required`), or the session's read lists calls with no decision yet,
-// sl-call-decisions, slotted after the thread's items, inside its frame, asks for a decision on
-// each call of the agent shown, the main agent's in its thread and a sub-agent's in the
-// sub-agent's: its tool, its arguments, and whose call it is, named from the sub-agents the answer
-// started or the read lists. Every choice, in any agent's thread, goes into the session's one
-// draft, the page's (answers.ts), so switching agents or views keeps it; until each call is chosen
-// it says how many are, links to an agent whose calls still wait, and holds Send decisions, which
-// then sends every decision together, their resumed answer streaming through the page's answers as
-// a message's does; a refusal shows its problem in the alert, the choices kept. While the answer
-// streams, a paused sub-agent's calls (`subagent_paused`) show in its thread as waiting, not yet
-// decidable. The view notes the calls its read finds undecided, and those it finds none, to the
-// page's notices of decisions waiting (answers.ts), and follows the `agent` query parameter as the
-// location changes, as a notice's link or the link to an agent still waiting changes it. An answer
-// that fails shows its message in the alert above the composer, as does a message the service
-// refuses, its text given back to the composer. The agent select, a native select labelled Agent,
-// always shown, has an option for the main agent, then one for each sub-agent with its name, its
-// target's path, and its status, as the answer's events or the session's read give them, each agent
-// with a decision waiting marked; its options change in place as events arrive, so the one chosen
-// and focus stay. The view shows one agent's thread at a time, the one chosen kept in the `agent`
-// query parameter so a reload shows it again. A sub-agent's thread is built from its tagged events
-// while the session's answer streams and, otherwise, from its transcript, read again once the
-// answer ends; its `[hN]` links and its citations point at items under its target, and its saved
-// analysis links to its item view under the target, from the toolbar. The composer sends to the
-// agent shown, a sub-agent's id as the message's `to`; while the sub-agent shown has ended, the
-// composer is disabled and a note says so. A queued message sent to a sub-agent names it. The save
-// toggle, a bookmark pressed while the session is saved, as its read gives it, saves or unsaves the
-// session, its hint saying that a session is kept either way, and a refusal shows its problem in
-// the view's alert. Answers, shown while the main agent shows and has committed answer text, opens
-// a modal dialog where sl-answer-saves lists each turn the main agent committed with answer text,
-// previewed as plain text, the turns numbered from the session's read and from each committed turn
-// the answer streams, and saves one as an analysis under the name given or the service's default,
-// then links to the analysis's item view under the session's context; a refused save shows its
-// problem in the dialog's alert. It opens on the first unsaved answer's name field, or on its
-// heading once every answer is saved; Citations opens on its heading. Each dialog's header stays
-// fixed over its body, which scrolls. Their routes set the context's id as the `context` attribute,
-// and a session's route its id as `session`. They render into light DOM, as the context view does.
-// Loaded on the first visit to either.
+// time, read through the chat service (domains/chat.ts), each linking to its session's view, in the
+// view's one region, under its fixed rows; More, at the list's end, reads the next page from the
+// last page's cursor. The first message sent creates a session, sends the message through the
+// page's answers (answers.ts), and opens the session's view, where its answer streams. In both
+// views the messages that weren't sent, or may not have been, stand directly over the composer,
+// whose text they never touch (sl-unsent-messages, unsent.ts), each to send again, to copy, or to
+// discard: in the sessions view the first messages whose session was never made, and in a session's
+// view its own. A session's view is a column of fixed rows filling the main pane, .session-work:
+// the path and tab row, then its heading, its name with what can be done with it (chat-head.ts),
+// then a toolbar, the agent select at its start and a sub-agent's saved analysis at its end, then
+// the session's turns in sl-chat-thread, verbose, so each tool call and its output shows, taking
+// the rest of the pane's height, its frame the view's one region, which the thread follows while
+// the reader is at its end and brings there for a message sent, the agent's calls waiting on
+// decisions slotted after its items, and each sub-agent's result its line, its analysis linked
+// under its target by the analysis's name once read, and its content or error as the session's read
+// gives it, read again once an answer that ends holds a result with neither; under the thread the
+// status bar, .session-bar, one line tall in every state, the answer's state at its start, in the
+// status line, cut to the line with the whole text announced, and at its end the slot for the
+// context's usage, .session-usage, empty for now; and at its foot the composer, which sends a
+// message whose answer streams after them. The views bind a composer's keys, since sl-composer
+// binds none: in either, Enter sends and Shift+Enter adds a newline, and a key pressed while an
+// input method composes does neither. While a session's answer streams, the composer's control is
+// Stop and its placeholder names the keys: Enter queues the composer's text as a plain message,
+// Ctrl+Enter, ⌘+Enter on macOS, sends it as an interrupting one, and Escape cancels the answer. A
+// message the service queues shows in the strip of queued messages directly above the composer, an
+// interrupting one marked, until the answer's `message_started` takes it into the thread; the
+// session's read lists its queued messages the same way, so they show after a reload. Each `[hN]`
+// an answer cites links to the view of the item of the handle's first occurrence, under the
+// session's context. The heading's actions are Citations, Answers, Rename, and, apart, Delete, each
+// of which stays and says why while it can't be used: Citations while the agent shown cites
+// nothing, Answers while the main agent has committed no answer text or a sub-agent shows, Delete
+// while an answer streams, and all of them until the session is read. Rename and Delete open the
+// page's dialogs (chat-actions.ts); a rename shows at once, and a deleted session's view gives way
+// to its context's chat sessions. The name is the session's as last read, or, while its first
+// message goes, the beginning of that message, which will name it, or its time while it has none.
+// Until the first read ends, the heading, the toolbar, and the thread keep out of sight, so nothing
+// in sight moves as the name arrives. Citations opens a modal dialog where sl-citations lists each
+// handle the agent's answers cite with its occurrences, each item named as its read arrives and
+// linked to its view, from the turns' citations once the session is read and from each committed
+// turn's as the answer streams, then the placeholder that stands for what lineage adds. Following a
+// link in either dialog closes it and navigates. The answer belongs to the page: a session's view
+// that mounts while the session's answer streams shows the answer as it stands, and follows it, in
+// place of reading the session. While the answer streams, the status line says so; the stop
+// control, and Escape while no modal dialog or drawer is open, cancel the answer, the thread
+// keeping what was committed and the messages the answer took back in the queued strip. When the
+// answer stops for a person's decisions (`interaction_required`), or the session's read lists calls
+// with no decision yet, sl-call-decisions, slotted after the thread's items, inside its frame, asks
+// for a decision on each call of the agent shown, the main agent's in its thread and a sub-agent's
+// in the sub-agent's: its tool, its arguments, and whose call it is, named from the sub-agents the
+// answer started or the read lists. Every choice, in any agent's thread, goes into the session's
+// one draft, the page's (answers.ts), so switching agents or views keeps it; until each call is
+// chosen it says how many are, links to an agent whose calls still wait, and holds Send decisions,
+// which then sends every decision together, their resumed answer streaming through the page's
+// answers as a message's does; a refusal shows its problem in the alert, the choices kept. While
+// the answer streams, a paused sub-agent's calls (`subagent_paused`) show in its thread as waiting,
+// not yet decidable. The view notes the calls its read finds undecided, and those it finds none, to
+// the page's notices of decisions waiting (answers.ts), and follows the `agent` query parameter as
+// the location changes, as a notice's link or the link to an agent still waiting changes it. An
+// answer that fails shows its message in the alert above the composer, as does a message the
+// service refuses, its text given back to the composer. The agent select, a native select labelled
+// Agent, always shown, has an option for the main agent, then one for each sub-agent with its name,
+// its target's path, and its status, as the answer's events or the session's read give them, each
+// agent with a decision waiting marked; its options change in place as events arrive, so the one
+// chosen and focus stay. The view shows one agent's thread at a time, the one chosen kept in the
+// `agent` query parameter so a reload shows it again. A sub-agent's thread is built from its tagged
+// events while the session's answer streams and, otherwise, from its transcript, read again once
+// the answer ends; its `[hN]` links and its citations point at items under its target, and its
+// saved analysis links to its item view under the target, at the toolbar's end. The composer sends
+// to the agent shown, a sub-agent's id as the message's `to`; while the sub-agent shown has ended,
+// the composer is disabled and a note says so. A queued message sent to a sub-agent names it.
+// Answers opens a modal dialog where sl-answer-saves lists each turn the main agent committed with
+// answer text, previewed as plain text, the turns numbered from the session's read and from each
+// committed turn the answer streams, and saves one as an analysis under the name given or the
+// service's default, then links to the analysis's item view under the session's context; a refused
+// save shows its problem in the dialog's alert. It opens on the first unsaved answer's name field,
+// or on its heading once every answer is saved; Citations opens on its heading. Each dialog's
+// header stays fixed over its body, which scrolls. Their routes set the context's id as the
+// `context` attribute, and a session's route its id as `session`. They render into light DOM, as
+// the context view does. Loaded on the first visit to either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";
@@ -82,10 +86,6 @@ import "@standards-lab/web-components/composer.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 import { register } from "@standards-lab/web-foundation/keys.js";
-import bookmarkFill from "@standards-lab/web-icons/octicon/bookmark-fill-16";
-import bookmark from "@standards-lab/web-icons/octicon/bookmark-16";
-import note from "@standards-lab/web-icons/octicon/note-16";
-import quote from "@standards-lab/web-icons/octicon/quote-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
 import {
@@ -99,6 +99,7 @@ import {
   sendMessage,
 } from "../answers.ts";
 import { api, problemText } from "../api.ts";
+import { ChatActions, UNDER_WAY } from "../chat-actions.ts";
 import "../components/answer-saves.ts";
 import type { SavedAnalysis } from "../components/answer-saves.ts";
 import "../components/call-decisions.ts";
@@ -119,8 +120,10 @@ import {
   agentNames,
   agentOption,
   chat,
+  chatName,
   linkedItems,
   hasEnded,
+  openingName,
   savableAnswers,
   shownItems,
   subagentsOf,
@@ -140,7 +143,10 @@ import type { Home } from "../sdk/unsent-messages.ts";
 import { ROOT } from "../selection.ts";
 import { chatReads, notSentAt, readChat, unsent } from "../unsent.ts";
 import type { ChatReadDetail } from "../unsent.ts";
-import { contextTabs, itemHref, sessionHref } from "./context-tabs.ts";
+import { ChatHead } from "./chat-head.ts";
+import type { Refusals } from "./chat-head.ts";
+import { contextHref, contextTabs, itemHref, sessionHref } from "./context-tabs.ts";
+import { glyphButton } from "./glyph-button.ts";
 
 const MAC = /mac|iphone|ipad/i.test(
   (navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform ??
@@ -172,21 +178,32 @@ export const AGENT_ENDED =
 /** What the toolbar's agent select is labelled. */
 export const AGENT_LABEL = "Agent";
 
-/** What the toolbar's button that opens a session's citations is named. */
+/** What the dialog of a session's citations is called. */
 export const CITATIONS_LABEL = "Citations";
 
-/** What the toolbar's button that opens a session's answers to save is named. */
+/** What the dialog of a session's answers to save is called. */
 export const ANSWERS_LABEL = "Answers";
 
-/** What the toolbar's toggle that saves a session is named; it is pressed while the session is
- * saved. */
-export const KEEP_LABEL = "Save session";
+/** Why the chat's actions can't be used while its session is read. */
+export const READING = "The chat is being read.";
 
-/** What the save toggle's hint says while the session isn't saved. */
-export const KEEP_HINT = "Save session — a mark only: every session is kept until it is deleted";
+/** Why they can't be used when its session couldn't be read. */
+export const NOT_READ = "The chat couldn't be read.";
 
-/** What the save toggle's hint says while the session is saved. */
-export const UNKEEP_HINT = "Unsave session — it is kept all the same";
+/** Why they can't be used when its session is gone. */
+export const NO_CHAT = "This chat is gone.";
+
+/** Why Citations can't be used while the agent shown cites nothing. */
+export const NOTHING_CITED = "No answer here cites anything.";
+
+/** Why Answers can't be used while the main agent shows and no answer has ended. */
+export const NO_ANSWERS = "This chat has no finished answer yet.";
+
+/** Why Answers can't be used while a sub-agent shows. */
+export const AGENT_SHOWN = "Choose the main agent to save its answers.";
+
+/** What a session's heading says when its name couldn't be read. */
+export const UNNAMED = "Chat";
 
 export { AGENT_PARAM } from "../domains/chat.ts";
 
@@ -242,7 +259,8 @@ function bindComposerKeys(
   );
 }
 
-const go = (href: string) => navigation.navigate(new URL(href, document.baseURI).href);
+const go = (href: string, history: NavigationHistoryBehavior = "auto") =>
+  navigation.navigate(new URL(href, document.baseURI).href, { history });
 
 const time = (at: string): HTMLTimeElement => {
   const element = document.createElement("time");
@@ -250,40 +268,6 @@ const time = (at: string): HTMLTimeElement => {
   element.textContent = formatDateTime(new Date(at));
   return element;
 };
-
-function glyphButton(
-  label: string,
-  glyph: string,
-  hintId: string,
-  hintText: string,
-): [HTMLButtonElement, HTMLElement] {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "glyph-button";
-  button.setAttribute("aria-label", label);
-  button.setAttribute("aria-description", "");
-  button.setAttribute("interestfor", hintId);
-  button.innerHTML = glyph;
-  const hint = document.createElement("div");
-  hint.id = hintId;
-  hint.className = "glyph-hint";
-  hint.setAttribute("popover", "hint");
-  hint.setAttribute("aria-hidden", "true");
-  hint.textContent = hintText;
-  return [button, hint];
-}
-
-function dialogOpener(
-  dialog: HTMLDialogElement,
-  label: string,
-  glyph: string,
-): [HTMLButtonElement, HTMLElement] {
-  const [button, hint] = glyphButton(label, glyph, `${dialog.id}-hint`, label);
-  button.setAttribute("commandfor", dialog.id);
-  button.setAttribute("command", "show-modal");
-  button.hidden = true;
-  return [button, hint];
-}
 
 const followed = (event: MouseEvent): boolean =>
   event.button === 0 &&
@@ -309,7 +293,7 @@ function sessionDialog(
   title.tabIndex = -1;
   title.autofocus = true;
   title.textContent = heading;
-  const [close, hint] = glyphButton("Close", x, `${id}-close-hint`, "Close");
+  const [close, hint] = glyphButton("Close", x, `${id}-close-hint`);
   close.setAttribute("commandfor", id);
   close.setAttribute("command", "close");
   const keys = document.createElement("span");
@@ -340,14 +324,10 @@ function sessionEntry(context: string, session: Session): HTMLLIElement {
   active.className = "session-active";
   active.append("active ", time(session.active_at));
   entry.append(link, " ", active);
-  if (session.saved) {
-    const saved = document.createElement("span");
-    saved.className = "session-saved";
-    saved.textContent = "Saved";
-    entry.append(" ", saved);
-  }
   return entry;
 }
+
+const names = new Map<string, string>();
 
 type NotSent = HTMLElementTagNameMap["sl-unsent-messages"];
 
@@ -397,7 +377,7 @@ class AppChat extends HTMLElement {
       "send",
       (event) => {
         const { text } = (event as CustomEvent<SendDetail>).detail;
-        void this.#start(id, composer, () => beginSession(id, text));
+        void this.#start(id, composer, text);
       },
       { signal: listening.signal },
     );
@@ -471,11 +451,12 @@ class AppChat extends HTMLElement {
   async #start(
     context: string,
     composer: HTMLElementTagNameMap["sl-composer"],
-    begin: () => Promise<string | undefined>,
+    text: string,
   ): Promise<void> {
     composer.disabled = true;
-    const session = await begin();
+    const session = await beginSession(context, text);
     composer.disabled = false;
+    if (session !== undefined) names.set(session, openingName(text));
     this.#open(context, session);
     if (session !== undefined) return;
     await composer.updateComplete;
@@ -560,10 +541,6 @@ class AppSession extends HTMLElement {
   connectedCallback() {
     const context = this.getAttribute("context") ?? ROOT;
     const session = this.getAttribute("session") ?? "";
-    const [keep, keepHint] = glyphButton(KEEP_LABEL, bookmark, "session-keep-hint", KEEP_HINT);
-    keep.classList.add("session-keep");
-    keep.setAttribute("aria-pressed", "false");
-    keep.hidden = true;
     const switcher = document.createElement("select");
     switcher.className = "session-agents";
     const switchLabel = document.createElement("label");
@@ -600,14 +577,9 @@ class AppSession extends HTMLElement {
         ],
       }),
     );
-    const [citing, citingHint] = dialogOpener(cited, CITATIONS_LABEL, quote);
-    const [answering, answeringHint] = dialogOpener(answered, ANSWERS_LABEL, note);
-    const toolbarActions = document.createElement("div");
-    toolbarActions.className = "session-toolbar-actions";
-    toolbarActions.append(analysis, citing, citingHint, answering, answeringHint, keep, keepHint);
     const toolbar = document.createElement("div");
     toolbar.className = "session-toolbar";
-    toolbar.append(toolbarStart, toolbarActions);
+    toolbar.append(toolbarStart, analysis);
     const thread = document.createElement("sl-chat-thread");
     thread.className = "session-thread";
     thread.verbose = true;
@@ -652,6 +624,23 @@ class AppSession extends HTMLElement {
     composer.disabled = true;
     const listening = new AbortController();
     this.#listening = listening;
+    const shared = answers();
+    const actions = new ChatActions(
+      context,
+      session,
+      {
+        answering: () => shared.streaming(session),
+        renamed: (renamed) => know(renamed, performance.now()),
+        deleted: () => void go(contextHref(context, "chat"), "replace"),
+      },
+      listening.signal,
+    );
+    const head = new ChatHead((action) => {
+      if (action === "citations") cited.showModal();
+      else if (action === "answers") answered.showModal();
+      else if (known && action === "rename") actions.rename(known.name);
+      else if (known) actions.delete(chatName(known));
+    }, listening.signal);
     const [notSent, showNotSent] = notSentStrip(
       { context, chat: session },
       composer,
@@ -661,6 +650,7 @@ class AppSession extends HTMLElement {
     this.classList.add("fixed-rows", "session-work");
     this.replaceChildren(
       contextTabs(context, "chat"),
+      head.element,
       toolbar,
       thread,
       bar,
@@ -682,6 +672,10 @@ class AppSession extends HTMLElement {
     this.#analyses = {};
     this.#results = new Set();
     this.#resultNames = {};
+    let known: Session | undefined;
+    let knownAt = 0;
+    let unread = READING;
+    let isNaming = false;
     let ready = false;
     let streaming = false;
     let generation = 0;
@@ -735,12 +729,46 @@ class AppSession extends HTMLElement {
           });
       }
     };
-    const showKept = (saved: boolean) => {
-      keep.hidden = false;
-      keep.setAttribute("aria-pressed", String(saved));
-      keep.innerHTML = saved ? bookmarkFill : bookmark;
-      keepHint.textContent = saved ? UNKEEP_HINT : KEEP_HINT;
-      keep.setAttribute("aria-description", keepHint.textContent);
+    const showHead = () => {
+      const isRunning = shared.streaming(session);
+      const awaited = known === undefined || isRunning ? names.get(session) : undefined;
+      const name = known?.name ?? awaited ?? (known && chatName(known));
+      const isPlaced = name !== undefined || unread !== READING;
+      head.element.classList.toggle("session-unplaced", !isPlaced);
+      const notRead = known === undefined ? unread : undefined;
+      const refusals: Refusals = {
+        citations: ready ? (citations.citations.length > 0 ? undefined : NOTHING_CITED) : unread,
+        answers: ready
+          ? saves.answers.length > 0
+            ? undefined
+            : shownAgent() === undefined
+              ? NO_ANSWERS
+              : AGENT_SHOWN
+          : unread,
+        rename: notRead,
+        delete: notRead ?? (isRunning ? UNDER_WAY : undefined),
+      };
+      head.show(name ?? UNNAMED, refusals);
+    };
+    const know = (read: Session, asked: number) => {
+      if (asked < knownAt) return;
+      knownAt = asked;
+      known = read;
+      if (read.name !== null) names.set(session, read.name);
+      showHead();
+    };
+    const learnName = () => {
+      const asked = performance.now();
+      void chat(api())
+        .find(context, session, listening.signal)
+        .then((result) => {
+          if (listening.signal.aborted) return;
+          if (result.ok) return know(result.data, asked);
+          if (known !== undefined) return;
+          unread = result.problem.status === NOT_FOUND ? NO_CHAT : NOT_READ;
+          alert.textContent = problemText(result.problem);
+          showHead();
+        });
     };
     const showAgents = () => {
       const entries: [string, string][] = [
@@ -784,7 +812,6 @@ class AppSession extends HTMLElement {
       saves.answers = agent === undefined ? savableAnswers(items, turns) : [];
       saves.saved = this.#analyses;
       answersTitle.autofocus = saves.answers.every(({ seq }) => seq in saves.saved);
-      answering.hidden = saves.answers.length === 0;
       analysis.hidden = agent?.item_id === undefined;
       if (agent?.item_id !== undefined) {
         analysisLink.href = itemHref(agent.target, agent.item_id);
@@ -809,9 +836,9 @@ class AppSession extends HTMLElement {
         decisions.calls.length === 0 && decisions.waiting.length === 0 && decisions.total === 0;
       citations.itemHref = href;
       citations.citations = own.citations;
-      citing.hidden = own.citations.length === 0;
       this.#name(citations, own.citations, listening.signal);
       sendable();
+      showHead();
     };
     const display: Display = (shown, now = false) => {
       if (streaming && !now) {
@@ -841,14 +868,22 @@ class AppSession extends HTMLElement {
       },
       { signal: listening.signal },
     );
-    const shared = answers();
     const stop = () => shared.abort(session);
-    const opened = (saved: boolean) => {
-      ready = true;
-      showKept(saved);
-      sendable();
+    const place = (isPlaced: boolean) => {
+      for (const part of [toolbar, thread]) part.classList.toggle("session-unplaced", !isPlaced);
     };
-    const read = () => void this.#show(context, session, thread, status, alert, display, opened);
+    const opened = (failed?: string) => {
+      ready = failed === undefined;
+      unread = failed ?? unread;
+      place(true);
+      sendable();
+      showHead();
+    };
+    const read = () => {
+      place(false);
+      showHead();
+      void this.#show(context, session, thread, status, alert, display, opened);
+    };
     let following = false;
     const show = () => {
       const answer = shared.answer(session);
@@ -857,8 +892,14 @@ class AppSession extends HTMLElement {
       if (!following) return;
       this.#read?.abort();
       thread.removeAttribute("aria-busy");
+      place(true);
       const now = answer.status === "streaming";
       ready = true;
+      if (!now) isNaming = false;
+      else if (answer.begun && !isNaming && known?.name === null) {
+        isNaming = true;
+        learnName();
+      }
       display(answer, now);
       composer.busy = now;
       composer.placeholder = now ? STREAMING_PLACEHOLDER : FOLLOW_UP;
@@ -871,14 +912,17 @@ class AppSession extends HTMLElement {
             ? ASKING
             : "";
       alert.textContent = answer.begun ? (answer.error?.message ?? "") : "";
+      actions.answered();
       if (now) this.#unbind ??= register("Escape", STOP_LABEL, stop);
       else this.#release();
     };
     chatReads.addEventListener(
       "read",
       (event) => {
-        const { session: of, transcript } = (event as CustomEvent<ChatReadDetail>).detail;
-        if (of !== session || isOlder(transcript, this.#latest)) return;
+        const { session: of, asked, transcript } = (event as CustomEvent<ChatReadDetail>).detail;
+        if (of !== session) return;
+        know(transcript, asked);
+        if (isOlder(transcript, this.#latest)) return;
         this.#latest = transcript;
         if (!ready) return;
         const answer = shared.answer(session);
@@ -906,6 +950,7 @@ class AppSession extends HTMLElement {
     const send = async (message: Message) => {
       alert.textContent = "";
       const to = shownAgent()?.agent;
+      if (known?.name === null && to === undefined) names.set(session, openingName(message.text));
       const sent = { ...message, ...(to !== undefined && { to }) };
       await sendMessage(context, session, sent, startingFrom());
     };
@@ -977,33 +1022,10 @@ class AppSession extends HTMLElement {
       },
       { signal: listening.signal },
     );
-    keep.addEventListener(
-      "click",
-      async () => {
-        const saved = keep.getAttribute("aria-pressed") !== "true";
-        alert.textContent = "";
-        keep.disabled = true;
-        const result = await chat(api()).keep(context, session, saved);
-        if (listening.signal.aborted) return;
-        keep.disabled = false;
-        if (!result.ok) {
-          alert.textContent = problemText(result.problem);
-          return;
-        }
-        showKept(saved);
-      },
-      { signal: listening.signal },
-    );
     sendable();
     if (shared.streaming(session)) {
       show();
-      void chat(api())
-        .find(context, session, listening.signal)
-        .then((result) => {
-          if (listening.signal.aborted) return;
-          if (result.ok) showKept(result.data.saved);
-          else alert.textContent = problemText(result.problem);
-        });
+      learnName();
     } else read();
   }
 
@@ -1025,7 +1047,7 @@ class AppSession extends HTMLElement {
     status: HTMLElement,
     alert: HTMLElement,
     display: Display,
-    opened: (saved: boolean) => void,
+    opened: (failed?: string) => void,
   ): Promise<void> {
     const read = new AbortController();
     this.#read = read;
@@ -1037,14 +1059,16 @@ class AppSession extends HTMLElement {
     status.textContent = "";
     if (!result.ok) {
       alert.textContent = result.trouble.text;
-      if (result.trouble.status === NOT_FOUND) unsent().lost(session);
+      const isGone = result.trouble.status === NOT_FOUND;
+      if (isGone) unsent().lost(session);
+      opened(isGone ? NO_CHAT : NOT_READ);
       return;
     }
     const latest = this.#latest ?? result.data;
     const shown = this.#shownOf(context, session, latest);
     display(shown);
     if (shown.pending.length > 0) status.textContent = ASKING;
-    opened(latest.saved);
+    opened();
   }
 
   #shownOf(

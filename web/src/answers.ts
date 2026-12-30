@@ -11,7 +11,8 @@
 // decisions are sent. A session whose calls wait on decisions has a notice among the page's notices
 // (notices.ts), linking to its view: set when its answer ends with `interaction_required`, or its
 // view's read finds calls undecided, and cleared once its answer, or a read, holds none, as a
-// resumed answer does from its start.
+// resumed answer does from its start. A session that a person deleted takes its notice, its draft,
+// and the unsent messages they were told of with it; one written to it since stays, to be copied.
 // See ../../docs/chat.md
 
 import { api } from "./api.ts";
@@ -178,4 +179,13 @@ export async function sendDecisions(
   if (problem) return refusalText(problem);
   drafts.delete(session);
   return undefined;
+}
+
+/** Session `session` was deleted, and the unsent messages `messages` with it. */
+export function forgetSession(session: string, messages: readonly string[]): void {
+  notices().clear(decisionKey(session));
+  drafts.delete(session);
+  contextOf.delete(session);
+  unsent().forget(messages);
+  unsent().lost(session);
 }

@@ -10,13 +10,15 @@
 // is sent to, absent for the main agent. A sub-agent's result in the turns becomes the thread's
 // result line, its analysis linked under its target. The agent select's option for an agent names
 // it, a sub-agent with its target and status, and marks a decision of its waiting. A session is
-// saved, or unsaved, by its own route, and a committed turn's answer, the text of its assistant
-// messages, is saved as an analysis item; a turn with no answer text has none to save.
+// called by its name, which its first message gives it and a person can change, or, while it has
+// none, by its time. A committed turn's answer, the text of its assistant messages, is saved as an
+// analysis item; a turn with no answer text has none to save.
 // See ../../../docs/chat.md
 
 import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
 import type { Service } from "@standards-lab/web-app-sdk/service.js";
 import type { SubagentResultItem, ThreadItem } from "@standards-lab/web-components/chat-thread.js";
+import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 
 import type { Citation } from "../components/origin-fields.ts";
 import { parentCall } from "../components/pending-calls.ts";
@@ -27,13 +29,12 @@ import type { ChatReading } from "../sdk/unsent-messages.ts";
 import type { Notice } from "../sdk/notices.ts";
 import type { Item } from "./items.ts";
 
-/** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, `name` null until
- * its first message names it, and `saved` whether a person marked it so. */
+/** A session as the reads give it: `created_at` and `active_at` RFC 3339 strings, and `name` null
+ * until its first message names it. */
 export interface Session {
   id: string;
   context_id: string;
   name: string | null;
-  saved: boolean;
   created_at: string;
   active_at: string;
 }
@@ -147,9 +148,9 @@ const sessionPath = (id: string, session: string) =>
  * message to the session, resolving, once the response's headers arrive, to the answer's event
  * stream, or to the decode problem of status 202 when the service queued the message, its body
  * unread; `decide`, the decisions on the session's pending calls, resolving, once the response's
- * headers arrive, to the resumed answer's event stream or to the problem that refused them; `keep`,
- * the session saved, or unsaved when `saved` is false; and `saveAnswer`, the answer of a turn of
- * the session saved as an analysis item. */
+ * headers arrive, to the resumed answer's event stream or to the problem that refused them;
+ * `rename`, the session under another name; `remove`, the delete of the session with all it holds;
+ * and `saveAnswer`, the answer of a turn of the session saved as an analysis item. */
 export const chat = (client: Client) =>
   ({
     sessions: (id: string, { cursor, size }: SessionsQuery = {}, signal?: AbortSignal) =>
@@ -171,10 +172,10 @@ export const chat = (client: Client) =>
       ),
     decide: (id: string, session: string, decisions: readonly Decision[], signal?: AbortSignal) =>
       client.stream(`${sessionPath(id, session)}/decisions`, { decisions }, { signal }),
-    keep: (id: string, session: string, saved: boolean, signal?: AbortSignal) =>
-      saved
-        ? client.put<undefined>(`${sessionPath(id, session)}/saved`, undefined, { signal })
-        : client.delete<undefined>(`${sessionPath(id, session)}/saved`, { signal }),
+    rename: (id: string, session: string, name: string, signal?: AbortSignal) =>
+      client.put<Session>(sessionPath(id, session), { name }, { signal }),
+    remove: (id: string, session: string, signal?: AbortSignal) =>
+      client.delete<undefined>(sessionPath(id, session), { signal }),
     saveAnswer: (id: string, session: string, { seq, name }: AnswerSave, signal?: AbortSignal) =>
       client.post<Item>(
         `${sessionPath(id, session)}/analyses`,
@@ -182,6 +183,32 @@ export const chat = (client: Client) =>
         { signal },
       ),
   }) satisfies Service;
+
+/** What `session` is called: its name, or "Chat of" and its time, in `locale`, the browser's by
+ * default, while it has none. */
+export const chatName = (
+  { name, created_at }: Pick<Session, "name" | "created_at">,
+  locale?: Intl.LocalesArgument,
+): string => name ?? `Chat of ${formatDateTime(new Date(created_at), locale)}`;
+
+/** The most characters a session's name has. */
+export const NAME_LENGTH = 200;
+
+/** `text` on one line, each run of white space one space, as the service keeps a name. */
+export const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
+
+const OPENING_LENGTH = 80;
+
+/** The name a session's first message `text` gives it: its beginning, on one line, cut to 80
+ * characters with an ellipsis the last. */
+export function openingName(text: string): string {
+  const line = [...oneLine(text)];
+  if (line.length <= OPENING_LENGTH) return line.join("");
+  return `${line
+    .slice(0, OPENING_LENGTH - 1)
+    .join("")
+    .trimEnd()}…`;
+}
 
 /** The calls of `pending` a person decides: those with no decision yet, in order. */
 export function undecided(pending: readonly Pending[]): PendingCall[] {
@@ -201,7 +228,7 @@ const QUOTED = 60;
 
 /** The beginning of `text` as a notice quotes it: on one line, cut at 60 characters. */
 export const quoted = (text: string): string => {
-  const said = text.trim().replace(/\s+/g, " ");
+  const said = oneLine(text);
   return said.length > QUOTED ? `${said.slice(0, QUOTED - 1)}…` : said;
 };
 

@@ -145,7 +145,13 @@ const VIEWS: View[] = [
     path: `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
     tag: "app-session",
     ready: `document.querySelector("main sl-composer")?.disabled === false`,
-    fixed: [".context-tabs", ".session-toolbar", ".session-bar", "app-session > sl-composer"],
+    fixed: [
+      ".context-tabs",
+      ".chat-head",
+      ".session-toolbar",
+      ".session-bar",
+      "app-session > sl-composer",
+    ],
     region: THREAD_FRAME,
   },
   {

@@ -19,7 +19,6 @@ const listed: ListedSession = {
   id: "one",
   context_id: "psyops",
   name: "Night rates",
-  saved: false,
   created_at: at(22, 9, 14),
   active_at: at(30, 14, 52),
   path: [

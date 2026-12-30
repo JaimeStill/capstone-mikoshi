@@ -234,8 +234,9 @@ const within = ({ status = 0 }: Trouble, hundred: number) => Math.floor(status /
  * home, and `list`, all of them, the oldest first; `write`, a copy of a message about to go;
  * `create`, the chat of a first message; `carry`, the sending of a message its copy follows;
  * `saw`, a read of a chat; `press`, a person's Send again; `discard`, `restore`, and `leave`;
- * `lost`, a chat that is gone; and `heard`, a change another page made to the storage. Dispatches
- * `change`, an Event, each time a copy changes. */
+ * `forget`, the messages that went with their chat; `lost`, a chat that is gone; and `heard`, a
+ * change another page made to the storage. Dispatches `change`, an Event, each time a copy
+ * changes. */
 export class UnsentMessages extends EventTarget {
   readonly #given: UnsentDependencies;
   readonly #copies = new Map<string, Copy>();
@@ -414,6 +415,11 @@ export class UnsentMessages extends EventTarget {
     for (const copy of [...this.#copies.values()]) {
       if (copy.discarded && this.#held.has(copy.id) && this.#isAt(copy, home)) this.#clear(copy.id);
     }
+  }
+
+  /** The person deleted the copies `ids` with their chat: they go for good. */
+  forget(ids: readonly string[]): void {
+    for (const id of ids) if (this.#copies.has(id)) this.#clear(id);
   }
 
   /** Chat `chat` is gone, so its copies can't be sent. */

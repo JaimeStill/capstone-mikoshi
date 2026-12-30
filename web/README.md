@@ -48,7 +48,7 @@ adds the routes and fixtures its views read.
   the item is placed in the context and 404 when it is not.
 - **Sessions.** The fixture serves the chat routes over stored sessions and scripted answers:
   - **Reads.** The sessions read pages a context's sessions two at a time, newest first, by
-    cursor. `share/psyops`'s three take two pages: two empty sessions, then the saved session the
+    cursor. `share/psyops`'s three take two pages: two empty sessions, then the named session the
     saved answer's origin names. Its turns hold the person's messages, a `search` and a `history`
     call with their outputs, and the answer, which cites `h1` and `h2`, passages of the two tapes,
     as the saved answer's origin does. The stored session in `share/intelligence` waits on a
@@ -119,8 +119,12 @@ adds the routes and fixtures its views read.
     session read gives them: a finished sub-agent's `subagent_result` with the brief analysis's
     `item_id` and its content, a failed one's with its error, and a message redirected from the
     ended sub-agent, the person's Markdown over two lines with `to` naming it.
-  - **Saving.** A session's saved route saves it (`PUT`) or unsaves it (`DELETE`) with 204, which
-    its read and the sessions read then show. Saving a turn's answer
+  - **Renaming and deleting.** A session's `PUT` with `{name}` gives it another name, on one line,
+    200 with the session, and refuses a blank one and one of more than 200 characters with 400. Its
+    `DELETE` removes it, 204, and refuses with 409 a session an answer holds. Both answer 404 for a
+    session the context doesn't hold. The `meeting` option comes before a session's read, its
+    rename, and its delete, to hold it, refuse it, or change the session first.
+  - **Saving.** Saving a turn's answer
     (`POST .../sessions/{session}/analyses`, `{seq, name}`) answers 201 with a new analysis item
     and its `Location`, `/api/items/{id}`, which the item read answers. The item holds the turn's
     assistant text as `text/markdown; charset=utf-8`, named `name` or `answer-<seq>.md`, placed in
@@ -192,7 +196,7 @@ targets. The `search` page is `share/psyops`'s search for "ghost" under a filter
 creation, its matches named and its filter summed up. The `item` page is the item view of an audio
 file in `share/psyops`, and the `analysis` page the item view of a bound analysis there. The `chat`
 page is `share/psyops`'s chat sessions view, its first page and More. The `session` page is its
-saved session: its turns, their tool calls, the answer's citations, and the answer to save. The
+named session: its turns, their tool calls, the answer's citations, and the answer to save. The
 `session-agents` page is `share/intelligence`'s session waiting on decisions, its agent select
 naming the paused sub-agents, each with a decision waiting marked, and the main agent's call to
 decide at the end of its thread. The `session-subagent-decisions` page is the same session showing a
@@ -200,10 +204,10 @@ paused sub-agent's thread, its call to decide at the thread's end, and the `noti
 session with the header's notices popover open, listing the decision waiting. The `session-results`
 page is `share/intelligence`'s reported session, its main thread holding a finished sub-agent's
 result line with its analysis, a failed one's with its error, and a message redirected from the
-ended one. The `session` page adds viewport captures at each width of its dialogs open and its
-toolbar: `-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px` and
-`-answers-wide`, the Answers dialog; and `-toolbar-390px` and `-toolbar-wide`, the save toggle's
-hint shown. The `search` page adds `-filters-390px` and `-filters-wide`, viewport captures of the
+ended one. The `session` page adds viewport captures at each width of its dialogs open:
+`-citations-390px` and `-citations-wide`, the Citations dialog; `-answers-390px` and
+`-answers-wide`, the Answers dialog; `-rename-390px` and `-rename-wide`, the Rename dialog; and
+`-delete-390px` and `-delete-wide`, the Delete dialog. The `search` page adds `-filters-390px` and `-filters-wide`, viewport captures of the
 Filters dialog open on its filter, and `-lexical-390px` and `-lexical-wide`, full-page captures of
 `share`'s search for "ghost", which the screenshot server's fixture answers lexical-only through
 `lexicalIn`. The `rules` page's captures are `-390px` and `-wide`, viewport captures of
@@ -452,11 +456,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   show the turns in web-components' `sl-chat-thread` with an `sl-composer`. Their own elements, in
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
   - **Layout and keys.** A session's view is a `.fixed-rows` column the main pane's height
-    (`.session-work` in `src/app.css`). It stacks the toolbar, the thread (`.session-thread`),
-    held to the height left it so its frame is the view's only region,
+    (`.session-work` in `src/app.css`). It stacks the heading
+    (`src/views/chat-head.ts`), the toolbar, the thread (`.session-thread`), held to the height left it so its frame is the view's only region,
     the status bar, the queued strip, and the composer. The agent's decisions sit in the thread's
     `after` slot, and the thread follows its own end. The citations and the answers to save open
-    in dialogs from the toolbar. `sl-composer` binds no key, so the views bind Enter, Shift+Enter,
+    in dialogs from the heading. `sl-composer` binds no key, so the views bind Enter, Shift+Enter,
     Ctrl+Enter (⌘+Enter on macOS), and Escape on it (`bindComposerKeys` in `src/views/chat.ts`),
     passing over a key an input method composes.
   - **Answers.** A message's answer streams through `src/answers.ts`, which keeps one
@@ -468,7 +472,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     by rewriting the text before `sl-chat-thread` renders it (`linkedItems` in
     `src/domains/chat.ts`, which the unit tier tests). It lists the citations in `sl-citations`
     (`src/components/citations.ts`), which takes the citations, the items' names, and how to link
-    them, in a `<dialog>` the toolbar's Citations glyph button opens by the `show-modal` command.
+    them, in a `<dialog>` the heading's Citations button opens.
   - **Decisions.** When an answer stops for decisions, or the session's read lists calls with no
     `decision`, the view asks for them in `sl-call-decisions` (`src/components/call-decisions.ts`),
     slotted after the thread's items, inside its frame, the agent shown's calls alone. The element
@@ -502,12 +506,13 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     from the turns the answer started from; `turnMarks` (`src/domains/chat.ts`) marks a read's
     turns, and `savableAnswers` takes each marked turn's answer text, both pure logic the unit tier
     tests. The view lists those answers in `sl-answer-saves` (`src/components/answer-saves.ts`),
-    in a `<dialog>` the toolbar's Answers glyph button opens. The element takes the answers and the
+    in a `<dialog>` the heading's Answers button opens. The element takes the answers and the
     analyses saved from them, previews each as plain text through `plainText`
     (`src/components/plain-text.ts`, pure logic the unit tier tests), and fires `save` with a turn
-    and the name given. The view saves the answer through the chat service's `saveAnswer`, and
-    saves or unsaves the session through its `keep`, from the toolbar's save toggle, a glyph button
-    whose `aria-pressed` is the session's saved state.
+    and the name given. The view saves the answer through the chat service's `saveAnswer`.
+  - **Renaming and deleting.** The page's `chat-rename` and `chat-delete` dialogs (`src/page.ts`)
+    answer the heading's Rename and Delete through `src/chat-actions.ts`. What Delete shows, and
+    whether a press deletes, is `ChatDeletion` in `src/chat-deletion.ts`, which the unit tier tests.
 - The signal-flow view ([Client](../docs/client.md#the-signal-flow-view)), `src/views/signals.ts`,
   reads the relay from its end through web-app-sdk's `sseSequence`, kept in an `EventFeed`
   (`src/sdk/event-feed.ts`), a stateful service that holds each event a read delivers with the

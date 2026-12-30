@@ -75,8 +75,10 @@
 // them; the child read answers a sub-agent with its transcript's turns, 404 for one that is no
 // child of the session. A message's `to` names a child of the session, else 404: queued while a
 // sub-agent runs, the sub-agent takes it, and a message to one that has ended goes to the main
-// agent after message_redirected; the 202 and the read leave `to` out. A session's saved route
-// saves it (PUT) or unsaves it (DELETE), 204, which its reads then show. Saving a turn's answer
+// agent after message_redirected; the 202 and the read leave `to` out. A session's PUT gives
+// it another name, on one line, 200 with the session, refusing a blank one and one of more than 200
+// characters with 400, and its DELETE removes it with all it holds, 204, refusing with 409 one an
+// answer holds; both answer 404 for a session of another context. Saving a turn's answer
 // (POST .../analyses, `{seq, name}`) answers 201 with a new analysis item, its Location under
 // /api/items/, holding the turn's assistant text as text/markdown; charset=utf-8, named `name` or
 // `answer-<seq>.md`, placed in the session's explicit context, and its origin a saved answer's, as
@@ -107,8 +109,9 @@
 // leave, each with its name, its path, and whether a decision waits; a context's delete takes its
 // chats and those beneath it. The routes' counting is asked before each read of a context's
 // children, each read of every context's sessions, and each delete of a context: it can hold the
-// answer, change the tree first, or answer in the route's place. Each later client task adds the
-// routes and fixtures its views read.
+// answer, change the tree first, or answer in the route's place, and `meeting` does the same
+// before the read, the rename, and the delete of a session. Each later client task adds the routes
+// and fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -286,7 +289,7 @@ export const APPROVAL = {
   request_id: "c29d4a7f-6b8e-4f0a-8c3d-1e2f3a4b5c6d",
 };
 
-/** The citations of the saved session's answer, which the saved answer's origin keeps: h1 a
+/** The citations of the named session's answer, which the saved answer's origin keeps: h1 a
  * passage of the first tape's transcript, h2 one of the second's. */
 export const TAPE_CITATIONS = [
   {
@@ -943,7 +946,7 @@ export const REPORTED = {
 };
 
 /** The fixture sessions, by a name of their own: three in share/psyops, newest first the two
- * empty ones and then the saved session the saved answer's origin names, whose turns hold the
+ * empty ones and then the named session the saved answer's origin names, whose turns hold the
  * person's messages, a search and a history call with their outputs, and the answer, citing
  * TAPE_CITATIONS; the session in share the bound analyses' origins name, with no turns; and the
  * session in share/intelligence that waits on decisions: its main agent's history call, waiting on
@@ -1859,7 +1862,8 @@ interface Upload {
  * none by default; `chats`, chats added to CHATS, none by default; `listing`, which answers a read
  * of every context's sessions in the fixture's place, by its query, unless it gives nothing, so a
  * case can hold or refuse one; `counting`, asked before the routes a context's delete counts and
- * deletes by, none by default; and `sending`, what goes wrong with each request that sends a
+ * deletes by, none by default; `meeting`, asked before the read, the rename, and the delete of a
+ * session, none by default; and `sending`, what goes wrong with each request that sends a
  * message, nothing by default. */
 export interface FixtureOptions {
   sending?: Sending;
@@ -1881,6 +1885,7 @@ export interface FixtureOptions {
   retryConflict?: readonly string[];
   items?: readonly Placed[];
   counting?: Counting;
+  meeting?: Meeting;
 }
 
 /** What goes wrong with a request that sends a message: the route waits for `hold` first; then it
@@ -1918,6 +1923,20 @@ export type Counting = (
   id: string,
 ) => Answer | undefined | Promise<Answer | undefined>;
 
+/** What comes before the read, the rename, or the delete of session `id`: the route waits for it,
+ * and an answer it gives stands in the route's place. */
+export type Meeting = (
+  route: "read" | "rename" | "delete",
+  id: string,
+) => Answer | undefined | Promise<Answer | undefined>;
+
+/** The detail of the 409 the delete of a session an answer holds answers, the chat domain's. */
+export const SESSION_BUSY = "another answer holds the session";
+
+const NAME_MAX = 200;
+
+const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
+
 const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
 /** The items whose ingest a read of their events plays, by id, and how each run ends: the running
@@ -1949,6 +1968,7 @@ export function fixtureRoutes({
   chats: talked = [],
   listing,
   counting,
+  meeting,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -2469,14 +2489,6 @@ export function fixtureRoutes({
   };
 
   const read = ({ item, contexts }: Placed) => ({ ...item, contexts: [...contexts] });
-
-  const keep = (id: string, sessionId: string, saved: boolean) =>
-    found(id, (context) => {
-      const chat = chatOf(context, sessionId);
-      if (!chat) return problem(404);
-      chat.session.saved = saved;
-      return { status: 204 };
-    });
 
   const saveAnswer = (chat: Chat, seq: number, name: string): Placed | number | string => {
     const at = chat.turns.findIndex((turn) => turn.seq === seq);
@@ -3003,7 +3015,8 @@ export function fixtureRoutes({
     {
       method: "GET",
       path: "contexts/:id/sessions/:session",
-      answer: ({ id, session: sessionId }) =>
+      answer: async ({ id, session: sessionId }) =>
+        (await meeting?.("read", sessionId)) ??
         found(id, (context) => {
           const chat = chatOf(context, sessionId);
           if (!chat) return problem(404);
@@ -3032,13 +3045,40 @@ export function fixtureRoutes({
     },
     {
       method: "PUT",
-      path: "contexts/:id/sessions/:session/saved",
-      answer: ({ id, session: sessionId }) => keep(id, sessionId, true),
+      path: "contexts/:id/sessions/:session",
+      answer: async ({ id, session: sessionId }, request) => {
+        const body = await readJSON(request);
+        if (!body) return malformed;
+        const stood = await meeting?.("rename", sessionId);
+        if (stood) return stood;
+        const name = oneLine(String(body.name ?? ""));
+        const { length } = [...name];
+        if (length === 0) return problem(400, "invalid chat request: name must not be blank");
+        if (length > NAME_MAX) {
+          return problem(400, `invalid chat request: name must be at most ${NAME_MAX} characters`);
+        }
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          chat.session.name = name;
+          return { status: 200, body: chat.session };
+        });
+      },
     },
     {
       method: "DELETE",
-      path: "contexts/:id/sessions/:session/saved",
-      answer: ({ id, session: sessionId }) => keep(id, sessionId, false),
+      path: "contexts/:id/sessions/:session",
+      answer: async ({ id, session: sessionId }) => {
+        const stood = await meeting?.("delete", sessionId);
+        if (stood) return stood;
+        return found(id, (context) => {
+          const chat = chatOf(context, sessionId);
+          if (!chat) return problem(404);
+          if (holding.has(sessionId)) return problem(409, SESSION_BUSY);
+          chats.splice(chats.indexOf(chat), 1);
+          return { status: 204 };
+        });
+      },
     },
     {
       method: "POST",
@@ -3091,7 +3131,7 @@ export function fixtureRoutes({
           const receive = () => {
             message.queued_at = new Date().toISOString();
             chat.session.active_at = message.queued_at;
-            if (message.to === undefined) chat.session.name ??= said.slice(0, 80);
+            if (message.to === undefined) chat.session.name ??= oneLine(said).slice(0, 80);
           };
           const trouble = await troubled(sending?.("message", said), request, () => {
             receive();

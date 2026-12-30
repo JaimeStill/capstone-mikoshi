@@ -72,10 +72,11 @@ Each dialog is web-foundation's dialog column: a fixed header with its heading a
 a body that scrolls, and, in a dialog with actions, a fixed row of them. Each opens with focus on
 its first control that edits or chooses, such as a field, the checked radio, or a tree's current
 row, else on its heading, never on its Close button, whose hint would then show. The client has
-thirteen dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a
-session's Citations and Answers, a search's Filters, the signal-flow view's Events, and an item's
-Delete, `item-delete`. Filters opens on its first condition's field select, or on Add condition
-when it holds none, and Events and an item's Delete open on their heading.
+fifteen dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a
+session's Citations, Answers, Rename, and Delete, a search's Filters, the signal-flow view's
+Events, and an item's Delete, `item-delete`. Filters opens on its first condition's field select,
+or on Add condition when it holds none, and Events and an item's and a session's Delete open on
+their heading.
 
 Settings holds web-components' `sl-settings`: the theme's five rows, Color, Scheme, Space, Type,
 and Code lines, beside a preview, then the keyboard settings. A choice in any row applies to the
@@ -89,7 +90,7 @@ its origin ([The item view](#the-item-view)) and a call's arguments in the decis
 The client's accent is each palette's cyan, not web-foundation's default magenta:
 [`web/src/app.css`](../web/src/app.css) sets web-foundation's `--color-accent` hook, which marks
 what is current, active, or in progress, to `--cyan` on the root, and the hook inherits into every
-component's shadow root. The accent marks the current tab, the notices count, a saved session, an
+component's shadow root. The accent marks the current tab, the notices count, an
 interrupting queued message, and the selected row of the context tree.
 
 A context's views open with the context's path, then a tab row with two tabs, Context and Chat
@@ -493,7 +494,7 @@ opens under the context's path and tab row, with the chat link current, and read
 
 `/contexts/{context}/chat` lists the context's sessions from `GET /api/contexts/{id}/sessions`,
 newest first, a page at a time; More reads the next page from the last page's cursor. Each session
-links to its view, and a saved one is marked Saved. Above the list, `sl-composer`'s first message
+links to its view. Above the list, `sl-composer`'s first message
 creates a session (`POST /api/contexts/{id}/sessions`), sends the message, and opens the session's
 view, where the answer streams. When no session is made, the message stands over the composer
 ([Messages that weren't sent](#messages-that-werent-sent)). The composer's keys are a session's
@@ -501,11 +502,12 @@ composer's ([The composer's keys](#the-composers-keys)).
 
 ### A session's view
 
-`/contexts/{context}/chat/{session}` fills the main pane, with no heading. Under the path and tab
-row, its work column holds:
+`/contexts/{context}/chat/{session}` fills the main pane. Under the path and tab row, its work
+column holds:
 
 ```
-[agent select]          [saved analysis] [Citations] [Answers] [Save session]
+[the session's name]            [Citations] [Answers] [Rename]   [Delete]
+[agent select]                                          [saved analysis]
 [thread: the rest of the pane's height, its frame the view's only scroll
   [the agent shown's items]
   [decisions, in the thread's `after` slot: the agent's calls, while calls wait]]
@@ -534,25 +536,39 @@ text. At its inline end, `.session-usage` is the slot that the `chat-usage` task
 context's usage; it stays empty until then. The alert and the ended agent's note take room only
 while they have something to say; the note sits with the composer it disables.
 
-The citations and the answers to save open in modal dialogs from the toolbar, not below the
+The citations and the answers to save open in modal dialogs from the heading, not below the
 column, so the pane doesn't scroll for any session at 1280×720. At 390px no part of the view, nor
 of either dialog, reaches past the pane or the dialog sideways. The composer is padded by
 web-foundation's `--focus-reach` on every side, so the focused field's outline shows whole. The
 view's parts:
 
-- **The toolbar's actions.** At the toolbar's end, after the saved analysis's link while a
-  sub-agent with one shows, sit three glyph buttons, each with its hint, in this order: Citations,
-  Answers, and the save toggle. Citations shows while the agent shown cites anything, and Answers
-  while the main agent shows and has committed answer text; each is hidden otherwise. Each opens
-  its dialog by the `show-modal` command, and Escape or Close closes it. Citations opens with focus
-  on its heading, and Answers on the first unsaved answer's name field, or on its heading when
-  every answer is saved. Following a link in either dialog closes it and navigates.
-- **Saving the session.** The save toggle is a bookmark glyph button, `aria-pressed` true and the
-  bookmark filled while the session is saved, from the read's `saved`. Its hint says that the save is a
-  mark alone: "Save session — a mark only: every session is kept until it is deleted", or, while saved,
-  "Unsave session — it is kept all the same". It saves the session
-  (`PUT /api/contexts/{id}/sessions/{session}/saved`) or unsaves it (`DELETE`), and the sessions
-  list then shows the change. A refusal shows its problem in the view's alert.
+- **The heading.** The heading is the session's name, or "Chat of" and its time while it has none
+  yet, and shows whole at any length. Beside it sit its actions
+  ([`web/src/views/chat-head.ts`](../web/src/views/chat-head.ts)), in this order: Citations,
+  Answers, Rename, and, a space apart, Delete. They show with their words, else as glyphs each
+  with its hint, else with Rename and Delete in a More actions menu, whichever first leaves the
+  name on two lines at most; a longer name has its own lines over them. An action that can't be
+  used stays and says why, in its hint, which a press shows too, or in the menu: Citations while
+  the agent shown cites nothing, Answers while the main agent has no committed answer text or a
+  sub-agent shows, Delete while an answer runs, and all four until the session is read. None binds
+  a key. The heading, the toolbar, and the thread show once the session's first read ends, so
+  nothing moves as the name arrives.
+- **Citations and Answers.** Each opens its dialog, and Escape or Close closes it. Citations opens
+  with focus on its heading, and Answers on the first unsaved answer's name field, or on its
+  heading when every answer is saved. Following a link in either dialog closes it and navigates.
+- **Rename.** The `chat-rename` dialog opens on the session's name and gives it another (`PUT
+  /api/contexts/{id}/sessions/{session}`). A name is one line of 1 to 200 characters, and the
+  dialog says so of any other. The heading takes the new name at once, and the lists with their
+  next read.
+- **Delete.** The `chat-delete` dialog ([`web/src/chat-deletion.ts`](../web/src/chat-deletion.ts))
+  reads the session, then names it and what goes with it for good: the calls that wait in it,
+  which will never run, the messages of it that weren't sent, and everything said in it and done
+  by its sub-agents. The analyses saved from it stay. Delete can't be pressed until that shows,
+  nor while an answer runs in this page. A press reads the session again, and when its name, its
+  activity, its calls, or its unsent messages differ from what was shown, nothing is deleted and
+  the dialog asks again. A refusal, such as the 409 of an answer running elsewhere, shows in the
+  dialog and nothing goes. A delete (`DELETE /api/contexts/{id}/sessions/{session}`) clears the
+  session's notices and opens its context's Chat tab in the view's place.
 - **The thread.** A verbose `sl-chat-thread` shows the session's turns: the person's messages as
   Markdown with their line breaks kept, the answer as Markdown, and each tool call and output, the
   `history` tool's included, as a verbose item. A message the main agent took in place of an ended
@@ -686,9 +702,9 @@ is sent.
   arrived.
 - **What a person sees.** `sl-unsent-messages`
   ([`web/src/components/unsent-messages.ts`](../web/src/components/unsent-messages.ts)) stands
-  directly over the composer, at most half the view tall: each message with its reason, Send again,
-  Copy, and Discard, which Put back undoes until the person sends a message there or leaves. The
-  composer's text is never touched. A notice among the page's notices leads to each message, after
+  directly over the composer, at most half the view tall, and less where a session view's other
+  rows need the height: each message with its reason, Send again, Copy, and Discard, which Put back
+  undoes until the person sends a message there or leaves. The composer's text is never touched. A notice among the page's notices leads to each message, after
   a reload too. When the session is gone, Copy and Discard remain.
 - **Send again.** Nothing is sent without a press. The press reads the session first. If the
   message is there, its copy goes and nothing is sent; if the session can't be read, nothing is
@@ -842,8 +858,8 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | The Upload dialog, opened from the header | `items-client`, then `scroll-regions` | The upload into a target context picked in its tree, through web-app-sdk's `./upload.js`, resumed after a reload ([The Upload dialog](#the-upload-dialog)) | `sl-upload-dropzone`, the context-tree browser | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so, and only a failed row shows a message |
 | An item's view, `/contexts/{context}/items/{item}` | `items-client` and `signal-flow`, then `standing-analyses`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin; a file's ingest stages in its Stages, an ended ingest's Retry, and the item's Delete, from `signal-flow` ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `lineage` the walk to the source bytes | `sl-artifact-viewer`, `sl-stage-timeline`, the analysis's versions. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
 | Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context from the header's search field, on Enter, each query and each Apply a history entry; one match per hit and item; the filters edited in the Filters dialog ([The search view](#the-search-view)). `lineage` adds a match's walk to the source bytes | `sl-search-results`, `sl-filter-editor`. New: the lineage walk | Three, two for `mikoshi-web-graduation` ([Gaps in the search view](#gaps-in-the-search-view)) |
-| Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions, newest first, a page at a time, a saved one marked; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
-| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; saving the session, and its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the answer saves, `sl-answer-saves`; the lineage walk | Nine, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
+| Chat sessions, `/contexts/{context}/chat` | `chat-client` | The context's sessions, newest first, a page at a time; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
+| A chat session, `/contexts/{context}/chat/{session}` | `chat-client`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; renaming and deleting the session; saving its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the answer saves, `sl-answer-saves`; the lineage walk | Nine, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
 | The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool and effect, with a keyed tool's one target (`start_subagent`'s) picked in the dialog's own context tree ([The Tool rules dialog](#the-tool-rules-dialog)). An "always allow" decided in `chat-client` shows as a rule | The context-tree browser. New: the tool rules, `sl-tool-rules` | |
 | The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | One job's latency waterfall across seven lanes, chosen in the Job select; the queue's and the retries' pressure; every event read, in the Events dialog ([The signal-flow view](#the-signal-flow-view)) | `sl-event-log`. New: the latency waterfall, `sl-waterfall` | |
 | The admin overlay, opened from the header | `admin-overlay` | Bunrei's prompt overrides per profile and stage; Mikoshi's agent prompt override (`agent-prompt`), each with its default and active override; the embedding spaces' status, activation, and rollback (`space-switch`) | Opened as `sl-settings` is, in the Settings and Help pattern | |
@@ -858,7 +874,7 @@ overlay.
 One home is open, and this page doesn't decide it:
 
 - **A context's sessions activity.** The chat sessions view lists a context's sessions and a
-  session's view saves and unsaves it ([The chat views](#the-chat-views)), but no task names which
+  session's view renames and deletes it ([The chat views](#the-chat-views)), but no task names which
   sessions, if any, a context's own view lists beside its items.
 
 ## The demo walk
@@ -909,7 +925,7 @@ Ingested.
 390px, text at 100%, light and dark, at web-foundation's six profiles: zen with regular space and
 mono type (the default), github, catppuccin, everforest, compact, and sans. Its pages are `root`,
 `context`, `search` (a context's search under a filter on the items' creation, its matches named and
-its filter summed up), `chat`, `session` (a saved session's turns, citations, and answer to save),
+its filter summed up), `chat`, `session` (a session's turns, citations, and answer to save),
 `session-agents` (a session with a paused sub-agent in the agent select, waiting on decisions in the
 main thread), `session-subagent-decisions` (the same session's paused sub-agent's thread, its call
 waiting as a decision there), `session-results` (a session's main thread with a finished and a
@@ -931,7 +947,7 @@ target whose path can't be read; and of the same dialog adding a `start_subagent
 target tree shown and a target picked)
 ([`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts)). The `session` page
 adds viewport captures at each width with the Citations dialog open, with the Answers dialog open,
-and with the save toggle's hint shown, which a full-page capture doesn't reach. The `search` page
+and with its Rename and its Delete dialogs open, which a full-page capture doesn't reach. The `search` page
 adds viewport captures at each width with the Filters dialog open, and full-page captures at each
 width of a search the fixture answers lexical-only. The browser tier's shell server serves them and
 answers `/api/` from fixtures, so a run needs no service or stack.

@@ -19,9 +19,10 @@
 // dialog of each action, a form the entry answers, its fields in the body over an actions row of
 // its submit button, Move's tree a frame of its own; the item view's Delete dialog, a form the item
 // view answers (views/item.ts), the item's name and the count of the contexts it is placed in over
-// a red Delete; the Tool rules dialog, a form the entry answers, the selected context's path over
-// its rules, sl-tool-rules, a frame of its own, the add form's Tool select, which it opens on, the
-// tool's default, the Effect radios, the target's tree, a frame of its own shown for a tool with a
+// a red Delete; a chat's Rename and Delete dialogs, forms its view answers (chat-actions.ts); the
+// Tool rules dialog, a form the entry answers, the selected context's path over its rules,
+// sl-tool-rules, a frame of its own, the add form's Tool select, which it opens on, the tool's
+// default, the Effect radios, the target's tree, a frame of its own shown for a tool with a
 // permission key, and the target's path, then a status line and a refusal, over an actions row of
 // its Add rule button; the notices popover, its heading, its list of notices, and what it says
 // while there are none; and the page's one polite live region, which says each new notice. Each
@@ -296,6 +297,27 @@ document.body.innerHTML = `
     "Delete item",
     `<p>Delete <strong class="item-delete-name"></strong>?</p>
       <p class="item-delete-contexts" hidden></p>`,
+    "Delete",
+    "button-red",
+    true,
+  )}
+  ${dialog(
+    "chat-rename",
+    "Rename chat",
+    `<div class="field">
+        <label for="chat-rename-name">Name</label>
+        <input id="chat-rename-name" class="chat-rename-name" name="name" autocomplete="off" autofocus />
+      </div>`,
+    "Rename",
+  )}
+  ${dialog(
+    "chat-delete",
+    "Delete chat",
+    `<p>Delete <strong class="chat-delete-name"></strong>?</p>
+      <div class="context-costs">
+        <div class="context-costs-room" aria-hidden="true"></div>
+        <div class="context-costs-now" role="status"></div>
+      </div>`,
     "Delete",
     "button-red",
     true,

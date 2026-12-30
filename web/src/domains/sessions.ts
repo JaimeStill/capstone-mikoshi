@@ -6,9 +6,10 @@
 
 import type { Client, Page } from "@standards-lab/web-app-sdk/api.js";
 import type { Service } from "@standards-lab/web-app-sdk/service.js";
-import { formatDate, formatDateTime } from "@standards-lab/web-foundation/format.js";
+import { formatDate } from "@standards-lab/web-foundation/format.js";
 
 import type { ChatRow } from "../components/chat-row.ts";
+import { chatName } from "./chat.ts";
 import type { Session } from "./chat.ts";
 
 /** A session as the read of every context's gives it, with the contexts from the root down to its
@@ -56,7 +57,7 @@ export function chatRow(
 ): ChatRow {
   return {
     id,
-    name: name ?? `Chat of ${formatDateTime(new Date(created_at), locale)}`,
+    name: chatName({ name, created_at }, locale),
     waits: needs_decision,
     path: path.slice(1).map((context) => context.name),
     active: active_at,
