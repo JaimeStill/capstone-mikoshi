@@ -250,68 +250,70 @@ pinned chrome-headless-shell against the client a running Mikoshi serves, at the
 `MIKOSHI_URL` is unset, which the unit tier proves, and the check never runs it. The browser
 reaches only the loopback, so the Mikoshi must run on this host.
 
-It reads capstone-data-intelligence's dataset definition and the live files:
+It walks a small dataset of its own, [`test/live/dataset/`](test/live/dataset/), in the format of
+capstone-data-intelligence's dataset tool, which loads and resets it:
 
-- The definition is `dataset/dataset.json` in that repository's checkout beside this one, unless
-  `DATASET_DEFINITION` names another.
-- The live files come from the dataset's cache, as `dataset source fetch` fills it: `.cache`
-  beside the definition, unless `DATASET_CACHE` names another.
+- The definition is `dataset.json`, and its files are in `files/`. Its top-level context and
+  its files have names that start with `mikoshi-live`, so a reset with it deletes nothing of the demo
+  dataset, which the unit tier proves.
+- `DATASET_DEFINITION` names another definition. Its files then come from its cache, as
+  `dataset source fetch` fills it: `.cache` beside it, unless `DATASET_CACHE` names another. Its live
+  files must share a context below the root. The walk interrupts only an upload whose file id is
+  `mikoshi-live-signal-log`.
 
 Over the tree `dataset tree load` leaves, it:
 
 1. Performs the definition's live steps in the side pane's dialogs, each opened by its action's
-   accessible name: creates `share/intelligence/vlf-channel-shift`, renames
-   `share/information-operations` to `information-advantage`, and moves
-   `share/operations-planning/exercise-quiet-harbor` under `share`.
-2. Uploads each live file from the header's Upload dialog, opened on the view of its context, at
-   the path the context has after the steps, so OPORD v2 goes to `share/exercise-quiet-harbor`, and
-   checks the context covers an
-   item with the file's SHA-256 and name: a new one, or the one an earlier run created, which the
-   upload's completion names. A script the DevTools Protocol adds to each new document rewrites
-   `#app-config` once the document is parsed, before the app's modules run, to set an
-   `uploadChunkSize` of 1 MiB, below the Ghost Tape's 3,228,201 bytes; the service's configuration
-   is unchanged. The protocol's request interception holds the Ghost Tape's third append while the
-   page reloads, so the server has the first two. The dialog, opened again, lists the upload as
-   waiting for its file, and picking the same file again finishes it.
-3. Presses Enter in the composer of `share`'s chat sessions view, `share` being the context
-   covering both uploads, to send a short message that creates a session and opens its view. There
-   the answer streams to its `done`: the composer is no longer busy, and the view shows no status
-   and no problem. Then Enter in the session view's composer sends the question about the uploads,
-   and its answer streams to its `done` the same way. The model writes the answer's words, so the
-   walk checks its structure: at least one answer turn offered to save, and each citation, when the
-   answer cites any, an item `share` covers, linked under it. An answer cites only chunks ingest
-   committed, so the citation check runs only against a Mikoshi with ingest on, its `bunrei` block
-   naming a `base_url` ([Ingest](../docs/ingest.md#configuration)). The walk then saves the last
-   answer turn from the Answers dialog as the analysis `live-answer.md`, follows the link to its
-   item view, and checks its origin: a saved answer, its context, session, and turn.
-4. Deletes an item from its item view. The Upload dialog on `share`'s view uploads a Markdown file
-   the walk writes, named for the run. Its item view's trash glyph opens the `item-delete` dialog,
-   which names the file and says a context loses it, and its red Delete lands on `share`'s view,
-   whose list no longer holds the item. `share` no longer covers it, and its read answers 404.
-5. Kills Bunrei mid-job and watches the ingest recover. On `share`'s view, F opens the signal-flow
-   view, and the header's Upload dialog uploads a Markdown file the walk writes, its text new on
-   each run so its ingest submits a job of its own, long enough that the job still runs when the
-   kill lands. A second page opens the file's item view; once its Stages show Processing active at
-   attempt 1, the walk runs `docker compose kill bunrei`, then `docker compose start bunrei`, with
-   the service's `compose.yml`, which names the compose project
+   accessible name: creates `mikoshi-live/signals/channel-shift`, renames `mikoshi-live/reports` to
+   `bulletins`, and moves `mikoshi-live/planning/harbor-exercise` under `mikoshi-live`.
+2. Uploads each live file from the header's Upload dialog, opened on the view of its context, at the
+   path the context has after the steps, so the harbor order goes to `mikoshi-live/harbor-exercise`,
+   and checks the context covers an item with the file's SHA-256 and name: a new one, or the one an
+   earlier run created, which the upload's completion names. A script the DevTools Protocol adds to
+   each new document rewrites `#app-config` once the document is parsed, before the app's modules
+   run, to set an `uploadChunkSize` of 8 KiB, below the signal log's 32,318 bytes; the service's
+   configuration is unchanged. The protocol's request interception holds the signal log's third
+   append while the page reloads, so the server has the first two. The dialog, opened again, lists
+   the upload as waiting for its file, and picking the same file again finishes it.
+3. Presses Enter in the composer of `mikoshi-live`'s chat sessions view, `mikoshi-live` being the
+   context covering both uploads, to send a short message that creates a session and opens its view.
+   There the answer streams to its `done`: the composer is no longer busy, and the view shows no
+   status and no problem. Then Enter in the session view's composer sends the question about the
+   uploads, and its answer streams to its `done` the same way. The model writes the answer's words,
+   so the walk checks its structure: at least one answer turn offered to save, and each citation,
+   when the answer cites any, an item `mikoshi-live` covers, linked under it. An answer cites only
+   chunks ingest committed, so the citation check runs only against a Mikoshi with ingest on, its
+   `bunrei` block naming a `base_url` ([Ingest](../docs/ingest.md#configuration)). The walk then
+   saves the last answer turn from the Answers dialog as the analysis `live-answer.md`, follows the
+   link to its item view, and checks its origin: a saved answer, its context, session, and turn.
+4. Deletes an item from its item view. The Upload dialog on `mikoshi-live`'s view uploads a Markdown
+   file the walk writes, named for the run. Its item view's trash glyph opens the `item-delete`
+   dialog, which names the file and says a context loses it, and its red Delete lands on
+   `mikoshi-live`'s view, whose list no longer holds the item. `mikoshi-live` no longer covers it,
+   and its read answers 404.
+5. Kills Bunrei mid-job and watches the ingest recover. On `mikoshi-live`'s view, F opens the
+   signal-flow view, and the header's Upload dialog uploads a Markdown file the walk writes, its
+   text new on each run so its ingest submits a job of its own, long enough that the job still runs
+   when the kill lands. A second page opens the file's item view; once its Stages show Processing
+   active at attempt 1, the walk runs `docker compose kill bunrei`, then
+   `docker compose start bunrei`, with the service's `compose.yml`, which names the compose project
    ([`test/live/support/stack.ts`](test/live/support/stack.ts)). Bunrei redelivers the job after its
    `ack_wait`, so Processing re-enters at attempt 2 and the ingest ends Ingested. The signal-flow
    view, open throughout, then lists `attempt 2 of <file> on <replica>` among the retries, and the
    job's waterfall has a bar in its upload, queue, batch commit, and relay to browser lanes, and in
    docproc or docinfer. The step needs docker on this host and the service's development stack,
-   `mise run stack:up`, its Bunrei running. It skips when Mikoshi's `/readyz` lists no
-   `ingest submitter` (ingest is off), when docker compose can't be reached, or when the stack's
-   Bunrei isn't running.
+   `mise run stack:up`, its Bunrei running. It skips when Mikoshi's `/readyz` lists no `ingest
+   submitter` (ingest is off), when docker compose can't be reached, or when the stack's Bunrei
+   isn't running.
 6. Cancels a job and retries its ingest. From the signal-flow view, as in step 5, the Upload dialog
    uploads another long Markdown file the walk writes, and the view's Job select names its job by
    the file. The item view opens, and once its Stages show Processing active, the walk cancels the
-   job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address
-   `docker compose port bunrei 8080` gives
-   ([`test/live/support/stack.ts`](test/live/support/stack.ts)). The Ingest field shows `cancelled`,
-   Processing and Ingested fail, and Retry shows. Pressing Retry moves the field to `pending` or
-   `running` with no problem shown, the Stages restart, and Mikoshi resubmits the content under
-   `mikoshi/<profile>/<sha256>/1` ([Ingest](../docs/ingest.md#retry)): the job ends Ingested, the
-   field `completed`, and Retry hides. It skips as step 5 does.
+   job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address `docker compose port
+   bunrei 8080` gives ([`test/live/support/stack.ts`](test/live/support/stack.ts)). The Ingest field
+   shows `cancelled`, Processing and Ingested fail, and Retry shows. Pressing Retry moves the field
+   to `pending` or `running` with no problem shown, the Stages restart, and Mikoshi resubmits the
+   content under `mikoshi/<profile>/<sha256>/1` ([Ingest](../docs/ingest.md#retry)): the job ends
+   Ingested, the field `completed`, and Retry hides. It skips as step 5 does.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:
@@ -319,17 +321,19 @@ names what is already there. To run it:
 ```sh
 mise run stack:up                    # in the service's root: PostgreSQL, SeaweedFS, NATS, and Bunrei
 mise run serve                       # in the service's root, with AI_GATEWAY_TOKEN from fnox
-mise run dataset -- tree load        # in the service's root, through capstone-data-intelligence
+definition=$PWD/web/test/live/dataset/dataset.json    # in the service's root
+mise run dataset -- tree reset "$definition"          # before every run but the first
+mise run dataset -- tree load "$definition"
 MIKOSHI_URL=http://localhost:8080 mise -C web run live
 ```
 
 `mise run dataset` runs capstone-data-intelligence's dataset command in its checkout beside this
 repository, against the Mikoshi `mise run serve` starts
-([Staging the demo dataset](../docs/stack.md#staging-the-demo-dataset));
-`mise run dataset -- source fetch` fills the cache the live files come from. Before a second run,
-`mise run dataset -- tree reset`, then `tree load`. The uploaded items and the saved analysis stay
-in the service, so a second run's uploads resolve to the items the first created and place them in
-the reloaded tree.
+([Staging the demo dataset](../docs/stack.md#staging-the-demo-dataset)). The command runs in that
+checkout, so the definition's path is absolute; without it, the reset deletes the demo dataset.
+Every file of the definition is live, so the load uploads none and needs no cache. The reset deletes
+the uploaded live files with the contexts. The saved analysis and the files the walk writes stay in
+the service, in no context.
 
 ## Config
 

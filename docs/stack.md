@@ -79,21 +79,23 @@ address `mise run serve` listens on, whatever the checkout's own default is. Aga
 `mise run stack:up` and `mise run serve`:
 
 - `mise run dataset -- source fetch` fills the checkout's file cache, `dataset/.cache/`, which the
-  web client's live tier reads ([`web/README.md`](../web/README.md#the-live-tier)).
-- `mise run dataset -- tree load` creates the definition's contexts that Mikoshi lacks, and a
-  second load creates none.
-- `mise run dataset -- tree reset` deletes the definition's three top-level contexts, `tour`,
-  `share`, and `views`, with their subtrees.
+  load uploads from.
+- `mise run dataset -- tree load` adds the definition's contexts, files, and records that Mikoshi
+  lacks, and each one's place in its contexts, so a second load adds nothing.
+- `mise run dataset -- tree reset` deletes every item that matches a file or a record of the
+  definition by type, name, and SHA-256, wherever it is placed, then the definition's three top-level
+  contexts, `tour`, `share`, and `views`, with their subtrees.
+
+Each takes another definition's path as its last argument. The web client's live tier has one of its
+own, whose load and reset leave the demo dataset as it is
+([`web/README.md`](../web/README.md#the-live-tier)).
 
 `mise run dataset:live` runs the checkout's `dataset:live` against the same Mikoshi, with the same
 `CAPSTONE_ROOT` and `MIKOSHI_URL`: a tree load, a second load that creates nothing, a reset, and a
-last load, asserting each step's counts, which leaves the tree loaded. Its reset deletes whatever
-sits under `tour`, `share`, and `views`: every context there, and every item's placement in them,
-though not the items ([Contexts](contexts.md)). `mise run check` never runs it.
-
-The checkout's tooling builds only the context tree. The items arrive with `.showcase`'s
-`demo-load`, which is planned to load the files, the authored records, and their references into
-that tree.
+last load, asserting each step's counts, which leaves the dataset loaded. It then waits for every
+item's ingest to complete, so it needs ingest on. Its reset deletes the definition's items and
+whatever contexts sit under `tour`, `share`, and `views`; any other item placed there loses that
+place but stays ([Contexts](contexts.md)). `mise run check` never runs it.
 
 ## The `sdk/` boundary
 

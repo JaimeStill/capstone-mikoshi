@@ -1,41 +1,41 @@
 // The live tier: the demo walk through the client a running Mikoshi serves, at the address
-// MIKOSHI_URL names (support/mikoshi.ts), over the dataset's tree as `dataset tree load` leaves it.
-// It skips when MIKOSHI_URL is unset. Through the side pane's actions, each found by its accessible
-// name, it performs the dataset's live steps, each in its dialog; then it uploads each live file
-// from the header's Upload dialog, opened on the view of its context, at the path the context has
-// after the steps, its target that context, and checks the context covers an item of the file's
-// SHA-256 and name, the one an earlier run created or a new one. The page's #app-config is given an
-// uploadChunkSize below the Ghost Tape's size by a script the DevTools Protocol adds to each new
-// document, which rewrites the element once the document is parsed, before the app's modules run.
-// The Ghost Tape's third append is held by the protocol's request interception while the page
-// reloads, so the server holds its first two; the dialog, opened again, then lists it as waiting
-// for its file, and the same file picked again finishes it. Last, in the chat sessions view of the
-// context covering the uploads, Enter in the composer sends a short message that starts a session,
-// and in the session's view its answer streams to its end with `done`: the composer no longer busy,
-// no status, no problem. Then Enter in the session view's composer sends the question about the
-// uploads, and its answer streams to its end the same way. A live answer's words are the model's,
-// so the walk checks structure: at least one answer turn offered to save, and each citation, when
-// there are any, an item the context covers linked under it. It saves the last answer turn from the
-// Answers dialog under a name it gives, follows its link to the analysis's item view, and checks
-// the heading is that name and the origin a saved answer of that session and turn. Then the Upload
-// dialog on `share`'s view uploads a Markdown file written for the run, and its item view's trash
-// glyph opens the item-delete dialog, which names the file and the context that loses it; its
-// Delete lands on `share`'s view, whose list no longer holds the item, which `share` no longer
-// covers and whose read answers 404. Last, against a Mikoshi with ingest on and Mikoshi's
-// development stack's Bunrei running (support/stack.ts), two steps upload, from the signal-flow
-// view that F on `share`'s view opens, a long Markdown file written for the run, its content new
-// so its ingest submits a job. In the first, a second page opens its item view, whose Stages show
-// Processing active at attempt 1, and the stack's Bunrei is killed and started again, so
-// Processing re-enters at attempt 2 once Bunrei redelivers the job and the ingest ends Ingested.
-// The signal-flow view, open through the run, shows that attempt 2 on its replica among the
-// retries, and the job's waterfall a bar in its upload, queue, batch commit, and relay lanes, in
-// docproc or docinfer, and in each of docproc, docinfer, and model calls whose events, an
-// inference with `took_ms` for model calls, are among the job's in the Events dialog's list. In
-// the second, the signal-flow view's job select names the job by its file; the item view opens,
-// and once Processing is active Bunrei's CancelJob cancels the job, so the Ingest field shows
-// cancelled, Processing and Ingested failed, and Retry. Retry moves the field to pending or
-// running, the Stages restart, and the resubmitted job ends Ingested, the field completed and
-// Retry hidden. Each of the two skips when ingest is off or the stack's Bunrei can't be reached.
+// MIKOSHI_URL names (support/mikoshi.ts), over the dataset's tree (support/dataset.ts) as `dataset
+// tree load` leaves it. It skips when MIKOSHI_URL is unset. Through the side pane's actions, each
+// found by its accessible name, it performs the dataset's live steps, each in its dialog; then it
+// uploads each live file from the header's Upload dialog, opened on the view of its context, at the
+// path the context has after the steps, its target that context, and checks the context covers an
+// item of the file's SHA-256 and name, the one an earlier run created or a new one. The page's
+// #app-config is given an uploadChunkSize below the signal log's size by a script the DevTools
+// Protocol adds to each new document, which rewrites the element once the document is parsed,
+// before the app's modules run. The signal log's third append is held by the protocol's request
+// interception while the page reloads, so the server holds its first two; the dialog, opened again,
+// then lists it as waiting for its file, and the same file picked again finishes it. Last, in the
+// chat sessions view of the context covering the uploads, Enter in the composer sends a short
+// message that starts a session, and in the session's view its answer streams to its end with
+// `done`: the composer no longer busy, no status, no problem. Then Enter in the session view's
+// composer sends the question about the uploads, and its answer streams to its end the same way. A
+// live answer's words are the model's, so the walk checks structure: at least one answer turn
+// offered to save, and each citation, when there are any, an item the context covers linked under
+// it. It saves the last answer turn from the Answers dialog under a name it gives, follows its link
+// to the analysis's item view, and checks the heading is that name and the origin a saved answer of
+// that session and turn. Then the Upload dialog on that context's view uploads a Markdown file
+// written for the run, and its item view's trash glyph opens the item-delete dialog, which names
+// the file and the context that loses it; its Delete lands on the context's view, whose list no
+// longer holds the item, which it no longer covers and whose read answers 404. Last, against a
+// Mikoshi with ingest on and Mikoshi's development stack's Bunrei running (support/stack.ts), two
+// steps upload, from the signal-flow view that F on the context's view opens, a long Markdown file
+// written for the run, its content new so its ingest submits a job. In the first, a second page
+// opens its item view, whose Stages show Processing active at attempt 1, and the stack's Bunrei is
+// killed and started again, so Processing re-enters at attempt 2 once Bunrei redelivers the job and
+// the ingest ends Ingested. The signal-flow view, open through the run, shows that attempt 2 on its
+// replica among the retries, and the job's waterfall a bar in its upload, queue, batch commit, and
+// relay lanes, in docproc or docinfer, and in each of docproc, docinfer, and model calls whose
+// events, an inference with `took_ms` for model calls, are among the job's in the Events dialog's
+// list. In the second, the signal-flow view's job select names the job by its file; the item view
+// opens, and once Processing is active Bunrei's CancelJob cancels the job, so the Ingest field
+// shows cancelled, Processing and Ingested failed, and Retry. Retry moves the field to pending or
+// running, the Stages restart, and the resubmitted job ends Ingested, the field completed and Retry
+// hidden. Each of the two skips when ingest is off or the stack's Bunrei can't be reached.
 
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -49,7 +49,13 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { QUEUE_KEY } from "../../src/sdk/upload-queue.ts";
 import { click, clickAt, mounted, openWith, press, reload } from "../browser/support/app.ts";
-import { afterSteps, cachePath, definitionPath, readDataset } from "./support/dataset.ts";
+import {
+  afterSteps,
+  contentPath,
+  covering,
+  definitionPath,
+  readDataset,
+} from "./support/dataset.ts";
 import type { DatasetFile, LiveStep } from "./support/dataset.ts";
 import { contextAt, covered, resolve, target } from "./support/mikoshi.ts";
 import type { Item } from "./support/mikoshi.ts";
@@ -59,9 +65,9 @@ import { STAGES } from "../../src/domains/stages.ts";
 import { LANES, jobOf } from "../../src/domains/signals.ts";
 import type { FeedEvent } from "../../src/sdk/event-feed.ts";
 
-const CHUNK = 1024 * 1024;
+const CHUNK = 8 * 1024;
 
-const INTERRUPTED = "ghost-tape-no-10";
+const INTERRUPTED = "mikoshi-live-signal-log";
 
 const NAMES: Record<string, string> = {
   create: "New context",
@@ -108,7 +114,6 @@ const DELETE_GLYPH = "main > app-item .item-delete";
 const ITEM_DELETE = `document.querySelector("dialog#item-delete")`;
 const CONTEXT_LIST = `document.querySelector("main > app-context sl-document-list")`;
 
-const RUN_CONTEXT = "share";
 const RETRY_PARAGRAPHS = 4000;
 const WORDS = (
   "harbor signal relay channel convoy beacon ledger survey station frequency transit outpost manifest " +
@@ -197,9 +202,12 @@ async function unready(url: string, step: LiveStep): Promise<string | undefined>
 }
 
 function walk(url: string): void {
-  const dataset = readDataset(definitionPath());
-  const steps = dataset.live_steps;
+  const definition = definitionPath();
+  const dataset = readDataset(definition);
+  const steps = dataset.live_steps ?? [];
   const live = dataset.files.filter((file) => file.live);
+  const runContext = covering(live.map((file) => afterSteps(file.contexts[0], steps)));
+  assert.notEqual(runContext, "", `${definition}'s live files share a context below the root`);
 
   describe(`the demo walk against the Mikoshi at ${url}`, () => {
     let browser: Browser;
@@ -211,7 +219,7 @@ function walk(url: string): void {
         const reason = await unready(url, step);
         if (reason) {
           throw new Error(
-            `the live steps need a freshly loaded tree, and ${reason}: run dataset tree reset, then dataset tree load`,
+            `the live steps need a freshly loaded tree, and ${reason}: run dataset tree reset, then dataset tree load, each with ${definition}`,
           );
         }
       }
@@ -328,7 +336,7 @@ function walk(url: string): void {
       const dir = join(files, file.id);
       await mkdir(dir);
       const path = join(dir, file.name);
-      await copyFile(join(cachePath(), file.sha256), path);
+      await copyFile(contentPath(file), path);
       return path;
     }
 
@@ -403,8 +411,6 @@ function walk(url: string): void {
       await pick(path);
     }
 
-    const contextsOfUploads: string[] = [];
-
     for (const file of live) {
       const path = afterSteps(file.contexts[0], steps);
       const how = file.id === INTERRUPTED ? ", interrupted by a reload and resumed" : "";
@@ -421,7 +427,6 @@ function walk(url: string): void {
         if (file.id === INTERRUPTED) await interrupted(staging, path, file);
         else await pick(staging);
         await placed(context, file);
-        contextsOfUploads.push(path);
       });
     }
 
@@ -472,15 +477,7 @@ function walk(url: string): void {
     }
 
     test("a chat answer streams in the session view, saves from it as an analysis, and shows its origin in its item view", async () => {
-      const covering = contextsOfUploads.reduce((common, path) => {
-        const names = path.split("/");
-        const shared = common.split("/");
-        let n = 0;
-        while (n < shared.length && shared[n] === names[n]) n++;
-        return shared.slice(0, n).join("/");
-      });
-      assert.notEqual(covering, "", "the uploads share a context below the root");
-      const context = await contextAt(url, covering);
+      const context = await contextAt(url, runContext);
       await page.goto(`${url}/contexts/${context}/chat`);
       await mounted(page, "app-chat");
       await send(
@@ -531,7 +528,7 @@ function walk(url: string): void {
       );
       await until(
         page,
-        `${ORIGIN}?.shadowRoot?.querySelector('[data-field="context"] dd a')?.textContent.trim() === ${JSON.stringify(covering)}`,
+        `${ORIGIN}?.shadowRoot?.querySelector('[data-field="context"] dd a')?.textContent.trim() === ${JSON.stringify(runContext)}`,
       );
       const fields: Record<string, string> = await page.evaluate(
         `Object.fromEntries([...${ORIGIN}.shadowRoot.querySelectorAll(".field")].map(
@@ -548,14 +545,14 @@ function walk(url: string): void {
     async function uploadNew(context: string, name: string, content: string): Promise<Item> {
       const path = join(files, name);
       await writeFile(path, content);
-      await openUpload(RUN_CONTEXT);
+      await openUpload(runContext);
       await pick(path);
       await until(page, `${upload(name)}?.state === "done"`, 120_000);
       const sha256 = createHash("sha256").update(content).digest("hex");
       const item = (await covered(url, context)).find(
         (item) => item.sha256 === sha256 && item.name === name,
       );
-      assert.ok(item, `${RUN_CONTEXT} covers the uploaded ${name}`);
+      assert.ok(item, `${runContext} covers the uploaded ${name}`);
       await press(page, "Escape");
       await until(page, `!${UPLOAD}.open`);
       return item;
@@ -563,7 +560,7 @@ function walk(url: string): void {
 
     test("an uploaded item deletes from its item view, and the context's list no longer holds it", async () => {
       const name = `delete-${randomUUID()}.md`;
-      const context = await view(RUN_CONTEXT);
+      const context = await view(runContext);
       const item = await uploadNew(context, name, `# ${name}\n\nUploaded to be deleted.\n`);
 
       await page.goto(`${url}/contexts/${context}/items/${item.id}`);
@@ -590,7 +587,7 @@ function walk(url: string): void {
       assert.ok(!listed.includes(item.id), "the context's list no longer holds the item");
       assert.ok(
         !(await covered(url, context)).some(({ id }) => id === item.id),
-        `${RUN_CONTEXT} no longer covers the item`,
+        `${runContext} no longer covers the item`,
       );
       assert.equal((await fetch(`${url}/api/items/${item.id}`)).status, 404);
     });
@@ -603,7 +600,7 @@ function walk(url: string): void {
 
       const nonce = randomUUID();
       const name = `retry-${nonce}.md`;
-      const context = await view(RUN_CONTEXT);
+      const context = await view(runContext);
       await press(page, "f");
       await mounted(page, "app-signals");
       const item = await uploadNew(context, name, retryFile(nonce));
@@ -669,7 +666,7 @@ function walk(url: string): void {
 
       const nonce = randomUUID();
       const name = `cancel-${nonce}.md`;
-      const context = await view(RUN_CONTEXT);
+      const context = await view(runContext);
       await press(page, "f");
       await mounted(page, "app-signals");
       const item = await uploadNew(context, name, retryFile(nonce));
