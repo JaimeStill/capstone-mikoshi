@@ -258,7 +258,7 @@ Two-way: nothing is released or stored anew. `agent` and `id` are additions to t
 
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
-places: all 6 slices built, in standards review, on `places` in `.agent/worktrees/places/`
+places: all 6 slices built and reviewed, pull request 51, on `places` in `.agent/worktrees/places/`
 approvals: slices 4/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 5 is
 built on `places` as it was before its reviews, and takes them in later
 - decided without the architect: the service also refuses to approve a call whose `call_id` another call of
@@ -318,6 +318,8 @@ built on `places` as it was before its reviews, and takes them in later
   denied, by `id` or by an interrupting message, so that the chat goes on (the architect, 2026-12-30).
 - screens: at 768, the tree's names break inside words from four deep, beside "explicit". On a cold load
   of a deep path the side pane's head and tree move, and an item's viewer moves as its head arrives.
+- screens: with Liberation Mono as the fixed font, six browser tests fail (`chat`, `panes`, `places-list`,
+  `rules`), the cause unknown. CI's fonts, Liberation Sans over DejaVu Sans Mono, pass.
 - approvals: "I actually like the 'A marked frame and a tag' variant": a red frame, and a tag beside
   the tool's name that says which context the call acts outside of (2026-12-30).
 - item-details: Events shows the five steps alone (2026-12-30).
