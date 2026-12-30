@@ -2,11 +2,11 @@
 // While the path of the context a navigation goes to is read, the pane is empty: the view before it
 // is gone with what it listens for, a line says the context is being read once that takes a while,
 // and the side pane's actions and the header's search are the new context's. Then the view is drawn
-// whole; Back before that draws the view that was left again. A context whose path the page has met,
-// in its tree, in the list of all chats, or as it was renamed, is drawn with no empty frame. A
-// dialog left open over Back acts on the context it named, leaves the view under it alone, and says
-// so when its context is gone; an item's closes. A chat made once the person has gone elsewhere
-// doesn't take them back to it, nor does a context.
+// whole; Back before that draws the view that was left again. A context whose path the page has
+// met, in its tree, in the list of all chats, or as it was renamed, is drawn with no empty frame.
+// A dialog left open over Back acts on the context it named, leaves the view under it alone, and
+// says so when its context is gone; an item's closes. A chat made once the person has gone
+// elsewhere doesn't take them back to it, nor does a context.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
