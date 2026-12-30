@@ -58,17 +58,17 @@ marathon's profiles hold. Beyond them:
   `mise-tasks/serve` sets it.
 - **The local Mikoshi's data needs no protecting:** the architect said so on 2026-12-29. `mise run dataset --
   tree load` adds the contexts, files and records that are missing, and `-- tree reset` deletes them. With
-  ingest on, each file's reading calls the lab's models: check the gateway first, and reload only when the live
-  tier needs a fresh tree, as each run after its first does. Before a checkpoint the lead adds chats and a
-  failing file. In a worktree, set `CAPSTONE_ROOT` to capstone-data-intelligence's checkout.
+  ingest on, each file's reading calls the lab's models, so check the gateway first. Before a checkpoint the
+  lead adds chats and a failing file. In a worktree, set `CAPSTONE_ROOT` to capstone-data-intelligence's checkout.
 - **Real answers and uploads** use the lab's own models, free, one request at a time. When a model is down the
   gateway goes to Azure, which is paid. Before a live run, send one request to each alias it uses (agent,
   vision, audio) at `https://<host>/<alias>/v1`, the alias as its model and the host of `agent.base_url` in
   `config.local.json`, with `AI_GATEWAY_TOKEN` from fnox, and read the headers with `curl -D -`. Don't start if
   any has `x-gateway-overflow: azure`.
 - **The live tier** opens a context's list of sessions and reads an item's Stages. A task that moves either
-  changes `web/test/live/demo.test.ts` with it, and runs it before the checkpoint. Set `DATASET_DEFINITION` to
-  its own definition and `DATASET_CACHE` to `dataset/.cache` in capstone-data-intelligence, as full paths.
+  changes `web/test/live/demo.test.ts` with it, and runs it before the checkpoint. It walks a small dataset of
+  its own, reset and loaded by its path before each run (`web/README.md`). A reset without the path deletes
+  the demo.
 - **The drawings** that the architect chose from say how a changed screen looks and behaves. The goal
   record's Decisions link them and give the choices.
 - **What takes long:** the whole check, `integration`, and `live`. CI runs the first on each pull request and
