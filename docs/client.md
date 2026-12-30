@@ -9,9 +9,10 @@ it, and each client task keeps the [table of views](#the-views) current. The cli
 
 ## The layout
 
-The page has four parts: the header, a strip with the ways to its two areas, the side pane, and the
-main pane with the view the address names ([`web/src/page.ts`](../web/src/page.ts)). A person
-chooses in Settings which of [the two layouts](#the-two-layouts) they stand in:
+The page has four parts ([`web/src/page.ts`](../web/src/page.ts)): the header, a strip of links to
+its two areas, the side pane, and the main pane, which holds the view the address names. Where they
+stand, and whether the strip shows, is set by [the layout](#the-two-layouts) a person chooses in
+Settings.
 
 - **The header** holds the Contexts (C) button, the title, the search field (/), and the Upload
   (U), Notices (N), Signals (F), Help (?), and Settings (S) buttons. Upload, Help, and Settings
@@ -38,11 +39,12 @@ chooses in Settings which of [the two layouts](#the-two-layouts) they stand in:
   chat views set one notice per session while a decision waits
   ([A session's view](#a-sessions-view)), and one per message that wasn't sent
   ([Messages that weren't sent](#messages-that-werent-sent)).
-- **The strip** is two links, Contexts and Chats, each an icon over its name. The one whose area the
-  address is in is marked. The way to the other area leads to where the person last was there, its
-  query included, or else to the area's start: the selected context's view, or the list of all
-  chats ([`web/src/areas.ts`](../web/src/areas.ts)). It never leads to a context, a chat, or an item
-  deleted in this page. A reload forgets where the person was. `/signals` is in neither area.
+- **The strip** is two links, Contexts and Chats, each an icon over its name. The link of the area
+  the address is in is marked, and leads to the area's start: the selected context's view, or the
+  list of all chats. The other link leads to where the person last was in its area, the query
+  included, or else to its start ([`web/src/areas.ts`](../web/src/areas.ts)), and never to a
+  context, a chat, or an item deleted in this page. A reload forgets where the person was.
+  `/signals` is in neither area.
 - **The side pane** is web-components' `sl-drawer`, labelled Contexts and `frameless`: docked, it
   draws no frame and no visible heading, though the heading still names it for assistive
   technology; the modal drawer keeps both. Its head is one row: the selected context's path, then
@@ -105,7 +107,7 @@ its origin ([The item view](#the-item-view)) and a call's arguments in the decis
 The client's accent is each palette's cyan, not web-foundation's default magenta:
 [`web/src/app.css`](../web/src/app.css) sets web-foundation's `--color-accent` hook, which marks
 what is current, active, or in progress, to `--cyan` on the root, and the hook inherits into every
-component's shadow root. The accent marks the current tab, the strip's current way, the notices
+component's shadow root. The accent marks the current tab, the strip's current link, the notices
 count, an interrupting queued message, and the selected row of the context tree and of the list of
 all chats.
 
@@ -124,30 +126,31 @@ context's id. The side pane's head shows the selected context's path once it is 
 
 ### The two layouts
 
-`standard` is the default. One table, [`web/src/arrangement.ts`](../web/src/arrangement.ts), says
-where each part stands in each layout, at 48rem and wider and below it:
+The layouts are `standard`, the default, and `places`. One table,
+[`web/src/arrangement.ts`](../web/src/arrangement.ts), says where each part stands in each layout,
+at 48rem and wider and below it:
 
 | | `standard` | `places` |
 |---|---|---|
 | At 48rem and wider | The header over the side pane and the main pane | The header over the strip, the side pane, and the main pane |
 | Below 48rem | The header over the main pane | The header over the main pane, and the strip under it |
 | The list of all chats | The view at its address | In the docked side pane while a chat or the list is open; below 48rem, the view at its address |
-| A context's tabs, the way to all chats under them, and its own chats | Shown | Left out |
+| A context's tabs, the link to all chats under them, and its own chats | Shown | Left out |
 
-Below 48rem the side pane is a modal drawer in either layout. Every screen is written once: a view
-draws all its parts, and one sheet, [`web/src/arrangement.css`](../web/src/arrangement.css), draws the
-table, for the layout that the root's `data-layout` names. What a layout leaves out is out of sight,
-out of the Tab order, and unread. In `places`, a chat's path stands under its name, and a chat that
+Every screen is written once: a view draws all its parts, and one sheet,
+[`web/src/arrangement.css`](../web/src/arrangement.css), places or hides them as the table says, for
+the layout that the root's `data-layout` names. What a layout leaves out is hidden from the eye, the
+Tab key, and a screen reader. In `places`, a chat's path stands under its name, and a chat that
 isn't begun yet has the heading New chat and a line that says what to do. The rows, the actions, and
 the keys are the same in both.
 
-The browser tier holds the page to the table: `layouts.test.ts` every cell, and `walk.test.ts` every
-address, in both layouts at 390, 768, and 1280px, where nothing may shift, scroll sideways, or stand
-over anything else.
+Two tests in the browser tier hold the page to this. `layouts.test.ts` checks every cell of the
+table. `walk.test.ts` opens every address in both layouts at 390, 768, and 1280px, and checks that
+nothing shifts, scrolls sideways, or covers anything else.
 
-A choice holds at once and is stored per browser ([`web/src/layout.ts`](../web/src/layout.ts)). The
-browser's other tabs follow it, and the page module sets it before first paint. With a storage that
-refuses it, it holds while the page is open. Neither a layout nor a width draws a view anew, so the
+A choice applies at once and is stored per browser ([`web/src/layout.ts`](../web/src/layout.ts)).
+The browser's other tabs follow it, and the page module sets it before first paint. When the storage
+refuses it, it lasts while the page is open. Neither a layout nor a width draws a view anew, so the
 following stay as they are over a change of either:
 
 - **What a person wrote,** sent or not, and the decisions chosen; an answer runs on.
@@ -566,18 +569,19 @@ value. The New context dialog's query-context filter keeps its fields and operat
 
 ## The chat views
 
-A context's Chat tab holds two views ([`web/src/views/chat.ts`](../web/src/views/chat.ts)). Each has
-the context's path and, in `standard`, the tab row with the chat link current, and reads the chat
-service ([Chat](chat.md)) through [`web/src/domains/chat.ts`](../web/src/domains/chat.ts). A third
-view lists the chats of every context. What a person reads calls each one a chat; the API, the
-routes, and this page call it a session.
+A context has two chat views, its chat sessions and one session
+([`web/src/views/chat.ts`](../web/src/views/chat.ts)). Each has the context's path and, in
+`standard`, the tab row with Chat current, and reads the chat service ([Chat](chat.md)) through
+[`web/src/domains/chat.ts`](../web/src/domains/chat.ts). A third view lists the chats of every
+context. What a person reads calls each session a chat; the API, the routes, and this page call it a
+session.
 
 ### How a chat view gives way
 
-A chat view's composer stands at the main pane's foot and never moves for what is over it. The
-messages that weren't sent stand directly over the composer, and the view's other rows over those.
-Nothing covers anything. As a long draft, unsent messages, or a short window takes the room, what is
-over the composer gives way in this order:
+A chat view's composer stays at the main pane's foot. The messages that weren't sent stand directly
+over it, and the view's other rows over those, and none covers another. When a long draft, unsent
+messages, or a short window leaves too little room, the parts over the composer shrink in this
+order:
 
 1. The thread, or a context's own chats, down to four lines.
 2. The messages that weren't sent, at most half the view tall, down to the first lines of one. They
@@ -587,18 +591,18 @@ over the composer gives way in this order:
 ### The list of all chats
 
 `/chats` ([`web/src/views/chats.ts`](../web/src/views/chats.ts)) lists every context's sessions, the
-latest active first. T opens it from any view, and so do the strip's Chats in `places` and All chats
-in a context's Chat tab in `standard`. `sl-chat-list`
-([`web/src/components/chat-list.ts`](../web/src/components/chat-list.ts)) holds a fixed head over one
-region. The element fetches nothing and knows no address: it takes what it shows and fires an event
-for each press.
+latest active first. T opens it from any view, as do the strip's Chats link in `places` and the All
+chats link in a context's Chat tab in `standard`. `sl-chat-list`
+([`web/src/components/chat-list.ts`](../web/src/components/chat-list.ts)) holds a fixed head over
+one region. The element fetches nothing and knows no address: it takes what it shows and fires an
+event for each press.
 
 The page has one such list ([`web/src/all-chats.ts`](../web/src/all-chats.ts)), which reads the
-sessions and answers the presses. The view at `/chats` takes it under its heading, unless it stands in
-the side pane, where the view says "Choose a chat from the list, or start a new one." In `places`
-the list goes on between visits: a chat opened from the side pane leaves its words, its context, its
-pages, its scroll, and the focus as they are, and the strip and T lead back to `/chats` with its words
-and its context. In `standard` each visit starts anew, from the address.
+sessions and answers the presses. The view at `/chats` takes it under its heading, unless it stands
+in the side pane, where the view says "Choose a chat from the list, or start a new one." In `places`
+the list is kept between visits: opening a chat from the side pane changes none of its words,
+context, pages, scroll, or focus, and the strip and T lead back to `/chats` with the same words and
+context. In `standard` each visit starts a new list from the address.
 
 - **The rows.** Each is web-components' row: the session's name, or "Chat of" and its time while it
   has none; "Waiting for you" where a decision waits; its context's path; and when it was last
@@ -606,9 +610,9 @@ and its context. In `standard` each visit starts anew, from the address.
   reads the next page (`GET /api/sessions`, [Chat](chat.md#every-contexts-sessions)), and the focus
   goes on to the first row added. The open session's row is marked (`aria-current`), and so is what
   was said in the turn it was opened at.
-- **What changes in this page.** A session made, renamed, or deleted, and a message sent, are in the
-  list at once, with the rows, the scroll, and the focus kept. A row's "Waiting for you" follows the
-  session's answer.
+- **What changes in this page.** The list shows a rename or a delete at once, and a new session or a
+  sent message once it has read the sessions again, keeping the rows, the scroll, and the focus. A
+  row's "Waiting for you" follows the session's answer.
 - **The field.** It finds sessions by their names and their contexts' names once the typing has
   stopped for 150 ms. The rows found stay for 600 ms while newer words are looked for, so a quick
   answer moves nothing, and only the newest words' answer shows
@@ -626,8 +630,8 @@ and its context. In `standard` each visit starts anew, from the address.
   entry as they are typed, and a context adds one.
 - **A press on something said** opens the session's view with the turn's number as `turn`
   ([A session's view](#a-sessions-view)).
-- **New chat** opens the Chat tab of the context that narrows the list, or else of the selected one,
-  with the cursor in its field.
+- **New chat** opens [the chat sessions view](#the-chat-sessions-view) of the context that narrows
+  the list, or else of the selected one, with the cursor in its field.
 - **The keys.** The down arrow goes from the field to the rows, the arrows, Home, and End between
   them, and the up arrow from the first back to the field, where Enter opens the first row and
   Escape clears the words. The rows are one stop of Tab.
@@ -640,22 +644,23 @@ and its context. In `standard` each visit starts anew, from the address.
 
 `/contexts/{context}/chat` is where a chat begins. In `standard` it lists the context's own sessions
 over the composer, the latest active first, in the rows of [the list of all
-chats](#the-list-of-all-chats) without the path, `sl-chat-list` with `own`. All chats, over them,
-opens that list. In `places` it has the heading New chat in their place. Only `GET /api/sessions`
-says which sessions wait on a decision, so the view reads it for the context and leaves out the
-sessions of the contexts beneath, up to the total of `GET /api/contexts/{id}/sessions`
-(`ownSessions`, [`web/src/domains/sessions.ts`](../web/src/domains/sessions.ts)); More chats reads
-on. Under the list, `sl-composer`'s first message creates a session (`POST
-/api/contexts/{id}/sessions`), sends the message, and opens the session's view, where the answer
-streams. When the person has gone elsewhere before the session is made, they stay there, and the
-chat is in the lists. When no session is made, the message stands over the composer ([Messages that
-weren't sent](#messages-that-werent-sent)). The composer's keys are a session's composer's ([The
-composer's keys](#the-composers-keys)).
+chats](#the-list-of-all-chats) without the path, `sl-chat-list` with `own`. The All chats link over
+them opens that list. In `places` the heading New chat stands in their place. Only `GET
+/api/sessions` says which sessions wait on a decision, so the view reads it for the context and
+leaves out the sessions of the contexts beneath, up to the total of `GET
+/api/contexts/{id}/sessions` (`ownSessions`,
+[`web/src/domains/sessions.ts`](../web/src/domains/sessions.ts)); More chats reads on. Under the
+list, `sl-composer`'s first message creates a session (`POST /api/contexts/{id}/sessions`), sends
+the message, and opens the session's view, where the answer streams. When the person has gone
+elsewhere before the session is made, they stay there, and the chat is in the lists. When no session
+is made, the message stands over the composer ([Messages that weren't
+sent](#messages-that-werent-sent)). The composer's keys are a session's composer's ([The composer's
+keys](#the-composers-keys)).
 
 ### A session's view
 
-`/contexts/{context}/chat/{session}` fills the main pane. Under the path and tab row, which `places`
-leaves out, showing the path under the name, it holds:
+`/contexts/{context}/chat/{session}` fills the main pane. In `standard` the path and tab row stand
+over these rows; in `places` the path alone stands, under the name:
 
 ```
 [the session's name]            [Citations] [Answers] [Rename]   [Delete]
@@ -681,12 +686,13 @@ grow, are followed while the reader is at the end, and a reader who scrolled up 
 The queued strip is at most a quarter of the height over the composer and scrolls on its own.
 
 The status bar sits directly under the thread's frame, `--space-3xs` from the rows on either side,
-and is one line of the small type tall in every state. At its inline start, the status line says
-"Answering…", "The answer stopped before it ended.", "The answer waits for your decisions.", or
-nothing; it cuts its text to the line with an ellipsis, and the polite region announces the whole
-text. At its inline end, `.session-usage` is the slot that the `chat-usage` task fills with the
-context's usage; it stays empty until then. The alert and the ended agent's note take room only
-while they have something to say; the note sits with the composer it disables.
+and is one line of the small type tall in every state. Until the session is read, only "Reading the
+chat…" shows there, since a long name may move the bar as it comes. At its inline start, the status
+line says "Answering…", "The answer stopped before it ended.", "The answer waits for your
+decisions.", or nothing; it cuts its text to the line with an ellipsis, and the polite region
+announces the whole text. At its inline end, `.session-usage` is the slot that the `chat-usage` task
+fills with the context's usage; it stays empty until then. The alert and the ended agent's note take
+room only while they have something to say; the note sits with the composer it disables.
 
 The citations and the answers to save open in modal dialogs from the heading, not below the
 column. At 390px no part of the view, nor
@@ -713,18 +719,17 @@ view's parts:
   with focus on its heading, and Answers on the first unsaved answer's name field, or on its
   heading when every answer is saved. Following a link in either dialog closes it and navigates.
 - **Rename.** The `chat-rename` dialog opens on the session's name and gives it another (`PUT
-  /api/contexts/{id}/sessions/{session}`). A name is one line of 1 to 200 characters, and the
-  dialog says so of any other. The heading takes the new name at once, and the lists with their
-  next read.
+  /api/contexts/{id}/sessions/{session}`). A name is one line of 1 to 200 characters, and the dialog
+  says so of any other. The heading and the list of all chats take the new name at once.
 - **Delete.** The `chat-delete` dialog ([`web/src/chat-deletion.ts`](../web/src/chat-deletion.ts))
-  reads the session, then names it and what goes with it for good: the calls that wait in it,
-  which will never run, the messages of it that weren't sent, and everything said in it and done
-  by its sub-agents. The analyses saved from it stay. Delete can't be pressed until that shows,
-  nor while an answer runs in this page. A press reads the session again, and when its name, its
-  activity, its calls, or its unsent messages differ from what was shown, nothing is deleted and
-  the dialog asks again. A refusal, such as the 409 of an answer running elsewhere, shows in the
-  dialog and nothing goes. A delete (`DELETE /api/contexts/{id}/sessions/{session}`) clears the
-  session's notices and opens its context's Chat tab in the view's place.
+  reads the session, then names it and what goes with it for good: the calls that wait in it, which
+  will never run, the messages of it that weren't sent, and everything said in it and done by its
+  sub-agents. The analyses saved from it stay. Delete can't be pressed until that shows, nor while
+  an answer runs in this page. A press reads the session again, and when its name, its activity, its
+  calls, or its unsent messages differ from what was shown, nothing is deleted and the dialog asks
+  again. A refusal, such as the 409 of an answer running elsewhere, shows in the dialog and nothing
+  goes. A delete (`DELETE /api/contexts/{id}/sessions/{session}`) clears the session's notices and
+  opens its context's chat sessions view.
 - **The thread.** A verbose `sl-chat-thread` shows the session's turns: the person's messages as
   Markdown with their line breaks kept, the answer as Markdown, and each tool call and output, the
   `history` tool's included, as a verbose item. A message the main agent took in place of an ended
@@ -840,13 +845,12 @@ send.
 
 ### Text that is typed and not sent
 
-What a person types in a composer and doesn't send is there again when they come back to that
-session, or to a new chat of that context, by any way
+The page keeps what a person types in a composer and doesn't send, one text for each session and,
+for a new chat, one for each context, and shows it when they come back there
 ([`web/src/page-texts.ts`](../web/src/page-texts.ts), over
-[`web/src/sdk/typed-texts.ts`](../web/src/sdk/typed-texts.ts)). Each session has its own, and each
-context one for a new chat. It is in the page's memory alone, so a reload loses it. It goes once it
-is sent, for from then on it is a message, and with its session or its context when that is deleted
-in this page.
+[`web/src/sdk/typed-texts.ts`](../web/src/sdk/typed-texts.ts)). The text is dropped once it is sent,
+or when its session or context is deleted in this page. It is kept in memory alone, so a reload
+loses it.
 
 ### Messages that weren't sent
 
@@ -1085,9 +1089,9 @@ demo's, and then deletes an item, kills Bunrei mid-job, and retries a cancelled 
 
 `mise -C web run screenshots` builds the client and captures every route's page, and the dialogs and
 long content that a full page doesn't show, at 390px and at 1280px, text at 100%, light and dark, in
-web-foundation's six profiles. What a layout arranges is captured in both layouts, at 768px too. The
-pages come from the fixture API, so a run needs no service or stack. The
-[README](../web/README.md#screenshots) lists the pages and the profiles, and
+web-foundation's six profiles. The `layouts-*` pages show both layouts, at 768px too. The pages come
+from the fixture API, so a run needs no service or stack. The [README](../web/README.md#screenshots)
+lists the pages and the profiles, and
 [`web/scripts/screenshots.config.ts`](../web/scripts/screenshots.config.ts) describes each.
 
 A review runs one profile, scheme, or page at a time through the flags after `--`, which the

@@ -28,15 +28,12 @@ import {
   manyChats,
   problem,
 } from "./support/api.ts";
-import { mounted, openWith, press } from "./support/app.ts";
-import { boxes, reads, rowsOf, stands, tiles } from "./support/arranged.ts";
+import { mounted, press } from "./support/app.ts";
+import { boxes, openIn, reads, rowsOf, settled, stands, tiles } from "./support/arranged.ts";
+import type { Case } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import { RUN_LENGTH } from "./support/relay.ts";
 import type { Served } from "./support/build.ts";
-
-interface Case {
-  after(fn: () => Promise<void>): void;
-}
 
 const DEEP = DEEP_CONTEXTS.relays.id;
 
@@ -59,12 +56,9 @@ interface Address {
   name: string;
   path: string;
   tag: string;
-  /** What fills it as far as it goes, once it is open. */
   fill?: (page: Page) => Promise<void>;
-  /** The classes of what moves in it as it arrives, none by default. */
-  moves?: string[];
-  /** What is true once all its rows have come, for one whose numbers differ each time. */
-  live?: string;
+  shifting?: string[];
+  settledOnce?: string;
 }
 
 const ADDRESSES: Address[] = [
@@ -75,7 +69,7 @@ const ADDRESSES: Address[] = [
     name: "an item",
     path: `contexts/${DEEP}/items/${ITEMS.tape1.item.id}`,
     tag: "app-item",
-    moves: ["item-content", "item-origin", "placeholder"],
+    shifting: ["item-content", "item-origin", "placeholder"],
   },
   { name: "a new chat", path: `contexts/${DEEP}/chat`, tag: "app-chat", fill: writes },
   {
@@ -99,7 +93,7 @@ const ADDRESSES: Address[] = [
     name: "the signals",
     path: "signals",
     tag: "app-signals",
-    live: `parseInt(document.querySelector("main .signals-status").textContent) >= ${RUN_LENGTH}`,
+    settledOnce: `parseInt(document.querySelector("main .signals-status").textContent) >= ${RUN_LENGTH}`,
   },
   { name: "an unknown address", path: "nowhere", tag: "app-not-found" },
 ];
@@ -136,41 +130,24 @@ async function open(
   layout: Layout,
   width: number,
 ): Promise<Page> {
-  const page = await openWith(browser, "about:blank", async (page) => {
-    await page.cdp("Emulation.setDeviceMetricsOverride", {
-      width,
-      height: 720,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
-    await scheme(page, "light");
-    await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await page.cdp("Page.enable");
-    await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
-      source: `localStorage.clear();
-        localStorage.setItem("mikoshi.layout", "${layout}");
-        window.shifts = [];
-        new PerformanceObserver((list) => {
-          for (const { hadRecentInput, sources } of list.getEntries()) {
-            if (hadRecentInput) continue;
-            const view = document.querySelector("main");
-            const parts = [...document.querySelectorAll("body > header *, .strip *"), view];
-            shifts.push(...sources.map(({ node }) => node)
-              .filter((node) => node && (view.contains(node) || parts.includes(node)))
-              .map((node) => node.className || node.nodeName));
-          }
-        }).observe({ type: "layout-shift", buffered: true });`,
-    });
+  const page = await openIn(t, browser, app, path, {
+    layout,
+    width,
+    script: `window.shifts = [];
+      new PerformanceObserver((list) => {
+        for (const { hadRecentInput, sources } of list.getEntries()) {
+          if (hadRecentInput) continue;
+          const view = document.querySelector("main");
+          const parts = [...document.querySelectorAll("body > header *, .strip *"), view];
+          shifts.push(...sources.map(({ node }) => node)
+            .filter((node) => node && (view.contains(node) || parts.includes(node)))
+            .map((node) => node.className || node.nodeName));
+        }
+      }).observe({ type: "layout-shift", buffered: true });`,
   });
-  t.after(() => page.close());
-  await page.goto(`${app.origin}${app.base}${path}`);
   await mounted(page, tag);
-  await until(
-    page,
-    `!document.querySelector("main [aria-busy=true]") &&
-      document.querySelector('body > header [data-keys="s"]').hasAttribute("aria-keyshortcuts") &&
-      document.querySelector("sl-drawer").matches(":state(docked), :state(drawer)")`,
-  );
+  await settled(page);
+  await until(page, `!document.querySelector("main [aria-busy=true]")`);
   await quiet(page);
   return page;
 }
@@ -341,7 +318,7 @@ for (const address of ADDRESSES) {
     for (const width of [390, 768, 1280]) {
       test(`at ${width}px, stands as the table says, holds still, and is the same in either layout`, async (t) => {
         const scope = scopes(address.path, width);
-        const steady = (text: string) => (address.live ? text.replace(/\s*\d.*/, "") : text);
+        const steady = (text: string) => (address.settledOnce ? text.replace(/\s*\d.*/, "") : text);
         const told: { rows: string[]; stops: string[]; keys: string[] }[] = [];
         for (const layout of LAYOUTS) {
           const cell: Arrangement = ARRANGEMENTS[layout][width < 768 ? "narrow" : "wide"];
@@ -369,7 +346,7 @@ for (const address of ADDRESSES) {
           };
           const shifted: string[] = await page.evaluate("shifts");
           assert.deepEqual(
-            shifted.filter((part) => !address.moves?.includes(part)),
+            shifted.filter((part) => !address.shifting?.includes(part)),
             [],
             `${layout}: what shifted`,
           );
@@ -384,7 +361,7 @@ for (const address of ADDRESSES) {
             const isDrawn = await page.evaluate(`document.querySelector("${selector}") !== null`);
             assert.equal(await stands(page, selector), isDrawn && cell.context[part], part);
           }
-          if (address.live) await until(page, address.live);
+          if (address.settledOnce) await until(page, address.settledOnce);
           const isChats = areaOf(address.path) === "chats";
           assert.deepEqual(
             [

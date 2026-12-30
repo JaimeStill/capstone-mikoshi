@@ -21,17 +21,23 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { ARRANGEMENTS, LAYOUTS } from "../../src/arrangement.ts";
-import type { Arrangement, Layout } from "../../src/arrangement.ts";
+import type { Arrangement } from "../../src/arrangement.ts";
 import { CHATS, CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE, ITEMS, manyChats } from "./support/api.ts";
 import type { Chat, FixtureOptions, Meeting } from "./support/api.ts";
-import { boxes, reads, rowsOf, stands, tiles } from "./support/arranged.ts";
-import { click, clickAt, mounted, openWith, press, reload } from "./support/app.ts";
+import {
+  boxes,
+  openIn,
+  reads,
+  resize,
+  rowsOf,
+  settled,
+  stands,
+  tiles,
+} from "./support/arranged.ts";
+import type { Case, Opening } from "./support/arranged.ts";
+import { click, clickAt, mounted, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
-
-interface Case {
-  after(fn: () => Promise<void>): void;
-}
 
 const KEY = "mikoshi.layout";
 const HERE = CONTEXTS.psyops;
@@ -65,66 +71,18 @@ after(async () => {
   await app?.stop();
 });
 
-interface Opening {
-  served?: Served;
-  width?: number;
-  scheme?: "light" | "dark";
-  layout?: Layout;
-  script?: string;
-}
-
 const VIEW = `document.querySelector("main").firstElementChild`;
 const ROOTED = `document.documentElement.getAttribute("data-layout")`;
-
-const settled = (page: Page): Promise<unknown> =>
-  until(
-    page,
-    `!navigation.transition && ${VIEW}?.localName.startsWith("app-") &&
-      document.querySelector('body > header [data-keys="s"]').hasAttribute("aria-keyshortcuts") &&
-      document.querySelector("sl-drawer").matches(":state(docked), :state(drawer)")`,
-  );
 
 async function open(
   t: Case,
   path: string,
-  { served = app, width = 1280, scheme = "light", layout = "places", script = "" }: Opening = {},
+  { served = app, ...opening }: Opening & { served?: Served } = {},
 ): Promise<Page> {
-  const page = await openWith(browser, "about:blank", async (page) => {
-    await page.cdp("Emulation.setDeviceMetricsOverride", {
-      width,
-      height: 720,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
-    await page.cdp("Emulation.setEmulatedMedia", {
-      features: [{ name: "prefers-color-scheme", value: scheme }],
-    });
-    await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await page.cdp("Page.enable");
-    await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
-      source: `try {
-        if (!sessionStorage.getItem("opened")) {
-          sessionStorage.setItem("opened", "yes");
-          localStorage.clear();
-          localStorage.setItem("${KEY}", "${layout}");
-        }
-      } catch {}
-      ${script}`,
-    });
-  });
-  t.after(() => page.close());
-  await page.goto(`${served.origin}${served.base}${path}`);
+  const page = await openIn(t, browser, served, path, opening);
   await settled(page);
   return page;
 }
-
-const resize = (page: Page, width: number): Promise<unknown> =>
-  page.cdp("Emulation.setDeviceMetricsOverride", {
-    width,
-    height: 720,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
 
 const goes = async (page: Page, path: string): Promise<void> => {
   await page.evaluate(`navigation.navigate(new URL(${JSON.stringify(path)}, document.baseURI).href)

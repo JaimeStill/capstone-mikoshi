@@ -1,12 +1,82 @@
-// Where the parts of the page stand, for the tests that hold it to the table of the layouts
-// (src/arrangement.ts): the parts in sight and their boxes, those boxes in rows, and that the rows
-// cover the viewport.
+// A page in a layout, for the tests of the layouts: opened in one at a width, resized, and settled;
+// and where its parts stand, to hold it to the table (src/arrangement.ts): the parts in sight and
+// their boxes, those boxes in rows, and that the rows cover the viewport.
 
 import assert from "node:assert/strict";
 
-import type { Page } from "@standards-lab/web-tooling/browser.js";
+import { until } from "@standards-lab/web-tooling/browser.js";
+import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import type { Part } from "../../../src/arrangement.ts";
+import type { Layout, Part } from "../../../src/arrangement.ts";
+import { openWith } from "./app.ts";
+import type { Served } from "./build.ts";
+
+/** What a test closes its pages and servers by. */
+export interface Case {
+  after(fn: () => Promise<void>): void;
+}
+
+/** How a page is opened: 1280 by 720, light, and in `places` by default; `script` runs before the
+ * page's own on each load. */
+export interface Opening {
+  width?: number;
+  height?: number;
+  scheme?: "light" | "dark";
+  layout?: Layout;
+  script?: string;
+}
+
+/** Makes the viewport `width` by `height` CSS pixels. */
+export const resize = (page: Page, width: number, height = 720): Promise<unknown> =>
+  page.cdp("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+
+/** Opens `path` of `served` as `opening` says, until `t` ends. The first load finds a storage with
+ * the layout alone in it, and a reload what the page stored. */
+export async function openIn(
+  t: Case,
+  browser: Browser,
+  served: Served,
+  path: string,
+  { width = 1280, height = 720, scheme = "light", layout = "places", script = "" }: Opening = {},
+): Promise<Page> {
+  const page = await openWith(browser, "about:blank", async (page) => {
+    await resize(page, width, height);
+    await page.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: scheme }],
+    });
+    await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await page.cdp("Page.enable");
+    await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
+      source: `try {
+        if (!sessionStorage.getItem("opened")) {
+          sessionStorage.setItem("opened", "yes");
+          localStorage.clear();
+          localStorage.setItem("mikoshi.layout", "${layout}");
+        }
+      } catch {}
+      ${script}`,
+    });
+  });
+  t.after(() => page.close());
+  await page.goto(`${served.origin}${served.base}${path}`);
+  return page;
+}
+
+/** Resolves once a view is drawn, the header's keys are bound, and the side pane is docked or a
+ * drawer. */
+export const settled = (page: Page): Promise<unknown> =>
+  until(
+    page,
+    `!navigation.transition &&
+      document.querySelector("main").firstElementChild?.localName.startsWith("app-") &&
+      document.querySelector('body > header [data-keys="s"]').hasAttribute("aria-keyshortcuts") &&
+      document.querySelector("sl-drawer").matches(":state(docked), :state(drawer)")`,
+  );
 
 const PARTS: Record<Part, string> = {
   header: "body > header",

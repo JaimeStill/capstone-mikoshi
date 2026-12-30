@@ -5,6 +5,7 @@
 // See ../../../docs/chat.md
 
 import { allChats } from "../all-chats.ts";
+import { CHATS_LABEL } from "./context-tabs.ts";
 
 /** The view's tag, which the router mounts. */
 export const chatsTag = "app-chats";
@@ -19,7 +20,7 @@ class AppChats extends HTMLElement {
     heading.className = "chats-title";
     heading.tabIndex = -1;
     heading.autofocus = true;
-    heading.textContent = "All chats";
+    heading.textContent = CHATS_LABEL;
     const choose = document.createElement("p");
     choose.className = "chats-choose";
     choose.textContent = CHOOSE;

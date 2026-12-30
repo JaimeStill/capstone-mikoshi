@@ -383,29 +383,28 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
   `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,
   the popover's list of links, and the page's one polite live region, which says each new notice.
-- The page is the header, a strip with the ways to the two areas, the side pane, and the main pane,
-  held to the viewport ([Client](../docs/client.md#the-layout) says how they scroll and collapse).
-  `src/arrangement.ts` is the table of where each stands in each layout, `src/arrangement.css` draws
-  it, and `src/layout.ts` keeps the layout chosen. A view draws the same parts in every layout and
-  never asks which one it is in. The strip's links lead where `src/areas.ts` says. The side pane is
-  web-components' `sl-drawer`, labelled Contexts and `frameless`, docked at 48rem and wider and a
-  modal drawer below; docked, it meets the viewport's edge, the header, and the main pane with no
-  gap, and `frameless` takes its frame and visible heading away, the label still naming it for
-  assistive technology. `src/side-pane.ts` answers the Contexts button's custom invoker command
-  `--toggle`. The collapsed state is a stored flag over `localStorage` (`src/sdk/stored-flag.ts`),
-  which the page module applies before first paint. The drawer's module loads with the entry, so
-  `src/app.css` hides the drawer until it is defined. The main pane is `<main>`, where the router
-  mounts each view. It spans the whole width inside its own padding, the page's gutter, not the
-  80ch reading column.
+- The page is the header, a strip of links to the two areas, the side pane, and the main pane, held
+  to the viewport ([Client](../docs/client.md#the-layout) says how they scroll and collapse).
+  `src/arrangement.ts` is the table of where each stands in each layout, `src/arrangement.css`
+  applies it, and `src/layout.ts` stores the layout chosen. `src/areas.ts` decides where the strip's
+  links lead. The side pane is web-components' `sl-drawer`, labelled Contexts and `frameless`,
+  docked at 48rem and wider and a modal drawer below; docked, it meets the viewport's edge, the
+  header, and the main pane with no gap, and `frameless` takes its frame and visible heading away,
+  the label still naming it for assistive technology. `src/side-pane.ts` answers the Contexts
+  button's custom invoker command `--toggle`. The collapsed state is a stored flag over
+  `localStorage` (`src/sdk/stored-flag.ts`), which the page module applies before first paint. The
+  drawer's module loads with the entry, so `src/app.css` hides the drawer until it is defined. The
+  main pane is `<main>`, where the router mounts each view. It spans the whole width inside its own
+  padding, the page's gutter, not the 80ch reading column.
 - A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
-  context and chat views (`src/views/context-tabs.ts`); the side pane shows the selected
-  context's path too. The paths come from `GET /api/contexts/{id}/path` through the contexts
-  service, `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the
-  config's `apiBase`. The page calls it as `src/page-contexts.ts`, which keeps the paths it has met.
+  context and chat views (`src/views/context-tabs.ts`); the side pane shows the selected context's
+  path too. The paths come from `GET /api/contexts/{id}/path` through the contexts service,
+  `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the config's
+  `apiBase`. The page's one instance is in `src/page-contexts.ts`, with the paths the page has met.
   The path shows in `sl-context-path`, a lit element in `src/components`: "root" for the root
-  context, and the id for a context whose path can't be read. Each name is an inline block, so a line
-  breaks the path after a `/`, and a name only when it alone outgrows the line, after a hyphen if it
-  can.
+  context, and the id for a context whose path can't be read. Each name is an inline block, so a
+  line breaks the path after a `/`, and a name only when it alone outgrows the line, after a hyphen
+  if it can.
 - Each placeholder, `src/placeholder.ts`, names its view or pane, the later client task that
   fills it, and the elements that task uses.
 - The side pane's context tree ([Client](../docs/client.md#the-context-tree)) is
@@ -582,19 +581,20 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 - Prettier formats the code, the JSON, and the CSS alone; its default run would also rewrite the
   Markdown, the YAML, and `pnpm-lock.yaml`.
 - The lint requires a description on every ESLint and TypeScript directive.
-- `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one
-  direction. `src/components/` holds elements bound for web-components, among them the context
-  tree, the filter editor, the chat's elements, and the latency waterfall, `sl-waterfall`, and
-  imports only itself, lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client
-  services bound for web-app-sdk, among them the stored queue of unfinished uploads, the side
-  pane's stored collapse flag, the page's chat answers, its unsent messages and their locks, the
-  finder of chats, the page's notices, and the views' event feeds (`event-feed.ts`), and imports
-  only itself. The app, the rest of `src/`, among it the domains in `src/domains/`, from
-  `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`, imports itself, both layers, and the
-  dependencies `package.json` declares. Of the app, only the page module and the entry import the
-  layouts: the table `arrangement.ts`, its sheet `arrangement.css`, and the setting `layout.ts`. The
-  `layers` table and the `layouts` list in `eslint.config.js` define the rules, and
-  `test/unit/layers.test.ts` proves them by linting a tree of allowed and forbidden imports.
+- `src/` has three source layers, and eslint-plugin-boundaries holds their imports to one direction.
+  `src/components/` holds elements bound for web-components, among them the context tree, the filter
+  editor, the chat's elements, and the latency waterfall, `sl-waterfall`, and imports only itself,
+  lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
+  web-app-sdk, among them the stored queue of unfinished uploads, the side pane's stored collapse
+  flag, the stored choice of a layout, the page's chat answers, the texts typed and not sent, the
+  unsent messages and their locks, the finder of chats, the page's notices, and the views' event
+  feeds (`event-feed.ts`), and imports only itself. The app, the rest of `src/`, among it the
+  domains in `src/domains/`, from `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`,
+  imports itself, both layers, and the dependencies `package.json` declares. A view never asks which
+  layout it is in: of the app, only the page module and the entry import `arrangement.ts`,
+  `arrangement.css`, and `layout.ts`. The `layers` table and the `layouts` list in
+  `eslint.config.js` define the rules, and `test/unit/layers.test.ts` proves them by linting a tree
+  of allowed and forbidden imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's
   sha256 and size from its download by hand. mise caches downloads by checksum, so a bump that
   keeps the old sha256 installs the old build; the browser tier refuses a binary whose version

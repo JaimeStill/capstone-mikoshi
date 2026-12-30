@@ -641,7 +641,10 @@ class AppSession extends HTMLElement {
     usage.className = "session-usage";
     const bar = document.createElement("div");
     bar.className = "session-bar";
-    bar.append(status, usage);
+    const reading = document.createElement("p");
+    reading.className = "session-reading";
+    reading.setAttribute("role", "status");
+    bar.append(status, usage, reading);
     const alert = document.createElement("p");
     alert.className = "session-problem";
     alert.setAttribute("role", "alert");
@@ -986,7 +989,10 @@ class AppSession extends HTMLElement {
     );
     const stop = () => shared.abort(session);
     const place = (isPlaced: boolean) => {
-      for (const part of [toolbar, thread]) part.classList.toggle("session-unplaced", !isPlaced);
+      for (const part of [toolbar, thread, bar]) {
+        part.classList.toggle("session-unplaced", !isPlaced);
+      }
+      reading.textContent = isPlaced ? "" : "Reading the chat…";
     };
     const opened = (failed?: string) => {
       ready = failed === undefined;
@@ -1191,11 +1197,9 @@ class AppSession extends HTMLElement {
     const read = new AbortController();
     this.#read = read;
     thread.setAttribute("aria-busy", "true");
-    status.textContent = "Reading the chat…";
     const result = await readChat(context, session);
     if (read.signal.aborted) return;
     thread.removeAttribute("aria-busy");
-    status.textContent = "";
     if (!result.ok) {
       alert.textContent = result.trouble.text;
       const isGone = result.trouble.status === NOT_FOUND;

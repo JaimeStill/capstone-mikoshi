@@ -36,7 +36,7 @@ import { SAID_SIZE, chatRow, saidRow, sessions } from "./domains/sessions.ts";
 import type { ListedSession, SaidTurn } from "./domains/sessions.ts";
 import { find } from "./find.ts";
 import { KeptPlace } from "./kept-place.ts";
-import { go } from "./navigate.ts";
+import { arrive } from "./navigate.ts";
 import { contextPaths, contextsService } from "./page-contexts.ts";
 import { queryParam, setQuery } from "./route-query.ts";
 import { ChatSearch } from "./sdk/chat-finder.ts";
@@ -258,19 +258,14 @@ export class AllChats extends EventTarget {
 
   async #open(href: string): Promise<void> {
     const held = this.#standing.isBeside ? document.activeElement : null;
-    try {
-      await go(href).finished;
-    } catch {
-      return;
-    }
-    if (!held || !this.#standing.isBeside) return;
+    if (!(await arrive(href)) || !held || !this.#standing.isBeside) return;
     if (document.activeElement?.matches("body, [autofocus]")) {
       (held as HTMLElement).focus({ preventScroll: true });
     }
   }
 
   async #start(): Promise<void> {
-    await go(contextHref(this.#within ?? this.#standing.selected, "chat")).finished;
+    if (!(await arrive(contextHref(this.#within ?? this.#standing.selected, "chat")))) return;
     document.querySelector<HTMLElement>("main sl-composer")?.focus();
   }
 

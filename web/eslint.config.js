@@ -65,8 +65,6 @@ const declarations = {
     "from it with `export type`), never as a value, a side effect, or an import().",
 };
 
-/** The layouts, the table of where each part of the page stands, its sheet, and the setting, which
- * no view, component, or service may import: the page module and the entry alone do. */
 const layouts = ["src/arrangement.ts", "src/arrangement.css", "src/layout.ts"];
 
 const arranged = [

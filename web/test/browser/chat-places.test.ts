@@ -5,24 +5,23 @@
 // context's own chats, for the eye, Tab, or a screen reader, and in standard nothing of a new
 // chat's shows. Either's heading can take the focus. At 390, 768, and 1280px, light and dark, with
 // a name of 200 characters, a path five deep, a long text, and long unsent messages, nothing goes
-// past the pane sideways, the page doesn't scroll, and nothing moves as a chat arrives.
+// past the pane sideways, the page doesn't scroll, and nothing moves as a chat arrives. Where a
+// chat's rows outgrow the pane nothing moves either, in both layouts.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import { SETTLED, launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import type { Layout } from "../../src/arrangement.ts";
+import { LAYOUTS } from "../../src/arrangement.ts";
 import { CHATS, CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE, ITEMS, problem } from "./support/api.ts";
 import type { Chat, FixtureOptions } from "./support/api.ts";
-import { mounted, openWith, press } from "./support/app.ts";
+import { mounted, press } from "./support/app.ts";
+import { openIn } from "./support/arranged.ts";
+import type { Case, Opening } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
-
-interface Case {
-  after(fn: () => Promise<void>): void;
-}
 
 let browser: Browser;
 
@@ -55,38 +54,8 @@ async function serve(t: Case, fixture: FixtureOptions = {}): Promise<Served> {
   return app;
 }
 
-interface Opening {
-  width?: number;
-  scheme?: "light" | "dark";
-  layout?: Layout;
-}
-
-async function open(
-  t: Case,
-  app: Served,
-  path: string,
-  { width = 1280, scheme = "light", layout = "places" }: Opening = {},
-): Promise<Page> {
-  const page = await openWith(browser, "about:blank", async (page) => {
-    await page.cdp("Emulation.setDeviceMetricsOverride", {
-      width,
-      height: 720,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
-    await page.cdp("Emulation.setEmulatedMedia", {
-      features: [{ name: "prefers-color-scheme", value: scheme }],
-    });
-    await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await page.cdp("Page.enable");
-    await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
-      source: `try { localStorage.setItem("mikoshi.layout", "${layout}"); } catch {}`,
-    });
-  });
-  t.after(() => page.close());
-  await page.goto(`${app.origin}${app.base}${path}`);
-  return page;
-}
+const open = (t: Case, app: Served, path: string, opening?: Opening): Promise<Page> =>
+  openIn(t, browser, app, path, opening);
 
 const COMPOSER = `document.querySelector("main sl-composer")`;
 const HEADING = `document.querySelector("main .chat-name")`;
@@ -246,6 +215,13 @@ const SIDEWAYS = `[document.documentElement, ...document.querySelectorAll(
       it.getBoundingClientRect().right > innerWidth + 0.5))
   .map((it) => it.className || it.localName)`;
 
+const watchShifts = (page: Page): Promise<unknown> =>
+  page.evaluate(`void (window.shifts = [], new PerformanceObserver((list) => {
+  for (const entry of list.getEntries()) if (!entry.hadRecentInput)
+    window.shifts.push(...entry.sources.flatMap(({ node }) =>
+      document.querySelector("main").contains(node) ? [node.className || node.nodeName] : []));
+}).observe({ type: "layout-shift", buffered: true }))`);
+
 const TEXT = `${"A long thought about the ghost tapes. ".repeat(20)}\n${"x".repeat(300)}`;
 
 for (const width of [390, 768, 1280]) {
@@ -259,11 +235,7 @@ for (const width of [390, 768, 1280]) {
         [`contexts/${DEEP}/chat`, "app-chat"],
       ]) {
         const page = await open(t, app, path, { width, scheme });
-        await page.evaluate(`void (window.shifts = [], new PerformanceObserver((list) => {
-          for (const entry of list.getEntries()) if (!entry.hadRecentInput)
-            window.shifts.push(...entry.sources.flatMap(({ node }) =>
-              document.querySelector("main").contains(node) ? [node.className || node.nodeName] : []));
-        }).observe({ type: "layout-shift", buffered: true }))`);
+        await watchShifts(page);
         await mounted(page, tag);
         await isReady(page);
         await page.evaluate(`new Promise((done) => setTimeout(done, 300))`);
@@ -289,8 +261,34 @@ for (const width of [390, 768, 1280]) {
           await page.evaluate(`document.documentElement.scrollHeight <= innerHeight`),
           true,
         );
-        await page.evaluate(`localStorage.clear()`);
       }
     });
   }
+}
+
+for (const layout of LAYOUTS) {
+  test(`in ${layout}, a chat whose rows outgrow the pane says that it is read, and moves nothing as it arrives`, async (t) => {
+    const chat = structuredClone(CHATS.asking);
+    chat.session.name = NAME;
+    const read = Promise.withResolvers<undefined>();
+    const app = await serve(t, { chats: [chat], meeting: () => read.promise });
+    const path = `contexts/${chat.session.context_id}/chat/${chat.session.id}`;
+    const page = await open(t, app, path, { layout, width: 390, height: 480 });
+    const seen = `[...document.querySelectorAll("main .session-bar > *")]
+      .filter((it) => it.checkVisibility({ visibilityProperty: true })).map((it) => it.textContent).join("")`;
+    await watchShifts(page);
+    await until(page, `${seen} === "Reading the chat…"`);
+    await page.evaluate(SETTLED);
+    read.resolve(undefined);
+    await isReady(page);
+    await page.evaluate(SETTLED);
+    assert.equal(await page.evaluate(seen), "The answer waits for your decisions.");
+    assert.ok(
+      await page.evaluate(`(({ scrollHeight, clientHeight }) => scrollHeight > clientHeight)(
+        document.querySelector("main .chat-over"))`),
+      "the rows outgrow the pane",
+    );
+    await page.evaluate(`new Promise((done) => setTimeout(done, 300))`);
+    assert.deepEqual(await page.evaluate(`window.shifts`), []);
+  });
 }

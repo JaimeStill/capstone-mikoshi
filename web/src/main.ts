@@ -84,7 +84,7 @@ import { rules } from "./domains/rules.ts";
 import { sessions } from "./domains/sessions.ts";
 import { RulesDialog } from "./rules-dialog.ts";
 import { ContextSelection, ROOT } from "./selection.ts";
-import { go } from "./navigate.ts";
+import { arrive, go } from "./navigate.ts";
 import { answerLayout, chatsPlace } from "./layout.ts";
 import { answerStrip, areas } from "./page-areas.ts";
 import { COLLAPSED_CLASS, NARROW, answerToggle } from "./side-pane.ts";
@@ -300,8 +300,8 @@ router.addEventListener("change", () => {
 tree.addEventListener("select", (event) => {
   const { id } = (event as CustomEvent<TreeEventDetail>).detail;
   const focused = !side.open && document.activeElement === tree;
-  void go(contextHref(id, "context")).finished?.then(() => {
-    if (focused) tree.focus();
+  void arrive(contextHref(id, "context")).then((isThere) => {
+    if (isThere && focused) tree.focus();
   });
 });
 void model.expand(ROOT);

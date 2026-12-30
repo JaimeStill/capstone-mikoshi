@@ -15,13 +15,11 @@ import { LAYOUTS } from "../../src/arrangement.ts";
 import type { Layout } from "../../src/arrangement.ts";
 import { CHATS, CONTEXTS, problem } from "./support/api.ts";
 import type { SendTrouble } from "./support/api.ts";
-import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
+import { clickAt, mounted, press, reload } from "./support/app.ts";
+import { openIn } from "./support/arranged.ts";
+import type { Case } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
-
-interface Case {
-  after(fn: () => Promise<void>): void;
-}
 
 let browser: Browser;
 
@@ -66,15 +64,7 @@ const FAR = `contexts/${CHATS.asking.session.context_id}/chat`;
 const TEXT = "Which tapes were added\nthis week?";
 
 async function open(t: Case, { app }: World, path: string, layout: Layout): Promise<Page> {
-  const page = await openWith(browser, "about:blank", async (page) => {
-    await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await page.cdp("Page.enable");
-    await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
-      source: `try { localStorage.setItem("mikoshi.layout", "${layout}"); } catch {}`,
-    });
-  });
-  t.after(() => page.close());
-  await page.goto(`${app.origin}${app.base}${path}`);
+  const page = await openIn(t, browser, app, path, { layout });
   await ready(page, path);
   return page;
 }

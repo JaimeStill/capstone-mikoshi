@@ -31,10 +31,10 @@ tree, and stops the shared stack's Bunrei on its way: read
 
 marathon's profiles hold. Beyond them:
 
-- **A builder of a screen** tries it by use before handing back: in both layouts, 390, 768, and 1280 wide,
-  light and dark, the keyboard alone, a long name, many rows, and an empty list. A new screen also joins the
-  walk, `web/test/browser/walk.test.ts`: a line in its `ADDRESSES`, with what the screen must hold at its
-  longest. A part that only one layout has is a cell in `web/src/arrangement.ts`, never a question in a view.
+- **A builder of a screen** tries it by use before handing back: in both layouts, 390, 768, and 1280 wide, light
+  and dark, the keyboard alone, a long name, many rows, and an empty list. They add a new screen to `ADDRESSES`
+  in `web/test/browser/walk.test.ts`, with the longest content it must hold, and a part that only one layout
+  shows to the table in `web/src/arrangement.ts`; a view never asks for the layout.
 - **The lead** starts no two tasks at once that change the same view, since `web/src/views/chat.ts` holds most
   of the chat. Shared pages, such as `docs/client.md` and the fixture API, are merged by hand.
 - **The spec-reviewer** opens the built page in the pinned `chrome-headless-shell`. A read of the diff isn't
@@ -93,8 +93,8 @@ The reasons are where each links.
   a drawer where there is no room, the whole screen on a phone ([D20][p]).
 - A question of design is drawn, so that it can be tried, before it is built ([Leading][l]).
 - Chats stay until a person deletes them ([A50][q]).
-- Two layouts, `standard`, the default, and `places`, chosen in Settings ([D15, D32][p]). Every screen is
-  written once for both. The chat's page look (D21) isn't wanted now.
+- `places` is a choice beside `standard`, the default ([D15, D32][p]). The chat's page look (D21) isn't wanted
+  now.
 - Where `docs/client.md` rules out a pane beside the view, it is older: what the drawings settle replaces it, and
   its tests.
 - **Refused:** a guard against double clicks on every button ([Leading][l]); messages that float and leave by a

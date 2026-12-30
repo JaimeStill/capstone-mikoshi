@@ -27,13 +27,11 @@ import {
   problem,
 } from "./support/api.ts";
 import type { Chat, FixtureOptions } from "./support/api.ts";
-import { clickAt, mounted, openWith, press } from "./support/app.ts";
+import { clickAt, mounted, press } from "./support/app.ts";
+import { openIn, resize, settled } from "./support/arranged.ts";
+import type { Case, Opening } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
-
-interface Case {
-  after(fn: () => Promise<void>): void;
-}
 
 const KEY = "mikoshi.layout";
 const HERE = CONTEXTS.psyops.id;
@@ -78,47 +76,9 @@ async function serve(t: Case, fixture: FixtureOptions = {}): Promise<Served> {
   return served;
 }
 
-interface Opening {
-  width?: number;
-  height?: number;
-  layout?: Layout;
-}
-
-const resize = (page: Page, width: number, height = 720): Promise<unknown> =>
-  page.cdp("Emulation.setDeviceMetricsOverride", {
-    width,
-    height,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
-
-async function open(
-  t: Case,
-  served: Served,
-  path: string,
-  { width = 1280, height = 720, layout = "places" }: Opening = {},
-): Promise<Page> {
-  const page = await openWith(browser, "about:blank", async (page) => {
-    await resize(page, width, height);
-    await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await page.cdp("Page.enable");
-    await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
-      source: `if (!sessionStorage.getItem("opened")) {
-        sessionStorage.setItem("opened", "yes");
-        localStorage.clear();
-        localStorage.setItem("${KEY}", "${layout}");
-      }`,
-    });
-  });
-  t.after(() => page.close());
-  await page.goto(`${served.origin}${served.base}${path}`);
-  await until(
-    page,
-    `!navigation.transition &&
-      document.querySelector("main").firstElementChild?.localName.startsWith("app-") &&
-      document.querySelector('body > header [data-keys="s"]').hasAttribute("aria-keyshortcuts") &&
-      document.querySelector("sl-drawer").matches(":state(docked), :state(drawer)")`,
-  );
+async function open(t: Case, served: Served, path: string, opening?: Opening): Promise<Page> {
+  const page = await openIn(t, browser, served, path, opening);
+  await settled(page);
   return page;
 }
 
@@ -415,7 +375,15 @@ for (const [name, opening, change] of CHANGES) {
 describe("the list of all chats", () => {
   const look = `(() => {
     const from = ${REGION}.getBoundingClientRect().top;
-    const row = ${ROWS}.find((row) => row.getBoundingClientRect().bottom > from + 1);
+    const row = ${ROWS}.find((row) => {
+      const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const lines = document.createRange();
+      while (texts.nextNode()) {
+        lines.selectNodeContents(texts.currentNode);
+        if ([...lines.getClientRects()].some((line) => line.bottom > from)) return true;
+      }
+      return false;
+    });
     return {
       words: ${LIST}.querySelector("input").value,
       rows: ${ROWS}.length,

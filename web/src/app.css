@@ -165,7 +165,9 @@
  *   .session-bar    a session view's status bar, one line of the small type tall whatever it holds:
  *                   the status line, .session-status, at its inline start, its text kept to the
  *                   line and cut with an ellipsis, and the slot for the context's usage,
- *                   .session-usage, at its inline end, in the muted text color.
+ *                   .session-usage, at its inline end, in the muted text color. Until the
+ *                   session is read it is out of sight, but for the line that says so,
+ *                   .session-reading, since what comes over it may move it.
  *   .session-toolbar
  *                   a session view's toolbar, a wrapping row: .session-toolbar-start, the agent
  *                   select's label, .session-agent, its text then the select, .session-agents, on
@@ -939,6 +941,10 @@
     overflow: hidden;
     font-size: var(--text-s);
 
+    & > :is(.session-status, .session-reading) {
+      grid-area: 1 / 1;
+    }
+
     & > .session-status {
       min-block-size: 0;
       margin: 0;
@@ -950,6 +956,11 @@
     & > .session-usage {
       color: var(--fg-2);
       white-space: nowrap;
+    }
+
+    & > .session-reading {
+      margin: 0;
+      visibility: visible;
     }
   }
 
