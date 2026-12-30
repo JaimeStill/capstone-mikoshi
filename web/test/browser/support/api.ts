@@ -43,76 +43,75 @@
 // the interrupting ones, announced with message_started, into its second turn, and once it settles,
 // each later message starts a run of QUEUED_ANSWER on the same stream. A client that disconnects
 // ends the answer: it commits nothing more, and the messages it took that no committed turn holds
-// go back to the head of the queue, as an answer that fails leaves them.
-// The routes' `sending` can hold, refuse, or drop a session's create or a message, before or after
-// it is stored. To ASKING_MESSAGE the
-// answer stops for decisions, ASKING: a sub-agent paused at a call, the answer held there until the
-// routes' answerHold settles, and a main-agent call, listed by interaction_required and by the
-// session read's pending, the sub-agent in its children; CHATS.asking waits on a main-agent call
-// and a held sub-agent's call, HELD_CALL, and holds another sub-agent's call decided already. The
-// decisions route takes each undecided call decided exactly once, refusing otherwise with 400, and
-// with 409 while nothing is pending or an answer holds the session; it streams a resumed answer:
-// each main-agent call's tool_result, turn_committed of call 0, each paused sub-agent resumed and
-// finished, the closing text, and done. The asking answer's main-agent start_subagent call is
-// decided by the rules on the session's context's path, as the service decides a call: a matching
-// deny on any context of the path wins; otherwise the nearest context with a matching rule decides,
-// a rule on the target over one on the whole tool and, among them, ask over allow; otherwise the
-// call asks, its tool's default. An allowed call starts and finishes ASKING_AGENTS.signal, and a
-// denied one's output is policyDenied's, neither waiting on a decision. An `always` approval adds
-// an allow rule, at the session's context or a sub-agent's target, which the rules read lists. The
-// rules read lists a context's own rules, in the order added, and, as inherited, its ancestors',
-// nearest first; a rule's POST adds one to the context, 201 with the rule and its Location,
-// refusing with the service's 400 a rule naming a tool TOOLS doesn't hold, an effect other than
-// allow, deny, or ask, values without an argument, an argument other than its tool's permission
-// key, or an argument with no values; a rule's DELETE removes it, 204, refusing with 404 a rule the
-// context doesn't hold, such as one already removed; and the tools read answers TOOLS, the
-// service's nine tools.
-// To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a turn,
-// then, once the answer is released, the messages sent to it, its brief citing DELEGATE_CITATIONS,
-// and its end, finished with the brief analysis saved, then, once resultHold settles, the main
-// agent's turn holding the sub-agent's result as the read gives it; CHATS.reported holds a finished
-// and a failed sub-agent's results and a message redirected from an ended one, as the read gives
-// them; the child read answers a sub-agent with its transcript's turns, 404 for one that is no
-// child of the session. A message's `to` names a child of the session, else 404: queued while a
-// sub-agent runs, the sub-agent takes it, and a message to one that has ended goes to the main
-// agent after message_redirected; the 202 and the read leave `to` out. A session's PUT gives
-// it another name, on one line, 200 with the session, refusing a blank one and one of more than 200
-// characters with 400, and its DELETE removes it with all it holds, 204, refusing with 409 one an
-// answer holds; both answer 404 for a session of another context. Saving a turn's answer
-// (POST .../analyses, `{seq, name}`) answers 201 with a new analysis item, its Location under
-// /api/items/, holding the turn's assistant text as text/markdown; charset=utf-8, named `name` or
-// `answer-<seq>.md`, placed in the session's explicit context, and its origin a saved answer's, as
-// ITEMS.summary's is: the context, the session, the turn, AGENT's model and system prompt, the
-// person's messages since the last earlier turn that called no tools, and the turn's citations. It
-// refuses a `seq` below 1 or a turn with no answer text with 400, and an unknown context, session,
-// or turn with 404. A context's search answers SEARCH_TEXTS, each text holding every word of `q`,
-// case-insensitively, as a hit, best first, at most `size`, 20 by default, its occurrences only
-// those in the items the context covers, as the covered-items read finds them, that every item
-// filter selects, through a source every source filter allows, a hit with none left out; its
-// semantic status says the ranking ran, or that it didn't, for the context's lexicalIn reason or
-// else the routes' lexicalOnly reason. It refuses with the search's 400 a blank or repeated `q`, a
-// page, cursor, or sort, a size out of range, a filter with no operator, one naming a field the
-// search doesn't take, an operator it doesn't know, or a value its field doesn't read. The events
-// read is the event relay's (relay.ts), refusing with the relay's 400 a `start` other than `end`,
-// an `item` that isn't one UUID, and a Last-Event-ID the log never gave out, as an unknown cursor,
-// and with 404 an item no route holds; each file item an upload creates is announced on it. The
-// first read of an item INGESTING names plays that item's ingesting run (relay.ts), ending as
-// INGESTING says, and the item's reads then show its ingest's state as the run moves it. An ingest
-// retry, once the routes' retryHold settles, answers 202 with the retry's data for an item whose
-// ingest is failed, cancelled, or incomplete, and the relay plays its retry run (relay.ts), ending
-// as the routes' retryOutcome says, or following the item's job again with retryFollows, the
-// item's reads showing its state as the run moves it; it refuses any other state, and an item
-// retryConflict names, with the service's 409, and an unknown item with 404. An item's DELETE
-// removes it and its references, 204, refusing with 404 an item the routes don't hold, such as one
-// already deleted. The read of every context's sessions answers CHATS, the latest active first,
-// ALL_SESSIONS_PAGE a page, with their total, or those its `context`, with all beneath it, and `q`
-// leave, each with its name, its path, and whether a decision waits; the search of what was said
-// answers the turns whose messages hold each word of `q`, the latest first, refusing words of one
-// character alone; a context's delete takes its chats and those beneath it. The routes' counting is
-// asked before each read of a context's children, each read of every context's sessions, and each
-// delete of a context: it can hold the answer, change the tree first, or answer in the route's
-// place, and `meeting` does the same before the read, the rename, and the delete of a session. Each
-// later client task adds the routes and fixtures its views read.
+// go back to the head of the queue, as an answer that fails leaves them. The routes' `sending` can
+// hold, refuse, or drop a session's create or a message, before or after it is stored. To
+// ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call, the answer
+// held there until the routes' answerHold settles, and a main-agent call, listed by
+// interaction_required and by the session read's pending, the sub-agent in its children;
+// CHATS.asking waits on a main-agent call and a held sub-agent's call, HELD_CALL, and holds another
+// sub-agent's call decided already. The decisions route takes each undecided call decided exactly
+// once, refusing otherwise with 400, and with 409 while nothing is pending or an answer holds the
+// session; it streams a resumed answer: each main-agent call's tool_result, turn_committed of call
+// 0, each paused sub-agent resumed and finished, the closing text, and done. The asking answer's
+// main-agent start_subagent call is decided by the rules on the session's context's path, as the
+// service decides a call: a matching deny on any context of the path wins; otherwise the nearest
+// context with a matching rule decides, a rule on the target over one on the whole tool and, among
+// them, ask over allow; otherwise the call asks, its tool's default. An allowed call starts and
+// finishes ASKING_AGENTS.signal, and a denied one's output is policyDenied's, neither waiting on a
+// decision. An `always` approval adds an allow rule, at the session's context or a sub-agent's
+// target, which the rules read lists. The rules read lists a context's own rules, in the order
+// added, and, as inherited, its ancestors', nearest first; a rule's POST adds one to the context,
+// 201 with the rule and its Location, refusing with the service's 400 a rule naming a tool TOOLS
+// doesn't hold, an effect other than allow, deny, or ask, values without an argument, an argument
+// other than its tool's permission key, or an argument with no values; a rule's DELETE removes it,
+// 204, refusing with 404 a rule the context doesn't hold, such as one already removed; and the
+// tools read answers TOOLS, the service's nine tools. To DELEGATING_MESSAGE the answer starts
+// DELEGATE and streams its tagged events, a search, a turn, then, once the answer is released, the
+// messages sent to it, its brief citing DELEGATE_CITATIONS, and its end, finished with the brief
+// analysis saved, then, once resultHold settles, the main agent's turn holding the sub-agent's
+// result as the read gives it; CHATS.reported holds a finished and a failed sub-agent's results and
+// a message redirected from an ended one, as the read gives them; the child read answers a
+// sub-agent with its transcript's turns, 404 for one that is no child of the session. A message's
+// `to` names a child of the session, else 404: queued while a sub-agent runs, the sub-agent takes
+// it, and a message to one that has ended goes to the main agent after message_redirected; the 202
+// and the read leave `to` out. A session's PUT gives it another name, on one line, 200 with the
+// session, refusing a blank one and one of more than 200 characters with 400, and its DELETE
+// removes it with all it holds, 204, refusing with 409 one an answer holds; both answer 404 for a
+// session of another context. Saving a turn's answer (POST .../analyses, `{seq, name}`) answers 201
+// with a new analysis item, its Location under /api/items/, holding the turn's assistant text as
+// text/markdown; charset=utf-8, named `name` or `answer-<seq>.md`, placed in the session's explicit
+// context, and its origin a saved answer's, as ITEMS.summary's is: the context, the session, the
+// turn, AGENT's model and system prompt, the person's messages since the last earlier turn that
+// called no tools, and the turn's citations. It refuses a `seq` below 1 or a turn with no answer
+// text with 400, and an unknown context, session, or turn with 404. A context's search answers
+// SEARCH_TEXTS, each text holding every word of `q`, case-insensitively, as a hit, best first, at
+// most `size`, 20 by default, its occurrences only those in the items the context covers, as the
+// covered-items read finds them, that every item filter selects, through a source every source
+// filter allows, a hit with none left out; its semantic status says the ranking ran, or that it
+// didn't, for the context's lexicalIn reason or else the routes' lexicalOnly reason. It refuses
+// with the search's 400 a blank or repeated `q`, a page, cursor, or sort, a size out of range, a
+// filter with no operator, one naming a field the search doesn't take, an operator it doesn't know,
+// or a value its field doesn't read. The events read is the event relay's (relay.ts), refusing with
+// the relay's 400 a `start` other than `end`, an `item` that isn't one UUID, and a Last-Event-ID
+// the log never gave out, as an unknown cursor, and with 404 an item no route holds; each file item
+// an upload creates is announced on it. The first read of an item INGESTING names plays that item's
+// ingesting run (relay.ts), ending as INGESTING says, and the item's reads then show its ingest's
+// state as the run moves it. An ingest retry, once the routes' retryHold settles, answers 202 with
+// the retry's data for an item whose ingest is failed, cancelled, or incomplete, and the relay
+// plays its retry run (relay.ts), ending as the routes' retryOutcome says, or following the item's
+// job again with retryFollows, the item's reads showing its state as the run moves it; it refuses
+// any other state, and an item retryConflict names, with the service's 409, and an unknown item
+// with 404. An item's DELETE removes it and its references, 204, refusing with 404 an item the
+// routes don't hold, such as one already deleted. The read of every context's sessions answers
+// CHATS, the latest active first, ALL_SESSIONS_PAGE a page, with their total, or those its
+// `context`, with all beneath it, and `q` leave, each with its name, its path, and whether a
+// decision waits; the search of what was said answers the turns whose messages hold each word of
+// `q`, the latest first, refusing words of one character alone; a context's delete takes its chats
+// and those beneath it. The routes' counting is asked before each read of a context's children,
+// each read of every context's sessions, and each delete of a context: it can hold the answer,
+// change the tree first, or answer in the route's place, and `meeting` does the same before the
+// read, the rename, and the delete of a session. Each later client task adds the routes and
+// fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
 // See ../../../../docs/chat.md
@@ -1692,9 +1691,9 @@ const TITLES: Record<number, string> = {
   400: "Bad Request",
   404: "Not Found",
   409: "Conflict",
-  503: "Service Unavailable",
   413: "Request Entity Too Large",
   415: "Unsupported Media Type",
+  503: "Service Unavailable",
 };
 
 /** A problem document's answer, as go-web-sdk writes one, with `extras` merged in at its top
@@ -2080,6 +2079,11 @@ export function fixtureRoutes({
 
   const descendantsOf = (id: string): Context[] =>
     childrenOf(id).flatMap((child) => [child, ...descendantsOf(child.id)]);
+
+  const pathOf = (id: string): Context[] | undefined => {
+    const context = byId.get(id);
+    return context && [context, ...ancestorsOf(context)].reverse();
+  };
 
   const counted = async (
     route: Parameters<Counting>[0],
@@ -3039,10 +3043,6 @@ export function fixtureRoutes({
       path: "sessions",
       answer: async (_, request) => {
         const query = new URL(request.url ?? "/", "http://host").searchParams;
-        const pathOf = (id: string) => {
-          const context = byId.get(id);
-          return context && [context, ...ancestorsOf(context)].reverse();
-        };
         return counted(
           "chats",
           query.get("context") ?? "",
@@ -3055,10 +3055,6 @@ export function fixtureRoutes({
       path: "sessions/said",
       answer: async (_, request) => {
         const query = new URL(request.url ?? "/", "http://host").searchParams;
-        const pathOf = (id: string) => {
-          const context = byId.get(id);
-          return context && [context, ...ancestorsOf(context)].reverse();
-        };
         return (await saying?.(query)) ?? saidTurns(query, chats, pathOf);
       },
     },

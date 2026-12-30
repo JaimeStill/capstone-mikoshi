@@ -161,7 +161,7 @@ export class ChatList extends LitElement {
       ${this.own ? nothing : this.#head()}
       <p class="visually-hidden" role="status">${this.#told()}</p>
       <div
-        class="chat-list-region scroll-frame${this.#unplaced ? " chat-list-unplaced" : ""}"
+        class="chat-list-region scroll-frame scroll-y${this.#unplaced ? " chat-list-unplaced" : ""}"
         tabindex=${this.own ? -1 : nothing}
         @keydown=${this.#inRows}
         @focusin=${this.#stopped}

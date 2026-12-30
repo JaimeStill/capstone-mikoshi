@@ -602,8 +602,8 @@
   .chat-list-region {
     flex-basis: 0;
     min-block-size: 0;
+    padding-inline-end: 0;
     border-block-start: var(--line-s) solid var(--border);
-    scrollbar-gutter: stable;
 
     & ul {
       margin: 0;

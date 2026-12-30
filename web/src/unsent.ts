@@ -17,8 +17,7 @@ import { UnsentMessages } from "./sdk/unsent-messages.ts";
 import type { Asked, ChatService, Home, UnsentMessage } from "./sdk/unsent-messages.ts";
 import { contextHref, sessionHref } from "./views/context-tabs.ts";
 
-/** How long a read of a chat may take before it counts as unanswered, in milliseconds. */
-const READ_LASTS = 10_000;
+const READ_LASTS_MS = 10_000;
 
 /** `read`'s detail: the session read, when it was asked for, by `performance.now()`, and what the
  * read gave. */
@@ -37,7 +36,7 @@ export const chatReads = new EventTarget();
  * `chatReads` what it shows. */
 export async function readChat(context: string, session: string): Promise<Asked<Transcript>> {
   const asked = performance.now();
-  const read = await chat(api()).find(context, session, AbortSignal.timeout(READ_LASTS));
+  const read = await chat(api()).find(context, session, AbortSignal.timeout(READ_LASTS_MS));
   if (!read.ok) {
     return {
       ok: false,

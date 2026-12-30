@@ -96,8 +96,7 @@ const pause = (page: Page, ms: number) =>
 
 const LONG_PATH = `contexts/${LONG_TALK.session.context_id}/chat/${LONG_TALK.session.id}`;
 
-/** How far the item that begins with `text` stands under the thread's top edge, once drawn. */
-async function under(page: Page, text: string): Promise<number> {
+async function topOf(page: Page, text: string): Promise<number> {
   await mounted(page, "app-session");
   await until(
     page,
@@ -294,11 +293,11 @@ describe("a press on it", () => {
       const page = await open(t, await serve(t), "chats?q=crane", { width });
       await until(page, `${SAID}.length === 1`);
       await clickAt(page, `${SAID}[0]`);
-      const top = await under(page, "Question 5:");
+      const top = await topOf(page, "Question 5:");
       assert.ok(Math.abs(top) < 24, `the turn stands ${top}px under the thread's top`);
       assert.equal(await page.evaluate(ALERT), "");
       await reload(page);
-      assert.ok(Math.abs((await under(page, "Question 5:")) - top) < 2);
+      assert.ok(Math.abs((await topOf(page, "Question 5:")) - top) < 2);
       await page.evaluate("history.back()");
       await mounted(page, "app-chats");
       await until(page, `${SAID}.length === 1`);
@@ -306,7 +305,7 @@ describe("a press on it", () => {
 
     test(`at ${width}px a turn near the end stays in sight over the call that waits`, async (t) => {
       const page = await open(t, await serve(t), `${LONG_PATH}?turn=29`, { width });
-      const top = await under(page, "Question 29:");
+      const top = await topOf(page, "Question 29:");
       const height: number = await page.evaluate(`${FRAME}.clientHeight`);
       assert.ok(
         top > -2 && top < height / 2,
@@ -317,7 +316,7 @@ describe("a press on it", () => {
 
   test("for a turn the chat doesn't hold says so, at its end", async (t) => {
     const page = await open(t, await serve(t), `${LONG_PATH}?turn=99`);
-    await under(page, "Question 30:");
+    await topOf(page, "Question 30:");
     assert.equal(
       await page.evaluate(ALERT),
       "What you looked for is no longer in this chat. This is its end.",
@@ -344,7 +343,7 @@ describe("a press on it", () => {
 
   test("gives way to the end once a message is sent", async (t) => {
     const page = await open(t, await serve(t), `${LONG_PATH}?turn=5`);
-    await under(page, "Question 5:");
+    await topOf(page, "Question 5:");
     await page.evaluate(`document.querySelector("main sl-composer").focus()`);
     await type(page, "And the third?");
     await press(page, "Enter");
