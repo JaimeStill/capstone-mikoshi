@@ -17,7 +17,8 @@
 // agent select at its start and a sub-agent's saved analysis at its end, then the session's turns
 // in sl-chat-thread, verbose, so each tool call and its output shows, taking the rest of the pane's
 // height, its frame the view's one region, which the thread follows while the reader is at its end
-// and brings there for a message sent, the agent's calls waiting on decisions slotted after its
+// and brings there for a message sent, and which keeps its end, or the line being read, as its room
+// changes (kept-place.ts), the agent's calls waiting on decisions slotted after its
 // items, and each sub-agent's result its line, its analysis linked under its target by the
 // analysis's name once read, and its content or error as the session's read gives it, read again
 // once an answer that ends holds a result with neither; under the thread the status bar,
@@ -156,6 +157,7 @@ import { pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
 import { chatRow, ownSessions } from "../domains/sessions.ts";
 import type { ListedSession } from "../domains/sessions.ts";
+import { KeptPlace } from "../kept-place.ts";
 import { go } from "../navigate.ts";
 import { placeholder } from "../placeholder.ts";
 import { queryParam, setQuery } from "../route-query.ts";
@@ -535,6 +537,8 @@ const NOT_FOUND = 404;
 const isOlder = (read: SessionRead, than: SessionRead | undefined): boolean =>
   than !== undefined && Date.parse(read.active_at) < Date.parse(than.active_at);
 
+const lastSeq = (turns: readonly { seq: number }[]): number => turns.at(-1)?.seq ?? 0;
+
 const untold = (items: readonly SessionItem[]): boolean =>
   items.some(
     (item) =>
@@ -676,6 +680,12 @@ class AppSession extends HTMLElement {
       else if (known && action === "rename") actions.rename(known.name);
       else if (known) actions.delete(chatName(known));
     }, listening.signal);
+    let kept: KeptPlace | undefined;
+    void thread.updateComplete.then(() => {
+      const frame = thread.renderRoot.firstElementChild;
+      if (listening.signal.aborted || !frame) return;
+      kept = new KeptPlace(frame, { followsEnd: true }, listening.signal);
+    });
     const [notSent, showNotSent] = notSentStrip(
       { context, chat: session },
       composer,
@@ -898,7 +908,7 @@ class AppSession extends HTMLElement {
       await Promise.all([decisions.updateComplete, notSent.updateComplete]);
       if (isLeft()) return;
       for (let index = span.start; index < span.end; index += 1) {
-        if (thread.showItem(index)) return;
+        if (thread.showItem(index)) return kept?.moved();
       }
     };
     const display: Display = (shown, now = false) => {
@@ -998,7 +1008,8 @@ class AppSession extends HTMLElement {
         if (answer?.status === "streaming") return;
         if (following && answer && isBeforeReturn(transcript, answer)) return;
         const isWhole = answer?.status === "done" || answer?.status === "asking";
-        if (following && isWhole && !untold(answer.items)) return;
+        const isBehind = lastSeq(transcript.turns) > lastSeq(this.#thread.turns);
+        if (following && isWhole && !isBehind && !untold(answer.items)) return;
         this.#read?.abort();
         display(this.#shownOf(context, session, transcript));
       },

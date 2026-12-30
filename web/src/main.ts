@@ -40,7 +40,8 @@
 // header shows, opens the list of all chats, the view at chats, as the list stands; its rows are
 // web-components' row.css. The one list is told where to stand as the person goes from one area
 // into the other, as the layout or the side pane's state changes, and as the window crosses the
-// drawer's dock, and is taken out of its view before that goes. The header's Upload dialog
+// drawer's dock, and is taken out of its view before that goes; and as the layout or the width
+// changes, the focus is held where it was (held-focus.ts). The header's Upload dialog
 // (upload-dialog.ts) opens on the selected context once its path is read and it is explicit, else
 // on the root. The header's search (header-search.ts) names the selected context once its path is
 // read, and Enter in it searches the selected context: on the search view it changes the query's
@@ -73,6 +74,7 @@ import { areaOf } from "./areas.ts";
 import { contextPaths, contextsService } from "./page-contexts.ts";
 import { readConfig, useConfig } from "./config.ts";
 import { HeaderSearch } from "./header-search.ts";
+import { holdFocus } from "./held-focus.ts";
 import { showNotices } from "./notices.ts";
 import { queryParam, setQuery, useQuery } from "./route-query.ts";
 import { ContextActions } from "./context-actions.ts";
@@ -122,10 +124,15 @@ const rearrange = () => {
   placeChats();
   showToggle();
 };
-matchMedia(NARROW).addEventListener("change", rearrange);
+const holdsFocus = holdFocus(outlet);
+const change = () => {
+  holdsFocus();
+  rearrange();
+};
+matchMedia(NARROW).addEventListener("change", change);
 const layouts = document.querySelector("#settings .layout-choice");
 if (!layouts) throw new Error("the page has no .layout-choice for the layouts");
-answerLayout(layouts, rearrange);
+answerLayout(layouts, change);
 showNotices();
 
 try {

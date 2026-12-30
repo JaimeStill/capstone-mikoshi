@@ -35,6 +35,7 @@ import { pathNames } from "./domains/contexts.ts";
 import { SAID_SIZE, chatRow, saidRow, sessions } from "./domains/sessions.ts";
 import type { ListedSession, SaidTurn } from "./domains/sessions.ts";
 import { find } from "./find.ts";
+import { KeptPlace } from "./kept-place.ts";
 import { go } from "./navigate.ts";
 import { contextPaths, contextsService } from "./page-contexts.ts";
 import { queryParam, setQuery } from "./route-query.ts";
@@ -104,7 +105,8 @@ export class AllChats extends EventTarget {
   #within: string | undefined;
   #path: string[] | undefined;
   #reading?: AbortController;
-  #top = 0;
+  #listening?: AbortController;
+  #kept?: KeptPlace;
 
   constructor(pane: HTMLElement) {
     super();
@@ -181,9 +183,9 @@ export class AllChats extends EventTarget {
     this.#isSought = false;
     this.#within = undefined;
     this.#path = undefined;
-    this.#top = 0;
     this.#listen();
     (this.#view ?? this.#pane).append(this.#list);
+    void this.#keepPlace();
   }
 
   #place(): boolean {
@@ -207,16 +209,24 @@ export class AllChats extends EventTarget {
       if ("moveBefore" in home) home.moveBefore(list, null);
       else (home as HTMLElement).append(list);
     }
-    const region = list.querySelector(REGION);
-    const top = this.#top;
+    this.#kept?.keep();
     const keep = () => {
-      region?.scrollTo({ top });
       if (document.activeElement === document.body) held?.focus({ preventScroll: true });
     };
     keep();
-    if (region?.scrollTop !== top || (held && held !== document.activeElement)) {
-      requestAnimationFrame(keep);
-    }
+    if (held && held !== document.activeElement) requestAnimationFrame(keep);
+  }
+
+  async #keepPlace(): Promise<void> {
+    this.#listening?.abort();
+    const listening = new AbortController();
+    this.#listening = listening;
+    this.#kept = undefined;
+    const list = this.#list;
+    await list.updateComplete;
+    const region = list.querySelector(REGION);
+    if (listening.signal.aborted || !region) return;
+    this.#kept = new KeptPlace(region, { followsEnd: false }, listening.signal);
   }
 
   #listen(): void {
@@ -224,13 +234,6 @@ export class AllChats extends EventTarget {
     const search = this.#search;
     const { names, said } = search;
     search.addEventListener("change", () => this.#show());
-    list.addEventListener(
-      "scroll",
-      ({ target }) => {
-        if ((target as Element).matches(REGION)) this.#top = (target as Element).scrollTop;
-      },
-      { capture: true },
-    );
     list.addEventListener("find", (event) => {
       const { words } = (event as CustomEvent<FindDetail>).detail;
       if (isAtList()) setQuery({ [QUERY_PARAM]: words || undefined });

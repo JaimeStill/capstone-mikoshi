@@ -360,6 +360,31 @@ describe("a press on it", () => {
     await until(page, `${ALERT}.startsWith("What you looked for is no longer in this chat.")`);
   });
 
+  test("said elsewhere since an answer ended here reads the chat again", async (t) => {
+    const { id, context_id } = CHATS.quiet.session;
+    const path = `contexts/${context_id}/chat/${id}`;
+    const page = await open(t, await serve(t), path);
+    await mounted(page, "app-session");
+    await until(page, `document.querySelector("main sl-composer")?.disabled === false`);
+    await page.evaluate(`document.querySelector("main sl-composer").focus()`);
+    await type(page, "Said here");
+    await press(page, "Enter");
+    const status = `document.querySelector("main .session-status").textContent`;
+    await until(page, `${THREAD}.shadowRoot.textContent.includes("Said here") && ${status} === ""`);
+    const turns = (): Promise<number> =>
+      page.evaluate(`fetch(${JSON.stringify(`${API}contexts/${context_id}/sessions/${id}`)})
+        .then((response) => response.json()).then(({ turns }) => turns.at(-1).seq)`);
+    const here = await turns();
+    await page.evaluate(`fetch(${JSON.stringify(`${API}contexts/${context_id}/sessions/${id}/messages`)}, {
+      method: "POST", body: JSON.stringify({ text: "Said in another tab" }),
+    }).then((response) => response.text())`);
+    assert.ok((await turns()) > here);
+    await goTo(page, `${path}?turn=${here + 1}`);
+    await until(page, `${THREAD}.shadowRoot.textContent.includes("Said in another tab")`);
+    await pause(page, 200);
+    assert.equal(await page.evaluate(ALERT), "");
+  });
+
   test("for a turn the chat doesn't hold says so, at its end", async (t) => {
     const page = await open(t, await serve(t), `${LONG_PATH}?turn=99`);
     await topOf(page, "Question 30:");

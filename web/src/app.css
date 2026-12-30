@@ -69,9 +69,9 @@
  *   .context-chats  the way to the list of all chats, a row under a Chat tab's tabs, and its key at
  *                   48rem and wider.
  *   .chats-title    the list of all chats' heading, first in its view, which the view opens on: no
- *                   control, so no outline shows its focus. While the list stands in the side
- *                   pane it is there for a screen reader alone, over .chats-choose, what to do with
- *                   the list, in the muted text color.
+ *                   control, so no outline shows its focus, nor any view's heading's. While the
+ *                   list stands in the side pane it is there for a screen reader alone, over
+ *                   .chats-choose, what to do with the list, in the muted text color.
  *   .chat-list-*    the parts of sl-chat-list, which has no sheet of its own: its head,
  *                   .chat-list-head, the field, .chat-list-find, with the button that clears it
  *                   inside its box, and New chat, .chat-list-new, its words left out where the head
@@ -519,10 +519,10 @@
   body.page-app > main .chats-title {
     margin-block: 0 var(--space-2xs);
     font-size: var(--text-xl);
+  }
 
-    &:focus-visible {
-      outline: none;
-    }
+  body.page-app > main h2[tabindex="-1"]:focus-visible {
+    outline: none;
   }
 
   .chats-choose {

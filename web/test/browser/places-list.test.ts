@@ -241,6 +241,9 @@ describe("where it stands", () => {
       await quiet(page);
       const count = await page.evaluate(`${ROWS}.length`);
       const same = `window.list === ${LIST} && window.kept === ${ROWS}[6]`;
+      const first = `${ROWS}.find((row) => row.getBoundingClientRect().bottom >
+        ${REGION}.getBoundingClientRect().top + 1).dataset.key`;
+      const top = await page.evaluate(first);
       for (const [width, where] of [
         [390, "view"],
         [1280, "pane"],
@@ -250,9 +253,9 @@ describe("where it stands", () => {
         await quiet(page);
         assert.equal((await stands(page)).list, where);
         assert.deepEqual(
-          await page.evaluate(`[${same}, ${ROWS}.length, ${REGION}.scrollTop, ${FIELD}.value,
+          await page.evaluate(`[${same}, ${ROWS}.length, ${first}, ${FIELD}.value,
             ${FOCUSED} === window.kept]`),
-          [true, count, 60, "many", true],
+          [true, count, top, "many", true],
           where,
         );
       }

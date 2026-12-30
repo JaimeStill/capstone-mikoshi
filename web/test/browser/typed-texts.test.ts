@@ -231,10 +231,13 @@ for (const layout of LAYOUTS) {
         await type(page, `At ${path}`);
       }
       const remove = `document.querySelector('sl-drawer [data-action="delete"]')`;
-      await goes(page, NEW);
+      await page.evaluate(`navigation.navigate(new URL("contexts/${CONTEXT}", document.baseURI).href)
+        .finished.then(() => undefined)`);
+      await mounted(page, "app-context");
       await until(page, `!${remove}.disabled`);
       await clickAt(page, remove);
       await clickAt(page, `document.querySelector("#context-delete [type=submit]")`);
+      await until(page, `location.pathname.endsWith("contexts/${ABOVE}")`);
       await mounted(page, "app-context");
       const at = (path: string): Promise<string> =>
         page
