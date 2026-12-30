@@ -69,14 +69,13 @@ marathon's profiles hold. Beyond them:
 - **The live tier** opens a context's list of sessions and reads an item's Stages. A task that moves either
   changes `web/test/live/demo.test.ts` with it, and runs it before the checkpoint. Set `DATASET_DEFINITION` to
   its own definition and `DATASET_CACHE` to `dataset/.cache` in capstone-data-intelligence, as full paths.
-- **A drawing** starts from those the architect chose from for the native client, "Three layouts", "Finding a
-  chat" and "A file and its controls" ([reports][r]): its structure, order and behavior, in web-foundation's
-  tokens. Its file stays in the root's `.agent/state/drawings/`, never in a worktree, and is published as a
-  private artifact. The choice goes under the record's Decisions.
+- **The drawings** that the architect chose from say how a changed screen looks and behaves. The goal
+  record's Decisions link them and give the choices.
 - **What takes long:** the whole check, `integration`, and `live`. CI runs the first on each pull request and
   the second on `main` alone, at every push, the goal record's included.
 - **Not to be touched:** the service, its migrations, and `sdk/`, unless the goal brief says so; the code of
-  web-components and web-foundation, whose pins may move; any Mikoshi other than the one the team started.
+  web-foundation, whose pin may move, and of web-components outside `library`; any Mikoshi other than the
+  one the team started.
 
 ## What the architect has decided
 
@@ -113,4 +112,3 @@ The reasons are where each links.
 [p]: https://github.com/JaimeStill/spike-rust-clients/blob/1c754aee/docs/design-principles.md
 [q]: https://github.com/JaimeStill/spike-rust-clients/blob/1c754aee/context/questions.md
 [l]: https://github.com/JaimeStill/spike-rust-clients/blob/1c754aee/context/leading.md
-[r]: https://github.com/JaimeStill/spike-rust-clients/blob/1c754aee/context/reports.md
