@@ -258,13 +258,15 @@ Two-way: nothing is released or stored anew. `agent` and `id` are additions to t
 
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
-places: slices 5/6, on `places` in `.agent/worktrees/places/`; 6 is being built
-approvals: slices 3/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 4 to 7 wait for
-`places`
+places: all 6 slices built, in standards review, on `places` in `.agent/worktrees/places/`
+approvals: slices 3/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 4 is
+built on `places` as it was before its reviews, and takes them in later
 - decided without the architect: the service also refuses to approve a call whose `call_id` another call of
   its agent's turn has, though that one has run: the wrong call ran, as a test showed. A denial goes on.
 - decided without the architect: text typed and not sent is kept, while the page is open, for each chat;
   T always leads to the list of all chats, as drawn, where the native code now goes to the last chat.
+- to tell at the checkpoint: STANDARDS.md says "390px and 1280px", where 768px and both layouts now count;
+  with scroll bars that take room, a chat's view ends 15px before other views.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat.
 - decided without the architect: a message id that the service recognizes, so that a person's resend
   can't double, is proposed as later service work. Until then the client says "may have arrived".
