@@ -2,7 +2,8 @@
 // is drawn once the context's path is read, so nothing in it moves for a deep one, at 390px and at
 // 1280px. Once the page has read a path, the context's other views are drawn at once. A path that
 // can't be read, or not within a second, shows the context's id, and the view with it. A context
-// renamed or moved shows its new path over the view, whose composer stays where it is.
+// renamed or moved shows its new path over the view, whose composer stays where it is. A name wider
+// than its line, as in the side pane's rows, breaks after a hyphen rather than inside a word.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -12,7 +13,7 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { CHATS, DEEP_CONTEXTS, DEEP_FIXTURE, ITEMS, manyChats, problem } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
-import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
+import { clickAt, mounted, openWith, pathLines, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -120,6 +121,41 @@ describe("a deep path is there as its view is drawn", () => {
         assert.match((later as string[])[0], /\/findings$|\/.*\//);
       });
     }
+  }
+});
+
+test("a name wider than its line starts one, and breaks after a hyphen, not inside a word", async (t) => {
+  const page = await openWith(browser, "about:blank", async (page) => {
+    await page.cdp("Emulation.setDeviceMetricsOverride", {
+      width: 768,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.cdp("Page.enable");
+    await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
+      source: `localStorage.setItem("mikoshi.layout", "places")`,
+    });
+  });
+  t.after(async () => {
+    await page.evaluate("localStorage.clear()");
+    await page.close();
+  });
+  await page.goto(`${app.origin}${app.base}chats?q=many&context=${DEEP}`);
+  const row = `document.querySelector("sl-drawer .row-main sl-context-path")`;
+  await until(page, `${row}?.matches(":state(named)")`);
+  const lines = await pathLines(page, row);
+  assert.equal(lines.join(""), await page.evaluate(`${row}.text`));
+  assert.ok(
+    lines.slice(0, -1).every((line) => /[/-]$/.test(line)),
+    lines.join(" | "),
+  );
+  const names = lines.join("").split("/");
+  const broken = names.filter((name) => !lines.some((line) => line.includes(name)));
+  assert.ok(broken.includes("northern-relay-stations-review"), "one is wider than the line");
+  for (const name of broken) {
+    const from = lines.findIndex((line) => line.length > 1 && name.startsWith(line));
+    assert.ok(from > 0 && lines[from - 1].endsWith("/"), `${name} starts a line`);
   }
 });
 
