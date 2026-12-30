@@ -153,8 +153,8 @@ Two-way: nothing is released or stored anew. `agent` and `id` are additions to t
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
 places: merged (pull request 51); air is at 1.69.0
-approvals: slices 5/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 6 is
-being built, with `main` merged in
+approvals: slices 6/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 7 is
+being built
 - decided without the architect: the service also refuses to approve a call whose `call_id` another call of
   its agent's turn has, though that one has run: the wrong call ran, as a test showed. A denial goes on.
 - decided without the architect: text typed and not sent is kept, while the page is open, for each chat;
@@ -245,7 +245,8 @@ the second checkpoint
   contexts' number alone. The same for a chat: a delete that names the last activity it was shown,
   refused when that has changed.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose a message id that the service
-  recognizes, so that a repeat is no second message.
+  recognizes, so that a repeat is no second message, and the same for a request of decisions: Chrome was
+  seen to send one press up to 7 times when a reused connection closed unanswered.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose trimming `narrow-layout` by
   what `screens` has built.
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose that the service's refusals that
