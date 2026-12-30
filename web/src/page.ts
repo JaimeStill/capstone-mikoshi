@@ -6,7 +6,9 @@
 // entry answers (header-search.ts), and the Upload, Notices, Signals, Help, and Settings buttons,
 // Upload bound to U and opening the Upload dialog, Notices bound to N and opening the notices
 // popover, its count over the glyph hidden until the entry binds the page's notices (notices.ts),
-// Signals bound to F and opening the signal-flow view, which the entry answers; the side pane,
+// Signals bound to F and opening the signal-flow view, which the entry answers; the strip, a nav of
+// two links, the ways to the areas Contexts and Chats, the one the address is in marked, which the
+// entry answers (page-areas.ts) and only some layouts show (arrangement.css); the side pane,
 // web-components' sl-drawer labelled Contexts and frameless, so docked it draws no frame and its
 // heading names it unseen, its head a row of the selected context's path of names, an
 // sl-context-path the entry fills, beside the actions on the selected context, glyph buttons named
@@ -29,13 +31,16 @@
 // dialog is the foundation's dialog column, its header and any actions fixed around a body that
 // scrolls. Each opens on its first control that edits or chooses, a field, the checked radio, a
 // select, or a tree's current row, or else on its heading, never on its Close button. The body
-// takes the side pane's stored collapsed state (side-pane.ts) before first paint. The drawer's
+// takes the side pane's stored collapsed state (side-pane.ts) before first paint, and the root the
+// stored layout (layout.ts), whose row Settings begins with and opens on. The drawer's
 // module loads with the entry, so app.css keeps the drawer out of sight until it is defined. The
 // glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders the page
 // and no build fills a marker.
 
 import moved from "@standards-lab/web-icons/octicon/file-moved-16";
 import bell from "@standards-lab/web-icons/octicon/bell-16";
+import chats from "@standards-lab/web-icons/octicon/comment-discussion-16";
+import folder from "@standards-lab/web-icons/octicon/file-directory-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
 import pencil from "@standards-lab/web-icons/octicon/pencil-16";
 import plus from "@standards-lab/web-icons/octicon/plus-16";
@@ -47,11 +52,16 @@ import trash from "@standards-lab/web-icons/octicon/trash-16";
 import upload from "@standards-lab/web-icons/octicon/upload-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
+import { areaOf } from "./areas.ts";
+import type { Area } from "./areas.ts";
+import { holdStoredLayout, layoutRow } from "./layout.ts";
 import { COLLAPSED_CLASS, NARROW, sideCollapsed } from "./side-pane.ts";
 
 const title = "Mikoshi";
 const collapsed = sideCollapsed.get();
 const expanded = !collapsed && !matchMedia(NARROW).matches;
+const layout = holdStoredLayout();
+const area = areaOf(location.pathname.slice(new URL(document.baseURI).pathname.length));
 
 document.body.className = collapsed ? `page-app ${COLLAPSED_CLASS}` : "page-app";
 document.body.innerHTML = `
@@ -162,6 +172,10 @@ document.body.innerHTML = `
     <p class="notices-empty">No notices.</p>
   </div>
   <p class="notices-live visually-hidden" role="status"></p>
+  <nav class="strip" aria-label="Areas">
+    ${way("contexts", "Contexts", ".", folder)}
+    ${way("chats", "Chats", "chats", chats)}
+  </nav>
   <sl-drawer id="contexts" label="Contexts" frameless initial-focus="side-tree">
     <div class="side-pane fixed-rows">
       <div class="side-head">
@@ -218,6 +232,7 @@ document.body.innerHTML = `
       <div id="settings-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close</div>
     </header>
     <div class="dialog-body">
+      ${layoutRow(layout)}
       <sl-settings></sl-settings>
     </div>
   </dialog>
@@ -368,6 +383,11 @@ document.body.innerHTML = `
       </footer>
     </form>
   </dialog>`;
+
+function way(to: Area, name: string, start: string, glyph: string) {
+  const current = to === area ? ` aria-current="true"` : "";
+  return `<a class="strip-way" data-area="${to}" href="${start}"${current}>${glyph}<span>${name}</span></a>`;
+}
 
 function action(name: string, label: string, glyph: string) {
   return `<button

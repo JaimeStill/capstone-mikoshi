@@ -1,0 +1,138 @@
+/*
+ * Where each part of the page stands in each layout, in the layer app, which main.ts imports after
+ * app.css: the table in arrangement.ts, drawn. The root's data-layout (layout.ts) names the layout,
+ * and no other sheet reads it; without one that is named here the page stands as in standard. Its
+ * one width query, 48rem, is the side pane's dock (sl-drawer).
+ *
+ * standard: the header over the side pane, docked at the inline start, and the main pane beside
+ * it; below 48rem the header over the main pane, the side pane a modal drawer. places: the same
+ * with the strip, at the inline start, before the side pane, and below 48rem under the main pane.
+ * The side pane collapsed, .side-collapsed, takes no room in either, and the strip stays. The strip
+ * is as large as its two links, so nothing in it moves the panes.
+ *
+ * Classes:
+ *   .strip     the ways to the areas, a nav of links on the raised background, out of the page
+ *              where the layout has none: at 48rem and wider one under the other, a hairline at the
+ *              inline end; below it side by side over the page's whole width, a hairline over them.
+ *   .strip-way a way to an area, its icon over its name, in the muted text color; the current one,
+ *              aria-current, in the text color on the accent hook's tint, with a bar of the accent
+ *              hook at the outer edge, which takes no room: the page's inline start, or, below
+ *              48rem, the strip's top.
+ */
+
+@layer app {
+  body.page-app {
+    grid-template:
+      "header" auto
+      "main" minmax(0, 1fr)
+      / minmax(0, 1fr);
+  }
+
+  :root[data-layout="places"] > body.page-app {
+    grid-template:
+      "header" auto
+      "main" minmax(0, 1fr)
+      "strip" auto
+      / minmax(0, 1fr);
+  }
+
+  .strip {
+    display: none;
+    grid-area: strip;
+    background-color: var(--bg-1);
+    border-block-start: var(--line-s) solid var(--border);
+  }
+
+  :root[data-layout="places"] .strip {
+    display: flex;
+  }
+
+  .strip-way {
+    position: relative;
+    flex: 1 1 0;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: var(--space-3xs);
+    min-inline-size: 4.5rem;
+    padding: var(--space-2xs);
+    color: var(--fg-2);
+    font-family: var(--font-ui);
+    font-size: var(--text-s);
+    text-decoration: none;
+
+    & > svg {
+      font-size: 1.25rem;
+    }
+
+    &:hover {
+      background-color: var(--bg-2);
+      color: var(--fg);
+    }
+
+    &:focus-visible {
+      outline-offset: calc(-1 * var(--line-m));
+    }
+
+    &[aria-current] {
+      background-color: color-mix(in srgb, var(--color-accent) var(--tint), transparent);
+      color: var(--fg);
+    }
+
+    &[aria-current]::before {
+      content: "";
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline: 0;
+      border-block-start: calc(2 * var(--line-m)) solid var(--color-accent);
+    }
+  }
+
+  @media (width >= 48rem) {
+    body.page-app {
+      grid-template:
+        "header header" auto
+        "side main" minmax(0, 1fr)
+        / clamp(14rem, 25%, 20rem) minmax(0, 1fr);
+    }
+
+    body.page-app.side-collapsed {
+      grid-template:
+        "header" auto
+        "main" minmax(0, 1fr)
+        / minmax(0, 1fr);
+    }
+
+    :root[data-layout="places"] > body.page-app {
+      grid-template:
+        "header header header" auto
+        "strip side main" minmax(0, 1fr)
+        / auto clamp(14rem, 25%, 20rem) minmax(0, 1fr);
+    }
+
+    :root[data-layout="places"] > body.page-app.side-collapsed {
+      grid-template:
+        "header header" auto
+        "strip main" minmax(0, 1fr)
+        / auto minmax(0, 1fr);
+    }
+
+    .strip {
+      flex-direction: column;
+      padding-block-start: var(--space-2xs);
+      border-block-start: 0;
+      border-inline-end: var(--line-s) solid var(--border);
+    }
+
+    .strip-way {
+      flex: none;
+
+      &[aria-current]::before {
+        inset-block: 0;
+        inset-inline: 0 auto;
+        border-block-start: 0;
+        border-inline-start: calc(2 * var(--line-m)) solid var(--color-accent);
+      }
+    }
+  }
+}

@@ -16,6 +16,7 @@ import type { ChatContents, ChatDeletionState } from "./chat-deletion.ts";
 import { NAME_LENGTH, chat, chatName, oneLine, undecided } from "./domains/chat.ts";
 import type { Session } from "./domains/chat.ts";
 import { find } from "./find.ts";
+import { areas } from "./page-areas.ts";
 import type { Asked } from "./sdk/unsent-messages.ts";
 import { readChat, unsent } from "./unsent.ts";
 
@@ -186,6 +187,7 @@ export class ChatActions {
         void deletion.delete().then((gone) => {
           if (!gone) return;
           forgetSession(this.#session, gone.unsent);
+          areas.gone(this.#session);
           if (this.#signal.aborted) return;
           dialog.close();
           this.#host.deleted();

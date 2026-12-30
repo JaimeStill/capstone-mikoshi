@@ -583,8 +583,10 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   finder of chats, the page's notices, and the views' event feeds (`event-feed.ts`), and imports
   only itself. The app, the rest of `src/`, among it the domains in `src/domains/`, from
   `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`, imports itself, both layers, and the
-  dependencies `package.json` declares. The `layers` table in `eslint.config.js` defines the rule,
-  and `test/unit/layers.test.ts` proves it by linting a tree of allowed and forbidden imports.
+  dependencies `package.json` declares. Of the app, only the page module and the entry import the
+  layouts: the table `arrangement.ts`, its sheet `arrangement.css`, and the setting `layout.ts`. The
+  `layers` table and the `layouts` list in `eslint.config.js` define the rules, and
+  `test/unit/layers.test.ts` proves them by linting a tree of allowed and forbidden imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's
   sha256 and size from its download by hand. mise caches downloads by checksum, so a bump that
   keeps the old sha256 installs the old build; the browser tier refuses a binary whose version

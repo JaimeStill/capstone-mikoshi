@@ -1479,6 +1479,31 @@ test("a read that comes before the stopped answer gave its messages back takes n
   assert.equal(await page.evaluate("globalThis.fewest"), 1, "it stood there throughout");
 });
 
+test("Settings opened by S over a running answer and closed by Escape leaves the answer running", async (t) => {
+  const { app } = await serve(t);
+  const page = await open(
+    app,
+    `contexts/${CONTEXT}/chat/${CHATS.quiet.session.id}`,
+    "app-session",
+    t,
+  );
+  await send(page, SESSION_VIEW, "How long is each tape?");
+  await threadShows(page, `items[1]?.textContent.includes(${JSON.stringify(opening)})`);
+  await page.evaluate(`${SESSION_VIEW}.querySelector("a").focus()`);
+  await press(page, "s");
+  await until(page, `document.querySelector("#settings").matches(":modal")`);
+  await press(page, "ArrowRight");
+  assert.equal(
+    await page.evaluate(`document.documentElement.getAttribute("data-layout")`),
+    "places",
+  );
+  await press(page, "Escape");
+  await until(page, `!document.querySelector("#settings").open`);
+  await page.evaluate("localStorage.removeItem('mikoshi.layout')");
+  assert.equal(await page.evaluate(`${composer(SESSION_VIEW)}.busy`), true, "still answering");
+  assert.equal(await text(page, "main > app-session .session-status"), "Answering…");
+});
+
 test("Escape cancels a streaming answer, but not while a modal dialog is open", async (t) => {
   const { app } = await serve(t);
   const page = await open(
