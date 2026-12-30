@@ -124,7 +124,9 @@ Two-way: private pages.
 
 ## Progress
 
-drawings: slices 0/5 done, in `.agent/state/drawings/`, which git ignores
+drawings: slices 1/5 done, in `.agent/state/drawings/`, which git ignores: its README says how a
+drawing is built and checked
+- the base is a private artifact, https://claude.ai/artifact/NU4bt8gJ1U5kivr6nGd7Pv
 - decided without the architect: the strip says "Contexts", as the goal's file does, where the
   native client says "Files"; an opened chat stands at the turn found, with no words marked.
 - to ask at the checkpoint: whether the app draws its own rows for items, which the library draws.
