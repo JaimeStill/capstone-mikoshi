@@ -259,8 +259,8 @@ Two-way: nothing is released or stored anew. `agent` and `id` are additions to t
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
 places: slices 4/6, on `places` in `.agent/worktrees/places/`; 5 is being built
-approvals: slices 2/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 3 on
-`approvals-still` in `.agent/worktrees/approvals-still/`; 4 to 7 wait for `places`
+approvals: slices 3/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 4 to 7 wait for
+`places`
 - decided without the architect: the service also refuses to approve a call whose `call_id` another call of
   its agent's turn has, though that one has run: the wrong call ran, as a test showed. A denial goes on.
 - decided without the architect: text typed and not sent is kept, while the page is open, for each chat;
