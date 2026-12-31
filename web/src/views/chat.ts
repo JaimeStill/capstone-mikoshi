@@ -42,8 +42,8 @@
 // (chat-actions.ts); a rename shows at once, and a deleted session's view gives way to its
 // context's chat sessions. The name is the session's as last read, or, while its first message
 // goes, the beginning of that message, which will name it, or its time while it has none. Until
-// the first read ends, the heading, the toolbar, and the thread keep out of sight, so nothing in
-// sight moves as the name arrives. The `turn` query parameter, which a press on something said in
+// the first read ends, the heading, the toolbar, the thread, and the messages that weren't sent
+// keep out of sight, so nothing in sight moves as the name arrives and takes room from them. The `turn` query parameter, which a press on something said in
 // the list of all chats gives, opens the main agent's thread at that turn in place of its end,
 // once what stands under its items is drawn, and any navigation to a turn shows it, one to the
 // turn already in the address too; a turn that the session doesn't hold, read again when the view
@@ -1100,7 +1100,7 @@ class AppSession extends HTMLElement {
     );
     const stop = () => shared.abort(session);
     const place = (isPlaced: boolean) => {
-      for (const part of [toolbar, thread, bar]) {
+      for (const part of [toolbar, thread, bar, notSent]) {
         part.classList.toggle("session-unplaced", !isPlaced);
       }
       reading.textContent = isPlaced ? "" : "Reading the chat…";

@@ -200,7 +200,8 @@
  *   .chat-unsent    a chat view's sl-unsent-messages, a .scroll-frame directly over its composer:
  *                   as tall as its messages, at most half the view, and less, down to the first
  *                   lines of one, where the rows over it need the height, taking no room while
- *                   there is none.
+ *                   there is none, and .session-unplaced until a chat's first read, whose rows
+ *                   take their height then.
  *   .context-reading  the line in the empty main pane that says the context is being read, in the
  *                   muted text color
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
