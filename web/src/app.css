@@ -19,9 +19,9 @@
  * drawer is drawn by the page module, before its own module loads with the entry, and is kept out
  * of sight until it is defined: its track held wide, its children hidden narrow. The main pane, the
  * router's outlet, places every view on the layout's full line, the whole width inside its padding,
- * not the 80ch reading column, but a view of rows, .context-items, .search-found, or sl-chat-
- * list, whose list runs over that padding to the pane's edges; its sections' headings --space-m
- * apart, but a heading after the tab row, or first in a region.
+ * not the 80ch reading column, but a view of rows, .context-items, .search-found, or
+ * sl-chat-list, whose list runs over that padding to the pane's edges; its sections' headings
+ * --space-m apart, but a heading after the tab row, or first in a region.
  *
  * Custom properties:
  *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
@@ -148,8 +148,8 @@
  *                   text color.
  *   .item-lost      the line under an item's bar that says its context was deleted, and beside it,
  *                   where it fits, the way to the root.
- *   .item-gone      what stands in the content's place where there is no item: what is so, over the
- *                   way to its context.
+ *   .view-gone      what stands in the content's place where there is no item or no chat: what is
+ *                   so, over the way to its context.
  *   .item-origin    an item view's section of an analysis's origin, a .scroll-frame under the
  *                   content, which shares the height equally with it.
  *   .item-details   an item's details, a column: beside the content 19rem wide, a hairline at their
@@ -1123,7 +1123,7 @@
     }
   }
 
-  .item-gone {
+  .view-gone {
     display: grid;
     justify-items: start;
     gap: var(--space-xs);
@@ -1387,6 +1387,11 @@
     & > .session-thread {
       flex: 1 1 0;
       min-block-size: 4lh;
+    }
+
+    & > .view-gone {
+      flex: 1 0 auto;
+      align-content: start;
     }
 
     & > .session-bar {

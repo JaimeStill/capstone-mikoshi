@@ -116,6 +116,33 @@ export function nothingAt(why: string): HTMLElement[] {
   return [text, way];
 }
 
+/** What stands in the place of something under context `context` that isn't there, `.view-gone`:
+ * `why`, over the way to the context's `view`, called `label`, or to the root once the context is
+ * gone too. */
+export function goneNote(
+  why: string,
+  context: string,
+  view: ContextView,
+  label: string,
+): HTMLElement {
+  const says = document.createElement("p");
+  says.setAttribute("role", "alert");
+  says.textContent = why;
+  const way = document.createElement("a");
+  way.className = "button";
+  const lead = () => {
+    const isLeft = !contextPaths.isGone(context);
+    way.href = isLeft ? contextHref(context, view) : contextHref(ROOT, "context");
+    way.textContent = isLeft ? label : TO_ROOT;
+  };
+  lead();
+  const note = document.createElement("div");
+  note.className = "view-gone";
+  note.append(says, way);
+  whileShown(note, lead);
+  return note;
+}
+
 /** The way to the list of all chats, `.context-chats`: its link, then its key. */
 export function wayToChats(): HTMLElement {
   const way = document.createElement("p");

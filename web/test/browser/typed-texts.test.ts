@@ -209,7 +209,7 @@ for (const layout of LAYOUTS) {
       await page.evaluate(`navigation.navigate(new URL("${CHAT}", document.baseURI).href)
         .finished.then(() => undefined)`);
       await mounted(page, "app-session");
-      await until(page, `document.querySelector("main .session-problem").textContent !== ""`);
+      await until(page, `document.querySelector("main .view-gone")`);
       assert.equal(await page.evaluate(`${COMPOSER}.value`), "");
     });
 

@@ -749,6 +749,9 @@ view's parts:
   sub-agent shows, Delete while an answer runs, and all four until the session is read. None binds
   a key. The heading, the toolbar, and the thread show once the session's first read ends, so
   nothing moves as the name arrives.
+- **A chat that isn't there.** Where nothing is found at the address, the view says "Nothing is at
+  this place. It may have been deleted." in place of the toolbar and the thread, with a link to the
+  context's chats, or to the root context once the context is gone too. Nothing can be sent there.
 - **A turn.** With `turn` in the address, the main agent's thread opens at that turn, not at its end,
   and a reload does too. When the session doesn't hold the turn, or while a sub-agent shows, the alert
   says so, the thread at its end. A message sent, or another agent chosen, drops the parameter.

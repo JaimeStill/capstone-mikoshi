@@ -34,7 +34,7 @@ after(async () => {
   await browser?.close();
 });
 
-const NOTE = `document.querySelector("main .item-gone")`;
+const NOTE = `document.querySelector("main .view-gone")`;
 const VIEWER = `document.querySelector("main .item-content")`;
 const DIALOG = `document.querySelector("dialog#item-delete")`;
 

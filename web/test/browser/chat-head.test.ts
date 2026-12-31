@@ -186,6 +186,54 @@ const shown = (page: Page): Promise<Shown> =>
     };
   })()`);
 
+describe("a chat that isn't there", () => {
+  const NOTE = `${VIEW}?.querySelector(".view-gone")`;
+  const NOWHERE = "Nothing is at this place. It may have been deleted.";
+  const told = (page: Page): Promise<unknown> =>
+    page.evaluate(`({
+      says: ${VIEW}.innerText.split("\\n").filter((line) => line.includes("Nothing is at")),
+      role: ${NOTE}.querySelector("p").role,
+      way: ${NOTE}.querySelector("a").textContent,
+      parts: [".session-toolbar", ".session-thread"].filter((it) => ${VIEW}.querySelector(it)),
+      isClosed: ${COMPOSER}.disabled,
+    })`);
+  const missing = async (t: Case) => {
+    const world = await serve(t);
+    const path = `contexts/${CONTEXT}/chat/00000000-0000-4000-8000-00000000dead`;
+    const page = await open(t, world, path, { isReady: false });
+    await until(page, NOTE);
+    return page;
+  };
+
+  test("says so, over the way to its context's chats", async (t) => {
+    const page = await missing(t);
+    const way = "Open its context's chats";
+    assert.deepEqual(await told(page), {
+      says: [NOWHERE],
+      role: "alert",
+      way,
+      parts: [],
+      isClosed: true,
+    });
+    await clickAt(page, `${NOTE}.querySelector("a")`);
+    await mounted(page, "app-chat");
+    assert.equal(
+      await page.evaluate("location.href"),
+      await page.evaluate(`new URL("contexts/${CONTEXT}/chat", document.baseURI).href`),
+    );
+  });
+
+  test("leads to the root once its context is gone too", async (t) => {
+    const page = await missing(t);
+    await page.evaluate(`fetch("${API}contexts/${CONTEXT}", { method: "DELETE" }).then(() => {})`);
+    await page.evaluate(`void document.dispatchEvent(new Event("visibilitychange"))`);
+    await until(page, `${NOTE}.querySelector("a").textContent === "Go to the root context"`);
+    await clickAt(page, `${NOTE}.querySelector("a")`);
+    await mounted(page, "app-context");
+    assert.equal(await page.evaluate("document.baseURI === location.href"), true);
+  });
+});
+
 describe("the heading", () => {
   test("is the chat's name, with Citations, Answers, Rename, and, apart, Delete", async (t) => {
     const world = await serve(t);

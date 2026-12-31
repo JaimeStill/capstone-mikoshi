@@ -84,9 +84,9 @@ import type { Received } from "../sdk/event-feed.ts";
 import { ROOT } from "../selection.ts";
 import { ActionBar } from "./action-bar.ts";
 import {
-  TO_ROOT,
   contextHref,
   contextTabs,
+  goneNote,
   itemHref,
   nothingAt,
   whileShown,
@@ -217,22 +217,6 @@ function readingLine(seeWhy: () => void, processAgain: () => void): Reading {
     say: (problem) => (alert.textContent = problem),
     asks: (isAsking) => (again.ariaDisabled = isAsking ? "true" : null),
   };
-}
-
-function goneNote(context: string, why: string): HTMLElement {
-  const says = document.createElement("p");
-  says.setAttribute("role", "alert");
-  says.textContent = why;
-  const way = document.createElement("a");
-  way.className = "button";
-  const isLeft = !contextPaths.isGone(context);
-  way.href = contextHref(isLeft ? context : ROOT, "context");
-  way.textContent = isLeft ? TO_CONTEXT : TO_ROOT;
-  const note = document.createElement("div");
-  note.className = "item-gone";
-  note.tabIndex = -1;
-  note.append(says, way);
-  return note;
 }
 
 function save(item: FoundItem): void {
@@ -568,7 +552,8 @@ class AppItem extends HTMLElement {
       followed?.line.remove();
       refuse(why);
       details.leave();
-      const note = goneNote(context, says);
+      const note = goneNote(says, context, "context", TO_CONTEXT);
+      note.tabIndex = -1;
       shown.replaceChildren(note);
       const { activeElement } = document;
       const isLost = activeElement === document.body || !activeElement?.checkVisibility();

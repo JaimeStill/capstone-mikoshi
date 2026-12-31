@@ -45,8 +45,8 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - An item view's Download, and a line under the item's name that says how far it has been read, with See
   why and Process again when the run ended early.
 - An item that is deleted elsewhere while it is open says so, with a link to its context. So does a
-  context, with a link to the root, and an address under a context that isn't there says that
-  nothing is at it.
+  context, with a link to the root. An address under a context that isn't there, and that of a chat
+  that isn't, says that nothing is at it.
 - A failed upload stands over its context's files, with how much was sent and why it failed, Try
   again, and Leave it out.
 - A query context that no file fits shows its filter.

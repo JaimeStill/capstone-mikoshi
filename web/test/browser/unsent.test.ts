@@ -396,6 +396,11 @@ test("a message whose session is gone can only be copied or discarded", async (t
   })()`);
   await page.goto(`${app.origin}${app.base}${gone}`);
   await stands(page, "This chat is gone");
+  const note = `document.querySelector("main .view-gone")`;
+  assert.deepEqual(await page.evaluate(`${note}.innerText.split("\\n").filter(Boolean)`), [
+    "Nothing is at this place. It may have been deleted.",
+    "Open its context's chats",
+  ]);
   assert.equal(await page.evaluate(`${button("first")}.checkVisibility()`), false);
   assert.equal(await page.evaluate(`${button("copy")}.checkVisibility()`), true);
   assert.equal(await page.evaluate(`${button("discard")}.checkVisibility()`), true);

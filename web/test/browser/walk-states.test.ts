@@ -148,7 +148,7 @@ const ADDRESSES: Address[] = [
     name: "a chat that isn't there",
     path: `contexts/${PLACES.long.id}/chat/${NOWHERE}`,
     tag: "app-session",
-    then: says("Not Found"),
+    then: says("Nothing is at this place."),
   },
   {
     name: "the list of all chats, nothing found",

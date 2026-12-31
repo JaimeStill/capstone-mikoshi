@@ -49,59 +49,61 @@
 // any navigation to a turn shows it, one to the turn already in the address too; a turn that the
 // session doesn't hold, read again when the view was open before, and one looked for while a
 // sub-agent shows, is said in the alert, the thread at its end. A message sent and another agent
-// chosen drop the parameter, so a reload doesn't go back to the turn. Citations opens a modal
-// dialog where sl-citations lists each handle the agent's answers cite with its occurrences, each
-// item named as its read arrives and linked to its view, from the turns' citations once the session
-// is read and from each committed turn's as the answer streams, in a frame of its own, so the
-// dialog holds its height, over the placeholder that stands for what lineage adds. Following a link
-// in either dialog closes it and navigates. The answer belongs to the page: a session's view that
-// mounts while the session's answer streams shows the answer as it stands, and follows it, in place
-// of reading the session. While the answer streams, the status line says so; the stop control, and
-// Escape while no modal dialog or drawer is open, cancel the answer, the thread keeping what was
-// committed and the messages the answer took back in the queued strip, which a read that comes
-// before the service has them back leaves as it is. When the answer stops for a person's decisions
-// (`interaction_required`), or the session's read lists calls with no decision yet,
-// sl-waiting-calls, slotted after the thread's items, inside its frame, asks for a decision on each
-// call of the agent shown, the main agent's in its thread and a sub-agent's in the sub-agent's: its
-// tool, who asks, named from the sub-agents the answer started or the read lists, where it acts, as
-// the paths have it that the view reads anew for each call it shows (call-places.ts), and its
-// arguments. Every choice, in any agent's thread, goes into the session's one draft, the page's
-// (answers.ts), so switching agents or views keeps it, and links lead to the other agents whose
-// calls wait. The press on the last call without a choice sends every decision together, as the
-// line over it counted them, their resumed answer streaming through the page's answers as a
-// message's does. A press is taken only while every call acts where it was shown to; else the calls
-// are shown anew. An approval that no longer counts as one is pressed is dropped, so the call stays
-// open. After a refusal, or when no answer comes, the session is read again, the choices kept but
-// the one pressed last, as they are for each call that still waits once an answer stops, and that
-// call says why it is asked again; it stays so when the view is opened again. A call that another
-// tab decided keeps its room until an answer streams, and says so. As the page comes back into
-// sight the session and the path of each context that the calls act on are read again, and until
-// they are nothing can be pressed. A message sent while calls wait is queued, and the status line
-// says so. While the answer streams, a paused sub-agent's calls (`subagent_paused`) show in its
-// thread as waiting, not yet decidable. The view notes the calls its read finds undecided, and
-// those it finds none, to the page's notices of decisions waiting (answers.ts), and follows the
-// `agent` query parameter as the location changes, as a notice's link or the link to an agent still
-// waiting changes it. An answer that fails once it began shows its message in the alert above the
-// composer; a message the service refuses stands among those that weren't sent. The agent select, a
-// native select labelled Agent, always shown, has an option for the main agent, then one for each
-// sub-agent with its name, its target's path, and its status, as the answer's events or the
-// session's read give them, each agent with a decision waiting marked; its options change in place
-// as events arrive, so the one chosen and focus stay. The view shows one agent's thread at a time,
-// the one chosen kept in the `agent` query parameter so a reload shows it again. A sub-agent's
-// thread is built from its tagged events while the session's answer streams and, otherwise, from
-// its transcript, read again once the answer ends; its `[hN]` links and its citations point at
-// items under its target, and its saved analysis links to its item view under the target, at the
-// toolbar's end. The composer sends to the agent shown, a sub-agent's id as the message's `to`;
-// while the sub-agent shown has ended, the composer is disabled and a note says so. A queued
-// message sent to a sub-agent names it. Answers opens a modal dialog where sl-answer-saves lists
-// each turn the main agent committed with answer text, previewed as plain text, the turns numbered
-// from the session's read and from each committed turn the answer streams, and saves one as an
-// analysis under the name given or the service's default, then links to the analysis's item view
-// under the session's context; a refused save shows its problem in the dialog's alert. It opens on
-// the first unsaved answer's name field, or on its heading once every answer is saved; Citations
-// opens on its heading. Each dialog's header stays fixed over its body, which scrolls. Their routes
-// set the context's id as the `context` attribute, and a session's route its id as `session`. They
-// render into light DOM, as the context view does. Loaded on the first visit to either.
+// chosen drop the parameter, so a reload doesn't go back to the turn. Where the first read finds no
+// session, a note stands in the place of the toolbar and the thread, over the way to the context's
+// chats. Citations opens a modal dialog where sl-citations lists each handle the agent's answers
+// cite with its occurrences, each item named as its read arrives and linked to its view, from the
+// turns' citations once the session is read and from each committed turn's as the answer streams,
+// in a frame of its own, so the dialog holds its height, over the placeholder that stands for what
+// lineage adds. Following a link in either dialog closes it and navigates. The answer belongs to
+// the page: a session's view that mounts while the session's answer streams shows the answer as it
+// stands, and follows it, in place of reading the session. While the answer streams, the status
+// line says so; the stop control, and Escape while no modal dialog or drawer is open, cancel the
+// answer, the thread keeping what was committed and the messages the answer took back in the queued
+// strip, which a read that comes before the service has them back leaves as it is. When the answer
+// stops for a person's decisions (`interaction_required`), or the session's read lists calls with
+// no decision yet, sl-waiting-calls, slotted after the thread's items, inside its frame, asks for a
+// decision on each call of the agent shown, the main agent's in its thread and a sub-agent's in the
+// sub-agent's: its tool, who asks, named from the sub-agents the answer started or the read lists,
+// where it acts, as the paths have it that the view reads anew for each call it shows
+// (call-places.ts), and its arguments. Every choice, in any agent's thread, goes into the session's
+// one draft, the page's (answers.ts), so switching agents or views keeps it, and links lead to the
+// other agents whose calls wait. The press on the last call without a choice sends every decision
+// together, as the line over it counted them, their resumed answer streaming through the page's
+// answers as a message's does. A press is taken only while every call acts where it was shown to;
+// else the calls are shown anew. An approval that no longer counts as one is pressed is dropped, so
+// the call stays open. After a refusal, or when no answer comes, the session is read again, the
+// choices kept but the one pressed last, as they are for each call that still waits once an answer
+// stops, and that call says why it is asked again; it stays so when the view is opened again. A
+// call that another tab decided keeps its room until an answer streams, and says so. As the page
+// comes back into sight the session and the path of each context that the calls act on are read
+// again, and until they are nothing can be pressed. A message sent while calls wait is queued, and
+// the status line says so. While the answer streams, a paused sub-agent's calls (`subagent_paused`)
+// show in its thread as waiting, not yet decidable. The view notes the calls its read finds
+// undecided, and those it finds none, to the page's notices of decisions waiting (answers.ts), and
+// follows the `agent` query parameter as the location changes, as a notice's link or the link to an
+// agent still waiting changes it. An answer that fails once it began shows its message in the alert
+// above the composer; a message the service refuses stands among those that weren't sent. The agent
+// select, a native select labelled Agent, always shown, has an option for the main agent, then one
+// for each sub-agent with its name, its target's path, and its status, as the answer's events or
+// the session's read give them, each agent with a decision waiting marked; its options change in
+// place as events arrive, so the one chosen and focus stay. The view shows one agent's thread at a
+// time, the one chosen kept in the `agent` query parameter so a reload shows it again. A
+// sub-agent's thread is built from its tagged events while the session's answer streams and,
+// otherwise, from its transcript, read again once the answer ends; its `[hN]` links and its
+// citations point at items under its target, and its saved analysis links to its item view under
+// the target, at the toolbar's end. The composer sends to the agent shown, a sub-agent's id as the
+// message's `to`; while the sub-agent shown has ended, the composer is disabled and a note says so.
+// A queued message sent to a sub-agent names it. Answers opens a modal dialog where sl-answer-saves
+// lists each turn the main agent committed with answer text, previewed as plain text, the turns
+// numbered from the session's read and from each committed turn the answer streams, and saves one
+// as an analysis under the name given or the service's default, then links to the analysis's item
+// view under the session's context; a refused save shows its problem in the dialog's alert. It
+// opens on the first unsaved answer's name field, or on its heading once every answer is saved;
+// Citations opens on its heading. Each dialog's header stays fixed over its body, which scrolls.
+// Their routes set the context's id as the `context` attribute, and a session's route its id as
+// `session`. They render into light DOM, as the context view does. Loaded on the first visit to
+// either.
 // See ../../../docs/chat.md
 
 import "@standards-lab/web-components/chat-thread.js";
@@ -166,7 +168,7 @@ import {
   undecided,
 } from "../domains/chat.ts";
 import type { Message, Session, SessionItem, Transcript as SessionRead } from "../domains/chat.ts";
-import { contextPaths, contextsService, goneText } from "../page-contexts.ts";
+import { NOWHERE, contextPaths, contextsService, goneText } from "../page-contexts.ts";
 import { typedTexts } from "../page-texts.ts";
 import { pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
@@ -188,6 +190,7 @@ import { contextHead } from "./context-head.ts";
 import {
   contextHref,
   contextTabs,
+  goneNote,
   itemHref,
   nothingAt,
   sessionHref,
@@ -256,6 +259,9 @@ export const NOT_READ = "The chat couldn't be read.";
 
 /** Why they can't be used when its session is gone. */
 export const NO_CHAT = "This chat is gone.";
+
+/** What the way from a chat that isn't there to its context's chats is called. */
+export const TO_CHATS = "Open its context's chats";
 
 /** Why Citations can't be used while the agent shown cites nothing. */
 export const NOTHING_CITED = "No answer here cites anything.";
@@ -424,6 +430,7 @@ class AppChat extends HTMLElement {
     const id = this.getAttribute("context") ?? ROOT;
     const heading = document.createElement("h2");
     heading.className = "visually-hidden chat-tab-title";
+    heading.tabIndex = -1;
     heading.textContent = "Chat";
     const title = document.createElement("h2");
     title.className = "action-bar-name";
@@ -505,8 +512,10 @@ class AppChat extends HTMLElement {
       const gone = document.createElement("div");
       gone.className = "own-chats list-empty";
       gone.append(...nothingAt(goneText(id)));
+      const isHeld = list.contains(document.activeElement);
       list.replaceWith(gone);
       region.replaceChildren(...nothingAt(goneText(id)));
+      if (isHeld) [title, heading].find((it) => it.checkVisibility())?.focus();
     };
     whileShown(this, miss);
     this.classList.add("fixed-rows", "chat-view");
@@ -901,8 +910,9 @@ class AppSession extends HTMLElement {
           if (listening.signal.aborted) return;
           if (result.ok) return know(result.data, asked);
           if (known !== undefined) return;
-          unread = result.problem.status === NOT_FOUND ? NO_CHAT : NOT_READ;
-          alert.textContent = problemText(result.problem);
+          const isGone = result.problem.status === NOT_FOUND;
+          unread = isGone ? NO_CHAT : NOT_READ;
+          alert.textContent = isGone ? NO_CHAT : problemText(result.problem);
           showHead();
         });
     };
@@ -1070,7 +1080,9 @@ class AppSession extends HTMLElement {
       if (isOpen && turnSpan(this.#thread.turns, Number(sought)) === undefined) {
         const read = await readChat(context, session);
         if (isLeft()) return;
-        if (!read.ok) return miss(read.trouble.text);
+        if (!read.ok) {
+          return miss(read.trouble.status === NOT_FOUND ? NO_CHAT : read.trouble.text);
+        }
       }
       const span = turnSpan(this.#thread.turns, Number(sought));
       if (span === undefined) return miss(TURN_GONE);
@@ -1139,10 +1151,16 @@ class AppSession extends HTMLElement {
       showHead();
       if (ready) void toTurn();
     };
+    const missing = () => {
+      unsent().lost(session);
+      toolbar.remove();
+      thread.replaceWith(goneNote(NOWHERE, context, "chat", TO_CHATS));
+      opened(NO_CHAT);
+    };
     const read = () => {
       place(false);
       showHead();
-      void this.#show(context, session, thread, alert, display, opened);
+      void this.#show(context, session, thread, alert, display, opened, missing);
     };
     const show = () => {
       const answer = shared.answer(session);
@@ -1349,6 +1367,7 @@ class AppSession extends HTMLElement {
     alert: HTMLElement,
     display: Display,
     opened: (failed?: string) => void,
+    missing: () => void,
   ): Promise<void> {
     const read = new AbortController();
     this.#read = read;
@@ -1357,11 +1376,9 @@ class AppSession extends HTMLElement {
     if (read.signal.aborted) return;
     thread.removeAttribute("aria-busy");
     if (!result.ok) {
+      if (result.trouble.status === NOT_FOUND) return missing();
       alert.textContent = result.trouble.text;
-      const isGone = result.trouble.status === NOT_FOUND;
-      if (isGone) unsent().lost(session);
-      opened(isGone ? NO_CHAT : NOT_READ);
-      return;
+      return opened(NOT_READ);
     }
     const latest = this.#latest ?? result.data;
     const shown = this.#shownOf(context, session, latest);
