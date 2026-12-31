@@ -166,7 +166,8 @@ item-details: slices 3/6, on `item-details` in `.agent/worktrees/item-details/`;
   Until they have answered it, `item-details` and `screens` are built and reviewed, and not merged.
 - the architect, 2026-12-30: a file open here and deleted elsewhere is A: the person stays, and is told.
 - to tell at the checkpoint: I and Escape don't reach the app while the browser's PDF viewer has the focus.
-screens: slices 0/8, on `screens` in `.agent/worktrees/screens/`, stacked on `item-details`; its brief is
+screens: slices 1/8, on `screens` in `.agent/worktrees/screens/`, stacked on `item-details`; 2 is built
+there, 3 on `screens-header` and 4 on `screens-lists`, each in a worktree of that name; its brief is
 `.agent/state/briefs/screens-draft.md`, with the builders' facts in `screens-facts.md` beside it
 - to ask at the checkpoint: filters in plain words, "Added on or after" for `created_at ge …`? Recommended:
   leave them, as the native client has them, and draw it later. It is built as they are.
