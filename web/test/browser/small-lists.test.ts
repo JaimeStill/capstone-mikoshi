@@ -131,13 +131,13 @@ test("a citation shows once its item's name is read, moving none in sight, and o
   const seen = () =>
     page.evaluate(`${CITED}.updateComplete.then(() => ({
       names: ${CITED_ROWS}.map((row) => row.querySelector(".row-name").textContent),
-      waits: ${CITED}.querySelector(".citations-reading")?.textContent.trim() ?? null,
+      waits: ${CITED}.querySelector(".list-waiting")?.textContent.trim() ?? null,
     }))`);
   const waits = "Reading the names of what is cited…";
   answer(`items/${ITEMS.tape2.item.id}`, 503);
   await until(page, `${CITED}.names[${JSON.stringify(ITEMS.tape2.item.id)}] !== undefined`);
   assert.deepEqual(await seen(), { names: [], waits }, "none before the one over it");
-  const line = `${CITED}.querySelector(".citations-reading").getBoundingClientRect().top`;
+  const line = `${CITED}.querySelector(".list-waiting").getBoundingClientRect().top`;
   const top = await page.evaluate(line);
   answer(`items/${ITEMS.tape1.item.id}`);
   await until(page, `${CITED_ROWS}.length === 2`);

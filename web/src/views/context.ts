@@ -396,7 +396,10 @@ class AppContext extends HTMLElement {
         </button>
       </div>`;
     }
-    if (listing.state !== "ready") return html`<p class="list-waiting">${READING}</p>`;
+    if (listing.state !== "ready")
+      return html`<p class="list-waiting">
+        <span class="list-dot motion-pulse"></span>${READING}
+      </p>`;
     const { kind } = listing.page;
     return html`<div class="list-empty">
       <p>${kind === "query" ? NOTHING_FITS : NOTHING_HERE}</p>

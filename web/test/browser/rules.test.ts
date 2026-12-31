@@ -164,7 +164,7 @@ const shown = (page: Page): Promise<Shown> =>
   page.evaluate(`${RULES}.updateComplete.then(() => {
     const words = ${WORDS};
     const root = ${RULES};
-    const line = (part) => root.querySelector(part + " > .tool-rules-line")?.textContent ?? null;
+    const line = (part) => root.querySelector(part + " > .list-line")?.textContent ?? null;
     const rows = (parent) => [...parent.querySelectorAll("li.row")].map((row) => {
       const remove = row.querySelector("button.tool-rules-remove");
       return {
@@ -409,7 +409,7 @@ test("the rules' place says that they are read, and why they can't be, with a wa
     while (paused.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
     return paused.shift()!;
   };
-  const line = `${RULES}.querySelector(".tool-rules-line")?.textContent.trim()`;
+  const line = `${RULES}.querySelector(".list-waiting")?.textContent.trim()`;
   await until(page, `${CAN}`);
   await clickAt(page, BUTTON);
   await until(page, `${line} === "Reading the rules…"`);

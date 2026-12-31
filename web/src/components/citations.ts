@@ -1,7 +1,7 @@
 // The citations of a chat session's answers, Lit, drawn into the page's own tree rather than a
 // shadow root, so its rows are web-components' row, whose sheet, row.css, the page links: each
 // handle the answers cite, a row for every occurrence it stands for, which opens the item. The
-// page's sheet lays out the rest, by the classes that start with citations. It fetches nothing;
+// page's sheet lays out the rest, by the classes that start with list. It fetches nothing;
 // the host sets the citations, the names it read for the items, and how to link them.
 // See ../../../docs/chat.md
 
@@ -91,8 +91,8 @@ export class Citations extends LitElement {
       ${
         unnamed === -1
           ? nothing
-          : html`<p class="citations-reading">
-              <span class="citations-dot motion-pulse"></span>${READING}
+          : html`<p class="list-waiting">
+              <span class="list-dot motion-pulse"></span>${READING}
             </p>`
       }`;
   }

@@ -1,8 +1,8 @@
 // The list of all chats with the field that finds one, or one context's own chats alone, Lit, drawn
 // into the page's own tree rather than a shadow root: its rows are web-components' row, whose
 // sheet, row.css, a page links to give a list of its own the same row, and this layer imports no
-// sheet of web-components. The page's sheet lays out the rest, by the classes that start with
-// chat-list. It fetches nothing and knows no page or address: it takes the chats, the words, and
+// sheet of web-components. The page's sheet lays out the rest, by the classes that start with list
+// and chat-list. It fetches nothing and knows no page or address: it takes the chats, the words, and
 // the context it shows, and tells what was pressed, so a view or a side pane can hold it.
 // See ../../../docs/client.md
 
@@ -301,7 +301,7 @@ export class ChatList extends LitElement {
         <h3>Names and contexts</h3>
         ${
           isNameless
-            ? html`<p class="chat-list-line">No name or context has “${found}”.</p>`
+            ? html`<p class="list-line">No name or context has “${found}”.</p>`
             : this.#listed()
         }
       </section>
@@ -316,15 +316,15 @@ export class ChatList extends LitElement {
   }
 
   #waiting(what: string): TemplateResult {
-    return html`<p class="chat-list-waiting">
-      <span class="chat-list-dot motion-pulse"></span>${what}
+    return html`<p class="list-waiting">
+      <span class="list-dot motion-pulse"></span>${what}
     </p>`;
   }
 
   #listed(): TemplateResult {
     if (this.state === "reading") return this.#waiting("Reading the chats…");
     if (this.state === "failed") {
-      return html`<div class="chat-list-failure" role="alert">
+      return html`<div class="list-failure" role="alert">
         <p><strong>Couldn't read the chats.</strong> ${this.problem}</p>
         ${this.#next("Try again", () => emit(this, "again", undefined))}
         ${this.within === undefined ? nothing : this.#next("Look in all contexts", this.#everywhere)}
@@ -348,17 +348,17 @@ export class ChatList extends LitElement {
   #saying(): TemplateResult {
     const { found, said, saidState } = this;
     if (saidState === "short") {
-      return html`<p class="chat-list-line">Type two letters of a word to look here too.</p>`;
+      return html`<p class="list-line">Type two letters of a word to look here too.</p>`;
     }
     if (saidState === "reading") return this.#waiting("Searching messages and answers…");
     if (saidState === "failed") {
-      return html`<div class="chat-list-failure" role="alert">
+      return html`<div class="list-failure" role="alert">
         <p><strong>Couldn't search messages and answers.</strong> ${this.saidProblem}</p>
         ${this.#next("Try again", () => emit(this, "again-said", undefined))}
       </div>`;
     }
     if (said.length === 0)
-      return html`<p class="chat-list-line">No message or answer has “${found}”.</p>`;
+      return html`<p class="list-line">No message or answer has “${found}”.</p>`;
     return html`<ul class="list-bare" data-half="said" aria-label="Messages and answers">
         ${repeat(
           said,
@@ -456,7 +456,7 @@ export class ChatList extends LitElement {
 
   #empty(): TemplateResult {
     if (this.own) {
-      return html`<div class="chat-list-empty">
+      return html`<div class="list-empty">
         <p>No chats in this context yet. Ask below about what it holds.</p>
       </div>`;
     }
@@ -468,7 +468,7 @@ export class ChatList extends LitElement {
         : place
           ? html`There are no chats in ${place}, nor beneath it.`
           : "No chats yet. Start a new chat to ask about what a context holds.";
-    return html`<div class="chat-list-empty">
+    return html`<div class="list-empty">
       <p>${says}</p>
       ${within ? this.#next("Look in all contexts", this.#everywhere) : nothing}
       ${found === "" ? nothing : this.#next("Clear the words", () => this.#find(""))}

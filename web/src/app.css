@@ -77,11 +77,9 @@
  *                   of sight, .chat-list-unplaced, while that path is read, which takes the height
  *                   left and runs to the pane's edges as .context-items does, the room of its
  *                   scroll bar held. In it, over each of its parts while words are looked for, a
- *                   small heading; what it says in place of rows, .chat-list-waiting,
- *                   .chat-list-line, .chat-list-empty, and .chat-list-failure; in a row of
- *                   something said, .chat-list-passage, a line of its own, with who said it,
- *                   .chat-list-speaker, muted; and, after the rows, .chat-list-more and
- *                   .chat-list-problem, why more couldn't be read.
+ *                   small heading; in a row of something said, .chat-list-passage, a line of its
+ *                   own, with who said it, .chat-list-speaker, muted; and, after the rows,
+ *                   .chat-list-more and .chat-list-problem, why more couldn't be read.
  *   .view-region    a view's .scroll-frame region, padded by --focus-reach, so the frame never
  *                   clips a focused control's outline.
  *   .context-items  a context view's list of the items it covers, the view's region: it takes the
@@ -95,10 +93,11 @@
  *                   what the list says at the end of the pager's summary line, laid over it, so it
  *                   comes and goes moving nothing: that a page is read, that files are uploaded, or
  *                   a button that leads to the failed uploads out of sight.
- *   .list-waiting, .list-empty, .list-failure
- *                   what stands in the place of a list's rows: that it is read, its dot in the
- *                   accent hook; why it is empty, muted, over the next step; and what failed, in
- *                   the danger hook, and why, over the way to try again.
+ *   .list-waiting, .list-line, .list-empty, .list-failure
+ *                   what stands in the place of any list's rows: that they are read, after a dot in
+ *                   the accent hook, .list-dot; that there are none, muted, as a line or over the
+ *                   next step; and what failed, in the danger hook, and why, over the way to try
+ *                   again.
  *   .search-filters the Filters button in a search view's bar, the count of the applied filters,
  *                   .search-filters-count, drawn as the Notices button's count is, over the
  *                   button's corner, taking no room.
@@ -219,7 +218,8 @@
  *                   heading with none of the main pane's heading space, and its body's content
  *                   stacked --space-s apart, the refusal it shows, .session-dialog-problem,
  *                   in the danger hook, var(--color-danger, var(--red)), taking no room while it
- *                   is empty.
+ *                   is empty. The citations are a .scroll-frame at least four lines tall, so the
+ *                   dialog holds its height as their rows come.
  *   .session-problem
  *                   a chat view's alert, in the danger hook, var(--color-danger, var(--red)),
  *                   taking no room while it is empty.
@@ -269,13 +269,7 @@
  *                   a line tall while it is empty, so a refusal of a line arriving moves nothing.
  *   .tool-rules-*   the parts of sl-tool-rules, which has no sheet of its own: its headings, small,
  *                   and an ancestor's path over its rules, muted; a rule's row, .tool-rules-rule,
- *                   its Remove at its end at any width; what it says in place of rules,
- *                   .tool-rules-line, a dot before it, .tool-rules-dot, while they are read; and
- *                   why they couldn't be, .tool-rules-failure.
- *   .citations-*    the parts of sl-citations, which has no sheet of its own, a .scroll-frame at
- *                   least four lines tall, so its dialog holds its height as rows come: its rows,
- *                   and the line that stands for those whose items' names are being read,
- *                   .citations-reading, and its dot, .citations-dot.
+ *                   its Remove at its end at any width.
  *   .answer-*       the parts of sl-answer-saves, which has no sheet of its own: in an answer's row
  *                   its text, .answer-text, small and cut to two lines, and under it one cell,
  *                   .answer-save, that holds the form and, once it is saved, in the form's room,
@@ -765,26 +759,7 @@
     }
   }
 
-  :is(
-    .chat-list-waiting,
-    .chat-list-line,
-    .chat-list-empty,
-    .chat-list-failure,
-    .chat-list-problem
-  ) {
-    margin: 0;
-    padding: var(--space-xs) var(--row-inset, var(--space-xs));
-    overflow-wrap: anywhere;
-  }
-
-  .chat-list-waiting {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2xs);
-    color: var(--fg-2);
-  }
-
-  :is(.chat-list-line, .chat-list-speaker) {
+  .chat-list-speaker {
     color: var(--fg-2);
   }
 
@@ -794,35 +769,10 @@
     font-size: var(--text-s);
   }
 
-  .chat-list-dot {
-    flex: none;
-    inline-size: var(--space-2xs);
-    block-size: var(--space-2xs);
-    border-radius: var(--radius-full);
-    background-color: var(--color-accent);
-  }
-
-  :is(.chat-list-empty, .chat-list-failure) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-xs);
-
-    & > p {
-      flex: 1 0 100%;
-      margin: 0;
-    }
-  }
-
-  .chat-list-empty > p {
-    color: var(--fg-2);
-  }
-
-  :is(.chat-list-failure, .chat-list-problem) strong {
-    color: var(--color-danger, var(--red));
-  }
-
   .chat-list-problem {
-    padding-block-start: 0;
+    margin: 0;
+    padding: 0 var(--row-inset, var(--space-xs)) var(--space-xs);
+    overflow-wrap: anywhere;
   }
 
   .chat-list-more {
@@ -984,14 +934,16 @@
     }
   }
 
-  :is(.list-waiting, .list-empty, .list-failure) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-xs);
+  :is(.list-waiting, .list-line, .list-empty, .list-failure) {
     margin: 0;
     padding: var(--space-xs) var(--row-inset, var(--space-xs));
     overflow-wrap: anywhere;
+  }
+
+  :is(.list-empty, .list-failure) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
 
     & > p {
       flex: 1 0 100%;
@@ -999,12 +951,17 @@
     }
   }
 
-  :is(.list-waiting, .list-empty > p) {
+  :is(.list-waiting, .list-line, .list-empty > p) {
     color: var(--fg-2);
   }
 
-  .list-waiting::before {
-    content: "";
+  .list-waiting {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+  }
+
+  .list-dot {
     flex: none;
     inline-size: var(--space-2xs);
     block-size: var(--space-2xs);
@@ -1012,7 +969,7 @@
     background-color: var(--color-accent);
   }
 
-  .list-failure strong {
+  :is(.list-failure, .chat-list-problem) strong {
     color: var(--color-danger, var(--red));
   }
 
@@ -1638,23 +1595,6 @@
     min-block-size: 4lh;
   }
 
-  .citations-reading {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2xs);
-    margin: 0;
-    padding: var(--space-xs) var(--row-inset, var(--space-xs));
-    color: var(--fg-2);
-  }
-
-  :is(.citations-dot, .tool-rules-dot) {
-    flex: none;
-    inline-size: var(--space-2xs);
-    block-size: var(--space-2xs);
-    border-radius: var(--radius-full);
-    background-color: var(--color-accent);
-  }
-
   .answer-text {
     display: -webkit-box;
     margin-block-start: var(--space-3xs);
@@ -2002,27 +1942,5 @@
 
   .tool-rules-rule > .row-main {
     flex-basis: 0;
-  }
-
-  .tool-rules-line {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2xs);
-    margin: 0;
-    padding: var(--space-2xs) var(--row-inset, var(--space-xs));
-    color: var(--fg-2);
-  }
-
-  .tool-rules-failure {
-    padding: var(--space-xs) var(--row-inset, var(--space-xs));
-    overflow-wrap: anywhere;
-
-    & > p {
-      margin: 0 0 var(--space-xs);
-    }
-
-    & strong {
-      color: var(--color-danger, var(--red));
-    }
   }
 }

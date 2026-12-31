@@ -2,8 +2,8 @@
 // rows are web-components' row, whose sheet, row.css, the page links: its own rules, in the order
 // they were added, each with a Remove button, then, read-only, the rules it inherits, under each
 // ancestor's path, nearest first. The page's sheet lays out the rest, by the classes that start
-// with tool-rules. It fetches nothing; the host sets the rules, the tools, and the paths of the
-// contexts the rules' keys name, and removes the rule a Remove's event names.
+// with list and tool-rules. It fetches nothing; the host sets the rules, the tools, and the paths
+// of the contexts the rules' keys name, and removes the rule a Remove's event names.
 // See ../../../docs/client.md
 
 import { html, LitElement, nothing, type PropertyDeclarations } from "lit";
@@ -159,11 +159,11 @@ export class ToolRules extends LitElement {
 
   #unread(): TemplateResult {
     if (this.problem === "") {
-      return html`<p class="tool-rules-line">
-        <span class="tool-rules-dot motion-pulse"></span>${READING}
+      return html`<p class="list-waiting">
+        <span class="list-dot motion-pulse"></span>${READING}
       </p>`;
     }
-    return html`<div class="tool-rules-failure" role="alert">
+    return html`<div class="list-failure" role="alert">
       <p><strong>Couldn't read the rules.</strong> ${this.problem}</p>
       <button type="button" class="button" @click=${() => emit(this, "again", undefined)}>
         Try again
@@ -175,16 +175,14 @@ export class ToolRules extends LitElement {
     return html`<section class="tool-rules-own" aria-labelledby="tool-rules-own-title">
         <h3 id="tool-rules-own-title">On this context</h3>
         ${
-          rules.length === 0
-            ? html`<p class="tool-rules-line">${NO_RULES}</p>`
-            : this.#rules(rules, true)
+          rules.length === 0 ? html`<p class="list-line">${NO_RULES}</p>` : this.#rules(rules, true)
         }
       </section>
       <section class="tool-rules-inherited" aria-labelledby="tool-rules-inherited-title">
         <h3 id="tool-rules-inherited-title">Inherited</h3>
         ${
           this.groups.length === 0
-            ? html`<p class="tool-rules-line">${NO_INHERITED}</p>`
+            ? html`<p class="list-line">${NO_INHERITED}</p>`
             : this.groups.map(
                 ({ context_id, names, rules: inherited }) =>
                   html`<section class="tool-rules-group" data-context=${context_id}>

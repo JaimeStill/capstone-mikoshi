@@ -341,7 +341,7 @@ test("a context with no chats says so", async (t) => {
   const page = await open(app, `contexts/${CONTEXTS.tour.id}/chat`, "app-chat", t);
   await until(
     page,
-    `${SESSIONS_VIEW}.querySelector(".chat-list-empty")?.textContent.trim() ===
+    `${SESSIONS_VIEW}.querySelector(".list-empty")?.textContent.trim() ===
       "No chats in this context yet. Ask below about what it holds."`,
   );
 });
