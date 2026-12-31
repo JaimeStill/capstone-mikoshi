@@ -20,6 +20,7 @@ import {
   CUT_OFF,
   DISCONNECTED,
   TARGET_GONE,
+  PLACING_LASTS,
   UNREADABLE,
   Uploads,
   WAITING,
@@ -44,6 +45,7 @@ function world({
   items = new Map<string, string>(),
   creating = undefined as Promise<void> | undefined,
   placing = undefined as Promise<void> | undefined,
+  isSilent = false,
 } = {}) {
   const did: string[] = [];
   const answers: { create?: Problem; open?: Problem; send?: Problem; place?: Problem } = {};
@@ -98,9 +100,14 @@ function world({
         Promise.resolve(
           placed.has(item) ? { ok: true, data: undefined } : { ok: false, problem: problem(404) },
         ),
-      place: async (_, item) => {
+      place: async (_, item, signal) => {
         did.push(`place ${item}`);
-        await placing;
+        await Promise.race([
+          placing,
+          ...(signal && isSilent
+            ? [new Promise((done) => signal.addEventListener("abort", done))]
+            : []),
+        ]);
         if (answers.place !== undefined && answers.place !== LOST) {
           return { ok: false, problem: answers.place };
         }
@@ -453,7 +460,7 @@ test("a stored item that another tab has placed is told of", async () => {
 
 for (const { answer, place, state } of [
   { answer: "arrives", place: undefined, state: "done" },
-  { answer: "is lost", place: LOST, state: "cancelled" },
+  { answer: "is lost", place: LOST, state: "done" },
 ]) {
   test(`an item placed as its upload is cancelled is told of, though the answer ${answer}`, async () => {
     const placing = Promise.withResolvers<void>();
@@ -470,5 +477,36 @@ for (const { answer, place, state } of [
     assert.deepEqual(told, [IN_PLACE]);
     assert.equal(uploads.rows(HERE)[0].state, state);
     assert.deepEqual(queue.list(), []);
+  });
+}
+
+for (const { isCancelled, place, state } of [
+  { isCancelled: true, place: LOST, state: "done" },
+  { isCancelled: false, place: LOST, state: "done" },
+  { isCancelled: true, place: problem(503), state: "cancelled" },
+  { isCancelled: false, place: problem(503), state: "failed" },
+]) {
+  const how = isCancelled ? "cancelled" : "running";
+  test(`a ${how} upload whose placing isn't answered in time is ${state} by what its context holds`, async (t) => {
+    const over = new AbortController();
+    const waits: number[] = [];
+    t.mock.method(AbortSignal, "timeout", (ms: number) => {
+      waits.push(ms);
+      return over.signal;
+    });
+    const placing = new Promise<void>(() => undefined);
+    const { did, told, answers, uploads, settled } = world({ placing, isSilent: true });
+    answers.place = place;
+    uploads.add(HERE, [tape()]);
+    const [{ id }] = uploads.rows(HERE);
+    while (!did.some((it) => it.startsWith("place"))) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    if (isCancelled) uploads.cancel(id);
+    over.abort();
+    await settled();
+    assert.equal(uploads.rows(HERE)[0].state, state);
+    assert.deepEqual(told, state === "done" ? [IN_PLACE] : []);
+    assert.ok(waits.every((ms) => ms === PLACING_LASTS));
   });
 }

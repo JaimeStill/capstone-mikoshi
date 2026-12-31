@@ -116,6 +116,9 @@ interface Run {
 const NETWORK: ClientProblemType = "urn:standards-lab:problem:network";
 const NOT_FOUND = 404;
 
+/** How long an answer about an item's place in its context is waited for, in milliseconds. */
+export const PLACING_LASTS = 10_000;
+
 const refused = (problem: Problem) => problem.status >= 400 && problem.status < 500;
 
 async function isReadable(file: File): Promise<boolean> {
@@ -417,12 +420,14 @@ export class Uploads extends EventTarget {
   async #place(run: Run, item: string): Promise<void> {
     const signal = run.abort?.signal;
     const { context } = run;
-    const already = await this.#placing.placed(context, item, signal);
-    if (!already.ok) {
+    const already = await this.#isPlaced(context, item, signal);
+    if (!already) {
       if (signal?.aborted) return;
-      const placed = await this.#placing.place(context, item);
-      if (!placed.ok) {
-        if (signal?.aborted) return this.#check(context, item);
+      const lasts = AbortSignal.timeout(PLACING_LASTS);
+      const placed = await this.#placing.place(context, item, lasts);
+      const isUnsure = !placed.ok && (signal?.aborted || lasts.aborted);
+      if (!placed.ok && !(isUnsure && (await this.#isPlaced(context, item)))) {
+        if (signal?.aborted) return;
         if (placed.problem.status === NOT_FOUND) await this.#targets.look(context);
         if (signal?.aborted) return;
         return this.#fail(run, placed.problem);
@@ -430,13 +435,19 @@ export class Uploads extends EventTarget {
     }
     this.#queue.remove(run.row.id);
     run.file = undefined;
-    if (already.ok) run.note = alreadyNote(run.row.name);
+    if (already) run.note = alreadyNote(run.row.name);
     this.#set(run, { state: "done", sent: run.row.size });
     this.#tell(context, item);
   }
 
+  async #isPlaced(context: string, item: string, signal?: AbortSignal): Promise<boolean> {
+    const lasts = AbortSignal.timeout(PLACING_LASTS);
+    const until = signal ? AbortSignal.any([signal, lasts]) : lasts;
+    return (await this.#placing.placed(context, item, until)).ok;
+  }
+
   async #check(context: string, item: string): Promise<void> {
-    if ((await this.#placing.placed(context, item)).ok) this.#tell(context, item);
+    if (await this.#isPlaced(context, item)) this.#tell(context, item);
   }
 
   #tell(context: string, item: string): void {

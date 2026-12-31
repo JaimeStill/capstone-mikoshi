@@ -35,7 +35,14 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { QUEUE_KEY } from "../../src/sdk/upload-queue.ts";
 import type { PendingUpload } from "../../src/sdk/upload-queue.ts";
-import { ASKS, CUT_OFF, DISCONNECTED, TARGET_GONE, otherFile } from "../../src/uploads.ts";
+import {
+  ASKS,
+  CUT_OFF,
+  DISCONNECTED,
+  PLACING_LASTS,
+  TARGET_GONE,
+  otherFile,
+} from "../../src/uploads.ts";
 import { CONTEXTS, DIGEST_MISMATCH, ITEMS, problem } from "./support/api.ts";
 import type { Filing, Placed } from "./support/api.ts";
 import { openIn, settled } from "./support/arranged.ts";
@@ -1295,5 +1302,40 @@ for (const act of ["again", "leave"] as const) {
     await clickAt(page, failedAct("placed.txt", act));
     await listShows(page, "placed.txt");
     assert.deepEqual([await listed(page), await shownFailed(page)], [["placed.txt"], []]);
+  });
+}
+
+for (const answer of ["is lost", "never comes"]) {
+  test(`cancelled while its file is placed, an upload is done and the list shows the file, though the answer ${answer}`, async (t) => {
+    const held = Promise.withResolvers<void>();
+    let places = 0;
+    const app = await serveBuild({
+      config: { ...CONFIG, uploadChunkSize: CHUNK },
+      fixture: {
+        filing: (method, path) =>
+          method === "PUT" && path === "contexts/:id/items/:item" && ++places === 1
+            ? { hold: held.promise, dropped: "after" }
+            : undefined,
+      },
+    });
+    t.after(() => app.stop());
+    const page = await open(app, `contexts/${TOUR}`, t);
+    await page.evaluate(`void (() => {
+      const { timeout } = AbortSignal;
+      AbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms === ${PLACING_LASTS} ? 1500 : ms);
+    })()`);
+    await openUpload(page, "tour");
+    await pick(page, await file("late.txt", 2 * CHUNK, "late "));
+    while (places === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    await clickAt(
+      page,
+      `${DROPZONE}.shadowRoot.querySelector('button[aria-label="Cancel late.txt"]')`,
+    );
+    await until(page, `${DROPZONE}.uploads[0]?.state === "cancelled"`);
+    if (answer === "is lost") held.resolve();
+    await until(page, `${DROPZONE}.uploads[0]?.state === "done"`);
+    await listShows(page, "late.txt");
+    assert.deepEqual([await listed(page), await stored(page)], [["late.txt"], []]);
+    held.resolve();
   });
 }
