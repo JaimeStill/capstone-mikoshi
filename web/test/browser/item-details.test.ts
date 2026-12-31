@@ -155,10 +155,10 @@ test("Help lists I while an item shows, and no longer once it is left", async (t
   const page = await open(t, ITEMS.contact);
   const listed = async (): Promise<boolean> => {
     await press(page, "?");
-    await until(page, `document.querySelector("dialog:modal sl-shortcuts") !== null`);
+    await until(page, `document.querySelector("dialog:modal .help-app tr") !== null`);
     await page.evaluate(SETTLED);
     const isListed: boolean = await page.evaluate(
-      `document.querySelector("dialog:modal sl-shortcuts").shadowRoot.textContent
+      `document.querySelector("dialog:modal .help-app").textContent
         .includes("Show or hide an item's details")`,
     );
     await press(page, "Escape");
@@ -186,8 +186,8 @@ for (const width of [320, 390, 768, 1280]) {
       await press(page, "?");
     } else await click(page, "[commandfor=help]");
     await until(page, isShown("#help"));
-    const rows = `[...document.querySelector("sl-shortcuts").shadowRoot
-      .querySelectorAll("tbody tr")].map((row) => [...row.cells]
+    const rows = `[...document
+      .querySelectorAll("#help .help-app tr")].map((row) => [...row.cells]
         .map((cell) => cell.textContent.trim()).join(" "))`;
     await until(page, `${rows}.includes("I Show or hide an item's details")`);
     await press(page, "Escape");
