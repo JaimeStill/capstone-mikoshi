@@ -7,7 +7,8 @@
 // run, at last to say that all is read, its place and the content's never moving, at 390px and at
 // 1280px, and each state said once, also when the run's first event comes before the route's
 // answer. A refusal shows as an alert, unless another tab was first, whose run then shows. It is
-// asked for though the view is left. The steps begin anew at the retry, and none goes back.
+// asked for though the view is left. The steps begin anew at the retry, and none goes back. A
+// slow answer of the record doesn't hold it up.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -237,6 +238,19 @@ test("a run whose first events come before the route's answer is told once, and 
   assert.deepEqual(processing, processing.toSorted(), "Processing only goes on");
 });
 
+test("a read of the record that isn't answered doesn't hold up the one after it", async (t) => {
+  let reads = 0;
+  const app = await serve(t, {
+    telling: () => {
+      reads += 1;
+      return reads === 1 ? new Promise<undefined>(() => {}) : undefined;
+    },
+  });
+  const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
+  await clickAt(page, AGAIN);
+  await until(page, stateIs("completed"), 10000);
+});
+
 test("it waits from the route's answer on, before the record or an event tells of it", async (t) => {
   const relay = new AbortController();
   relay.abort();
@@ -304,6 +318,7 @@ test("where another tab was first, its run shows and nothing is refused", async 
 test("it is asked for though the view is left, for the item that held the button", async (t) => {
   const app = await serve(t);
   const asked: string[] = [];
+  const held = Promise.withResolvers<string>();
   const sent = new Set<string>();
   let canceled = 0;
   const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t, 1280, async (page) => {
@@ -311,10 +326,7 @@ test("it is asked for though the view is left, for the item that held the button
       "Fetch.requestPaused",
       ({ requestId, request }: { requestId: string; request: { url: string } }) => {
         asked.push(request.url);
-        setTimeout(
-          () => void page.cdp("Fetch.continueRequest", { requestId }).catch(() => {}),
-          500,
-        );
+        held.resolve(requestId);
       },
     );
     await page.cdp("Fetch.enable", { patterns: [{ urlPattern: "*/ingest/retry" }] });
@@ -334,6 +346,8 @@ test("it is asked for though the view is left, for the item that held the button
   await page.evaluate(`navigation.navigate(
     new URL("${itemPath(INTELLIGENCE, ITEMS.contact)}", document.baseURI).href)
     .finished.then(() => undefined)`);
+  await until(page, stateIs("incomplete"));
+  await page.cdp("Fetch.continueRequest", { requestId: await held.promise }).catch(() => {});
   await until(
     page,
     `fetch("${API}items/${ITEMS.plan.item.id}").then((it) => it.json())

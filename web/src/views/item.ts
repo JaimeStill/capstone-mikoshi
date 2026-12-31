@@ -12,15 +12,16 @@
 // that the file is being read. Its content is shown in sl-artifact-viewer, read through the content
 // route as text or as a Blob, whichever the viewer's viewOf asks for the media type; Download has
 // the browser save the same route's answer.
-// How far it has been read is told by the service's record of the item's runs and by the item's
-// own events, read from the stream's start, `events?item=<id>`, through web-app-sdk's sseSequence,
+// How far it has been read is told by the service's record of the item's runs and by the item's own
+// events, read from the stream's start, `events?item=<id>`, through web-app-sdk's sseSequence,
 // which reconnects from the last event's cursor, and kept in an EventFeed (sdk/event-feed.ts) that
 // ends as the view goes: domains/stages.ts tells the latest run from both, once a frame as events
 // arrive, and the record is read again while the events are ahead of it, and once they are no
-// longer heard. The line that says it is there from the item's first read, or not at all, and
-// stays until the item is left, its words changing in place: each state has its room in it, and so
-// do the two buttons of a run that ended early. See why opens the details at the reason. Process
-// again retries the ingest through the items service, once at a time and whether the view is left
+// longer heard, a read that is still under way then ending, as the browser would have the new one
+// wait for it. The line that says it is there from the item's first read, or not at all, and stays
+// until the item is left, its words changing in place: each state has its room in it, and so do the
+// two buttons of a run that ended early. See why opens the details at the reason. Process again
+// retries the ingest through the items service, once at a time and whether the view is left
 // meanwhile or not; a refusal shows under it unless the record then says that the run goes on. A
 // focus on a button that goes moves to the line.
 // Delete opens the page's item-delete dialog (page.ts) on its heading, asking to delete the item by
@@ -300,8 +301,7 @@ function follow(
   let isAsking = false;
   let isTrying = false;
   let isUnheard = false;
-  let reads = 0;
-  let isReading = false;
+  let reading: AbortController | undefined;
   let readAt = 0;
   let seen = 0;
   let next: ReturnType<typeof setTimeout> | undefined;
@@ -326,20 +326,20 @@ function follow(
     if (run) details.run(run);
     if (!isTrying) details.ail({ isUnheard, unread, isTrying });
     const isAhead = run?.behind === true && (unread === undefined || heard().length > seen);
-    if (!isAhead || next !== undefined || isReading) return;
+    if (!isAhead || next !== undefined || reading) return;
     const wait = Math.max(0, readAt + STORY_AGAIN - performance.now());
     next = setTimeout(() => void read(), wait);
   };
   const read = async () => {
     clearTimeout(next);
     next = undefined;
-    reads += 1;
-    isReading = true;
-    const mine = reads;
+    reading?.abort();
+    const mine = new AbortController();
+    reading = mine;
     const { length } = heard();
-    const result = await service.story(id, signal);
-    if (signal.aborted || mine !== reads) return;
-    isReading = false;
+    const result = await service.story(id, AbortSignal.any([signal, mine.signal]));
+    if (signal.aborted || mine.signal.aborted) return;
+    reading = undefined;
     isTrying = false;
     readAt = performance.now();
     seen = length;
