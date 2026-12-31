@@ -44,7 +44,7 @@ import {
 } from "../domains/signals.ts";
 import type { Job } from "../domains/signals.ts";
 import { EventFeed } from "../sdk/event-feed.ts";
-import { uploads } from "../uploads.ts";
+import { uploads } from "../page-uploads.ts";
 
 /** The signal-flow view's tag, which the router mounts. */
 export const signalsTag = "app-signals";

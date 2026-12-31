@@ -59,6 +59,7 @@ import {
 import type { DatasetFile, LiveStep } from "./support/dataset.ts";
 import { contextAt, covered, resolve, target } from "./support/mikoshi.ts";
 import type { Item } from "./support/mikoshi.ts";
+import { LISTED, shownFiles } from "../browser/support/files.ts";
 import { bunreiUnready, cancelJob, ingestOff, killBunrei } from "./support/stack.ts";
 
 import { STAGES } from "../../src/domains/stages.ts";
@@ -112,7 +113,6 @@ const RETRY = `${ITEM_VIEW}?.querySelector(".item-retry")`;
 const ENDED = ["completed", "incomplete", "failed", "cancelled"];
 const DELETE_GLYPH = "main > app-item .item-delete";
 const ITEM_DELETE = `document.querySelector("dialog#item-delete")`;
-const CONTEXT_LIST = `document.querySelector("main > app-context sl-document-list")`;
 
 const RETRY_PARAGRAPHS = 4000;
 const WORDS = (
@@ -581,9 +581,9 @@ function walk(url: string): void {
       );
       assert.equal(await text(`${ITEM_DELETE}.querySelector(".context-problem")`), "");
       await mounted(page, "app-context");
-      await until(page, `${CONTEXT_LIST}?.state === "ready"`);
+      await until(page, LISTED);
       assert.equal(await page.evaluate("location.pathname"), `/contexts/${context}`);
-      const listed: string[] = await page.evaluate(`${CONTEXT_LIST}.items.map(({ id }) => id)`);
+      const listed = (await shownFiles(page)).map(({ id }) => id);
       assert.ok(!listed.includes(item.id), "the context's list no longer holds the item");
       assert.ok(
         !(await covered(url, context)).some(({ id }) => id === item.id),

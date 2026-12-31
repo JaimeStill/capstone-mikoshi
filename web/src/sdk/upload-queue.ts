@@ -14,14 +14,16 @@ export interface QueueStorage {
 }
 
 /** One unfinished upload: the id the app gave it, the upload resource's location, its file's name
- * and size in bytes, the context its file is placed in, and, once the upload has completed, the
- * id of the item it created, which is yet to be placed. */
+ * and size in bytes, the context its file is placed in, the file's media type when the browser gave
+ * one, and, once the upload has completed, the id of the item it created, which is yet to be
+ * placed. */
 export interface PendingUpload {
   id: string;
   location: string;
   name: string;
   size: number;
   context: string;
+  type?: string;
   item?: string;
 }
 
@@ -30,7 +32,7 @@ export const QUEUE_KEY = "mikoshi.uploads";
 
 const isPending = (value: unknown): value is PendingUpload => {
   if (value === null || typeof value !== "object") return false;
-  const { id, location, name, size, context, item } = value as Record<string, unknown>;
+  const { id, location, name, size, context, type, item } = value as Record<string, unknown>;
   return (
     typeof id === "string" &&
     typeof location === "string" &&
@@ -38,6 +40,7 @@ const isPending = (value: unknown): value is PendingUpload => {
     typeof context === "string" &&
     Number.isSafeInteger(size) &&
     (size as number) >= 0 &&
+    (type === undefined || typeof type === "string") &&
     (item === undefined || typeof item === "string")
   );
 };

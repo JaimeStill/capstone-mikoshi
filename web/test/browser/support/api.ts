@@ -2157,7 +2157,8 @@ export type Resuming = () => "fails" | "hangs" | readonly Pending[] | undefined;
  * wrong with each request that sends a message, nothing by default; `resuming`, how each resumed
  * answer goes other than to its end, none by default; and `deciding`, what goes wrong with each
  * request that decides, nothing by default, one dropped `after` being taken up, and its answer
- * going to its end with no client. */
+ * going to its end with no client; and `filing`, asked before each request on any route, what goes
+ * wrong with it, nothing by default, one dropped `after` having done its work. */
 export interface FixtureOptions {
   sending?: Sending;
   resuming?: Resuming;
@@ -2183,7 +2184,16 @@ export interface FixtureOptions {
   items?: readonly Placed[];
   counting?: Counting;
   meeting?: Meeting;
+  filing?: Filing;
 }
+
+/** Asked for each request, by its method, its route's path, and that path's params: what goes wrong
+ * with it, undefined when nothing does. */
+export type Filing = (
+  method: string,
+  path: string,
+  params: Record<string, string>,
+) => SendTrouble | undefined;
 
 /** What goes wrong with a request that sends a message: the route waits for `hold` first; then it
  * answers `refused` in place of its own; or it drops the connection with no answer, `before` it
@@ -2281,6 +2291,7 @@ export function fixtureRoutes({
   saying,
   counting,
   meeting,
+  filing,
 }: FixtureOptions = {}): Route[] {
   const byId = new Map<string, Context>(
     [...Object.values(CONTEXTS), ...contexts].map((c) => [c.id, structuredClone(c) as Context]),
@@ -2899,7 +2910,7 @@ export function fixtureRoutes({
       .map(read);
   };
 
-  return [
+  const routes: Route[] = [
     {
       method: "GET",
       path: "events",
@@ -3932,6 +3943,17 @@ export function fixtureRoutes({
       },
     },
   ];
+  if (!filing) return routes;
+  return routes.map((route) => ({
+    ...route,
+    answer: async (params, request) => {
+      const trouble = filing(route.method, route.path, params);
+      if (trouble?.dropped === "after") await route.answer(params, request);
+      return (
+        (await troubled(trouble, request, () => undefined)) ?? (await route.answer(params, request))
+      );
+    },
+  }));
 }
 
 /** Answers `request` when its path is under `base`, from `routes`, and returns whether it did: a

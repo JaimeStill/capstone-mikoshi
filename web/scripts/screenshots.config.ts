@@ -100,8 +100,8 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
   path.matches(":state(named)"),
 ) && [...document.querySelectorAll("sl-drawer .side-tree")].every((tree) =>
   tree.shadowRoot?.querySelector('[aria-selected="true"]') && !tree.matches(":state(loading)"),
-) && [...document.querySelectorAll("main sl-document-list")].every((list) =>
-  list.getAttribute("state") === "ready",
+) && [...document.querySelectorAll("main .context-items")].every((list) =>
+  !list.ariaBusy && !list.querySelector(".list-failure"),
 ) && [...document.querySelectorAll("main sl-search-results")].every((results) =>
   results.getAttribute("state") === "ready" && results.items.length > 0,
 ) && [...document.querySelectorAll("main sl-artifact-viewer")].every((viewer) =>

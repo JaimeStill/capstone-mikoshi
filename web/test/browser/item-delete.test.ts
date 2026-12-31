@@ -20,6 +20,7 @@ import type { FixtureOptions, Placed } from "./support/api.ts";
 import { click, mounted, openWith, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { PAGER, shownFiles } from "./support/files.ts";
 
 type Context = { after(fn: () => Promise<void>): void };
 
@@ -195,8 +196,6 @@ for (const [name, placed, fixture, text] of [
   });
 }
 
-const LIST = `document.querySelector("main > app-context sl-document-list")`;
-
 test("Delete deletes the item and opens the context's view in its place, the item gone from the list", async (t) => {
   const app = await serve(t);
   const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
@@ -204,20 +203,19 @@ test("Delete deletes the item and opens the context's view in its place, the ite
   await openDialog(page);
   await click(page, "dialog#item-delete button[type=submit]");
   await mounted(page, "app-context");
-  await until(page, `${LIST}.state === "ready"`);
-  const landed: { path: string; open: boolean; entries: number; total: number; ids: string[] } =
+  const listed = await shownFiles(page);
+  const landed: { path: string; open: boolean; entries: number; total: number } =
     await page.evaluate(`({
       path: location.pathname,
       open: ${DIALOG}.open,
       entries: navigation.entries().length,
-      total: ${LIST}.total,
-      ids: ${LIST}.items.map(({ id }) => id),
+      total: ${PAGER}.total,
     })`);
   assert.equal(landed.path, `${app.base}contexts/${INTELLIGENCE}`);
   assert.equal(landed.open, false, "the dialog closes");
   assert.equal(landed.entries, entries, "the context's view replaces the deleted item's");
   assert.equal(landed.total, 3, "the context covers one item fewer");
-  assert.ok(!landed.ids.includes(ITEMS.plan.item.id), "the item is gone from the list");
+  assert.ok(!listed.some(({ id }) => id === ITEMS.plan.item.id), "the item is gone from the list");
   const gone: number = await page.evaluate(
     `fetch("${API}items/${ITEMS.plan.item.id}").then((response) => response.status)`,
   );

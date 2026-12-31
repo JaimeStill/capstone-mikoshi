@@ -4,11 +4,12 @@
 // uploads (uploads.ts) into the target, and a status line under it of what the target's uploads
 // note, as a file already in the context. As it opens, the target is the selected context when its
 // path is read and it is explicit, else the root, the tree marks it, expanding down to it, and the
-// tree focuses its row. A context picked in the tree becomes the target once its path is read; the
-// dropzone is disabled until then, and stays disabled, a note under it saying why, for a query
-// context and for one whose path can't be read. Each target's stored uploads are attached as it
-// becomes the target, so one waiting for its file lists. The uploads belong to the page, so
-// closing the dialog leaves them running.
+// tree focuses its row; opened by a button that names a context in its data-into, it is that one.
+// A context picked in the tree becomes the target once its path is read; the dropzone is disabled
+// until then, and stays disabled, a note under it saying why, for a query context and for one
+// whose path can't be read. Each target's stored uploads are attached as it becomes the target, so
+// one waiting for its file lists. The uploads belong to the page, so closing the dialog leaves
+// them running.
 // See ../../docs/client.md
 
 import "@standards-lab/web-components/upload-dropzone.js";
@@ -28,7 +29,7 @@ import { pathNames } from "./domains/contexts.ts";
 import type { Context, contexts } from "./domains/contexts.ts";
 import { find } from "./find.ts";
 import { ROOT } from "./selection.ts";
-import { uploads } from "./uploads.ts";
+import { uploads } from "./page-uploads.ts";
 
 /** What the dialog says of a query context as the target: why it takes no files. */
 export const QUERY_REFUSES =
@@ -74,7 +75,8 @@ export class UploadDialog {
       shared.cancel((event as CustomEvent<UploadCancelDetail>).detail.id),
     );
     dialog.addEventListener("command", (event) => {
-      if ((event as CommandEvent).command === "show-modal") this.#open();
+      const { command, source } = event as CommandEvent;
+      if (command === "show-modal") this.#open((source as HTMLElement | null)?.dataset.into);
     });
   }
 
@@ -84,7 +86,7 @@ export class UploadDialog {
     this.#selected = path;
   }
 
-  #open(): void {
+  #open(into?: string): void {
     const model = new ContextTreeModel(this.#service, (nodes) => {
       this.#tree.nodes = nodes;
     });
@@ -96,8 +98,12 @@ export class UploadDialog {
     this.#tree.selected = this.#target;
     this.#path.names = path ? pathNames(path) : [];
     this.#allow();
-    void model.expand(ROOT).then(() => {
-      if (path && this.#model === model) void model.reveal(path);
+    const isElsewhere = into !== undefined && into !== this.#target;
+    if (isElsewhere) this.#choose(into);
+    void model.expand(ROOT).then(async () => {
+      const way = isElsewhere ? await this.#service.path(into) : undefined;
+      const down = way ? way.ok && way.data : path;
+      if (down && this.#model === model) void model.reveal(down);
     });
   }
 

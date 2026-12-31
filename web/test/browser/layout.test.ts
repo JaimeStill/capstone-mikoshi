@@ -35,6 +35,7 @@ import { API, ASKING_MESSAGE, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
 import { mounted, openWith } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { FILE_ROWS, ITEMS_LIST, LISTED, PAGER, PAGER_PARTS } from "./support/files.ts";
 import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "./support/relay.ts";
 import { recordStages, stagesSeen } from "./support/stages.ts";
 
@@ -52,8 +53,6 @@ after(async () => {
 
 const CONTEXT = CONTEXTS.psyops.id;
 
-const LIST = `document.querySelector("main > app-context sl-document-list")`;
-const PAGINATION = `${LIST}.shadowRoot.querySelector("sl-pagination").shadowRoot`;
 const THREAD_FRAME = `document.querySelector("main sl-chat-thread").shadowRoot.querySelector(".frame")`;
 const REGION = `document.querySelector("main .view-region")`;
 const RESULTS = `document.querySelector("main > app-search sl-search-results")`;
@@ -120,9 +119,9 @@ const VIEWS: View[] = [
     name: "a context's view",
     path: `contexts/${CONTEXT}`,
     tag: "app-context",
-    ready: `${LIST}?.getAttribute("state") === "ready"`,
+    ready: LISTED,
     fixed: [".context-tabs", "app-context > h2"],
-    region: `${PAGINATION}.querySelector(".page")`,
+    region: `${PAGER_PARTS}.querySelector(".page")`,
   },
   {
     name: "a context's search",
@@ -570,20 +569,16 @@ for (const width of [390, 1280]) {
 
     test("a long list scrolls inside its region, its summary and page controls in view and in place", async (t) => {
       const page = await open(width, "", "app-context", t);
-      await until(page, `${LIST}?.getAttribute("state") === "ready"`);
+      await until(page, LISTED);
       await page.evaluate(`(() => {
-        const select = ${PAGINATION}.querySelector("select");
+        const select = ${PAGER_PARTS}.querySelector("select");
         select.value = "100";
         select.dispatchEvent(new Event("change"));
       })()`);
-      await until(
-        page,
-        `${LIST}.getAttribute("state") === "ready" && ${LIST}.size === 100 &&
-          ${LIST}.shadowRoot.querySelectorAll("sl-entry").length > 3`,
-      );
-      await scrollsInside(page, `${PAGINATION}.querySelector(".page")`, {
-        "the summary": `${PAGINATION}.querySelector(".summary")`,
-        "the page controls": `${PAGINATION}.querySelector(".pagination")`,
+      await until(page, `${LISTED} && ${PAGER}.size === 100 && ${FILE_ROWS}.length > 3`);
+      await scrollsInside(page, `${PAGER_PARTS}.querySelector(".page")`, {
+        "the summary": `${PAGER_PARTS}.querySelector(".summary")`,
+        "the page controls": `${PAGER_PARTS}.querySelector(".pagination")`,
       });
     });
 
@@ -592,9 +587,9 @@ for (const width of [390, 1280]) {
         name: "a context's items",
         path: `contexts/${CONTEXT}`,
         tag: "app-context",
-        ready: `${LIST}?.getAttribute("state") === "ready"`,
-        list: LIST,
-        row: `${LIST}.shadowRoot.querySelector("sl-entry").shadowRoot.querySelector(".row")`,
+        ready: LISTED,
+        list: ITEMS_LIST,
+        row: `${FILE_ROWS}[0]`,
         heading: `document.querySelector("main > app-context > h2")`,
       },
       {

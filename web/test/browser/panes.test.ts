@@ -27,6 +27,7 @@ import { CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
 import { click, mounted, openWith, pathLines, press, reload, shownPath } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { LISTED } from "./support/files.ts";
 
 const ROOT = "00000000-0000-0000-0000-000000000000";
 
@@ -485,10 +486,7 @@ describe("at 390px", () => {
 
   test("the header and the panes reach past no edge of the viewport", async (t) => {
     const page = await open(390, t);
-    await until(
-      page,
-      `document.querySelector("main sl-document-list")?.getAttribute("state") === "ready"`,
-    );
+    await until(page, LISTED);
     const { width, header, main } = await layout(page);
     const fits: { page: boolean; header: boolean; main: boolean } = await page.evaluate(`({
       page: document.documentElement.scrollWidth <= innerWidth,
@@ -661,7 +659,7 @@ test("the root context's view shows its path, its tab row with the context link 
         current: link.getAttribute("aria-current"),
       })),
       headings: [...view.querySelectorAll("h2")].map((heading) => heading.textContent),
-      list: view.querySelector("sl-document-list") !== null,
+      list: view.querySelector(".context-items") !== null,
       upload: view.querySelector("sl-upload-dropzone, .upload-status, .upload-note") !== null,
     };
   })()`);

@@ -87,11 +87,21 @@
  *                   .chat-list-problem, why more couldn't be read.
  *   .view-region    a view's .scroll-frame region, padded by --focus-reach, so the frame never
  *                   clips a focused control's outline.
- *   .context-items  a context view's sl-document-list of the items it covers, the view's region:
- *                   it takes the height the fixed rows leave it, its entries scrolling inside, a
- *                   space below it. Its view runs over the main pane's padding to the pane's edges,
- *                   the fixed rows inset by that padding and the list's rows by --row-inset, so the
- *                   rows' lines cross the pane and what they hold lines up with the view's heading.
+ *   .context-items  a context view's list of the items it covers, the view's region: it takes the
+ *                   height the fixed rows leave it, its rows scrolling inside, in the pager or,
+ *                   with no files, in a .scroll-frame, a space below it. Its view runs over the
+ *                   main pane's padding to the pane's edges, the fixed rows inset by that padding
+ *                   and the list's rows by --row-inset, so the rows' lines cross the pane and what
+ *                   they hold lines up with the view's heading. The rows are no scroll anchors,
+ *                   since the view keeps their place itself.
+ *   .context-items-note
+ *                   what the list says at the end of the pager's summary line, laid over it, so it
+ *                   comes and goes moving nothing: that a page is read, that files are uploaded, or
+ *                   a button that leads to the failed uploads out of sight.
+ *   .list-waiting, .list-empty, .list-failure
+ *                   what stands in the place of a list's rows: that it is read, its dot in the
+ *                   accent hook; why it is empty, muted, over the next step; and what failed, in
+ *                   the danger hook, and why, over the way to try again.
  *   .search-toolbar a search view's toolbar, a wrapping row: its heading at its inline start and
  *                   the Filters button, .search-filters, at its inline end, the count of the
  *                   applied filters, .search-filters-count, drawn as the Notices button's count is,
@@ -834,9 +844,84 @@
   }
 
   .context-items {
+    position: relative;
     flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
     min-block-size: 0;
     margin-block-end: var(--space-s);
+
+    & > :is(sl-pagination, .scroll-frame) {
+      flex: 1 1 0;
+      min-block-size: 0;
+    }
+
+    & > .scroll-frame {
+      padding-inline-end: 0;
+    }
+
+    & > sl-pagination {
+      --pagination-inset: var(--row-inset, var(--space-xs));
+      --pagination-reach: 0px;
+    }
+
+    & ul {
+      margin: 0;
+      overflow-anchor: none;
+    }
+  }
+
+  .context-items-note {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: var(--row-inset, var(--space-xs));
+    max-inline-size: 50%;
+    overflow: hidden;
+    color: var(--fg-2);
+    font-size: var(--text-s);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:is(button) {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--color-danger, var(--red));
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+  }
+
+  :is(.list-waiting, .list-empty, .list-failure) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs);
+    margin: 0;
+    padding: var(--space-xs) var(--row-inset, var(--space-xs));
+    overflow-wrap: anywhere;
+
+    & > p {
+      flex: 1 0 100%;
+      margin: 0;
+    }
+  }
+
+  :is(.list-waiting, .list-empty > p) {
+    color: var(--fg-2);
+  }
+
+  .list-waiting::before {
+    content: "";
+    flex: none;
+    inline-size: var(--space-2xs);
+    block-size: var(--space-2xs);
+    border-radius: var(--radius-full);
+    background-color: var(--color-accent);
+  }
+
+  .list-failure strong {
+    color: var(--color-danger, var(--red));
   }
 
   .item-meta {
