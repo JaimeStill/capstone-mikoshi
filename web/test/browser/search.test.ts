@@ -253,7 +253,7 @@ for (const width of [390, 1280]) {
   });
 }
 
-const NEXT = `document.querySelector("main > app-search > .search-next")`;
+const NEXT = `document.querySelector("main > app-search .search-next")`;
 const NEXT_WORDS = `${NEXT}.checkVisibility() && [...${NEXT}.querySelectorAll("p")]
   .map((it) => it.innerText + (it.querySelector("sl-context-path")?.text ?? "")).join(" ")`;
 const FOCUSED = `document.activeElement.textContent.trim()`;

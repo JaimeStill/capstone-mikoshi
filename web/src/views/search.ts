@@ -201,15 +201,10 @@ class AppSearch extends HTMLElement {
     const button = this.#button;
     button?.classList.add("search-filters");
     button?.append(this.#count);
-    this.replaceChildren(
-      head,
-      this.#heading,
-      this.#summary,
-      this.#results,
-      this.#next,
-      this.#lexical,
-      dialog,
-    );
+    const found = document.createElement("div");
+    found.className = "search-found fixed-rows";
+    found.append(this.#results, this.#next);
+    this.replaceChildren(head, this.#heading, this.#summary, found, this.#lexical, dialog);
     whileShown(this, () => this.#miss());
     void this.#show();
   }

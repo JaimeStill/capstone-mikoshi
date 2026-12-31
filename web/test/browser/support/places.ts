@@ -48,7 +48,7 @@ export const PLACES = {
 /** Why each list of PLACES.unread, and UNREAD_CHAT, can't be read. */
 export const UNREAD_REASON = `The store didn't answer in time: ${"relay.stations.north/".repeat(12)} was asked for three times.`;
 
-const NAMES = [
+const LONG_FILES = [
   LONG_ITEM.item.name,
   `${"intercept".repeat(22)}.md`,
   "Which of the carriers may still deliver to the northern quay.md",
@@ -63,7 +63,7 @@ const files: Placed[] = Array.from({ length: 100 }, (_, at) => {
     item: {
       ...from.item,
       id: `019b${at.toString(16).padStart(4, "0")}-7c3e-7a10-8b2d-4e5f6a7b8c00`,
-      name: NAMES[at] ?? `${String(at + 1)}-${from.item.name}`,
+      name: LONG_FILES[at] ?? `${String(at + 1)}-${from.item.name}`,
     },
     contexts: [PLACES.long.id],
   };

@@ -17,7 +17,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { LAYOUTS } from "../../src/arrangement.ts";
-import { LONG_CHAT } from "./support/api.ts";
+import { CONTEXTS, LONG_CHAT } from "./support/api.ts";
 import { press } from "./support/app.ts";
 import { resize } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
@@ -347,8 +347,8 @@ describe("by the keyboard alone", () => {
 });
 
 const FINDS: Address = {
-  name: "a search",
-  path: `contexts/${PLACES.long.id}/search?q=${WORDS}`,
+  name: "a search's matches",
+  path: `contexts/${CONTEXTS.root.id}/search?q=ghost`,
   tag: "app-search",
 };
 
@@ -358,22 +358,24 @@ const CHATS: Address = {
   tag: "app-chats",
 };
 
-for (const [address, list, foot] of [
-  [LONG, "main .context-items .file-row", "main .context-items"],
-  [FINDS, "main .search-results", "main .search-results"],
-  [CHATS, "main .chat-list-region .row", "main sl-chat-list"],
+const MATCHES = `document.querySelector("main .search-results").shadowRoot.querySelector(".matches")`;
+
+for (const [address, height, list, foot] of [
+  [LONG, 420, `${FILE_ROWS}[0]`, "main .context-items"],
+  [FINDS, 260, MATCHES, "main .search-found"],
+  [CHATS, 420, `document.querySelector("main .chat-list-region .row")`, "main sl-chat-list"],
 ] as const) {
-  test(`in a window 420px tall, under a path of 200 characters, ${address.name} keeps four lines, and scrolls to its foot`, async (t) => {
+  test(`in a window ${String(height)}px tall, ${address.name} keeps four lines, and scrolls to its foot`, async (t) => {
     for (const layout of LAYOUTS) {
       const page = await open(t, browser, app, address, layout, 390);
-      await resize(page, 390, 420);
+      await resize(page, 390, height);
       await quiet(page);
       await fits(page, layout);
       const { tall, line, over }: { tall: number; line: number; over: number } =
         await page.evaluate(`(() => {
           const view = document.querySelector("main > *");
           view.scrollTo(0, view.scrollHeight);
-          let room = document.querySelector(${JSON.stringify(list)});
+          let room = ${list};
           while (!/auto|scroll/.test(getComputedStyle(room).overflowY))
             room = room.assignedSlot ?? room.parentElement ?? room.getRootNode().host;
           return {
@@ -388,3 +390,23 @@ for (const [address, list, foot] of [
     }
   });
 }
+
+test("the count over Filters shows whole, and the step where nothing is found stands under what says so", async (t) => {
+  for (const layout of LAYOUTS) {
+    for (const width of WIDTHS) {
+      const page = await open(t, browser, app, FILTERED, layout, width);
+      const { above, between, line }: { above: number; between: number; line: number } =
+        await page.evaluate(`(() => {
+          const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+          return {
+            above: box("main .search-filters-count").top - box("main > *").top,
+            between: box("main .search-next").top - box("main .search-results").top,
+            line: parseFloat(getComputedStyle(document.querySelector("main")).lineHeight),
+          };
+        })()`);
+      const at = `${layout}, ${String(width)}px`;
+      assert.ok(above >= 0, `${at}: the count is cut by ${String(-above)}px`);
+      assert.ok(between <= 4 * line, `${at}: the step is ${String(between)}px down`);
+    }
+  }
+});

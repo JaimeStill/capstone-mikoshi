@@ -19,7 +19,7 @@
  * drawer is drawn by the page module, before its own module loads with the entry, and is kept out
  * of sight until it is defined: its track held wide, its children hidden narrow. The main pane, the
  * router's outlet, places every view on the layout's full line, the whole width inside its padding,
- * not the 80ch reading column, but a view of rows, .context-items, .search-results, or sl-chat-
+ * not the 80ch reading column, but a view of rows, .context-items, .search-found, or sl-chat-
  * list, whose list runs over that padding to the pane's edges; its sections' headings --space-m
  * apart, but a heading after the tab row, or first in a region.
  *
@@ -110,9 +110,10 @@
  *                   none: the one step to take, or the way to try again.
  *   .search-lexical a search view's lexical-only line, at its foot, one line of the muted small
  *                   type, cut with an ellipsis, taking no room while it says nothing.
- *   .search-results a search view's sl-search-results, the view's region: it takes the height the
- *                   fixed rows leave it, its matches scrolling inside, a space below it, and runs
- *                   to the pane's edges as .context-items does.
+ *   .search-found   a search view's region: it takes the height the fixed rows leave it, a space
+ *                   below it, and runs to the pane's edges as .context-items does. It holds
+ *                   .search-results, the sl-search-results, whose matches scroll inside, and
+ *                   .search-next, so its own height is the same whatever a search finds.
  *   .signals-head   the signal-flow view's head, a wrapping row: its heading at its inline start
  *                   and the Events button at its inline end.
  *   .signals-choice the signal-flow view's job row, a wrapping row: the Job select's label, the
@@ -863,22 +864,22 @@
   }
 
   :is(main > .fixed-rows, .chat-rows):has(
-    > :is(.context-items, .search-results, sl-chat-list, .chat-over)
+    > :is(.context-items, .search-found, sl-chat-list, .chat-over)
   ) {
     --row-inset: var(--page-gutter);
     margin-inline: calc(-1 * var(--page-gutter));
 
-    & > :not(.context-items, .search-results, .search-next, sl-chat-list, .chat-over, dialog) {
+    & > :not(.context-items, .search-found, sl-chat-list, .chat-over, dialog) {
       margin-inline: var(--page-gutter);
     }
   }
 
-  main > .fixed-rows:has(> :is(.context-items, .search-results, sl-chat-list)) {
+  main > .fixed-rows:has(> :is(.context-items, .search-found, sl-chat-list)) {
     overflow-y: auto;
-    margin-block-start: calc(-1 * var(--focus-reach));
-    padding-block-start: var(--focus-reach);
+    margin-block-start: calc(-1 * var(--space-xs));
+    padding-block-start: var(--space-xs);
 
-    & > :is(.context-items, .search-results:not([hidden])) {
+    & > :is(.context-items, .search-found) {
       min-block-size: 10lh;
     }
 
@@ -891,18 +892,26 @@
     }
   }
 
+  .search-next {
+    min-block-size: 4lh;
+  }
+
   :is(.search-results, .search-next)[hidden] {
     display: none;
+  }
+
+  .search-found {
+    flex: 1 1 0;
+    margin-block: var(--space-2xs) var(--space-s);
+    overflow-y: auto;
   }
 
   .search-results {
     flex: 1 1 0;
     min-block-size: 0;
-    margin-block: var(--space-2xs) var(--space-s);
 
     &:has(+ .search-next:not([hidden])) {
       flex: none;
-      margin-block-end: 0;
     }
   }
 
