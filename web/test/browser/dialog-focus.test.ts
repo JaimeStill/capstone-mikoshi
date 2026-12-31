@@ -82,7 +82,7 @@ const ACTIVE = `(() => {
     return "radio " + active.name +
       (active.checked ? ", checked" : ", unchecked");
   }
-  if (active.matches("input.name")) return "name " + active.closest("li").dataset.seq;
+  if (active.matches("input.answer-name")) return "the name of turn " + active.closest("li").dataset.seq;
   if (active.matches("select.field")) {
     return "field select of condition " + active.closest("li").dataset.index;
   }
@@ -150,7 +150,7 @@ describe("each dialog opens on its first control that edits or chooses, or else 
     );
     for (const [id, focus] of [
       ["session-citations", "heading #session-citations-title, held"],
-      ["session-answers", "name 3"],
+      ["session-answers", "the name of turn 3"],
       ["chat-rename", "input#chat-rename-name"],
       ["chat-delete", "heading #chat-delete-title, held"],
     ]) {

@@ -146,3 +146,25 @@ export const pathLines = (page: Page, element: string): Promise<string[]> =>
     }
     return [...lines.entries()].sort(([a], [b]) => a - b).map(([, text]) => text);
   })()`);
+
+/** The names of the path that the sl-context-path `element`, an expression evaluated in the page,
+ * shows, that break over lines though each would fit on one, in whatever font it is drawn. */
+export const cutNames = (page: Page, element: string): Promise<string[]> =>
+  page.evaluate(`(() => {
+    const path = ${element};
+    let block = path.parentElement;
+    while (getComputedStyle(block).display === "inline") block = block.parentElement;
+    const { paddingLeft, paddingRight } = getComputedStyle(block);
+    const room = block.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+    return [...path.shadowRoot.querySelectorAll(".whole")].filter((name) => {
+      const text = document.createRange();
+      text.selectNodeContents(name);
+      const lines = new Set([...text.getClientRects()].map(({ top }) => Math.round(top)));
+      if (lines.size < 2) return false;
+      const was = name.style.cssText;
+      name.style.cssText = "display: inline-block; max-inline-size: none; white-space: nowrap";
+      const { width } = name.getBoundingClientRect();
+      name.style.cssText = was;
+      return width <= room;
+    }).map((name) => name.textContent);
+  })()`);

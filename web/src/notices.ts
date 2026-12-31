@@ -1,12 +1,15 @@
 // The page's notices: one Notices (sdk/notices.ts) for as long as the page lives, and the page's
 // parts that show it, which main binds once: the header's Notices button, its count over the glyph
 // while the set holds any and its name saying how many; the popover the button opens, listing each
-// notice as a link to its href, or saying there are none, following a link closing it; and the
-// page's one polite live region, which says each notice newly set once.
+// notice in web-components' row, a link to its href, the rows one stop of Tab (row-keys.ts), or
+// saying there are none, following a link closing it; and the page's one polite live region, which
+// says each notice newly set once. A notice keeps its row while it stands, so the focus stays as
+// others come and go, and goes to the first row left, else to the button, once its own is gone.
 // See ../../docs/client.md
 
+import { RowKeys } from "./components/row-keys.ts";
 import { Notices } from "./sdk/notices.ts";
-import type { AnnounceDetail } from "./sdk/notices.ts";
+import type { AnnounceDetail, Notice } from "./sdk/notices.ts";
 
 let shared: Notices | undefined;
 
@@ -28,6 +31,19 @@ const followed = (event: MouseEvent): boolean =>
   !event.altKey &&
   event.composedPath().some((target) => target instanceof HTMLAnchorElement);
 
+function entryOf({ key }: Notice): HTMLLIElement {
+  const entry = document.createElement("li");
+  entry.className = "row";
+  const link = document.createElement("a");
+  link.className = "row-main";
+  link.dataset.key = key;
+  const words = document.createElement("span");
+  words.className = "row-words row-name";
+  link.append(words);
+  entry.append(link);
+  return entry;
+}
+
 /** Binds the page's notices to the parts of the page page.ts writes under `root`: the header's
  * .notices-button and its .notices-count, the #notices popover's .notices-list and .notices-empty,
  * and the .notices-live region. */
@@ -42,19 +58,27 @@ export function showNotices(root: ParentNode = document): void {
     throw new Error("the page has no Notices button, popover, and live region for its notices");
   }
   const held = notices();
+  const entries = new Map<string, HTMLLIElement>();
+  new RowKeys(list);
   const render = () => {
     const shown = held.list();
-    list.replaceChildren(
-      ...shown.map(({ key, text, href }) => {
-        const link = document.createElement("a");
-        link.href = href;
-        link.textContent = text;
-        const entry = document.createElement("li");
-        entry.dataset.key = key;
-        entry.append(link);
-        return entry;
-      }),
-    );
+    const hadFocus = list.contains(document.activeElement);
+    for (const [key, entry] of entries) {
+      if (held.get(key)) continue;
+      entry.remove();
+      entries.delete(key);
+    }
+    for (const notice of shown) {
+      const entry = entries.get(notice.key) ?? entryOf(notice);
+      const link = entry.querySelector("a")!;
+      link.href = notice.href;
+      link.firstElementChild!.textContent = notice.text;
+      if (!entries.has(notice.key)) list.append(entry);
+      entries.set(notice.key, entry);
+    }
+    if (hadFocus && !list.contains(document.activeElement)) {
+      (list.querySelector<HTMLElement>("a") ?? button).focus();
+    }
     list.hidden = shown.length === 0;
     empty.hidden = shown.length > 0;
     count.hidden = shown.length === 0;

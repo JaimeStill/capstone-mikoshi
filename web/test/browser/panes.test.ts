@@ -24,7 +24,16 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
-import { click, mounted, openWith, pathLines, press, reload, shownPath } from "./support/app.ts";
+import {
+  click,
+  cutNames,
+  mounted,
+  openWith,
+  pathLines,
+  press,
+  reload,
+  shownPath,
+} from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -267,29 +276,13 @@ describe("at 1280px", () => {
     const selected = "sl-drawer .context-selected sl-context-path";
     assert.equal(await shownPath(page, selected), "share/intelligence");
     for (const width of ["auto", "16ch", "13ch"]) {
-      const lines: string[] = await page.evaluate(`(() => {
-        const path = document.querySelector(${JSON.stringify(selected)});
-        path.closest(".side-head").style.inlineSize = ${JSON.stringify(width)};
-        const walker = document.createTreeWalker(path.shadowRoot, NodeFilter.SHOW_TEXT);
-        const lines = new Map();
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          for (let at = 0; at < node.length; at += 1) {
-            const range = document.createRange();
-            range.setStart(node, at);
-            range.setEnd(node, at + 1);
-            const top = Math.round(range.getBoundingClientRect().top);
-            lines.set(top, (lines.get(top) ?? "") + node.data[at]);
-          }
-        }
-        return [...lines.entries()].sort(([a], [b]) => a - b).map(([, text]) => text);
-      })()`);
+      const path = `document.querySelector(${JSON.stringify(selected)})`;
+      await page.evaluate(
+        `void (${path}.closest(".side-head").style.inlineSize = ${JSON.stringify(width)})`,
+      );
+      const lines = await pathLines(page, path);
       assert.equal(lines.join(""), "share/intelligence", width);
-      for (const line of lines) {
-        assert.ok(
-          line.split("/").every((name) => ["", "share", "intelligence"].includes(name)),
-          `${width}: the line ${JSON.stringify(line)} holds whole names`,
-        );
-      }
+      assert.deepEqual(await cutNames(page, path), [], `${width}: ${lines.join(" | ")}`);
     }
   });
 

@@ -472,13 +472,13 @@ for (const layout of LAYOUTS) {
         [asking, TEXT, undefined],
         [LONG_CHAT, TEXT, problem(503, "the store is away")],
       ] as const) {
-        let reading: Promise<Answer | undefined> | undefined;
+        const store: { away?: Promise<Answer | undefined> } = {};
         const app = await serveBuild({
           fixture: {
             ...DEEP_FIXTURE,
             chats: [LONG_CHAT, asking],
             sending: () => REFUSED,
-            meeting: () => reading,
+            meeting: () => store.away,
           },
         });
         t.after(() => app.stop());
@@ -494,7 +494,7 @@ for (const layout of LAYOUTS) {
         await stands(page, "Your message wasn't sent.");
 
         const { promise, resolve } = Promise.withResolvers<Answer | undefined>();
-        reading = promise;
+        store.away = promise;
         await reload(page);
         await until(
           page,

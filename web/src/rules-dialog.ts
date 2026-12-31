@@ -3,14 +3,14 @@
 // its rules in sl-tool-rules, read afresh, with the agent's tools, each time it opens. As it opens
 // it reads the tools and the context's rules, then the path of each context a keyed rule names,
 // once per context, and shows them together, so nothing moves as they arrive; the inherited rules
-// group under the ancestors the selected context's path names. A status line says the rules are
-// being read, and a refused read shows its problem. Remove deletes its rule at once, then reads the
-// rules again in place, focus going to the Tool select when it leaves the dialog; a refused remove
-// shows its problem in the dialog's alert. The add form, reset as the dialog opens, takes a tool
-// from the served tools, saying its default, and an effect; a tool with a permission key takes a
-// target, picked in a tree browser of the dialog's own and named by its path once read, and Add
-// rule stays disabled until it has one. Add rule adds the rule, then reads the rules again, the
-// form kept; a refused add shows its problem in the alert, the form kept.
+// group under the ancestors the selected context's path names. The list's place says that the rules
+// are being read, and why they couldn't be, with a way to try again. Remove deletes its rule at
+// once, then reads the rules again in place, focus going to the Tool select when it leaves the
+// dialog; a refused remove shows its problem in the dialog's alert. The add form, reset as the
+// dialog opens, takes a tool from the served tools, saying its default, and an effect; a tool with
+// a permission key takes a target, picked in a tree browser of the dialog's own and named by its
+// path once read, and Add rule stays disabled until it has one. Add rule adds the rule, then reads
+// the rules again, the form kept; a refused add shows its problem in the alert, the form kept.
 // See ../../docs/client.md
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
@@ -33,9 +33,6 @@ import type { rules } from "./domains/rules.ts";
 import { find } from "./find.ts";
 import { ROOT } from "./selection.ts";
 
-/** What the status line says while the rules are read. */
-export const READING = "Reading the rules…";
-
 /** The page's Tool rules dialog, `dialog#context-rules`, and its action in `side`, the side pane,
  * reading contexts' paths through `paths` and the rules and tools through `service`. */
 export class RulesDialog {
@@ -52,7 +49,6 @@ export class RulesDialog {
   #target: ContextPath;
   #submit: HTMLButtonElement;
   #list: ToolRules;
-  #status: HTMLElement;
   #problem: HTMLElement;
   #path: Context[] | undefined;
   #shown: Context[] | undefined;
@@ -81,7 +77,6 @@ export class RulesDialog {
     this.#targetLine = find(dialog, ".rules-target");
     this.#target = find(dialog, ".rules-target sl-context-path");
     this.#submit = find(dialog, "button[type=submit]");
-    this.#status = find(dialog, ".rules-status");
     this.#problem = find(dialog, ".rules-problem");
     this.#form.addEventListener("change", () => this.#chosen());
     this.#form.addEventListener("submit", (event) => {
@@ -105,6 +100,12 @@ export class RulesDialog {
       void this.#open(this.#path);
     });
     this.#list.addEventListener("remove", (event) => void this.#remove(event.detail.rule));
+    this.#list.addEventListener("again", () => {
+      if (!this.#shown || this.#adding) return;
+      this.#list.problem = "";
+      this.#tool.focus();
+      void this.#read(this.#shown, ++this.#reading);
+    });
     dialog.addEventListener("close", () => {
       if (!dialog.open) this.#reading += 1;
     });
@@ -129,10 +130,10 @@ export class RulesDialog {
     this.#target.names = undefined;
     this.#chosen();
     this.#list.rules = undefined;
+    this.#list.problem = "";
     this.#list.groups = [];
     this.#list.busy = false;
     this.#problem.textContent = "";
-    this.#status.textContent = READING;
     await this.#read(path, reading);
   }
 
@@ -217,9 +218,9 @@ export class RulesDialog {
       this.#service.read(context.id),
     ]);
     if (reading !== this.#reading) return;
-    if (!tools.ok) return this.#refused(tools.problem);
+    if (!tools.ok) return this.#unread(tools.problem);
     this.#offer(tools.data.tools);
-    if (!read.ok) return this.#refused(read.problem);
+    if (!read.ok) return this.#unread(read.problem);
     const { rules: own, inherited } = read.data;
     const ids = targetIds([...own, ...inherited], tools.data.tools);
     const named = await Promise.all(
@@ -234,16 +235,25 @@ export class RulesDialog {
     this.#list.groups = ruleGroups(path, inherited);
     this.#list.rules = own;
     this.#list.busy = false;
-    this.#status.textContent = "";
+  }
+
+  async #unread(problem: Problem): Promise<void> {
+    if (this.#list.rules !== undefined) return this.#refused(problem);
+    const text = await this.#said(problem);
+    if (text !== undefined) this.#list.problem = text;
   }
 
   async #refused(problem: Problem): Promise<void> {
+    const text = await this.#said(problem);
+    if (text === undefined) return;
+    this.#list.busy = false;
+    this.#problem.textContent = text;
+  }
+
+  async #said(problem: Problem): Promise<string | undefined> {
     const context = this.#shown?.at(-1);
     const reading = this.#reading;
     const text = context ? await contextProblem(context.id, problem) : problemText(problem);
-    if (reading !== this.#reading) return;
-    this.#list.busy = false;
-    this.#status.textContent = "";
-    this.#problem.textContent = text;
+    return reading === this.#reading ? text : undefined;
   }
 }
