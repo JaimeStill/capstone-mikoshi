@@ -1,13 +1,13 @@
 // The header's Upload, Help, and Settings: U, ?, and S, bound through the foundation's keys.js by
-// each glyph button's data-keys, open the Upload, Help, and Settings dialogs as modals, focus never
-// on the Close: Upload on its tree, Help on its heading, and Settings on its first row's checked
-// radio, the layout; Help, fit to its content, lists their keys, the Contexts
-// button's C, the search field's /, the Notices button's N, the Signals button's F, and T, which
-// opens the list of all chats, eight keys, in its sl-shortcuts, and Settings, wide, lists every
-// built-in profile in its sl-settings; Upload is wide too. Escape, and each dialog's Close, close
-// it with no script of the app's, and focus returns to the button that opened it, whether focused
-// before its key or clicked. N opens the
-// notices popover, which says there are none, and Escape closes it.
+// each glyph button's data-keys, open the Upload, Help, and Settings dialogs as modals, focus
+// never on the Close: Upload on its tree, Help on its heading, and Settings on its first row's
+// checked radio, the layout; Help, fit to its content, lists their keys, the Contexts button's C,
+// the search field's /, the Notices button's N, the Signals button's F, and T, which opens the
+// list of all chats, eight keys, in the header's order at every width, over those of its controls,
+// and Settings, wide, lists every built-in profile in its sl-settings; Upload is wide too. Escape,
+// and each dialog's Close, close it with no script of the app's, and focus returns to the button
+// that opened it, whether focused before its key or clicked. N opens the notices popover, which
+// says there are none, and Escape closes it.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -81,7 +81,7 @@ async function open(t: { after(fn: () => Promise<void>): void }): Promise<Page> 
   for (const dialog of DIALOGS) {
     await until(page, `${opener(dialog)}?.hasAttribute("aria-keyshortcuts")`);
   }
-  await page.evaluate(`Promise.all(["sl-settings", "sl-shortcuts"].map((tag) =>
+  await page.evaluate(`Promise.all(["sl-settings"].map((tag) =>
     customElements.whenDefined(tag)))`);
   return page;
 }
@@ -150,24 +150,70 @@ test("each opener clicked opens its dialog, whose Close shows Esc, closes it, an
   }
 });
 
-test("Help lists eight keys, C, /, U, N, F, ?, S, and T, each with what it does", async (t) => {
+const APP_KEYS = [
+  ["C", "Contexts"],
+  ["/", "Search"],
+  ["U", "Upload"],
+  ["N", "Notices"],
+  ["F", "Signals"],
+  ["?", "Help"],
+  ["S", "Settings"],
+  ["T", "All chats"],
+];
+
+const CONTROL_KEYS = [
+  ["↑ ↓ Home End", "Go through a tree, a list, or a menu"],
+  ["← →", "Close and open a context in a tree"],
+  ["Enter Space", "Open or choose what has the focus"],
+  ["Enter", "Send a message"],
+  ["Shift+Enter", "Begin a new line in a message"],
+  ["Esc", "Close a dialog, a menu, or the side pane over the page"],
+];
+
+for (const width of [1280, 768, 390]) {
+  test(`at ${width}px Help lists the app's eight keys in the same order, each once, and under them those of its controls`, async (t) => {
+    const page = await open(t);
+    await page.cdp("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    const folded = `document.querySelector("body > header .header-more").checkVisibility()`;
+    await until(page, `${folded} === ${width === 390}`);
+    await press(page, "?");
+    await until(page, `document.querySelector("#help").open`);
+    const rows: string[][] = await page.evaluate(`[...document.querySelectorAll("#help tr")]
+      .map((row) => [...row.cells].map((cell) => cell.innerText.replace(/\\s+/g, " ").trim()))`);
+    assert.deepEqual(rows, [["Keys", "Action"], ...APP_KEYS, ["In a control"], ...CONTROL_KEYS]);
+    assert.equal(
+      await page.evaluate(`(() => {
+        const { left, right } = document.querySelector("#help").getBoundingClientRect();
+        const body = document.querySelector("#help .dialog-body");
+        return left >= 0 && right <= innerWidth && body.scrollWidth <= body.clientWidth;
+      })()`),
+      true,
+      "nothing scrolls sideways",
+    );
+  });
+}
+
+test("Help says which keys the reader's settings turn off", async (t) => {
   const page = await open(t);
-  await press(page, "?");
-  await until(page, `document.querySelector("#help").open`);
-  await until(page, `document.querySelector("sl-shortcuts").shadowRoot?.querySelector("tbody tr")`);
-  const rows = await page.evaluate(`[...document.querySelector("sl-shortcuts").shadowRoot
-    .querySelectorAll("tbody tr")].map((row) => [...row.cells].map((cell) =>
-      cell.textContent.replace(/\\s+/g, " ").trim()))`);
-  assert.deepEqual(rows, [
-    ["C", "Contexts"],
-    ["/", "Search"],
-    ["U", "Upload"],
-    ["N", "Notices"],
-    ["F", "Signals"],
-    ["?", "Help"],
-    ["S", "Settings"],
-    ["T", "All chats"],
-  ]);
+  const set = (value: string) =>
+    page.evaluate(`localStorage.setItem("web-foundation.keys", ${JSON.stringify(value)})`);
+  try {
+    await set('{"enabled":false}');
+    await click(page, 'body > header [commandfor="help"]');
+    await until(page, `document.querySelector("#help").open`);
+    assert.deepEqual(
+      await page.evaluate(`[...document.querySelectorAll("#help .help-app td:first-child")]
+        .map((cell) => cell.textContent)`),
+      APP_KEYS.map(([key]) => `${key} off`),
+    );
+  } finally {
+    await set("{}");
+  }
 });
 
 test("N opens the notices popover, which says there are none, and Escape closes it", async (t) => {

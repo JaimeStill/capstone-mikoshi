@@ -7,25 +7,50 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 
 ## [Unreleased]
 
+### Before you upgrade
+
+- Stop every earlier version and take a dump: v0.2.0 refuses to start on the migrated schema. The
+  first start migrates the database, once for all stored turns, and installs the `pg_trgm`
+  extension, for which the service's role must own the database or have `CREATE` on it. The migrator
+  also updates the `vector` extension, to pgvector 1.0.0.
+- Take `sweep.sessions` out of the configuration file: the service refuses to start with it.
+  `MIKOSHI_SWEEP_SESSIONS_*` is ignored.
+
 ### Added
 
-- NATS credentials: `MIKOSHI_NATS_USER` and `MIKOSHI_NATS_PASSWORD`, `MIKOSHI_NATS_TOKEN`, or
-  `MIKOSHI_NATS_CREDS_FILE`, and the same under `MIKOSHI_INGEST_NATS_QUEUE_` and
-  `MIKOSHI_BUNREI_NATS_`, through go-messaging's `nats` v0.11.0.
-- The list of all chats, `/chats`, bound to `t`: every context's chats, the latest active first, found by
-  name, by context, and by what was said in them. A press on something said opens the chat at that turn.
-- Two layouts, chosen in Settings and stored per browser: `standard`, the default, and `places`. `places`
-  adds a strip of links to Contexts and Chats, at the side in a wide window and at the foot in a narrow one,
-  each leading back to where the person last was there. In a wide window it shows the list of all chats in the
-  side pane, beside the open chat.
-- Text typed in a chat and not sent is kept until the page is reloaded.
-- Rename and Delete for a chat, beside its name at the top of its view.
-- A message that wasn't sent, or may not have been, is kept in the browser until the service has it or the
-  person discards it. It stands over the chat's message field with its reason, Send again, Copy, and
-  Discard, and a notice leads to it.
-- `GET /api/sessions` reads every context's sessions, which the client calls chats, the latest active first, each with its name,
-  its context's path, and `needs_decision`, narrowed by `context` and by `q`, words of its name and
-  its contexts'.
+In the client:
+
+- The list of all chats, `/chats`, bound to `t`: every context's chats, the latest active first,
+  found by name, by context, and by what was said in them. A press on something said opens the chat
+  at that turn.
+- Two layouts, chosen in Settings and stored per browser: `standard`, the default, and `places`.
+  `places` adds a strip of links to Contexts and Chats, at the side in a wide window and at the foot
+  in a narrow one, each leading back to where the person last was there. In a wide window it shows
+  the list of all chats in the side pane, beside the open chat.
+- Rename and Delete for a chat, beside its name.
+- Text typed in a chat and not sent is kept until the page is reloaded. A message that wasn't sent,
+  or may not have been, is kept in the browser until the service has it or the person discards it: it
+  stands over the chat's message field with its reason, Send again, Copy, and Discard, and a notice
+  leads to it.
+- An item's details, which Details and the key `i` show and hide, beside the content or over it.
+  Metadata has what is known of the item, with the paths of its contexts. Events has the steps of its
+  latest run, however old, with when it was processed and in how long, or why the run ended early.
+- An item view's Download, and a line under the item's name that says how far it has been read, with
+  See why and Process again when the run ended early.
+- A failed upload stands over its context's files, with how much was sent and why it failed, Try
+  again, and Leave it out.
+- An item or a context that is deleted elsewhere while it is open says so, with a link to the item's
+  context or to the root. The address of a context or a chat that doesn't exist says that nothing is
+  at it.
+- A query context that no file fits shows its filter. Where a search finds nothing, one press clears
+  its filters or searches all contexts.
+- Settings' Code lines row: a code block wraps its long lines or scrolls.
+
+In the API and the events:
+
+- `GET /api/sessions` reads every context's sessions, which the client calls chats, the latest
+  active first, each with its name, its context's path, and `needs_decision`, narrowed by `context`
+  and by `q`, words of its name and its contexts'.
 - `GET /api/sessions/said` finds the turns in which the words of `q` were said, each with a passage.
   A search past 5 s answers 504.
 - A session has a `name`, which its first message gives it, those stored before included, and
@@ -33,59 +58,68 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   holds, or answers 409 while an answer runs in it.
 - `GET /api/items/{id}/ingest` tells what happened to an item's content, a run for the first
   submission and each retry, with ingest off too.
+- A call that waits on a decision has `agent`, the id of the sub-agent that asks or `null` for the
+  main agent, in the session read's `pending`, `interaction_required`, and `subagent_paused`. A
+  decision can name its call by `id`; `call_id` still works.
 - The events `mikoshi.chat.session.created`, `.renamed`, and `.deleted`, and
   `mikoshi.chat.interaction.required`, a session that began to wait on a decision.
-- A call that waits on a decision has `agent`, the id of the sub-agent that asks or `null` for the main
-  agent, in the session read's `pending`, `interaction_required`, and `subagent_paused`.
-- A decision can name its call by `id`; `call_id` still works.
-- An item's details, which Details and the key `i` show and hide: beside the content, or over it where
-  there is no room for both. Metadata has what is known of the item, with the paths of its contexts.
-  Events has the steps of its latest run, however old, with when it was processed and in how long, or
-  why the run ended early.
-- An item view's Download, and a line under the item's name that says how far it has been read, with See
-  why and Process again when the run ended early.
-- An item that is deleted elsewhere while it is open says so, with a link to its context.
-- The settings dialog's Code lines row, wrap or scroll, through web-components v0.17.0.
+
+In the configuration:
+
+- NATS credentials: `MIKOSHI_NATS_USER` and `MIKOSHI_NATS_PASSWORD`, `MIKOSHI_NATS_TOKEN`, or
+  `MIKOSHI_NATS_CREDS_FILE`, and the same under `MIKOSHI_INGEST_NATS_QUEUE_` and
+  `MIKOSHI_BUNREI_NATS_`.
 
 ### Changed
 
-- The first start migrates the database, once for all stored turns, and installs the `pg_trgm`
-  extension, for which the service's role must own the database or have `CREATE` on it. Stop every
-  earlier version first, and take a dump: v0.2.0 refuses to start on the migrated schema.
-- A decision by a `call_id` that two waiting calls share is refused with a 400 that says to decide by
-  `id`; it used to decide both. A waiting call whose `call_id` another call in its agent's turn has,
-  waiting or already run, can only be denied.
+In the client:
+
+- The key `c` shows and hides the contexts, in place of `t`.
+- The header is one row at every width. As room goes, the search becomes a button and the other
+  buttons go into a menu; their keys go on working. The app's name leads to the root context.
+- New context, Rename, Move, Tool rules, and Delete stand in the context's view, and the side pane
+  has the context tree alone, which marks only query contexts.
+- Items, a search's matches, citations, answers, tool rules, and notices are rows with a line
+  under each, in place of frames. The arrow keys go through a list whose rows open something, and Tab
+  stops at it once. An item's row names its type in a word, such as "Word", where it has one, shows
+  its date without the time, and marks only an item that isn't wholly read.
+- In an item's view the content alone scrolls. Its Stages are now the steps in Events, for records and
+  analyses too, and Retry is now Process again.
 - One press on Approve or Deny decides a waiting call, once the button has stood still for half a
   second. With several, each press is kept, and the last sends them all; "Send decisions" is gone.
 - A call that acts outside the chat's context, or may, has a red frame and a tag that says so, and
   "Always allow" names the rule it adds and where.
-- The key `c` shows and hides the contexts, in place of `t`.
 - A context's Chat tab lists its own chats by when they were last active, marks those where a decision
   waits, and has its message field under them.
 - Deleting a context first counts and shows the contexts beneath it and the chats in all of them.
-  Delete stays disabled until both are counted.
+  Delete can't be pressed until both are counted.
+- Upload has the place for files first, and uploads into the context of the view it is opened from.
+  Upload and Move offer only the contexts that can be chosen.
+- A search's Filters stands beside the view's tabs.
+- Code blocks wrap long lines by default, as do an item's text, source, and JSON.
+- Help also lists the keys of the lists, trees, menus, and dialogs.
+
+In the API:
+
+- A decision by a `call_id` that two waiting calls share is refused with a 400 that says to decide by
+  `id`; it used to decide both. A waiting call whose `call_id` another call in its agent's turn has,
+  waiting or already run, can only be denied.
 - A JSON command body whose strings, object names included, hold invalid UTF-8 or an unpaired
   surrogate escape such as `\ud800` is refused with a 400 and changes nothing, where it was decoded
   with U+FFFD in their place.
 - A counted page past the last, or an empty one, reports its `total`.
-- A chat code block wraps long lines by default, as do an item view's text, source, and JSON.
-- In an item's view the content alone scrolls. Its Stages are now the steps in Events, for records and
-  analyses too, and Retry is now Process again.
-- A context's items and a search's matches are rows with an icon and a line under each, in place of
-  frames. An item's row names its type in a word, such as "Word", where it has one, and shows its
-  date without the time.
-- Runs against pgvector 1.0.0; the migrator updates the `vector` extension at start. Search still
-  sets `hnsw.iterative_scan` to `relaxed_order` in each search transaction.
-- The image builds the web client on Node.js 26.15.1 and pnpm 12.31.0, and takes go-database
-  v0.14.0, go-messaging v0.11.0, go-storage v0.9.0, go-web-sdk v0.22.0, sqlate v0.9.0, docinfer
-  v0.9.0, docproc v0.14.1, web-components v0.17.0, and web-foundation v0.6.0.
+
+In the image:
+
+- It builds the web client on Node.js 26.15.1 and pnpm 12.31.0, and takes go-database v0.14.0,
+  go-messaging v0.11.0, go-storage v0.9.0, go-web-sdk v0.22.0, sqlate v0.9.0, docinfer v0.9.0,
+  docproc v0.14.1, web-components v0.17.0, and web-foundation v0.6.0. Search still sets
+  `hnsw.iterative_scan` to `relaxed_order` in each search transaction.
 
 ### Removed
 
-- The expiry of chats: a chat stays until a person deletes it, or its context, and
-  `saved` is a mark that keeps nothing. A configuration file that still holds
-  `sweep.sessions` is refused at startup, and `MIKOSHI_SWEEP_SESSIONS_*` is ignored.
-- The client's Save session.
+- The expiry of chats, and the client's Save session: a chat stays until a person deletes it, or its
+  context. The API's `saved` is a mark that keeps nothing.
 
 ## [v0.2.0] - 2026-12-02
 

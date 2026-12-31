@@ -1,9 +1,9 @@
 // The list of all chats with the field that finds one, or one context's own chats alone, Lit, drawn
 // into the page's own tree rather than a shadow root: its rows are web-components' row, whose
 // sheet, row.css, a page links to give a list of its own the same row, and this layer imports no
-// sheet of web-components. The page's sheet lays out the rest, by the classes that start with
-// chat-list. It fetches nothing and knows no page or address: it takes the chats, the words, and
-// the context it shows, and tells what was pressed, so a view or a side pane can hold it.
+// sheet of web-components. The page's sheet lays out the rest, by the classes that start with list
+// and chat-list. It fetches nothing and knows no page or address: it takes the chats, the words,
+// and the context it shows, and tells what was pressed, so a view or a side pane can hold it.
 // See ../../../docs/client.md
 
 import { html, LitElement, nothing, type PropertyDeclarations } from "lit";
@@ -18,6 +18,7 @@ import { define, emit } from "@standards-lab/web-foundation/dom.js";
 
 import type { ChatRow, SaidRow } from "./chat-row.ts";
 import "./context-path.ts";
+import { RowKeys } from "./row-keys.ts";
 
 /** The tag the element defines. */
 export const tagName = "sl-chat-list";
@@ -51,11 +52,11 @@ export const WORDS_LENGTH = 200;
 export const WAITING = "Waiting for you";
 
 /** Who said a passage, as a row names them. */
-export const SPEAKERS = { user: "User", assistant: "Assistant" } as const;
+export const SPEAKERS = { user: "You", assistant: "Main agent" } as const;
 
 type Half = "chats" | "said";
 
-const ROWS = "button.row-main";
+const ROWS = ".row-main";
 
 const keyOf = (id: string, turn?: number): string => (turn === undefined ? id : `${id} ${turn}`);
 
@@ -113,7 +114,6 @@ export class ChatList extends LitElement {
     saidRest: { attribute: false },
     saidProblem: { attribute: false },
     chosen: { attribute: false },
-    _stop: { state: true },
   } satisfies PropertyDeclarations;
 
   declare own: boolean;
@@ -130,10 +130,14 @@ export class ChatList extends LitElement {
   declare saidRest: ChatListRest;
   declare saidProblem: string;
   declare chosen: OpenChatDetail | undefined;
-  declare _stop: string | undefined;
 
   #added: { half: Half; from: number } | undefined;
   #held: string | undefined;
+  readonly #keys = new RowKeys(this, {
+    before: () => {
+      if (!this.own) this.focus();
+    },
+  });
 
   constructor() {
     super();
@@ -151,7 +155,6 @@ export class ChatList extends LitElement {
     this.saidRest = "none";
     this.saidProblem = "";
     this.chosen = undefined;
-    this._stop = undefined;
   }
 
   protected createRenderRoot(): HTMLElement {
@@ -171,8 +174,6 @@ export class ChatList extends LitElement {
       <div
         class="chat-list-region scroll-frame scroll-y${this.#unplaced ? " chat-list-unplaced" : ""}"
         tabindex=${this.own ? -1 : nothing}
-        @keydown=${this.#inRows}
-        @focusin=${this.#stopped}
       >
         ${this.#content()}
       </div>
@@ -221,7 +222,7 @@ export class ChatList extends LitElement {
           ${
             this.within === undefined
               ? nothing
-              : this.#cross("chat-list-everywhere", "Look in all contexts", this.#everywhere)
+              : this.#cross("chat-list-everywhere", "Search all contexts", this.#everywhere)
           }
         </div>
       </div>`;
@@ -235,7 +236,7 @@ export class ChatList extends LitElement {
 
   protected updated(): void {
     if (this.#held !== undefined && document.activeElement === document.body) {
-      const row = this.#rows().find(({ dataset }) => dataset.key === this.#held);
+      const row = this.#keys.rows.find(({ dataset }) => dataset.key === this.#held);
       (row ?? this).focus({ preventScroll: true });
     }
     if (this.#added === undefined) return;
@@ -247,10 +248,6 @@ export class ChatList extends LitElement {
     if (added && (held === document.body || held?.matches(".chat-list-more"))) {
       added.focus({ preventScroll: true });
     }
-  }
-
-  #rows(): HTMLButtonElement[] {
-    return [...this.querySelectorAll<HTMLButtonElement>(ROWS)];
   }
 
   get #unplaced(): boolean {
@@ -304,7 +301,7 @@ export class ChatList extends LitElement {
         <h3>Names and contexts</h3>
         ${
           isNameless
-            ? html`<p class="chat-list-line">No name or context has “${found}”.</p>`
+            ? html`<p class="list-line">No name or context has “${found}”.</p>`
             : this.#listed()
         }
       </section>
@@ -319,22 +316,21 @@ export class ChatList extends LitElement {
   }
 
   #waiting(what: string): TemplateResult {
-    return html`<p class="chat-list-waiting">
-      <span class="chat-list-dot motion-pulse"></span>${what}
+    return html`<p class="list-waiting">
+      <span class="list-dot motion-pulse"></span>${what}
     </p>`;
   }
 
   #listed(): TemplateResult {
     if (this.state === "reading") return this.#waiting("Reading the chats…");
     if (this.state === "failed") {
-      return html`<div class="chat-list-failure" role="alert">
+      return html`<div class="list-failure" role="alert">
         <p><strong>Couldn't read the chats.</strong> ${this.problem}</p>
         ${this.#next("Try again", () => emit(this, "again", undefined))}
-        ${this.within === undefined ? nothing : this.#next("Look in all contexts", this.#everywhere)}
+        ${this.within === undefined ? nothing : this.#next("Search all contexts", this.#everywhere)}
       </div>`;
     }
     if (this.chats.length === 0) return this.#empty();
-    const stop = this.#stop;
     return html`<ul
         class="list-bare"
         data-half="chats"
@@ -343,7 +339,7 @@ export class ChatList extends LitElement {
         ${repeat(
           this.chats,
           ({ id }) => id,
-          (chat) => this.#row(chat, chat.id === stop),
+          (chat) => this.#row(chat),
         )}
       </ul>
       ${this.#more("chats", "more chats", this.rest, this.problem)}`;
@@ -352,45 +348,34 @@ export class ChatList extends LitElement {
   #saying(): TemplateResult {
     const { found, said, saidState } = this;
     if (saidState === "short") {
-      return html`<p class="chat-list-line">Type two letters of a word to look here too.</p>`;
+      return html`<p class="list-line">Type two letters of a word to look here too.</p>`;
     }
     if (saidState === "reading") return this.#waiting("Searching messages and answers…");
     if (saidState === "failed") {
-      return html`<div class="chat-list-failure" role="alert">
+      return html`<div class="list-failure" role="alert">
         <p><strong>Couldn't search messages and answers.</strong> ${this.saidProblem}</p>
         ${this.#next("Try again", () => emit(this, "again-said", undefined))}
       </div>`;
     }
     if (said.length === 0)
-      return html`<p class="chat-list-line">No message or answer has “${found}”.</p>`;
-    const stop = this.#stop;
+      return html`<p class="list-line">No message or answer has “${found}”.</p>`;
     return html`<ul class="list-bare" data-half="said" aria-label="Messages and answers">
         ${repeat(
           said,
           ({ id, turn }) => keyOf(id, turn),
-          (row) => this.#saidRow(row, keyOf(row.id, row.turn) === stop),
+          (row) => this.#saidRow(row),
         )}
       </ul>
       ${this.#more("said", "more messages and answers", this.saidRest, this.saidProblem)}`;
   }
 
-  get #stop(): string | undefined {
-    const said = this.found !== "" && this.saidState === "ready" ? this.said : [];
-    const keys = [
-      ...(this.state === "ready" ? this.chats.map(({ id }) => keyOf(id)) : []),
-      ...said.map(({ id, turn }) => keyOf(id, turn)),
-    ];
-    return this._stop !== undefined && keys.includes(this._stop) ? this._stop : keys[0];
-  }
-
-  #row({ id, name, waits, path, active, when }: ChatRow, stop: boolean): TemplateResult {
+  #row({ id, name, waits, path, active, when }: ChatRow): TemplateResult {
     const isChosen = this.chosen?.id === id;
     return html`<li class="row${isChosen ? " row-selected" : ""}">
       <button
         type="button"
         class="row-main"
         data-key=${keyOf(id)}
-        tabindex=${stop ? 0 : -1}
         aria-current=${isChosen ? "true" : nothing}
         @click=${(event: Event) => this.#open(event, { id })}
       >
@@ -410,17 +395,13 @@ export class ChatList extends LitElement {
     </li>`;
   }
 
-  #saidRow(
-    { id, turn, name, path, at, when, role, passage }: SaidRow,
-    stop: boolean,
-  ): TemplateResult {
+  #saidRow({ id, turn, name, path, at, when, role, passage }: SaidRow): TemplateResult {
     const isChosen = this.chosen?.id === id && this.chosen.turn === turn;
     return html`<li class="row${isChosen ? " row-selected" : ""}">
       <button
         type="button"
         class="row-main"
         data-key=${keyOf(id, turn)}
-        tabindex=${stop ? 0 : -1}
         aria-current=${isChosen ? "true" : nothing}
         @click=${(event: Event) => this.#open(event, { id, turn })}
       >
@@ -475,7 +456,7 @@ export class ChatList extends LitElement {
 
   #empty(): TemplateResult {
     if (this.own) {
-      return html`<div class="chat-list-empty">
+      return html`<div class="list-empty">
         <p>No chats in this context yet. Ask below about what it holds.</p>
       </div>`;
     }
@@ -487,9 +468,9 @@ export class ChatList extends LitElement {
         : place
           ? html`There are no chats in ${place}, nor beneath it.`
           : "No chats yet. Start a new chat to ask about what a context holds.";
-    return html`<div class="chat-list-empty">
+    return html`<div class="list-empty">
       <p>${says}</p>
-      ${within ? this.#next("Look in all contexts", this.#everywhere) : nothing}
+      ${within ? this.#next("Search all contexts", this.#everywhere) : nothing}
       ${found === "" ? nothing : this.#next("Clear the words", () => this.#find(""))}
     </div>`;
   }
@@ -532,27 +513,11 @@ export class ChatList extends LitElement {
       this.#find("");
     } else if (event.key === "ArrowDown") {
       event.preventDefault();
-      this.#rows()[0]?.focus();
+      this.#keys.rows[0]?.focus();
     } else if (event.key === "Enter" && this.words.trim() !== "") {
       const answers = this.found === this.words.trim().split(/\s+/).join(" ");
-      if (answers) this.#rows()[0]?.click();
+      if (answers) this.#keys.rows[0]?.click();
     }
-  };
-
-  #inRows = (event: KeyboardEvent): void => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const rows = this.#rows();
-    const at = rows.indexOf((event.target as Element).closest<HTMLButtonElement>(ROWS)!);
-    if (at === -1) return;
-    const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[event.key];
-    if (to === undefined) return;
-    event.preventDefault();
-    if (to >= 0) rows[to]?.focus();
-    else if (!this.own) this.focus();
-  };
-
-  #stopped = (event: FocusEvent): void => {
-    this._stop = (event.target as Element).closest<HTMLElement>(ROWS)?.dataset.key ?? this._stop;
   };
 }
 

@@ -25,7 +25,15 @@ import {
   manyChats,
 } from "./support/api.ts";
 import type { FixtureOptions, Sending } from "./support/api.ts";
-import { clickAt, mounted, openWith, press } from "./support/app.ts";
+import {
+  TREE_SHOWN,
+  canDo,
+  clickAt,
+  contextAction,
+  mounted,
+  openWith,
+  press,
+} from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -100,7 +108,7 @@ async function open(t: Case, path: string, more: FixtureOptions = {}): Promise<O
   t.after(() => page.close());
   await page.goto(`${app.origin}${app.base}${path}`);
   await until(page, `document.querySelector("main .context-tabs, main .chats-title")`);
-  await until(page, `!${ACTION("create")}.disabled`);
+  await until(page, TREE_SHOWN);
   return { page, app };
 }
 
@@ -115,10 +123,8 @@ const leaves = async (page: Page, path: string): Promise<void> => {
 
 const changes = (page: Page): Promise<string[]> => page.evaluate("window.changes");
 
-const ACTION = (action: string) => `document.querySelector('sl-drawer [data-action="${action}"]')`;
 const VIEW = `document.querySelector("main").firstElementChild`;
 const PATH = `document.querySelector("main sl-context-path")`;
-const SIDE = `document.querySelector("sl-drawer .context-selected sl-context-path")`;
 const COMPOSER = `document.querySelector("main sl-composer")`;
 const DIALOG = (action: string) => `document.querySelector("dialog#context-${action}")`;
 const SUBMIT = (action: string) => `${DIALOG(action)}.querySelector("[type=submit]")`;
@@ -133,11 +139,11 @@ async function types(page: Page, text: string): Promise<void> {
 async function drawnThere(page: Page, tag: string): Promise<void> {
   await page.evaluate("nameIt()");
   await mounted(page, tag);
-  await until(page, `!${ACTION("rename")}.disabled`);
-  assert.deepEqual(await page.evaluate(`[${PATH}.text, ${SIDE}.text]`), [THERE_PATH, THERE_PATH]);
+  if (tag === "app-context") await until(page, canDo("rename"));
+  assert.equal(await page.evaluate(`${PATH}.text`), THERE_PATH);
 }
 
-test("while the next context's path is read, the pane is empty, then says so, and the side pane acts on neither", async (t) => {
+test("while the next context's path is read, the pane is empty, then says so, and nothing acts on either", async (t) => {
   const { page } = await open(t, `contexts/${HERE.id}`);
   await page.evaluate(`{
     let since;
@@ -152,12 +158,7 @@ test("while the next context's path is read, the pane is empty, then says so, an
   }`);
   await leaves(page, `contexts/${THERE.id}`);
   assert.equal(await page.evaluate("isEmptyAtOnce"), true);
-  assert.deepEqual(
-    await page.evaluate(
-      `[${ACTION("create")}, ${ACTION("rename")}, ${ACTION("move")}, ${ACTION("delete")}, ${ACTION("rules")}].map(({ disabled }) => disabled)`,
-    ),
-    [true, true, true, true, true],
-  );
+  assert.equal(await page.evaluate(`document.querySelectorAll("main button").length`), 0);
   assert.equal(
     await page.evaluate(`document.querySelector("sl-drawer sl-context-tree").selected`),
     THERE.id,
@@ -221,11 +222,8 @@ test("Back before the next view is drawn draws the view that was left again", as
   await page.evaluate("void history.back()");
   await until(page, `location.pathname.endsWith("${TALK}")`);
   await mounted(page, "app-session");
-  await until(page, `!${ACTION("rename")}.disabled && ${COMPOSER} && !${COMPOSER}.disabled`);
-  assert.deepEqual(await page.evaluate(`[${PATH}.text, ${SIDE}.text]`), [
-    "share/psyops",
-    "share/psyops",
-  ]);
+  await until(page, `${COMPOSER} && !${COMPOSER}.disabled`);
+  assert.equal(await page.evaluate(`${PATH}.text`), "share/psyops");
   await page.evaluate("nameIt()");
   await page.evaluate("new Promise((resolve) => setTimeout(resolve, 200))");
   await mounted(page, "app-session");
@@ -265,7 +263,7 @@ test("a context met in the tree, renamed there, is drawn at once under its new p
   const { page } = await open(t, `contexts/${DEEP_CONTEXTS.summary.id}`);
   const dialog = DIALOG("rename");
   await until(page, `document.querySelector("sl-drawer sl-context-tree").nodes.length > 0`);
-  await clickAt(page, ACTION("rename"));
+  await clickAt(page, contextAction("rename"));
   await until(page, `${dialog}.open`);
   await page.evaluate(`${dialog}.querySelector("input").value = "renamed"`);
   await clickAt(page, SUBMIT("rename"));
@@ -289,16 +287,13 @@ async function leftOpen(t: Case, action: string): Promise<Opened> {
   const opened = await open(t, `contexts/${THERE.id}`);
   const { page } = opened;
   await goes(page, `contexts/${HERE.id}`);
-  await until(page, `${SIDE}.text === "share/psyops" && !${ACTION(action)}.disabled`);
-  await clickAt(page, ACTION(action));
+  await until(page, `${PATH}?.text === "share/psyops" && ${canDo(action)}`);
+  await clickAt(page, contextAction(action));
   await until(page, `${DIALOG(action)}.open`);
   await page.evaluate("void history.back()");
   await until(page, `location.pathname.endsWith("${THERE.id}")`);
   await mounted(page, "app-context");
-  await until(
-    page,
-    `${SIDE}.text === ${JSON.stringify(THERE_PATH)} && !${ACTION(action)}.disabled`,
-  );
+  await until(page, `${PATH}?.text === ${JSON.stringify(THERE_PATH)} && ${canDo(action)}`);
   assert.equal(
     await page.evaluate(`${DIALOG(action)}.querySelector(".context-subject sl-context-path").text`),
     "share/psyops",
@@ -332,8 +327,8 @@ for (const [action, sends] of SENDS) {
     }
     await page.evaluate("new Promise((resolve) => setTimeout(resolve, 200))");
     assert.equal(await page.evaluate("location.pathname"), `${app.base}contexts/${THERE.id}`);
-    await until(page, `!${ACTION("rename")}.disabled`);
-    assert.deepEqual(await page.evaluate(`[${PATH}.text, ${SIDE}.text]`), [THERE_PATH, THERE_PATH]);
+    await until(page, `${canDo("rename")}`);
+    assert.equal(await page.evaluate(`${PATH}.text`), THERE_PATH);
   });
 
   test(`${action}, left open over Back, says when the context it names is gone`, async (t) => {
@@ -359,7 +354,7 @@ test("Tool rules, left open over Back, adds to the context it names", async (t) 
 
 test("a rename left open while the next context's path is read leaves that context its path", async (t) => {
   const { page } = await open(t, `contexts/${HERE.id}`);
-  await clickAt(page, ACTION("rename"));
+  await clickAt(page, contextAction("rename"));
   await until(page, `${DIALOG("rename")}.open`);
   await page.evaluate(`${DIALOG("rename")}.querySelector("input").value = "named-now"`);
   await leaves(page, `contexts/${THERE.id}`);
@@ -371,7 +366,7 @@ test("a rename left open while the next context's path is read leaves that conte
 
 test("a context made after the person has gone elsewhere doesn't take them to it", async (t) => {
   const { page, app } = await open(t, `contexts/${HERE.id}`);
-  await clickAt(page, ACTION("create"));
+  await clickAt(page, contextAction("create"));
   await until(page, `${DIALOG("create")}.open`);
   await page.evaluate(`${DIALOG("create")}.querySelector("input[name=name]").value = "named-now"`);
   await page.evaluate(`{

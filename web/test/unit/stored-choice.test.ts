@@ -1,7 +1,8 @@
 // The stored choice: a name set is stored under its key and read again; a storage that is missing,
 // throws on each call or on being handed out, or holds anything but one of the names reads as the
-// default, and a write it refuses is dropped. The storage is the test's own, a Map behind the Web
-// Storage calls.
+// default, and a write it refuses is dropped. What the side pane's flag stored before it was a
+// choice, "true" or nothing, holds, and a choice made in another tab is the next one read. The
+// storage is the test's own, a Map behind the Web Storage calls.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -60,4 +61,26 @@ test("a storage that is missing, refused, or throws reads as the default and dro
     assert.doesNotThrow(() => choice.set("pear"));
     assert.equal(choice.get(), "apple");
   }
+});
+
+const COLLAPSED: ChoiceOf<"true" | "false"> = {
+  key: FRUIT.key,
+  names: ["true", "false"],
+  fallback: "false",
+};
+
+test("a choice of true or false reads what a flag stored: true, or nothing once cleared", () => {
+  assert.equal(new StoredChoice(() => memory("true"), COLLAPSED).get(), "true");
+  assert.equal(new StoredChoice(() => memory(), COLLAPSED).get(), "false");
+  for (const value of ["1", "yes", "", "TRUE", '"true"']) {
+    assert.equal(new StoredChoice(() => memory(value), COLLAPSED).get(), "false", value);
+  }
+});
+
+test("a choice made in another tab is the next one read", () => {
+  const storage = memory("true");
+  const [here, there] = [1, 2].map(() => new StoredChoice(() => storage, COLLAPSED));
+  assert.equal(here.get(), "true");
+  there.set("false");
+  assert.equal(here.get(), "false");
 });

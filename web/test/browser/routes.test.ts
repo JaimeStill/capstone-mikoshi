@@ -86,10 +86,10 @@ const shown = (page: Page): Promise<Shown> =>
     };
   })()`);
 
-const SELECTED = "sl-drawer .context-selected sl-context-path";
 const VIEW_PATH = "main > * .context-tabs .context-path sl-context-path";
 
-const selected = (page: Page): Promise<string> => shownPath(page, SELECTED);
+const selected = (page: Page): Promise<string> =>
+  page.evaluate(`document.querySelector("sl-drawer .side-tree").selected`);
 
 async function go(page: Page, path: string, tag: string): Promise<void> {
   await page.evaluate(`void navigation.navigate(${JSON.stringify(`${app.base}${path}`)})`);
@@ -199,7 +199,7 @@ describe("each context-scoped route", () => {
         for (const text of says) {
           assert.ok(view.placeholder.includes(text), `${attempt}: the placeholder says ${text}`);
         }
-        assert.equal(await selected(page), PATHS[context], attempt);
+        assert.equal(await selected(page), context, attempt);
       }
     });
   }
@@ -244,37 +244,59 @@ test("a path no route matches shows the not-found view", async (t) => {
   }
 });
 
+test("a context that isn't there, or can't be, shows the not-found view, with the way to the root", async (t) => {
+  for (const id of [SESSION, "no-uuid"]) {
+    for (const rest of ["", "/chat", "/search?q=tapes", `/items/${SESSION}`]) {
+      const page = await open(`contexts/${id}${rest}`, t);
+      await mounted(page, "app-not-found");
+      assert.deepEqual(
+        await page.evaluate(`[...document.querySelectorAll("main .view-region p")]
+          .filter((line) => line.checkVisibility()).map((line) => line.textContent)`),
+        ["Nothing is at this place. It may have been deleted.", "Go to the root context"],
+      );
+      assert.equal(
+        await page.evaluate("location.pathname"),
+        `${app.base}contexts/${id}${rest.split("?")[0]}`,
+      );
+      assert.equal(await selected(page), ROOT);
+      await click(page, "main .view-region a");
+      await mounted(page, "app-context");
+      assert.equal(await page.evaluate("location.pathname"), app.base);
+    }
+  }
+});
+
 describe("the side pane's selection", () => {
   test("names the root at the base", async (t) => {
     const page = await open("", t);
     await mounted(page, "app-context");
-    assert.equal(await selected(page), "root");
+    assert.equal(await selected(page), ROOT);
   });
 
   test("names the root at the signal-flow view when no context was selected first", async (t) => {
     const page = await open("signals", t);
     await mounted(page, "app-signals");
-    assert.equal(await selected(page), "root");
+    assert.equal(await selected(page), ROOT);
   });
 
   test("follows each navigation and keeps the last context at the signal-flow view", async (t) => {
     const page = await open("", t);
     await mounted(page, "app-context");
     await go(page, `contexts/${CONTEXT}/search`, "app-search");
-    assert.equal(await selected(page), "share/psyops");
+    assert.equal(await selected(page), CONTEXT);
     await go(page, "signals", "app-signals");
-    assert.equal(await selected(page), "share/psyops");
+    assert.equal(await selected(page), CONTEXT);
     await go(page, "no/such/page", "app-not-found");
-    assert.equal(await selected(page), "share/psyops");
+    assert.equal(await selected(page), CONTEXT);
     await go(page, "", "app-context");
-    assert.equal(await selected(page), "root");
+    assert.equal(await selected(page), ROOT);
   });
 
   test("in the modal drawer, selecting the tree's root row opens the root and closes the drawer", async (t) => {
     const page = await open(`contexts/${CONTEXT}`, t, 390);
     await mounted(page, "app-context");
     await page.evaluate(`customElements.whenDefined("sl-drawer")`);
-    assert.equal(await selected(page), "share/psyops");
+    assert.equal(await selected(page), CONTEXT);
     await click(page, `body > header [commandfor="contexts"]`);
     const dialog = `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")`;
     await until(page, `${dialog}?.matches(":modal")`);
@@ -293,7 +315,7 @@ describe("the side pane's selection", () => {
     await until(page, `location.pathname === ${JSON.stringify(app.base)}`);
     await mounted(page, "app-context");
     await until(page, `!document.querySelector("sl-drawer").open`);
-    assert.equal(await selected(page), "root");
+    assert.equal(await selected(page), ROOT);
   });
 });
 
@@ -302,7 +324,6 @@ describe("a context's path of names", () => {
     ["a nested explicit context", CONTEXTS.intelligence.id, "share/intelligence"],
     ["a query context", CONTEXTS.audio.id, "views/audio"],
     ["a top-level context", CONTEXTS.share.id, "share"],
-    ["a context the API doesn't know, by its id", SESSION, SESSION],
   ]) {
     test(`${name} shows in the tab row and the side pane by a deep link and after a reload`, async (t) => {
       const page = await open(`contexts/${id}`, t);
@@ -310,7 +331,7 @@ describe("a context's path of names", () => {
         if (attempt === "reload") await reload(page);
         await mounted(page, "app-context");
         assert.equal(await shownPath(page, VIEW_PATH), path, `${attempt}: the tab row`);
-        assert.equal(await selected(page), path, `${attempt}: the side pane`);
+        assert.equal(await selected(page), id, `${attempt}: the side pane`);
       }
     });
   }
@@ -318,9 +339,9 @@ describe("a context's path of names", () => {
   test("follows a navigation from a nested context to the root", async (t) => {
     const page = await open(`contexts/${CONTEXTS.intelligence.id}/chat`, t);
     await mounted(page, "app-chat");
-    assert.equal(await selected(page), "share/intelligence");
+    assert.equal(await selected(page), CONTEXTS.intelligence.id);
     await go(page, "", "app-context");
     assert.equal(await shownPath(page, VIEW_PATH), "root");
-    assert.equal(await selected(page), "root");
+    assert.equal(await selected(page), ROOT);
   });
 });

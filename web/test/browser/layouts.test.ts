@@ -35,7 +35,7 @@ import {
   tiles,
 } from "./support/arranged.ts";
 import type { Case, Opening } from "./support/arranged.ts";
-import { click, clickAt, mounted, press, reload } from "./support/app.ts";
+import { canDo, click, clickAt, contextAction, mounted, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -282,7 +282,7 @@ describe("Settings' row Layout", () => {
       await press(page, "Escape");
       await until(page, `!${OPEN}`);
       await press(page, "?");
-      const rows = `document.querySelector("sl-shortcuts").shadowRoot.querySelectorAll("tbody tr")`;
+      const rows = `document.querySelectorAll("#help .help-app tr")`;
       await until(page, `document.querySelector("#help").open && ${rows}.length > 0`);
       keys.push(await page.evaluate(`[...${rows}].map((row) => row.textContent.trim())`));
       await press(page, "Escape");
@@ -441,9 +441,8 @@ describe("the strip", () => {
   test("Tab goes from the header into the strip, and Enter follows a way", async (t) => {
     for (const width of [1280, 390]) {
       const page = await open(t, "", { width });
-      await page.evaluate(
-        `document.querySelector('body > header [commandfor="settings"]').focus()`,
-      );
+      await page.evaluate(`[...document.querySelectorAll("body > header button")]
+        .findLast((button) => button.checkVisibility()).focus()`);
       const focused = `document.activeElement.dataset.area`;
       await press(page, "Tab");
       assert.equal(await page.evaluate(focused), "contexts");
@@ -553,8 +552,9 @@ describe("what was deleted is never led to", () => {
   test("a context, with the chats and the items under it", async (t) => {
     const page = await open(t, pathOf(CHAT), { served: await serve(t) });
     await goes(page, `contexts/${HERE.id}/items/${ITEMS.tape1.item.id}`);
-    const action = `document.querySelector('sl-drawer [data-action="delete"]')`;
-    await until(page, `!${action}.disabled`);
+    await goes(page, `contexts/${HERE.id}`);
+    const action = contextAction("delete");
+    await until(page, canDo("delete"));
     await clickAt(page, action);
     await until(page, `!document.querySelector("#context-delete [type=submit]").disabled`);
     await deletes(page, "context-delete");

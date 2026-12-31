@@ -1,10 +1,12 @@
 // The header's search field, as the page draws it (page.ts): a form of role search, its field bound
 // to / by the foundation's keys.js. Its placeholder names the selected context, "Search" and its
-// path of names, or the root's name for the root, and "Search" alone while the path is read or
-// when it can't be. Escape, which keys.js answers by leaving the field, keeps what the field holds
+// path of names, or the root's name for the root, and "Search" alone while the path is read or when
+// it can't be. Escape, which keys.js answers by leaving the field, keeps what the field holds
 // rather than clearing it. Enter hands the field's query, trimmed, to the entry, which searches the
 // selected context; a blank query does nothing. The field shows the query the entry gives it, the
-// search view's on the search view and none elsewhere.
+// search view's on the search view and none elsewhere, but words typed and not sent stay in it.
+// Where the header has no room for the field, a button stands for it, and the field takes the row
+// until it is left (header-fit.ts).
 // See ../../docs/client.md
 
 import { pathNames } from "./domains/contexts.ts";
@@ -21,6 +23,7 @@ export function searchPlaceholder(path: readonly Context[] | undefined): string 
 export class HeaderSearch {
   #field: HTMLInputElement;
   #kept = "";
+  #isTyped = false;
 
   constructor(submit: (query: string) => void) {
     const form = document.querySelector<HTMLFormElement>('body > header form[role="search"]');
@@ -29,6 +32,7 @@ export class HeaderSearch {
     this.#field = field;
     field.addEventListener("input", () => {
       this.#kept = field.value;
+      this.#isTyped = field.value !== "";
     });
     field.addEventListener("search", () => {
       if (document.activeElement !== field) field.value = this.#kept;
@@ -36,7 +40,9 @@ export class HeaderSearch {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const query = field.value.trim();
-      if (query !== "") submit(query);
+      if (query === "") return;
+      this.#isTyped = false;
+      submit(query);
     });
   }
 
@@ -45,8 +51,9 @@ export class HeaderSearch {
     this.#field.placeholder = searchPlaceholder(path);
   }
 
-  /** Shows `query` in the field. */
+  /** Shows `query` in the field, unless words typed there and not sent stand in it. */
   show(query: string): void {
+    if (this.#isTyped) return;
     this.#field.value = query;
     this.#kept = query;
   }

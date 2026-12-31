@@ -19,9 +19,9 @@
  * drawer is drawn by the page module, before its own module loads with the entry, and is kept out
  * of sight until it is defined: its track held wide, its children hidden narrow. The main pane, the
  * router's outlet, places every view on the layout's full line, the whole width inside its padding,
- * not the 80ch reading column, but a view of rows, .context-items, .search-results, or sl-chat-
- * list, whose list runs over that padding to the pane's edges; its sections' headings --space-m
- * apart, but a heading after the tab row, first in a region, or in a search view's toolbar.
+ * not the 80ch reading column, but a view of rows, .context-items, .search-found, or
+ * sl-chat-list, whose list runs over that padding to the pane's edges; its sections' headings
+ * --space-m apart, but a heading after the tab row, or first in a region.
  *
  * Custom properties:
  *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
@@ -31,41 +31,38 @@
  *
  * Classes:
  *   .header-search  the header's search, a form of role search between the title and the actions,
- *                   taking the width they leave it, and below 48rem a row of its own after them,
- *                   the header's whole width; its field fills it, its placeholder cut with an
- *                   ellipsis, room held at its inline end for its key hint, a kbd laid over the
- *                   field's box, taking no room, hidden while the field is focused or holds text.
- *                   Below 48rem the title takes the room its row leaves, so the header's actions,
- *                   .header-actions, keep the inline end beside it, and on a line of their own
- *                   over the search start at the inline start, where the field starts, and wrap
- *                   from it.
+ *                   taking the width they leave it, 10rem at the least; its field fills it, its
+ *                   placeholder cut with an ellipsis, room held at its inline end for its key hint,
+ *                   a kbd laid over the field's box, taking no room, hidden while the field is
+ *                   focused or holds text. The header is one row, its controls one height, so no
+ *                   form of it moves what is under it. By its data-form (header-fit.ts) it shows
+ *                   the caps of its keys or not, .header-search or the button that stands for it,
+ *                   .header-search-open, and the actions, .header-actions, or .header-more, the
+ *                   button of the menu that holds those that are hidden; the title is cut in the
+ *                   last two, "cut" and "tight", and in "tight" the spaces give way as well. While
+ *                   data-searching is on it the field has the row, .header-search-close beside it.
+ *   .header-home    the title's link to the root, in the text color, underlined when pointed at.
  *   .notices-button the header's Notices button, its count, .notices-count, a small pill in the
  *                   accent hook over the glyph's corner, taking no room, so it shows and hides
- *                   moving nothing.
+ *                   moving nothing, and short of the button beside it.
  *   .notices-menu   the notices popover, under the Notices button at its inline end, flipped above
- *                   where the viewport's foot would cut it, framed on the page's background: its
- *                   small heading over its list of links, or what it says while there are none.
+ *                   where the viewport's foot would cut it, framed on the page's background, no
+ *                   taller than the room there and scrolling past it: its small heading over its
+ *                   list of links, .notices-list, rows from edge to edge, or what it says while
+ *                   there are none, .notices-empty.
  *   .side-collapsed the body's class while the docked side pane is collapsed (side-pane.ts).
  *   .side-pane      the side pane's content, a .fixed-rows column as tall as the drawer's body:
- *                   its head over the context tree.
+ *                   the context tree alone.
  *   .side-chats     the side pane's content while the list of all chats has the tree's place: the
  *                   list alone, over the pane's whole height. Else that list, while it is kept in
  *                   the side pane, is out of sight.
- *   .side-head      the side pane's head, inset as the tree's rows inset their names: the
- *                   selected context's path of names, .context-selected, an sl-context-path the
- *                   entry fills, a row of the head's whole width, breaking after a "/", kept out of
- *                   sight, a line's room held, until it shows a path, its state named, over the
- *                   actions.
- *   .context-actions
- *                   the side pane's actions on the selected context, a row of glyph buttons at the
- *                   head's inline end, under the path.
- *   .context-actions-note
- *                   why New context is unavailable, under the head, inset as the head is.
  *   .side-tree      the side pane's sl-context-tree, a .scroll-frame, the column's one region.
  *   .layout-choice  Settings' first row, the layouts: its legend, then a radio for each, unframed.
  *   .context-tabs   a context view's head: its path, .context-path, over the tab row, a nav of
  *                   links, the current one, aria-current="page", underlined in the accent hook,
- *                   var(--color-accent), a space below it; a fixed row of its view.
+ *                   var(--color-accent), a space below it; a fixed row of its view. In a context's
+ *                   own view they lead an .action-bar, the actions in the tabs' row, or, with
+ *                   data-beneath, under it.
  *   .context-chats  the way to the list of all chats, a row under a Chat tab's tabs, and its key at
  *                   48rem and wider.
  *   .chats-title    the list of all chats' heading, first in its view, which the view opens on: no
@@ -80,29 +77,43 @@
  *                   of sight, .chat-list-unplaced, while that path is read, which takes the height
  *                   left and runs to the pane's edges as .context-items does, the room of its
  *                   scroll bar held. In it, over each of its parts while words are looked for, a
- *                   small heading; what it says in place of rows, .chat-list-waiting,
- *                   .chat-list-line, .chat-list-empty, and .chat-list-failure; in a row of
- *                   something said, .chat-list-passage, a line of its own, with who said it,
- *                   .chat-list-speaker, muted; and, after the rows, .chat-list-more and
- *                   .chat-list-problem, why more couldn't be read.
+ *                   small heading; in a row of something said, .chat-list-passage, a line of its
+ *                   own, with who said it, .chat-list-speaker, muted; and, after the rows,
+ *                   .chat-list-more and .chat-list-problem, why more couldn't be read.
  *   .view-region    a view's .scroll-frame region, padded by --focus-reach, so the frame never
  *                   clips a focused control's outline.
- *   .context-items  a context view's sl-document-list of the items it covers, the view's region:
- *                   it takes the height the fixed rows leave it, its entries scrolling inside, a
- *                   space below it. Its view runs over the main pane's padding to the pane's edges,
- *                   the fixed rows inset by that padding and the list's rows by --row-inset, so the
- *                   rows' lines cross the pane and what they hold lines up with the view's heading.
- *   .search-toolbar a search view's toolbar, a wrapping row: its heading at its inline start and
- *                   the Filters button, .search-filters, at its inline end, the count of the
- *                   applied filters, .search-filters-count, drawn as the Notices button's count is,
- *                   over the button's corner, taking no room.
+ *   .context-items  a context view's list of the items it covers, the view's region: it takes the
+ *                   height the fixed rows leave it, its rows scrolling inside, in the pager or,
+ *                   with no files, in a .scroll-frame, a space below it. Its view runs over the
+ *                   main pane's padding to the pane's edges, the fixed rows inset by that padding
+ *                   and the list's rows by --row-inset, so the rows' lines cross the pane and what
+ *                   they hold lines up with the view's heading. The rows are no scroll anchors,
+ *                   since the view keeps their place itself.
+ *                   This list and a search's results keep ten lines, the pager's among them, and
+ *                   the list of all chats keeps four of its rows' lines: where a long path or a low
+ *                   window leaves less, the view scrolls.
+ *   .context-items-note
+ *                   what the list says at the end of the pager's summary line, laid over it, so it
+ *                   comes and goes moving nothing: that a page is read, that files are uploaded, or
+ *                   a button that leads to the failed uploads out of sight.
+ *   .list-waiting, .list-line, .list-empty, .list-failure
+ *                   what stands in the place of any list's rows: that they are read, after a dot in
+ *                   the accent hook, .list-dot; that there are none, muted, as a line or over the
+ *                   next step; and what failed, in the danger hook, and why, over the way to try
+ *                   again.
+ *   .search-filters the Filters button in a search view's bar, the count of the applied filters,
+ *                   .search-filters-count, drawn as the Notices button's count is, over the
+ *                   button's corner, taking no room.
  *   .search-summary a search view's one-line summary of its applied filters, in the muted small
- *                   type, a line tall while empty, cut with an ellipsis.
- *   .search-lexical a search view's lexical-only row, a status line one line tall whatever it
- *                   says, cut with an ellipsis.
- *   .search-results a search view's sl-search-results, the view's region: it takes the height the
- *                   fixed rows leave it, its matches scrolling inside, a space below it, and runs
- *                   to the pane's edges as .context-items does.
+ *                   type, cut with an ellipsis.
+ *   .search-next    what stands under a search's status line in the rows' place where there are
+ *                   none: the one step to take, or the way to try again.
+ *   .search-lexical a search view's lexical-only line, at its foot, one line of the muted small
+ *                   type, cut with an ellipsis, taking no room while it says nothing.
+ *   .search-found   a search view's region: it takes the height the fixed rows leave it, a space
+ *                   below it, and runs to the pane's edges as .context-items does. It holds
+ *                   .search-results, the sl-search-results, whose matches scroll inside, and
+ *                   .search-next, so its own height is the same whatever a search finds.
  *   .signals-head   the signal-flow view's head, a wrapping row: its heading at its inline start
  *                   and the Events button at its inline end.
  *   .signals-choice the signal-flow view's job row, a wrapping row: the Job select's label, the
@@ -135,8 +146,10 @@
  *                   height, a PDF's the whole of it, scrolling inside.
  *   .item-waiting   the line in the content's place that says the item is being read, in the muted
  *                   text color.
- *   .item-gone      what stands in the content's place where there is no item: what is so, over the
- *                   way to its context.
+ *   .item-lost      the line under an item's bar that says its context was deleted, and beside it,
+ *                   where it fits, the way to the root.
+ *   .view-gone      what stands in the content's place where there is no item or no chat: what is
+ *                   so, over the way to its context.
  *   .item-origin    an item view's section of an analysis's origin, a .scroll-frame under the
  *                   content, which shares the height equally with it.
  *   .item-details   an item's details, a column: beside the content 19rem wide, a hairline at their
@@ -180,9 +193,10 @@
  *                   glyphs keep their size in any room. An action turned on, aria-pressed, has the
  *                   accent hook's border and tint, and one that can't be used, aria-disabled, is
  *                   drawn as a disabled button is.
- *   .action-menu    the menu of the bar, under its button at the inline end: its items,
- *                   .action-menu-item, each a glyph and a word, and under the word why it can't be
- *                   used, .action-menu-why, one that destroys in the danger hook under a hairline.
+ *   .action-menu    the menu of the bar, and the header's, under its button at the inline end: its
+ *                   items, .action-menu-item, each a glyph and a word, in the header's its key at
+ *                   the inline end, and in the bar's, under the word, why it can't be used,
+ *                   .action-menu-why, one that destroys in the danger hook under a hairline.
  *   .session-bar    a session view's status bar, one line of the small type tall whatever it holds:
  *                   the status line, .session-status, at its inline start, its text kept to the
  *                   line and cut with an ellipsis, and the slot for the context's usage,
@@ -208,7 +222,8 @@
  *                   heading with none of the main pane's heading space, and its body's content
  *                   stacked --space-s apart, the refusal it shows, .session-dialog-problem,
  *                   in the danger hook, var(--color-danger, var(--red)), taking no room while it
- *                   is empty.
+ *                   is empty. The citations are a .scroll-frame at least four lines tall, so the
+ *                   dialog holds its height as their rows come.
  *   .session-problem
  *                   a chat view's alert, in the danger hook, var(--color-danger, var(--red)),
  *                   taking no room while it is empty.
@@ -218,17 +233,23 @@
  *   .chat-unsent    a chat view's sl-unsent-messages, a .scroll-frame directly over its composer:
  *                   as tall as its messages, at most half the view, and less, down to the first
  *                   lines of one, where the rows over it need the height, taking no room while
- *                   there is none.
+ *                   there is none, and .view-unplaced until a chat's first read, whose rows
+ *                   take their height then.
  *   .context-reading  the line in the empty main pane that says the context is being read, in the
  *                   muted text color
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
  *                   wrapping anywhere.
- *   .upload-dialog  the Upload dialog: its body's rows stacked --space-s apart, the target's path,
- *                   .upload-target, wrapping after a "/", its room held until it shows a path; the
- *                   target's tree, .upload-tree, a framed .scroll-frame at least six lines tall,
- *                   so the body scrolls before the tree shrinks past them; the status line under
- *                   the dropzone, .upload-status; and why the dropzone takes no files,
- *                   .upload-note, in the muted text color.
+ *   .upload-dialog  the Upload dialog: its body's rows stacked --space-s apart: the dropzone; the
+ *                   status line under it, .upload-status; the target's path, .upload-target,
+ *                   wrapping after a "/", its room held until it shows a path; why the dropzone
+ *                   takes no files, .upload-note, in the muted text color; and the target's tree,
+ *                   .upload-tree, a framed .scroll-frame at least six lines tall, so the body
+ *                   scrolls before the tree shrinks past them.
+ *   .help-keys      Help's table of keys, the keys of a row on one line, a row turned off by the
+ *                   reader's setting, .help-off, in the muted text color; and the note under it,
+ *                   .help-note, which wraps within the table's width.
+ *   .filter-dialog  the dialog of a query context's filter: its lines stacked --space-s apart, a
+ *                   path or a value too long for the line wrapping.
  *   .context-dialog an action's dialog, the item view's Delete dialog, and a chat's Rename and
  *                   Delete: its body's fields stacked --space-s apart, its strong subject wrapping
  *                   anywhere, the refusal it shows, .context-problem, in the danger hook,
@@ -247,11 +268,16 @@
  *                   and a line, while it is empty, and the Effect radios, .rules-effect, a row
  *                   after their legend, unframed; the target's tree, .rules-tree, framed as the
  *                   rules are, at least four lines tall and sharing the body's height with them,
- *                   taking no room while hidden; the target's path, .rules-target; and one row,
- *                   .rules-notice, an .alternatives cell holding its status line, .rules-status,
- *                   and the refusal it shows, .rules-problem, in the danger hook,
- *                   var(--color-danger, var(--red)), never shown together, a line tall while both
- *                   are empty, so a refusal of a line arriving moves nothing.
+ *                   taking no room while hidden; the target's path, .rules-target; and the refusal
+ *                   it shows, .rules-problem, in the danger hook, var(--color-danger, var(--red)),
+ *                   a line tall while it is empty, so a refusal of a line arriving moves nothing.
+ *   .tool-rules-*   the parts of sl-tool-rules, which has no sheet of its own: its headings, small,
+ *                   and an ancestor's path over its rules, muted; a rule's row, .tool-rules-rule,
+ *                   its Remove at its end at any width.
+ *   .answer-*       the parts of sl-answer-saves, which has no sheet of its own: in an answer's row
+ *                   its text, .answer-text, small and cut to two lines, and under it one cell,
+ *                   .answer-save, that holds the form and, once it is saved, in the form's room,
+ *                   the link to the analysis, .answer-saved.
  */
 
 @layer app {
@@ -266,30 +292,91 @@
 
   body.page-app > header {
     grid-area: header;
-    gap: var(--space-2xs) var(--space-xs);
+    flex-wrap: nowrap;
+    gap: var(--space-xs);
     padding: var(--space-2xs) var(--page-gutter);
     border-block-end: var(--line-s) solid var(--border);
+
+    & > *,
+    & .glyph-button {
+      flex: none;
+    }
+
+    & .glyph-button,
+    & > .header-search > input {
+      block-size: var(--control-block-size);
+    }
+
+    & [hidden],
+    &:is([data-form="caps"], [data-form="field"]) .header-search-open,
+    &:not([data-form="caps"], [data-form="field"]) > .header-search,
+    &:not([data-form="caps"]) :is(.glyph-button > span:has(> kbd), .header-search > kbd),
+    &:not([data-searching]) .header-search-close,
+    &[data-searching] > :not(.header-search) {
+      display: none;
+    }
+
+    &[data-searching] > .header-search {
+      display: flex;
+      gap: var(--space-2xs);
+    }
+
+    &:is([data-form="cut"], [data-form="tight"]) > h1 {
+      flex: 0 1 auto;
+      min-inline-size: 4ch;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    &[data-form="tight"] {
+      gap: var(--space-3xs);
+      padding-inline: var(--space-3xs);
+
+      & > h1 {
+        min-inline-size: 0;
+      }
+
+      & > .header-actions {
+        gap: var(--space-3xs);
+      }
+
+      & .glyph-button {
+        padding-inline: var(--space-3xs);
+      }
+    }
   }
 
-  body.page-app > header h1 {
-    flex-grow: 1;
+  body.page-app > header > h1 {
     margin: 0;
     font-size: var(--text-xl);
+    white-space: nowrap;
+  }
+
+  .header-home {
+    color: inherit;
+
+    &:not(:hover) {
+      text-decoration: none;
+    }
+
+    &:focus-visible {
+      outline-offset: calc(-1 * var(--line-m));
+    }
   }
 
   body.page-app > header > .header-actions {
-    justify-content: start;
-    margin-inline-start: 0;
+    flex-wrap: nowrap;
   }
 
-  .header-search {
+  body.page-app > header > .header-search {
     position: relative;
-    order: 1;
-    flex: 1 1 100%;
-    min-inline-size: 0;
+    flex: 1 1 0;
+    min-inline-size: 10rem;
 
     & > input {
+      flex: 1;
       inline-size: 100%;
+      min-inline-size: 0;
       padding-inline-end: calc(var(--space-2xs) * 2 + 2ch);
       text-overflow: ellipsis;
     }
@@ -304,22 +391,6 @@
 
     &:has(> input:is(:focus, :not(:placeholder-shown))) > kbd {
       visibility: hidden;
-    }
-  }
-
-  @media (width >= 48rem) {
-    body.page-app > header h1 {
-      flex-grow: 0;
-    }
-
-    body.page-app > header > .header-actions {
-      justify-content: end;
-      margin-inline-start: auto;
-    }
-
-    .header-search {
-      order: 0;
-      flex: 1 1 12rem;
     }
   }
 
@@ -343,32 +414,50 @@
     translate: 25% -25%;
   }
 
+  .notices-count {
+    translate: min(25%, var(--space-3xs)) -25%;
+  }
+
+  .search-filters-count {
+    translate: 50% -50%;
+  }
+
+  @position-try --in-window {
+    position-area: block-end span-all;
+    justify-self: anchor-center;
+    margin-inline: var(--page-gutter);
+  }
+
   .notices-menu {
     position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-block;
+    position-try-fallbacks: flip-block, --in-window;
     min-inline-size: min(20rem, calc(100vi - 2 * var(--page-gutter)));
     max-inline-size: calc(100vi - 2 * var(--page-gutter));
     margin: var(--space-3xs) 0 0;
-    padding: var(--space-xs) var(--space-s);
+    padding: 0;
     border: var(--line-s) solid var(--border);
     border-radius: var(--radius-sm);
     background-color: var(--bg);
     color: var(--fg);
+    max-block-size: calc(100% - var(--space-3xs));
 
-    & > h3 {
-      margin-block: 0 var(--space-2xs);
+    & > h2 {
+      margin: 0;
+      padding: var(--space-xs) var(--space-xs) var(--space-3xs);
       font-size: var(--text-m);
     }
 
-    & > .notices-list:not([hidden]) {
-      display: grid;
-      gap: var(--space-2xs);
+    & > .notices-list {
       margin: 0;
-      overflow-wrap: anywhere;
+
+      & > :last-child {
+        border-block-end: 0;
+      }
     }
 
     & > .notices-empty {
       margin: 0;
+      padding: 0 var(--space-xs) var(--space-xs);
       color: var(--fg-2);
     }
   }
@@ -388,12 +477,7 @@
 
   body.page-app
     > main
-    :where(
-      .context-tabs + h2,
-      .view-region > h2:first-child,
-      .search-toolbar > h2,
-      .signals-head > h2
-    ) {
+    :where(.context-tabs + h2, .view-region > h2:first-child, .signals-head > h2) {
     margin-block-start: 0;
   }
 
@@ -448,31 +532,8 @@
     padding-block-start: var(--space-xs);
   }
 
-  .side-head {
-    padding: var(--space-3xs) var(--space-2xs);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3xs) var(--space-2xs);
-  }
-
-  .context-selected {
-    flex: 1 0 100%;
-    min-inline-size: 0;
-    min-block-size: 1lh;
-    margin: 0;
-    font-weight: bold;
-    overflow-wrap: break-word;
-
-    &:has(sl-context-path:not(:state(named))) {
-      visibility: hidden;
-    }
-  }
-
-  .context-actions {
-    display: flex;
-    gap: var(--space-3xs);
-    margin-inline-start: auto;
+  .side-tree {
+    padding-block-start: var(--space-2xs);
   }
 
   .layout-choice {
@@ -507,12 +568,38 @@
 
     & ul {
       display: flex;
-      flex-wrap: wrap;
       gap: var(--space-xs);
       margin: 0;
       padding: 0;
       list-style: none;
+    }
+
+    & > nav,
+    & > .action-bar {
       border-block-end: var(--line-s) solid var(--border);
+    }
+
+    & > .action-bar {
+      flex-flow: wrap;
+      align-items: end;
+      gap: 0 var(--space-s);
+
+      & > .context-path {
+        flex: 0 0 100%;
+      }
+
+      & > nav {
+        flex: 1 1 0;
+        min-inline-size: 0;
+      }
+
+      & > .action-bar-actions {
+        margin-block-end: var(--space-3xs);
+      }
+
+      &[data-beneath] > nav {
+        flex-basis: 100%;
+      }
     }
 
     & li {
@@ -676,26 +763,7 @@
     }
   }
 
-  :is(
-    .chat-list-waiting,
-    .chat-list-line,
-    .chat-list-empty,
-    .chat-list-failure,
-    .chat-list-problem
-  ) {
-    margin: 0;
-    padding: var(--space-xs) var(--row-inset, var(--space-xs));
-    overflow-wrap: anywhere;
-  }
-
-  .chat-list-waiting {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2xs);
-    color: var(--fg-2);
-  }
-
-  :is(.chat-list-line, .chat-list-speaker) {
+  .chat-list-speaker {
     color: var(--fg-2);
   }
 
@@ -705,48 +773,14 @@
     font-size: var(--text-s);
   }
 
-  .chat-list-dot {
-    flex: none;
-    inline-size: var(--space-2xs);
-    block-size: var(--space-2xs);
-    border-radius: var(--radius-full);
-    background-color: var(--color-accent);
-  }
-
-  :is(.chat-list-empty, .chat-list-failure) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-xs);
-
-    & > p {
-      flex: 1 0 100%;
-      margin: 0;
-    }
-  }
-
-  .chat-list-empty > p {
-    color: var(--fg-2);
-  }
-
-  :is(.chat-list-failure, .chat-list-problem) strong {
-    color: var(--color-danger, var(--red));
-  }
-
   .chat-list-problem {
-    padding-block-start: 0;
+    margin: 0;
+    padding: 0 var(--row-inset, var(--space-xs)) var(--space-xs);
+    overflow-wrap: anywhere;
   }
 
   .chat-list-more {
     margin: var(--space-xs) var(--row-inset, var(--space-xs));
-  }
-
-  .search-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2xs) var(--space-s);
-    margin-block-end: var(--space-2xs);
   }
 
   .search-filters {
@@ -822,38 +856,152 @@
     }
   }
 
-  .search-summary {
-    min-block-size: 1lh;
+  :is(.search-summary, .search-lexical) {
+    flex: none;
     margin: 0;
     color: var(--fg-2);
     font-size: var(--text-s);
   }
 
-  .search-lexical {
-    margin: 0;
-  }
-
   :is(main > .fixed-rows, .chat-rows):has(
-    > :is(.context-items, .search-results, sl-chat-list, .chat-over)
+    > :is(.context-items, .search-found, sl-chat-list, .chat-over)
   ) {
     --row-inset: var(--page-gutter);
     margin-inline: calc(-1 * var(--page-gutter));
 
-    & > :not(.context-items, .search-results, sl-chat-list, .chat-over, dialog) {
+    & > :not(.context-items, .search-found, sl-chat-list, .chat-over, dialog) {
       margin-inline: var(--page-gutter);
     }
+  }
+
+  main > .fixed-rows:has(> :is(.context-items, .search-found, sl-chat-list)) {
+    overflow-y: auto;
+    margin-block-start: calc(-1 * var(--space-xs));
+    padding-block-start: var(--space-xs);
+
+    & > :is(.context-items, .search-found) {
+      min-block-size: 10lh;
+    }
+
+    & > sl-chat-list {
+      min-block-size: min-content;
+
+      & > .chat-list-region {
+        min-block-size: 4lh;
+      }
+    }
+  }
+
+  .search-next {
+    min-block-size: 4lh;
+  }
+
+  :is(.search-results, .search-next)[hidden] {
+    display: none;
+  }
+
+  .search-found {
+    flex: 1 1 0;
+    margin-block: var(--space-2xs) var(--space-s);
+    overflow-y: auto;
   }
 
   .search-results {
     flex: 1 1 0;
     min-block-size: 0;
-    margin-block: var(--space-2xs) var(--space-s);
+
+    &:has(+ .search-next:not([hidden])) {
+      flex: none;
+    }
   }
 
   .context-items {
+    position: relative;
     flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
     min-block-size: 0;
     margin-block-end: var(--space-s);
+
+    & > :is(sl-pagination, .scroll-frame) {
+      flex: 1 1 0;
+      min-block-size: 0;
+    }
+
+    & > .scroll-frame {
+      padding-inline-end: 0;
+    }
+
+    & > sl-pagination {
+      --pagination-inset: var(--row-inset, var(--space-xs));
+      --pagination-reach: 0px;
+    }
+
+    & ul {
+      margin: 0;
+      overflow-anchor: none;
+    }
+  }
+
+  .context-items-note {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: var(--row-inset, var(--space-xs));
+    max-inline-size: 50%;
+    overflow: hidden;
+    color: var(--fg-2);
+    font-size: var(--text-s);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:is(button) {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--color-danger, var(--red));
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+  }
+
+  :is(.list-waiting, .list-line, .list-empty, .list-failure) {
+    margin: 0;
+    padding: var(--space-xs) var(--row-inset, var(--space-xs));
+    overflow-wrap: anywhere;
+  }
+
+  :is(.list-empty, .list-failure) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+
+    & > p {
+      flex: 1 0 100%;
+      min-inline-size: 0;
+      margin: 0;
+    }
+  }
+
+  :is(.list-waiting, .list-line, .list-empty > p) {
+    color: var(--fg-2);
+  }
+
+  .list-waiting {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+  }
+
+  .list-dot {
+    flex: none;
+    inline-size: var(--space-2xs);
+    block-size: var(--space-2xs);
+    border-radius: var(--radius-full);
+    background-color: var(--color-accent);
+  }
+
+  :is(.list-failure, .chat-list-problem) strong {
+    color: var(--color-danger, var(--red));
   }
 
   main > .fixed-rows:has(> .item-over) {
@@ -965,7 +1113,17 @@
     }
   }
 
-  .item-gone {
+  .item-lost {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3xs) var(--space-xs);
+
+    & > p {
+      margin: 0;
+    }
+  }
+
+  .view-gone {
     display: grid;
     justify-items: start;
     gap: var(--space-xs);
@@ -1231,6 +1389,11 @@
       min-block-size: 4lh;
     }
 
+    & > .view-gone {
+      flex: 1 0 auto;
+      align-content: start;
+    }
+
     & > .session-bar {
       margin-block: calc(var(--space-3xs) - var(--space-2xs));
     }
@@ -1419,6 +1582,10 @@
     }
   }
 
+  .action-menu-item > kbd {
+    margin-inline-start: auto;
+  }
+
   .action-menu-why {
     display: block;
     font-family: var(--font-body);
@@ -1446,6 +1613,60 @@
     & .session-dialog-problem:empty {
       display: none;
     }
+  }
+
+  .session-dialog > .dialog-body > :is(sl-citations, sl-answer-saves) {
+    margin-inline: calc(-1 * var(--focus-reach));
+
+    & > .list-bare {
+      margin: 0;
+    }
+  }
+
+  .session-dialog > .dialog-body > sl-answer-saves {
+    display: block;
+  }
+
+  .session-dialog > .dialog-body > sl-citations {
+    min-block-size: 4lh;
+  }
+
+  .answer-text {
+    display: -webkit-box;
+    margin-block-start: var(--space-3xs);
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: var(--text-s);
+  }
+
+  .answer-save {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: end;
+
+    & > form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2xs) var(--space-s);
+      align-items: end;
+    }
+
+    & label {
+      display: grid;
+      gap: var(--space-3xs);
+      max-inline-size: 100%;
+    }
+
+    & input {
+      inline-size: 100%;
+    }
+  }
+
+  .answer-saved {
+    align-self: start;
+    margin: 0;
   }
 
   .session-queued {
@@ -1531,11 +1752,6 @@
     padding: var(--focus-reach);
   }
 
-  .context-actions-note {
-    padding-inline: var(--space-2xs);
-    overflow-wrap: anywhere;
-  }
-
   .upload-dialog {
     & .dialog-body {
       gap: var(--space-s);
@@ -1562,6 +1778,35 @@
 
     & .upload-note {
       color: var(--fg-2);
+    }
+  }
+
+  .help-keys {
+    & td:first-child {
+      white-space: nowrap;
+    }
+
+    & .help-off :is(td:first-child, kbd) {
+      --kbd-color: var(--fg-2);
+
+      color: var(--fg-2);
+    }
+  }
+
+  .help-note {
+    margin-block: var(--space-s) 0;
+    contain: inline-size;
+    contain-intrinsic-inline-size: calc(var(--space-2xl) * 4);
+  }
+
+  .filter-dialog .dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-s);
+    overflow-wrap: anywhere;
+
+    & > * {
+      margin-block: 0;
     }
   }
 
@@ -1650,7 +1895,7 @@
       min-block-size: 4lh;
       border: var(--line-s) solid var(--border);
       border-radius: var(--radius-sm);
-      padding: var(--space-2xs);
+      padding-block: var(--space-2xs);
     }
 
     & .rules-choice {
@@ -1705,14 +1950,33 @@
       display: none;
     }
 
-    & .rules-notice > * {
-      margin: 0;
-    }
-
     & .rules-problem {
       min-block-size: 1lh;
       color: var(--color-danger, var(--red));
       overflow-wrap: anywhere;
     }
+  }
+
+  sl-tool-rules {
+    & :is(h3, h4) {
+      margin: 0;
+      padding: var(--space-xs) var(--row-inset, var(--space-xs)) var(--space-3xs);
+      font-size: var(--text-m);
+    }
+
+    & h4 {
+      color: var(--fg-2);
+      font-size: var(--text-s);
+      font-weight: normal;
+      overflow-wrap: anywhere;
+    }
+
+    & .list-bare {
+      margin: 0;
+    }
+  }
+
+  .tool-rules-rule > .row-main {
+    flex-basis: 0;
   }
 }

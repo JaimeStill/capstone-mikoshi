@@ -1,7 +1,8 @@
 // The paths of names the page knows: the root's from the start, and any other's once each context
 // up to the root is known, from a read, a page of children, or a change made here. A rename or a
 // move tells of the contexts beneath as well; a read asked for before a change, and a row read some
-// time ago, tell only of contexts not known yet; and a context gone is known no more.
+// time ago, tell only of contexts not known yet; a context gone is known no more, and what is known
+// otherwise than before is told.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -59,6 +60,39 @@ test("a context gone is known no more, nor is the path of one beneath it, still 
   assert.equal(paths.names("psyops"), undefined);
   assert.equal(paths.isWithin("psyops", "share"), true);
   assert.equal(paths.isWithin("share", "psyops"), false);
+});
+
+test("a context gone is told once, as are those beneath it, and a late read doesn't bring it back", () => {
+  const paths = known();
+  const told: string[] = [];
+  paths.addEventListener("gone", (event) => told.push((event as CustomEvent<string>).detail));
+  const { changes } = paths;
+  paths.gone("share");
+  paths.gone("share");
+  paths.gone("never-met");
+  assert.deepEqual(told, ["share", "never-met"]);
+  assert.deepEqual([paths.isGone("psyops"), paths.isGone(ROOT)], [true, false]);
+  assert.deepEqual([paths.wasMet("psyops"), paths.wasMet("never-met")], [true, false]);
+  paths.read(PATH, changes);
+  assert.equal(paths.isGone("share"), true);
+});
+
+test("a change is told only when something is known otherwise", () => {
+  const paths = known();
+  let changes = 0;
+  paths.addEventListener("change", () => (changes += 1));
+  paths.read(PATH, paths.changes);
+  assert.equal(changes, 0);
+  paths.changed({ id: "psyops", name: "renamed", parent_id: "share" });
+  assert.equal(changes, 1);
+  assert.deepEqual(
+    paths.steps("psyops")?.map(({ id, name }) => [id, name]),
+    [
+      [ROOT, "root"],
+      ["share", "share"],
+      ["psyops", "renamed"],
+    ],
+  );
 });
 
 test("contexts said to hold each other end the walk", () => {

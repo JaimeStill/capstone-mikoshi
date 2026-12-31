@@ -62,13 +62,13 @@ export const tagName = "sl-waiting-calls";
 export const CALLS_LABEL = "Calls that wait for you";
 
 /** What a call a paused sub-agent waits on says while the answer streams. */
-export const WAITING_NOTE = "Decidable once the answer stops.";
+export const WAITING_NOTE = "You can decide once the answer stops.";
 
 /** What the button that opens the reason says. */
 export const ADD_REASON = "Add a reason";
 
 /** What the reason's field is labelled. */
-export const REASON_LABEL = "Reason, for the assistant to read if you deny";
+export const REASON_LABEL = "Reason, for the agent to read if you deny";
 
 /** What stands under a call too long for its frame. */
 export const LONG_NOTE = "This call goes on: scroll in it to read all of it.";

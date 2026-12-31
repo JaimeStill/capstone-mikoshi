@@ -29,7 +29,7 @@ import {
   problem,
 } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
-import { click, clickAt, mounted, press, reload } from "./support/app.ts";
+import { canDo, click, clickAt, contextAction, mounted, press, reload } from "./support/app.ts";
 import { openIn, resize, settled } from "./support/arranged.ts";
 import type { Case, Opening } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
@@ -101,7 +101,7 @@ const stands = (page: Page): Promise<{ list: string; tree: boolean; says: boolea
     return {
       list: lists.length !== 1 ? lists.length + " lists" : !sees(lists[0]) ? "none" :
         lists[0].closest("main") ? "view" : "pane",
-      tree: sees(document.querySelector(".side-tree")) && sees(document.querySelector(".side-head")),
+      tree: sees(document.querySelector(".side-tree")),
       says: sees(document.querySelector("main .chats-choose")),
     };
   })()`);
@@ -433,8 +433,8 @@ describe("its words and context", () => {
     const page = await open(t, `chats?q=tapes&context=${HERE.id}`);
     await read(page);
     await goes(page, `contexts/${HERE.id}`);
-    const action = `document.querySelector('sl-drawer [data-action="delete"]')`;
-    await until(page, `!${action}.disabled`);
+    const action = contextAction("delete");
+    await until(page, canDo("delete"));
     await clickAt(page, action);
     const sure = `document.querySelector("#context-delete [type=submit]")`;
     await until(page, `!${sure}.disabled`);
@@ -682,6 +682,7 @@ for (const width of [390, 768, 1280]) {
       if (width < 768) return;
       const { bottom } = await page.evaluate(`${REGION}.getBoundingClientRect().toJSON()`);
       assert.ok(Math.abs(bottom - 720) < 1, "the list reaches the pane's foot");
+      await page.evaluate(`${ROWS}[1].scrollIntoView({ block: "nearest" })`);
       await clickAt(page, `${ROWS}[1]`);
       await until(page, `${MARKED}.length === 1`);
       await settled(page);

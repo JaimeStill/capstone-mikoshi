@@ -1,32 +1,49 @@
-// The search view: a context's path and tab row, no tab current, then its toolbar, the heading and
-// the Filters button, the count of the applied filters laid over the button, then the one-line
-// summary of those filters and the lexical-only row, each one line tall whatever it holds, cut with
-// an ellipsis, its whole text its title, its fixed rows; then its one region, sl-search-results,
-// which takes the height they leave it and scrolls inside. The query is the URL's `q` and the
-// filters its `field[op]=value` parameters, read again on each change of the history's entry. With
-// no query, nothing is searched and the results prompt; with one, the context's search is read with
-// the query and the filters at the service's default size, abandoning a read still running, then
-// each distinct item its hits occur in, for its name and media type, each read once, and the
-// matches show, one per item a hit occurs in. A refused search shows its problem's detail. Opening
-// a match navigates to its item's view under the context.
+// The search view: a context's head (context-head.ts), no tab current, Filters in its bar, the
+// count of the applied filters laid over the button; the heading, unseen, which takes the focus as
+// the view opens; the line that sums up the filters, where there are any; then its one region,
+// sl-search-results, which scrolls inside, its rows one stop of Tab with the keys of every list
+// (row-keys.ts); and at the foot, where the search went by words alone, the line that says why: it
+// is known only from the answer, and there it moves nothing. The query is the URL's `q` and the
+// filters its `field[op]=value` parameters, read again on each change of the history's entry, so
+// both are always those searched with, and a search that is replaced is abandoned, its answer
+// dropped. With no query, nothing is searched and the results prompt; with one, the context's
+// search is read with the query and the filters at the service's default size, then each distinct
+// item its hits occur in, for its name and media type, each read once, one that fails or takes over
+// NAME_LASTS named by its id, and the matches show from the first, one per item a hit occurs in.
+// Opening a match navigates to its item's view under the context.
 //
-// The Filters button opens the Filters dialog, the foundation's dialog column: its heading and
-// Close, a body holding sl-filter-editor over the search's fields, one value per field and
-// operator, which may hold no condition, and an actions row of Apply. As it opens, the editor is
-// seeded from the URL's filters, a time shown in local time, the conditions the last search's
-// problem named marked refused, and focuses its first control. Apply, refused while a condition
-// repeats another's field and operator or lacks its value, closes the dialog and writes the
-// filters into the URL, keeping `q`, in a new history entry; closing it otherwise changes nothing.
-// Its route sets the context's id as the `context` attribute. It renders into light DOM, as the
-// context view does. Loaded on its first visit.
+// Where nothing is found, one step stands in the rows' place: to clear the filters, where there are
+// any; else to search all contexts, which says where was searched; and at the root, advice. A
+// search that fails shows its problem's detail, what was searched for and where, and Try again. A
+// context that is gone says so. A step, or a row, that goes while it has the focus leaves it to the
+// heading.
+//
+// Filters opens the Filters dialog, the foundation's dialog column: its heading and Close, a body
+// holding sl-filter-editor over the search's fields, one value per field and operator, which may
+// hold no condition, and an actions row of Apply. As it opens, the editor is seeded from the URL's
+// filters, a time shown in local time, the conditions the last search's problem named marked
+// refused, and focuses its first control. Apply, refused while a condition repeats another's field
+// and operator or lacks its value, closes the dialog and writes the filters into the URL, keeping
+// `q`, in a new history entry; closing it otherwise changes nothing. Its route sets the context's
+// id as the `context` attribute. It renders into light DOM, as the context view does. Loaded on its
+// first visit.
 
+import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import "@standards-lab/web-components/search-results.js";
-import type { SearchOpenDetail } from "@standards-lab/web-components/search-results.js";
+import type {
+  SearchMatch,
+  SearchOpenDetail,
+} from "@standards-lab/web-components/search-results.js";
+import filter from "@standards-lab/web-icons/octicon/filter-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
+import { html, nothing, render } from "lit";
+import type { TemplateResult } from "lit";
 
+import "../components/context-path.ts";
 import "../components/filter-editor.ts";
 
 import type { FilterEditor } from "../components/filter-editor.ts";
+import { RowKeys } from "../components/row-keys.ts";
 import { api, problemText } from "../api.ts";
 import { items, itemsById } from "../domains/items.ts";
 import {
@@ -43,21 +60,35 @@ import {
   SEARCH_FIELDS,
   searches,
 } from "../domains/search.ts";
+import type { SearchFilter } from "../domains/search.ts";
 import { go } from "../navigate.ts";
+import { DELETED, contextPaths, goneText } from "../page-contexts.ts";
 import { setQuery } from "../route-query.ts";
 import { ROOT } from "../selection.ts";
-import { QUERY_PARAM, contextTabs, itemHref } from "./context-tabs.ts";
+import type { ActionBar } from "./action-bar.ts";
+import { headWith } from "./context-head.ts";
+import { QUERY_PARAM, itemHref, nothingAt, searchHref, whileShown } from "./context-tabs.ts";
 
 /** The search view's tag, which the router mounts. */
 export const searchTag = "app-search";
 
-/** What the toolbar's button that opens the search's filters is named. */
+/** What the bar's button that opens the search's filters is named. */
 export const FILTERS_LABEL = "Filters";
 
 /** What the Filters dialog's button that applies its filters says. */
 export const APPLY_LABEL = "Apply";
 
+/** The step that searches again without the filters, where nothing is found with them. */
+export const CLEAR_LABEL = "Clear the filters";
+
+/** The step that searches for the same from the root, where nothing is found beneath it. */
+export const SEARCH_ALL_LABEL = "Search all contexts";
+
 const DIALOG_ID = "search-filters";
+
+const NOT_FOUND = 404;
+
+const NAME_LASTS = 10_000;
 
 function filtersDialog(): [HTMLDialogElement, FilterEditor] {
   const dialog = document.createElement("dialog");
@@ -96,65 +127,86 @@ function filtersDialog(): [HTMLDialogElement, FilterEditor] {
 }
 
 class AppSearch extends HTMLElement {
-  #results = document.createElement("sl-search-results");
-  #count = document.createElement("span");
-  #filters = document.createElement("button");
-  #summary = document.createElement("p");
-  #lexical = document.createElement("p");
+  #id = ROOT;
+  readonly #heading = document.createElement("h2");
+  readonly #results = document.createElement("sl-search-results");
+  readonly #next = document.createElement("div");
+  readonly #count = document.createElement("span");
+  readonly #summary = document.createElement("p");
+  readonly #lexical = document.createElement("p");
+  #bar?: ActionBar<"filters">;
   #refused: number[] = [];
   #read?: AbortController;
   #listening?: AbortController;
 
-  connectedCallback() {
-    const id = this.getAttribute("context") ?? ROOT;
-    this.classList.add("fixed-rows");
-    const heading = document.createElement("h2");
+  constructor() {
+    super();
+    const heading = this.#heading;
+    heading.className = "visually-hidden";
+    heading.tabIndex = -1;
+    heading.autofocus = true;
     heading.textContent = "Search";
-    const filters = this.#filters;
-    filters.type = "button";
-    filters.className = "button search-filters";
-    filters.setAttribute("commandfor", DIALOG_ID);
-    filters.setAttribute("command", "show-modal");
     this.#count.className = "search-filters-count";
     this.#count.setAttribute("aria-hidden", "true");
-    filters.replaceChildren(FILTERS_LABEL, this.#count);
-    const toolbar = document.createElement("div");
-    toolbar.className = "search-toolbar";
-    toolbar.append(heading, filters);
     this.#summary.className = "search-summary text-truncate";
-    this.#lexical.className = "search-lexical status-line text-truncate";
+    this.#lexical.className = "search-lexical text-truncate";
     this.#lexical.setAttribute("role", "status");
-    const results = this.#results;
-    results.className = "search-results";
-    results.addEventListener("open", (event) => {
-      const { id: match } = (event as CustomEvent<SearchOpenDetail>).detail;
-      void go(itemHref(id, matchItem(match)));
+    this.#next.className = "search-next scroll-frame scroll-y";
+    this.#results.className = "search-results";
+    void this.#results.updateComplete.then(() => {
+      const { shadowRoot } = this.#results;
+      if (shadowRoot) new RowKeys(shadowRoot);
     });
+    this.#results.addEventListener("open", (event) => {
+      const { id: match } = (event as CustomEvent<SearchOpenDetail>).detail;
+      void go(itemHref(this.#id, matchItem(match)));
+    });
+  }
+
+  connectedCallback() {
+    const id = (this.#id = this.getAttribute("context") ?? ROOT);
+    this.classList.add("fixed-rows");
     this.#listening?.abort();
-    const listening = new AbortController();
-    this.#listening = listening;
+    const { signal } = (this.#listening = new AbortController());
     const own = new URL(`contexts/${id}/search`, document.baseURI).pathname;
     navigation.addEventListener(
       "currententrychange",
       () => {
-        if (location.pathname === own) void this.#show(id);
+        if (location.pathname === own) void this.#show();
       },
-      { signal: listening.signal },
+      { signal },
     );
     const [dialog, editor] = filtersDialog();
-    dialog.addEventListener("command", (event) => {
-      if ((event as CommandEvent).command !== "show-modal") return;
+    const open = () => {
       editor.load(draftsOf(filtersOf(new URLSearchParams(location.search))), this.#refused);
-    });
+      dialog.showModal();
+    };
     dialog.querySelector("form")?.addEventListener("submit", (event) => {
       event.preventDefault();
       if (!editor.reportValidity()) return;
-      const applied = filtersOf(new URLSearchParams(location.search));
       dialog.close();
-      setQuery(filterChanges(applied, filtersFrom(editor.filter)), { replace: false });
+      this.#narrow(filtersFrom(editor.filter));
     });
-    this.replaceChildren(contextTabs(id), toolbar, this.#summary, this.#lexical, results, dialog);
-    void this.#show(id);
+    const [head, bar] = headWith<"filters">(
+      id,
+      undefined,
+      {
+        id: "search",
+        label: "Search actions",
+        actions: [{ id: "filters", word: FILTERS_LABEL, glyph: filter, press: open }],
+      },
+      signal,
+    );
+    this.#bar = bar;
+    const button = this.#button;
+    button?.classList.add("search-filters");
+    button?.append(this.#count);
+    const found = document.createElement("div");
+    found.className = "search-found fixed-rows";
+    found.append(this.#results, this.#next);
+    this.replaceChildren(head, this.#heading, this.#summary, found, this.#lexical, dialog);
+    whileShown(this, () => this.#miss());
+    void this.#show();
   }
 
   disconnectedCallback() {
@@ -162,52 +214,142 @@ class AppSearch extends HTMLElement {
     this.#listening?.abort();
   }
 
-  async #show(id: string): Promise<void> {
-    const params = new URLSearchParams(location.search);
-    const query = (params.get(QUERY_PARAM) ?? "").trim();
-    const filters = filtersOf(params);
+  get #button(): HTMLElement | null | undefined {
+    return this.#bar?.element.querySelector<HTMLElement>('[data-action="filters"]');
+  }
+
+  #narrow(to: readonly SearchFilter[]): void {
+    const applied = filtersOf(new URLSearchParams(location.search));
+    setQuery(filterChanges(applied, to), { replace: false });
+  }
+
+  #miss(): void {
+    if (!contextPaths.isGone(this.#id) || this.#results.hidden) return;
+    this.#read?.abort();
+    this.#bar?.allow({ filters: DELETED });
+    this.#results.hidden = true;
+    this.#summary.hidden = true;
+    this.#sayLexical("");
+    this.#offer(html`<div class="list-empty" role="alert">${nothingAt(goneText(this.#id))}</div>`);
+  }
+
+  #sayFilters(filters: readonly SearchFilter[]): void {
     this.#count.textContent = String(filters.length);
     this.#count.hidden = filters.length === 0;
-    this.#filters.setAttribute(
+    this.#button?.setAttribute(
       "aria-description",
       filters.length === 0 ? "" : `${filters.length} applied`,
     );
     const summary = filterSummary(filters);
     this.#summary.textContent = summary;
     this.#summary.title = summary;
+    this.#summary.hidden = summary === "";
+  }
+
+  #sayLexical(text: string): void {
+    this.#lexical.textContent = text;
+    this.#lexical.title = text;
+  }
+
+  #offer(next: TemplateResult | typeof nothing): void {
+    const held = this.#next.contains(document.activeElement);
+    render(next, this.#next);
+    this.#next.hidden = next === nothing;
+    if (held && !this.#next.contains(document.activeElement)) this.#heading.focus();
+  }
+
+  async #settle(): Promise<void> {
+    const results = this.#results;
+    const held = document.activeElement === results;
+    await results.updateComplete;
+    results.shadowRoot?.querySelector(".matches")?.scrollTo(0, 0);
+    if (held && document.activeElement !== results) this.#heading.focus();
+  }
+
+  async #show(): Promise<void> {
+    if (contextPaths.isGone(this.#id)) return this.#miss();
+    const params = new URLSearchParams(location.search);
+    const query = (params.get(QUERY_PARAM) ?? "").trim();
+    const filters = filtersOf(params);
+    this.#sayFilters(filters);
     this.#read?.abort();
-    const read = new AbortController();
-    this.#read = read;
+    const { signal } = (this.#read = new AbortController());
     const results = this.#results;
     this.#refused = [];
-    this.#lexical.textContent = "";
-    this.#lexical.title = "";
+    this.#offer(nothing);
     results.query = query;
     if (query === "") {
-      results.items = [];
-      results.total = null;
-      results.state = "ready";
+      this.#list([], null);
+      this.#sayLexical("");
       return;
     }
     results.state = "loading";
-    const answer = await searches(api()).search(id, query, filters, read.signal);
-    if (read.signal.aborted) return;
-    if (!answer.ok) {
-      this.#refused = refusedFilters(answer.problem, filters);
-      results.message = answer.problem.detail || problemText(answer.problem);
-      results.state = "error";
-      return;
-    }
+    const answer = await searches(api()).search(this.#id, query, filters, signal);
+    if (signal.aborted) return;
+    if (!answer.ok) return this.#fail(answer.problem, query, filters, signal);
     const { hits, semantic } = answer.data;
-    const found = await itemsById(items(api()), hitItems(hits), read.signal);
-    if (read.signal.aborted) return;
+    const lasts = AbortSignal.any([signal, AbortSignal.timeout(NAME_LASTS)]);
+    const found = await itemsById(items(api()), hitItems(hits), lasts);
+    if (signal.aborted) return;
     const matches = matchesOf(hits, query, found);
+    this.#list(matches, matches.length);
+    this.#sayLexical(lexicalOnly(semantic));
+    if (matches.length === 0) this.#offer(this.#step(query, filters));
+  }
+
+  #list(matches: SearchMatch[], total: number | null): void {
+    const results = this.#results;
     results.items = matches;
-    results.total = matches.length;
+    results.total = total;
     results.state = "ready";
-    const lexical = lexicalOnly(semantic);
-    this.#lexical.textContent = lexical;
-    this.#lexical.title = lexical;
+    void this.#settle();
+  }
+
+  async #fail(
+    problem: Problem,
+    query: string,
+    filters: readonly SearchFilter[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (problem.status === NOT_FOUND) contextPaths.gone(this.#id);
+    if (signal.aborted) return;
+    this.#refused = refusedFilters(problem, filters);
+    const results = this.#results;
+    results.items = [];
+    results.total = null;
+    results.message = problem.detail || problemText(problem);
+    results.state = "error";
+    void this.#settle();
+    this.#sayLexical("");
+    this.#offer(html`<div class="list-failure">
+      <p>The search was for “${query}” in ${this.#path()}.</p>
+      <button type="button" class="button" @click=${() => void this.#show()}>Try again</button>
+    </div>`);
+  }
+
+  #step(query: string, filters: readonly SearchFilter[]): TemplateResult {
+    if (filters.length > 0) {
+      return html`<div class="list-empty">
+        <p>The filters may leave out what you look for.</p>
+        <button type="button" class="button" @click=${() => this.#narrow([])}>${CLEAR_LABEL}</button>
+      </div>`;
+    }
+    if (this.#id === ROOT) {
+      return html`<div class="list-empty"><p>Try fewer words, or others.</p></div>`;
+    }
+    return html`<div class="list-empty">
+      <p>Only ${this.#path()} and what is beneath it was searched.</p>
+      <button type="button" class="button" @click=${() => void go(searchHref(ROOT, query))}>
+        ${SEARCH_ALL_LABEL}
+      </button>
+    </div>`;
+  }
+
+  #path(): TemplateResult {
+    return html`<sl-context-path
+      .names=${contextPaths.names(this.#id)}
+      .fallback=${this.#id}
+    ></sl-context-path>`;
   }
 }
 

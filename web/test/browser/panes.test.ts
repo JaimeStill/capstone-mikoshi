@@ -7,15 +7,16 @@
 // the viewport. At either width the main pane, the router's outlet, holds the view's head across
 // its whole width inside its own padding, not the 80ch reading column, and Help and Settings still
 // open on ? and S. The page itself never scrolls, and the side pane's tree scrolls in its own
-// region under the header and the selected path and actions, which stay in place. Docked, the
-// Contexts button and C collapse the side pane, the main pane taking its width, and show it again,
-// and T does so no longer; the choice holds across a reload, and with a storage that throws the
-// button still works for the page's life. The button's aria-expanded says whether the side pane
-// shows. The side pane's head is the selected context's path over the actions, glyph buttons each
-// named and hinted, over the context tree; at 390px and 1280px a long path breaks only after a "/",
-// never inside a name, and the head reaches past no edge. The root context's view at the base shows
-// the path "root", read from the fixture API, a tab row linking the root's context and chat views
-// with the context link current, then its heading and list, and no upload section.
+// region under the header, which stays in place. Docked, the Contexts button and C collapse the
+// side pane, the main pane taking its width, and show it again, and T does so no longer; the choice
+// holds across a reload, and with a storage that throws the button still works for the page's life.
+// The button's aria-expanded says whether the side pane shows. The side pane holds the context tree
+// alone, and a view's head names its context only where no open tree does; there a long path breaks
+// only after a "/", never inside a name, and the head, the actions in it, reaches past no edge. The
+// headings Items and Search are unseen, and take the focus on arrival, unless the tree has it. The
+// root context's view at the base shows the path "root", read from the fixture API, a tab row
+// linking the root's context and chat views with the context link current, then its heading and
+// list, and no upload section.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -23,10 +24,22 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
-import { click, mounted, openWith, pathLines, press, reload, shownPath } from "./support/app.ts";
+import { CONTEXTS, ITEMS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
+import {
+  canDo,
+  click,
+  clickAt,
+  cutNames,
+  mounted,
+  openWith,
+  pathLines,
+  press,
+  reload,
+  shownPath,
+} from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { LISTED } from "./support/files.ts";
 
 const ROOT = "00000000-0000-0000-0000-000000000000";
 
@@ -219,78 +232,32 @@ describe("at 1280px", () => {
     );
   });
 
-  test("the side pane's head is the selected path over the named actions, over the context tree", async (t) => {
+  test("the side pane holds the context tree alone", async (t) => {
     const page = await open(1280, t, { path: `contexts/${CONTEXTS.psyops.id}` });
-    await until(page, `!document.querySelector('sl-drawer [data-action="rename"]').disabled`);
+    await until(page, canDo("rename"));
     const side: {
       shown: string[];
       tree: string | null;
       placeholder: boolean;
       links: number;
-      row: boolean;
     } = await page.evaluate(`(() => {
       const drawer = document.querySelector("sl-drawer");
-      const shown = drawer.querySelectorAll("sl-context-path, button[commandfor], sl-context-tree");
-      const path = drawer.querySelector(".context-selected").getBoundingClientRect();
-      const actions = [...drawer.querySelectorAll(".context-actions button")].map((button) =>
-        button.getBoundingClientRect());
-      const tree = drawer.querySelector("sl-context-tree").getBoundingClientRect();
+      const shown = [...drawer.querySelectorAll(".side-pane > *")].filter((part) => part.checkVisibility());
       return {
         shown: [...shown].map((part) => part.localName === "button" ? part.getAttribute("aria-label") : part.localName),
         tree: drawer.querySelector("sl-context-tree").shadowRoot.querySelector('[role="tree"]')?.getAttribute("aria-label") ?? null,
         placeholder: drawer.querySelector(".placeholder") !== null,
         links: drawer.querySelectorAll("a").length,
-        row: actions.every((box) => box.top >= path.bottom && box.top === actions[0].top && box.bottom <= tree.top),
       };
     })()`);
-    assert.deepEqual(side.shown, [
-      "sl-context-path",
-      "New context",
-      "Rename",
-      "Move",
-      "Delete",
-      "Tool rules",
-      "sl-context-tree",
-    ]);
+    assert.deepEqual(side.shown, ["sl-context-tree"]);
     assert.equal(side.tree, "Context tree");
     assert.equal(side.placeholder, false);
     assert.equal(side.links, 0, "no link to the root context");
-    assert.ok(side.row, "the actions sit on a row of their own under the path, above the tree");
     assert.equal(
-      await shownPath(page, "sl-drawer .context-selected sl-context-path"),
+      await shownPath(page, "main .context-tabs .context-path sl-context-path"),
       "share/psyops",
     );
-  });
-
-  test("the side pane's head breaks the selected path between its names, never inside one", async (t) => {
-    const page = await open(1280, t, { path: `contexts/${CONTEXTS.intelligence.id}` });
-    const selected = "sl-drawer .context-selected sl-context-path";
-    assert.equal(await shownPath(page, selected), "share/intelligence");
-    for (const width of ["auto", "16ch", "13ch"]) {
-      const lines: string[] = await page.evaluate(`(() => {
-        const path = document.querySelector(${JSON.stringify(selected)});
-        path.closest(".side-head").style.inlineSize = ${JSON.stringify(width)};
-        const walker = document.createTreeWalker(path.shadowRoot, NodeFilter.SHOW_TEXT);
-        const lines = new Map();
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          for (let at = 0; at < node.length; at += 1) {
-            const range = document.createRange();
-            range.setStart(node, at);
-            range.setEnd(node, at + 1);
-            const top = Math.round(range.getBoundingClientRect().top);
-            lines.set(top, (lines.get(top) ?? "") + node.data[at]);
-          }
-        }
-        return [...lines.entries()].sort(([a], [b]) => a - b).map(([, text]) => text);
-      })()`);
-      assert.equal(lines.join(""), "share/intelligence", width);
-      for (const line of lines) {
-        assert.ok(
-          line.split("/").every((name) => ["", "share", "intelligence"].includes(name)),
-          `${width}: the line ${JSON.stringify(line)} holds whole names`,
-        );
-      }
-    }
   });
 
   test("frameless, the docked side pane draws no frame and no heading, the heading its name", async (t) => {
@@ -319,29 +286,6 @@ describe("at 1280px", () => {
     }
   });
 
-  test("each action is a glyph button whose hint shows its name", async (t) => {
-    const page = await open(1280, t, { path: `contexts/${CONTEXTS.psyops.id}` });
-    const actions: { name: string; hint: string; popover: string | null; text: string }[] =
-      await page.evaluate(`[...document.querySelectorAll("sl-drawer .context-actions button")].map((button) => {
-        const hint = document.getElementById(button.getAttribute("interestfor"));
-        return {
-          name: button.getAttribute("aria-label"),
-          hint: hint.textContent.trim(),
-          popover: hint.getAttribute("popover"),
-          text: button.textContent.trim(),
-        };
-      })`);
-    assert.deepEqual(
-      actions,
-      ["New context", "Rename", "Move", "Delete", "Tool rules"].map((name) => ({
-        name,
-        hint: name,
-        popover: "hint",
-        text: "",
-      })),
-    );
-  });
-
   test("the Contexts button and C collapse the side pane and show it again, the choice kept across a reload", async (t) => {
     const page = await open(1280, t);
     await page.evaluate(`localStorage.removeItem(${JSON.stringify(COLLAPSED_KEY)})`);
@@ -353,7 +297,7 @@ describe("at 1280px", () => {
     await docked(page, false);
     await press(page, "c");
     await docked(page, true);
-    assert.equal(await stored(page), null);
+    assert.equal(await stored(page), "false");
     await press(page, "c");
     await docked(page, false);
     await click(page, `body > header [commandfor="contexts"]`);
@@ -485,10 +429,7 @@ describe("at 390px", () => {
 
   test("the header and the panes reach past no edge of the viewport", async (t) => {
     const page = await open(390, t);
-    await until(
-      page,
-      `document.querySelector("main sl-document-list")?.getAttribute("state") === "ready"`,
-    );
+    await until(page, LISTED);
     const { width, header, main } = await layout(page);
     const fits: { page: boolean; header: boolean; main: boolean } = await page.evaluate(`({
       page: document.documentElement.scrollWidth <= innerWidth,
@@ -530,71 +471,128 @@ const DEEP_NAMES = [
   "vlf-channel-shift",
 ];
 
-interface DeepHead {
-  under: boolean;
-  head: { scrollWidth: number; clientWidth: number; left: number; right: number };
-  pane: { left: number; right: number };
-  page: { scrollWidth: number; width: number };
-}
-
-const DEEP_HEAD = `(() => {
-  const head = document.querySelector("sl-drawer .side-head");
-  const selected = head.querySelector(".context-selected").getBoundingClientRect();
-  const pane = document.querySelector("sl-drawer .side-pane").getBoundingClientRect();
+const HEAD = `{
+  const head = document.querySelector("main .context-tabs");
+  const path = head.querySelector(".context-path");
+  const actions = [...head.querySelectorAll(".action-bar-actions > *")].filter((it) => it.checkVisibility());
   const box = head.getBoundingClientRect();
-  return {
-    under: [...head.querySelectorAll(".context-actions button")]
-      .every((button) => button.getBoundingClientRect().top >= selected.bottom),
-    head: { scrollWidth: head.scrollWidth, clientWidth: head.clientWidth, left: box.left, right: box.right },
-    pane: { left: pane.left, right: pane.right },
-    page: { scrollWidth: document.documentElement.scrollWidth, width: innerWidth },
-  };
-})()`;
+  ({
+    path: path.checkVisibility(),
+    under: actions.every((it) => it.getBoundingClientRect().top >= path.getBoundingClientRect().bottom),
+    fits: head.scrollWidth <= head.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+    inside: actions.every((it) => it.getBoundingClientRect().right <= box.right + 0.5),
+  });
+}`;
 
-for (const width of [1280, 390]) {
-  test(`at ${width}px, the side pane's head breaks a long path only after a "/", the actions under it, nothing reaching past its edges`, async (t) => {
+for (const width of [1280, 768, 390]) {
+  test(`at ${width}px, a view's head breaks a long path only after a "/", the actions under it, nothing reaching past its edges`, async (t) => {
     const served = await serveBuild({ fixture: DEEP_FIXTURE });
     t.after(() => served.stop());
     const page = await open(width, t, { served, path: `contexts/${DEEP_CONTEXTS.shift.id}` });
-    if (width === 390) {
-      await click(page, `body > header [commandfor="contexts"]`);
-      await until(
-        page,
-        `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`,
-      );
+    if (width !== 390) {
+      await until(page, `document.querySelector("sl-drawer").matches(":state(docked)")`);
+      assert.equal((await page.evaluate(HEAD)).path, false, "the open tree names the context");
+      await press(page, "c");
+      await docked(page, false);
     }
-    assert.equal(
-      await shownPath(page, "sl-drawer .context-selected sl-context-path"),
-      DEEP_NAMES.join("/"),
-    );
-    const lines = await pathLines(
-      page,
-      `document.querySelector("sl-drawer .context-selected sl-context-path")`,
-    );
+    const path = `document.querySelector("main .context-tabs .context-path sl-context-path")`;
+    await until(page, `${path}.checkVisibility()`);
+    const lines = await pathLines(page, path);
     assert.equal(lines.join(""), DEEP_NAMES.join("/"));
-    assert.ok(lines.length > 1, "the path takes more than one line");
-    for (const line of lines) {
-      assert.ok(
-        line.split("/").every((name) => name === "" || DEEP_NAMES.includes(name)),
-        `the line ${JSON.stringify(line)} holds whole names`,
-      );
-    }
-    const head: DeepHead = await page.evaluate(DEEP_HEAD);
-    assert.ok(head.under, "the actions sit under the path");
-    assert.ok(head.head.scrollWidth <= head.head.clientWidth, "the head doesn't overflow sideways");
-    assert.ok(
-      head.head.left >= head.pane.left - 0.5 && head.head.right <= head.pane.right + 0.5,
-      "the head stays inside the side pane",
-    );
-    assert.ok(head.page.scrollWidth <= head.page.width, "the page doesn't scroll sideways");
+    if (width === 390) assert.ok(lines.length > 1, "the path takes more than one line");
+    assert.deepEqual(await cutNames(page, path), [], lines.join(" | "));
+    assert.deepEqual(await page.evaluate(HEAD), {
+      path: true,
+      under: true,
+      fits: true,
+      inside: true,
+    });
   });
 }
+
+test("a view's head names its context only where no open tree does, in either layout", async (t) => {
+  const served = await serveBuild();
+  t.after(() => served.stop());
+  const page = await open(1280, t, { served, path: `contexts/${CONTEXTS.psyops.id}` });
+  const named = `document.querySelector("main .context-path").checkVisibility()`;
+  const chooses = async (layout: string) => {
+    await press(page, "s");
+    await until(page, `document.querySelector("#settings").open`);
+    await clickAt(page, `document.querySelector('#settings input[value="${layout}"]')`);
+    await press(page, "Escape");
+    await until(page, `document.documentElement.dataset.layout === "${layout}"`);
+  };
+  for (const layout of ["standard", "places"]) {
+    await chooses(layout);
+    assert.equal(await page.evaluate(named), false, `${layout}, the tree open`);
+    await press(page, "c");
+    await until(page, `document.body.classList.contains("side-collapsed")`);
+    assert.equal(await page.evaluate(named), true, `${layout}, the pane collapsed`);
+    await press(page, "c");
+    await until(page, `!document.body.classList.contains("side-collapsed")`);
+  }
+  await page.evaluate(`navigation.navigate(new URL("contexts/${CONTEXTS.psyops.id}/chat",
+    document.baseURI).href).finished.then(() => undefined)`);
+  await mounted(page, "app-chat");
+  assert.equal(await page.evaluate(named), true, "places, under New chat");
+  await page.evaluate(`navigation.navigate(new URL(
+    "contexts/${CONTEXTS.psyops.id}/items/${ITEMS.tape1.item.id}",
+    document.baseURI).href).finished.then(() => undefined)`);
+  await mounted(page, "app-item");
+  assert.equal(await page.evaluate(named), true, "places, under a file's name");
+  await chooses("standard");
+  assert.equal(await page.evaluate(named), false, "standard, over a file's name, the tree open");
+  await press(page, "c");
+  await until(page, named);
+});
+
+for (const [name, path, heading] of [
+  ["Files", `contexts/${CONTEXTS.psyops.id}`, "Files"],
+  ["Search", `contexts/${CONTEXTS.psyops.id}/search?q=tapes`, "Search"],
+]) {
+  test(`the heading ${name} is unseen, and focused on arrival, not from the tree`, async (t) => {
+    const page = await open(1280, t);
+    const FOCUSED = `document.activeElement.matches("h2") ? document.activeElement.textContent : document.activeElement.localName`;
+    await page.evaluate(`navigation.navigate(new URL(${JSON.stringify(path)}, document.baseURI).href)
+      .finished.then(() => undefined)`);
+    await until(page, `(${FOCUSED}) === "${heading}"`);
+    const box: { width: number; height: number } = await page.evaluate(
+      `{ const { width, height } = document.activeElement.getBoundingClientRect(); ({ width, height }); }`,
+    );
+    assert.ok(box.width <= 1 && box.height <= 1, JSON.stringify(box));
+    if (name === "Files") {
+      const root = `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[role="treeitem"] > .row .name')`;
+      await clickAt(page, root);
+      await until(
+        page,
+        `document.querySelector("main > app-context")?.getAttribute("context") === "${CONTEXTS.root.id}"`,
+      );
+      await until(page, LISTED);
+      assert.equal(await page.evaluate(FOCUSED), "sl-context-tree");
+    }
+  });
+}
+
+test("at 390px, a context chosen in the drawer closes it, and its view's heading takes the focus", async (t) => {
+  const page = await open(390, t);
+  await press(page, "c");
+  await until(page, `document.activeElement.matches(".side-tree")`);
+  await press(page, "ArrowDown");
+  await press(page, "Enter");
+  await until(page, `location.pathname.endsWith("${CONTEXTS.share.id}")`);
+  await until(page, `!document.querySelector("sl-drawer").open`);
+  await until(
+    page,
+    `document.activeElement.matches("main > app-context[context='${CONTEXTS.share.id}'] h2")`,
+  );
+  await page.evaluate("new Promise((done) => setTimeout(done, 200))");
+  assert.equal(await page.evaluate(`document.activeElement.textContent`), "Files");
+});
 
 interface Scrolled {
   page: { height: number; scrollHeight: number; width: number; scrollWidth: number; y: number };
   tree: { overflows: boolean; scrolled: number };
   header: number;
-  head: number;
   treeTop: number;
 }
 
@@ -611,13 +609,12 @@ const SCROLL = `(() => {
     },
     tree: { overflows: tree.scrollHeight > tree.clientHeight, scrolled: tree.scrollTop },
     header: top(document.querySelector("body > header")),
-    head: top(document.querySelector("sl-drawer .side-head")),
     treeTop: top(tree),
   };
 })()`;
 
-test("docked, at a short viewport, the page never scrolls; the side pane's tree scrolls in its own region, the path and actions above it in place", async (t) => {
-  const page = await open(800, t, { height: 300, path: `contexts/${CONTEXTS.psyops.id}` });
+test("docked, at a short viewport, the page never scrolls; the side pane's tree scrolls in its own region", async (t) => {
+  const page = await open(800, t, { height: 160, path: `contexts/${CONTEXTS.psyops.id}` });
   await until(
     page,
     `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[aria-selected="true"]')`,
@@ -635,8 +632,7 @@ test("docked, at a short viewport, the page never scrolls; the side pane's tree 
   assert.equal(after.page.y, 0, "the window doesn't scroll");
   assert.ok(after.tree.scrolled > 0, "the tree scrolls");
   assert.equal(after.header, before.header, "the header stays");
-  assert.equal(after.head, before.head, "the path and actions stay");
-  assert.equal(after.treeTop, before.treeTop, "the tree's region stays under them");
+  assert.equal(after.treeTop, before.treeTop, "the tree's region stays");
 });
 
 test("the root context's view shows its path, its tab row with the context link current, its heading and list, and no upload section", async (t) => {
@@ -661,7 +657,7 @@ test("the root context's view shows its path, its tab row with the context link 
         current: link.getAttribute("aria-current"),
       })),
       headings: [...view.querySelectorAll("h2")].map((heading) => heading.textContent),
-      list: view.querySelector("sl-document-list") !== null,
+      list: view.querySelector(".context-items") !== null,
       upload: view.querySelector("sl-upload-dropzone, .upload-status, .upload-note") !== null,
     };
   })()`);
@@ -674,7 +670,7 @@ test("the root context's view shows its path, its tab row with the context link 
   ]);
   assert.deepEqual(
     { headings: view.headings, list: view.list, upload: view.upload },
-    { headings: ["Items"], list: true, upload: false },
+    { headings: ["Files"], list: true, upload: false },
     "the view shows its Items heading over its list, and no upload section",
   );
 });

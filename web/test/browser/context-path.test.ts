@@ -15,7 +15,16 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { CHATS, DEEP_CONTEXTS, DEEP_FIXTURE, ITEMS, manyChats, problem } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
-import { clickAt, mounted, openWith, pathLines, press, reload } from "./support/app.ts";
+import {
+  canDo,
+  clickAt,
+  contextAction,
+  mounted,
+  openWith,
+  pathLines,
+  press,
+  reload,
+} from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -293,18 +302,24 @@ test("as a window gets shorter the thread gives way, then the unsent messages, t
 });
 
 for (const what of ["rename", "move"] as const) {
-  test(`after a ${what}, the view shows the new path, its composer and what is typed in it as they were`, async (t) => {
+  test(`after a ${what} answered over a chat, the view shows the new path, its composer and what is typed in it as they were`, async (t) => {
     const app = await serveBuild({ fixture: FIXTURE });
     t.after(() => app.stop());
     const page = await open(t, `/chat/${CHAT.session.id}`, 1280, "", undefined, app);
     await until(page, `${COMPOSER} && !${COMPOSER}.disabled`);
     await page.evaluate(`${COMPOSER}.updateComplete.then(() => ${COMPOSER}.focus())`);
     await page.cdp("Input.insertText", { text: "A draft" });
+    await until(page, `${COMPOSER}.value === "A draft"`);
+    await page.evaluate(`navigation.navigate(document.querySelector("main .context-tabs a").href)
+      .finished.then(() => undefined)`);
+    await until(page, canDo(what));
+    const dialog = `document.querySelector("dialog#context-${what}")`;
+    await clickAt(page, contextAction(what));
+    await until(page, `${dialog}.open`);
+    await page.evaluate("void history.back()");
+    await until(page, `${COMPOSER} && !${COMPOSER}.disabled`);
     const top = await page.evaluate(`${COMPOSER}.getBoundingClientRect().top`);
     const old = await page.evaluate(`${PATH}.text`);
-    const dialog = `document.querySelector("dialog#context-${what}")`;
-    await clickAt(page, `document.querySelector('sl-drawer [data-action="${what}"]')`);
-    await until(page, `${dialog}.open`);
     if (what === "rename") {
       await page.evaluate(`${dialog}.querySelector("input[name=name]").value = "renamed-now"`);
     } else {

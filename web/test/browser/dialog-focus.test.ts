@@ -1,20 +1,20 @@
-// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the fifteen
+// Where focus lands as each dialog opens, and how a long dialog lays out. Each of the sixteen
 // dialogs, opened as a person opens it, focuses its first control that edits or chooses, or else
-// its heading, held out of the Tab order, and never its Close: Help its heading, Settings
-// its checked layout, Upload its target tree's current row, New context and Rename their
-// Name field, Move its tree's current row, Delete its heading, Tool rules its Tool select, a
-// session's Citations its heading, Answers its first unsaved answer's name field, Rename its Name
-// field, Delete its heading, a search's Filters its first condition's field select, or Add
-// condition with no condition, an item view's Delete its heading, and the signal-flow view's Events
-// its heading. Below 48rem the modal Contexts drawer opens on the side tree's current row; docked,
-// the drawer takes no focus. At 390px and at 1280px, 720px tall, text at 100%, Move, its tree
-// taller than the dialog holds, scrolls the tree inside its body, and New context and Filters,
-// their filters longer than the dialog holds, scroll their bodies, each between its header and its
-// actions row, which stay in view, the dialog inside the viewport and nothing in it scrolling
-// sideways; and Events, over a busy relay's two hundred events and more, holds its size as they
-// arrive, its body's frame holding the event log to the frame's height, so the log follows the
-// newest at its end and the wheel over it scrolls the log's own frame back, its header and actions
-// in place.
+// its heading, held out of the Tab order, and never its Close: Help its heading, Settings its
+// checked layout, Upload its target tree's current row, New context and Rename their Name field,
+// Move its tree's current row, Delete its heading, Tool rules its Tool select, a query context's
+// filter its heading, a session's Citations its heading, Answers its first unsaved answer's name
+// field, Rename its Name field, Delete its heading, a search's Filters its first condition's field
+// select, or Add condition with no condition, an item view's Delete its heading, and the
+// signal-flow view's Events its heading. Below 48rem the modal Contexts drawer opens on the side
+// tree's current row; docked, the drawer takes no focus. At 390px and at 1280px, 720px tall, text
+// at 100%, Move, its tree taller than the dialog holds, scrolls the tree inside its body, and New
+// context and Filters, their filters longer than the dialog holds, scroll their bodies, each
+// between its header and its actions row, which stay in view, the dialog inside the viewport and
+// nothing in it scrolling sideways; and Events, over a busy relay's two hundred events and more,
+// holds its size as they arrive, its body's frame holding the event log to the frame's height, so
+// the log follows the newest at its end and the wheel over it scrolls the log's own frame back,
+// its header and actions in place.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -24,7 +24,7 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { API, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
-import { click, clickAt, mounted, openWith, press } from "./support/app.ts";
+import { act, canDo, click, clickAt, mounted, openWith, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import { BUSY_LENGTH, RUN_LENGTH } from "./support/relay.ts";
 
@@ -60,7 +60,7 @@ async function open(
   t.after(() => page.close());
   await page.goto(`${app.origin}${app.base}${path}`);
   await mounted(page, tag);
-  await page.evaluate(`Promise.all(["sl-settings", "sl-shortcuts", "sl-drawer",
+  await page.evaluate(`Promise.all(["sl-settings", "sl-drawer",
     "sl-context-tree"].map((tag) => customElements.whenDefined(tag)))`);
   return page;
 }
@@ -82,7 +82,7 @@ const ACTIVE = `(() => {
     return "radio " + active.name +
       (active.checked ? ", checked" : ", unchecked");
   }
-  if (active.matches("input.name")) return "name " + active.closest("li").dataset.seq;
+  if (active.matches("input.answer-name")) return "the name of turn " + active.closest("li").dataset.seq;
   if (active.matches("select.field")) {
     return "field select of condition " + active.closest("li").dataset.index;
   }
@@ -109,20 +109,8 @@ const opener = (id: string) => `body > header [commandfor="${id}"][command="show
 const DRAWER = `document.querySelector("sl-drawer")`;
 const DRAWER_DIALOG = `${DRAWER}.shadowRoot.querySelector("dialog")`;
 
-async function action(page: Page, name: string): Promise<void> {
-  const action = `sl-drawer [data-action="${name}"]`;
-  await until(page, `!document.querySelector('${action}').disabled`);
-  if (await page.evaluate(`${DRAWER}.matches(":state(drawer)") && !${DRAWER}.open`)) {
-    await click(page, `body > header [commandfor="contexts"]`);
-    await until(page, `${DRAWER_DIALOG}?.matches(":modal")`);
-    await page.evaluate(`Promise.all(${DRAWER_DIALOG}.getAnimations({ subtree: true })
-      .map((animation) => animation.finished))`);
-  }
-  await click(page, action);
-}
-
 describe("each dialog opens on its first control that edits or chooses, or else its heading, never on Close", () => {
-  test("the header's dialogs and the side pane's actions", async (t) => {
+  test("the header's dialogs and the context's actions", async (t) => {
     const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t);
     for (const [id, focus] of [
       ["help", "heading #help-title, held"],
@@ -138,8 +126,28 @@ describe("each dialog opens on its first control that edits or chooses, or else 
       ["delete", "heading #context-delete-title, held"],
       ["rules", "select#context-rules-tool"],
     ]) {
-      await lands(page, `context-${name}`, () => action(page, name), focus);
+      await lands(page, `context-${name}`, () => act(page, name), focus);
     }
+  });
+
+  test("a query context's filter", async (t) => {
+    const none = {
+      ...CONTEXTS.audio,
+      id: "5c2e1d3f-5e4c-4a9b-8d2f-3c8e6f9a1b99",
+      name: "video",
+      filter: [{ field: "route", op: "eq", value: "video" }],
+    };
+    const page = await open(`contexts/${none.id}`, "app-context", t, 1280, { contexts: [none] });
+    await lands(
+      page,
+      "context-filter",
+      () => click(page, "main .list-empty button"),
+      "heading #context-filter-title, held",
+    );
+    assert.equal(
+      await page.evaluate("document.activeElement.textContent.trim()"),
+      "See its filter",
+    );
   });
 
   test("a session's Citations, Answers, Rename, and Delete", async (t) => {
@@ -150,7 +158,7 @@ describe("each dialog opens on its first control that edits or chooses, or else 
     );
     for (const [id, focus] of [
       ["session-citations", "heading #session-citations-title, held"],
-      ["session-answers", "name 3"],
+      ["session-answers", "the name of turn 3"],
       ["chat-rename", "input#chat-rename-name"],
       ["chat-delete", "heading #chat-delete-title, held"],
     ]) {
@@ -208,11 +216,11 @@ describe("each dialog opens on its first control that edits or chooses, or else 
     assert.equal(await page.evaluate(ACTIVE), "row of Context tree, current");
   });
 
-  test("docked, the drawer takes no focus", async (t) => {
+  test("docked, the drawer takes no focus from the view's heading", async (t) => {
     const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t);
     await until(page, `${DRAWER}.matches(":state(docked)")`);
-    await until(page, `!document.querySelector('sl-drawer [data-action="move"]').disabled`);
-    assert.equal(await page.evaluate(ACTIVE), "nothing");
+    await until(page, canDo("move"));
+    assert.equal(await page.evaluate(`document.activeElement.textContent`), "Files");
   });
 });
 
@@ -307,7 +315,7 @@ for (const width of [390, 1280]) {
         });
       }
     })()`);
-    await action(page, "move");
+    await act(page, "move");
     await until(page, `${DIALOG("context-move")}?.matches(":modal") && ${MORE} != null`);
     while (await page.evaluate(`${MORE} != null`)) {
       const rows: number = await page.evaluate(ROW_COUNT);
@@ -328,7 +336,7 @@ for (const width of [390, 1280]) {
 
   test(`at ${width}px, New context's long filter scrolls its body, between its header and its actions, which stay`, async (t) => {
     const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t, width);
-    await action(page, "create");
+    await act(page, "create");
     await until(page, `${DIALOG("context-create")}?.matches(":modal")`);
     await clickAt(page, `${DIALOG("context-create")}.querySelector('input[value="query"]')`);
     await until(page, `!${FILTER}.hidden`);

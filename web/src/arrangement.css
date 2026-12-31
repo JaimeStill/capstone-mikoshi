@@ -11,11 +11,14 @@
  * is as large as its two links, so nothing in it moves the panes.
  *
  * A view draws all of a context's own parts, and what a layout leaves out is out of sight, out of
- * the Tab order, and unread. standard: the path over the tabs, and in the Chat tab the way to the
- * list of all chats and the context's own chats. places: none of those but the path, which stands
- * under the name of a chat, in the small type, comes into sight with it, as a name may take more
- * lines than one, and is read after it; and where a chat begins, New chat is its name, over the
- * path and a line that says what to do.
+ * the Tab order, and unread. A context's path stands over a view only where no open tree names the
+ * context: with the side pane a drawer, or collapsed, or the list of all chats in the tree's place,
+ * or while the page doesn't know the path. standard: the path over the tabs, which a context's
+ * actions share the row of, and in the Chat tab the way to the list of all chats and the context's
+ * own chats. places: none of those but the path and, in the Context tab, the actions beside it,
+ * the path the view's name; under the name of a chat or an item the path always stands, in the
+ * small type, comes into sight with it, as a name may take more lines than one, and is read after
+ * it; and where a chat begins, New chat is its name, over the path and a line that says what to do.
  *
  * Classes:
  *   .strip     the ways to the areas, a nav of links on the raised background, out of the page
@@ -113,11 +116,36 @@
   }
 
   :root[data-layout="places"] {
-    & .context-tabs > nav,
+    & .context-tabs nav,
     & .chat-tab-title,
     & .context-chats,
     & .own-chats {
       display: none;
+    }
+
+    & .context-tabs > .action-bar {
+      flex-wrap: nowrap;
+      align-items: start;
+      border: 0;
+
+      & > .context-path {
+        flex: 1 1 0;
+        min-inline-size: 0;
+        margin: 0;
+        padding-block: calc((var(--control-block-size) - 1lh) / 2);
+        color: var(--fg);
+        font-family: var(--font-ui);
+        font-size: var(--text-l);
+        font-weight: bold;
+      }
+
+      &[data-beneath] {
+        flex-wrap: wrap;
+
+        & > .context-path {
+          flex-basis: 100%;
+        }
+      }
     }
 
     & .fixed-rows:has(> .action-bar) {
@@ -134,16 +162,34 @@
 
       & > .context-tabs {
         margin-block: 0 var(--space-3xs);
+        border: 0;
         font-size: var(--text-s);
 
-        & > .context-path {
+        & .context-path {
           margin-block: 0;
+          padding: 0;
+          color: var(--fg-2);
+          font-family: inherit;
+          font-size: inherit;
+          font-weight: inherit;
+        }
+
+        & .action-bar-actions {
+          display: none;
         }
       }
     }
   }
 
   @media (width >= 48rem) {
+    body.page-app:not(.side-collapsed):not(:has(.side-chats)) .context-path:not(.is-unread) {
+      display: none;
+    }
+
+    :root[data-layout="places"] .fixed-rows:has(> .action-bar) > .context-tabs .context-path {
+      display: block;
+    }
+
     body.page-app {
       grid-template:
         "header header" auto

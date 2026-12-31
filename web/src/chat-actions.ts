@@ -244,7 +244,7 @@ export class ChatActions {
     } else if (state.at === "unread") {
       const again = document.createElement("button");
       again.type = "button";
-      again.textContent = "Read again";
+      again.textContent = "Try again";
       again.addEventListener("click", () => {
         find<HTMLElement>(dialog, "h2").focus();
         void this.#deletion?.look();

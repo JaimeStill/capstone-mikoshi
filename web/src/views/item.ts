@@ -36,7 +36,10 @@
 // its reads and writes tell, gives its content's place to a line that says so, over the way to the
 // context, and takes everything else that was read of it along but its name; its actions then say
 // why they can't be used. A place where nothing was found as it was opened, and no item had been
-// read in this page, says that alone, with the same way.
+// read in this page, says that alone, with the same way, and so does a place under a context that
+// isn't there, with the way to the root. A context that was deleted while the item is open leaves
+// the item as it is, which it may well outlast: a line under the bar says so, over the way to the
+// root, where the way of an item that is gone leads then as well.
 // An analysis's origin, in sl-analysis-origin, has its contexts labelled by their paths and its
 // cited and continued items by their names as their reads arrive, each linked to the client's own
 // route: a context to its view, and an item to its view under the context the origin's citations
@@ -61,7 +64,13 @@ import { ROOT_LABEL } from "../components/context-path.ts";
 import { originIds } from "../components/origin-fields.ts";
 import { actionDialog } from "../action-dialog.ts";
 import { api, apiBase, problemText } from "../api.ts";
-import { contextsService } from "../page-contexts.ts";
+import {
+  DELETED as CONTEXT_GONE,
+  NOTHING,
+  NOWHERE,
+  contextPaths,
+  contextsService,
+} from "../page-contexts.ts";
 import { pathNames } from "../domains/contexts.ts";
 import { INGEST_STATES, items, retryable } from "../domains/items.ts";
 import type { FoundItem, IngestState, IngestStory } from "../domains/items.ts";
@@ -74,14 +83,21 @@ import { EventFeed } from "../sdk/event-feed.ts";
 import type { Received } from "../sdk/event-feed.ts";
 import { ROOT } from "../selection.ts";
 import { ActionBar } from "./action-bar.ts";
-import { contextHref, contextTabs, itemHref } from "./context-tabs.ts";
+import {
+  contextHref,
+  contextTabs,
+  goneNote,
+  itemHref,
+  nothingAt,
+  whileShown,
+} from "./context-tabs.ts";
 import { DETAILS_KEY, DETAILS_KEY_LABEL, ItemDetails } from "./item-details.ts";
 
 /** The item view's tag, which the router mounts. */
 export const itemTag = "app-item";
 
 /** What the item view's heading says until the item's read gives its name. */
-export const ITEM_HEADING = "Item";
+export const ITEM_HEADING = "File";
 
 /** What the button says that opens the details at the reason why a run ended early. */
 export const SEE_WHY = "See why";
@@ -103,12 +119,6 @@ export const HOW_READ: Readonly<Record<IngestState, string>> = {
 /** What stands in the content's place of an item that was deleted elsewhere. */
 export const GONE = "This file is gone: it was deleted.";
 
-/** Why the actions can't be used of a place that holds no item. */
-export const NOTHING = "Nothing is at this place.";
-
-/** What such a place says, where no item had been read in this page. */
-export const MISSING = `${NOTHING} It may have been deleted.`;
-
 /** What the way from there to the context is called. */
 export const TO_CONTEXT = "Open its context";
 
@@ -116,13 +126,13 @@ export const TO_CONTEXT = "Open its context";
 export const DELETED = "The file was deleted.";
 
 /** Why an item's actions can't be used until its read gives it. */
-export const READING = "The item is being read.";
+export const READING = "The file is being read.";
 
 /** What stands in the content's place until then. */
 export const READING_FILE = "Reading the file…";
 
 /** Why they can't be used when that read failed. */
-export const NOT_READ = "The item couldn't be read.";
+export const NOT_READ = "The file couldn't be read.";
 
 /** What the item-delete dialog says of an item placed in `n` contexts: nothing for none, else how
  * many lose it. */
@@ -207,21 +217,6 @@ function readingLine(seeWhy: () => void, processAgain: () => void): Reading {
     say: (problem) => (alert.textContent = problem),
     asks: (isAsking) => (again.ariaDisabled = isAsking ? "true" : null),
   };
-}
-
-function goneNote(context: string, why: string): HTMLElement {
-  const says = document.createElement("p");
-  says.setAttribute("role", "alert");
-  says.textContent = why;
-  const way = document.createElement("a");
-  way.className = "button";
-  way.href = contextHref(context, "context");
-  way.textContent = TO_CONTEXT;
-  const note = document.createElement("div");
-  note.className = "item-gone";
-  note.tabIndex = -1;
-  note.append(says, way);
-  return note;
 }
 
 function save(item: FoundItem): void {
@@ -492,7 +487,7 @@ class AppItem extends HTMLElement {
     const bar = new ActionBar<Action>(
       {
         id: "item",
-        label: "Item actions",
+        label: "File actions",
         actions: [
           {
             id: "download",
@@ -547,20 +542,34 @@ class AppItem extends HTMLElement {
       }
       if (why !== READING) waiting.remove();
     };
-    const gone = () => {
-      if (live.aborted) return;
+    const lost = document.createElement("div");
+    lost.className = "item-lost";
+    lost.setAttribute("role", "alert");
+    const leave = (says: string, why: string) => {
       const isHeld = document.activeElement !== document.body;
       reading.abort();
-      areas.gone(id);
+      lost.remove();
       followed?.line.remove();
-      const isKnown = known.has(id);
-      refuse(isKnown ? DELETED : NOTHING);
+      refuse(why);
       details.leave();
-      const note = goneNote(context, isKnown ? GONE : MISSING);
+      const note = goneNote(says, context, "context", TO_CONTEXT);
+      note.tabIndex = -1;
       shown.replaceChildren(note);
       const { activeElement } = document;
       const isLost = activeElement === document.body || !activeElement?.checkVisibility();
       if (isHeld && isLost) note.focus();
+    };
+    const gone = () => {
+      if (live.aborted) return;
+      areas.gone(id);
+      if (known.has(id)) leave(GONE, DELETED);
+      else leave(NOWHERE, NOTHING);
+    };
+    const miss = () => {
+      if (live.aborted || lost.isConnected || !contextPaths.isGone(context)) return;
+      if (!contextPaths.wasMet(context)) return leave(NOWHERE, NOTHING);
+      lost.replaceChildren(...nothingAt(CONTEXT_GONE));
+      bar.element.after(lost);
     };
     const missing = async (): Promise<boolean> => {
       const found = await items(api()).find(id, live);
@@ -586,6 +595,8 @@ class AppItem extends HTMLElement {
     room.append(shown, details.beside);
     this.classList.add("fixed-rows");
     this.replaceChildren(over, room, details.over);
+    whileShown(this, miss);
+    miss();
     void items(api())
       .find(id, live)
       .then((found) => {

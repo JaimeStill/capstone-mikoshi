@@ -341,7 +341,7 @@ test("a context with no chats says so", async (t) => {
   const page = await open(app, `contexts/${CONTEXTS.tour.id}/chat`, "app-chat", t);
   await until(
     page,
-    `${SESSIONS_VIEW}.querySelector(".chat-list-empty")?.textContent.trim() ===
+    `${SESSIONS_VIEW}.querySelector(".list-empty")?.textContent.trim() ===
       "No chats in this context yet. Ask below about what it holds."`,
   );
 });
@@ -487,19 +487,20 @@ const CITATIONS = `${SESSION_VIEW}?.querySelector("sl-citations")`;
 
 interface Listed {
   handle: string;
-  occurrences: { item: string; name: string; href: string; meta: string }[];
+  item: string;
+  name: string;
+  href: string;
+  meta: string[];
 }
 
 const listed = (page: Page): Promise<Listed[]> =>
   page.evaluate(`${CITATIONS}.updateComplete.then(() =>
-    [...${CITATIONS}.shadowRoot.querySelectorAll("li[data-handle]")].map((entry) => ({
-      handle: entry.dataset.handle,
-      occurrences: [...entry.querySelectorAll("li.occurrence")].map((occurrence) => ({
-        item: occurrence.dataset.item,
-        name: occurrence.querySelector("a").textContent,
-        href: occurrence.querySelector("a").href,
-        meta: occurrence.querySelector(".occurrence-meta").textContent,
-      })),
+    [...${CITATIONS}.querySelectorAll("li.row")].map((row) => ({
+      handle: row.querySelector(".row-status").textContent,
+      item: row.dataset.item,
+      name: row.querySelector(".row-name").textContent,
+      href: row.querySelector("a.row-main").href,
+      meta: [...row.querySelectorAll(".row-part")].map((part) => part.textContent),
     })))`);
 
 const opener = (dialog: string) =>
@@ -513,7 +514,7 @@ const DIALOG = (dialog: string) => `${SESSION_VIEW}?.querySelector("dialog#${dia
 const named = (page: Page, count: number): Promise<unknown> =>
   until(
     page,
-    `${CITATIONS}?.shadowRoot && ${usable("session-citations")} &&
+    `${CITATIONS} && ${usable("session-citations")} &&
       Object.keys(${CITATIONS}.names).length === ${count}`,
   );
 
@@ -527,9 +528,8 @@ interface Opened {
 
 const FOCUS = (dialog: string): string => `(() => {
   const active = document.activeElement;
-  const field = active?.shadowRoot?.activeElement;
   if (active === ${DIALOG(dialog)}.querySelector(".dialog-header h2")) return "heading";
-  if (field?.matches("input.name")) return "name " + field.closest("li").dataset.seq;
+  if (active?.matches("input.answer-name")) return "name " + active.closest("li").dataset.seq;
   return active?.localName ?? "";
 })()`;
 
@@ -573,15 +573,15 @@ const NAMES: Record<string, string> = Object.fromEntries(
 );
 
 const expected = (app: Served, citations: typeof ANSWER_CITATIONS): Listed[] =>
-  citations.map(({ handle, occurrences }) => ({
-    handle,
-    occurrences: occurrences.map(({ item_id, source, span }) => ({
+  citations.flatMap(({ handle, occurrences }) =>
+    occurrences.map(({ item_id, source, span }) => ({
+      handle,
       item: item_id,
       name: NAMES[item_id],
       href: `${app.origin}${app.base}contexts/${CONTEXT}/items/${item_id}`,
-      meta: `${source}, bytes ${span.start}–${span.end}`,
+      meta: [source, `bytes ${span.start}–${span.end}`],
     })),
-  }));
+  );
 
 test("a streamed answer cites items in the selected context: its [hN] links and its citations point at them", async (t) => {
   const { app, release } = await serve(t);
@@ -652,10 +652,7 @@ test("a stored session's citations show from its turns, each mark linked", async
     "the lineage placeholder follows the citations",
   );
 
-  await clickAt(
-    page,
-    `${CITATIONS}.shadowRoot.querySelector('li[data-handle="h2"] li.occurrence a')`,
-  );
+  await clickAt(page, `${CITATIONS}.querySelector('li[data-handle="h2"] a')`);
   await mounted(page, "app-item");
   assert.equal(
     await page.evaluate("location.pathname"),
@@ -1214,9 +1211,6 @@ test("at 390px, no part of a session's view scrolls sideways", async (t) => {
       const dialog = ${DIALOG(dialog)};
       const box = dialog.getBoundingClientRect();
       const parts = [dialog, ...dialog.querySelectorAll("*")];
-      for (const host of dialog.querySelectorAll("sl-citations, sl-answer-saves")) {
-        parts.push(...host.shadowRoot.querySelectorAll("*"));
-      }
       return parts
         .filter((part) => {
           if (!part.checkVisibility() || part.localName === "svg" || part.closest?.("svg")) return false;
@@ -1836,14 +1830,10 @@ test("an ended sub-agent reads from its transcript, links under its target, and 
   assert.deepEqual(await listed(page), [
     {
       handle: "h1",
-      occurrences: [
-        {
-          item: BRIEF_CITED.item_id,
-          name: ITEMS.tape1.item.name,
-          href: under(BRIEF_CITED.item_id),
-          meta: `${BRIEF_CITED.source}, bytes ${BRIEF_CITED.span.start}–${BRIEF_CITED.span.end}`,
-        },
-      ],
+      item: BRIEF_CITED.item_id,
+      name: ITEMS.tape1.item.name,
+      href: under(BRIEF_CITED.item_id),
+      meta: [BRIEF_CITED.source, `bytes ${BRIEF_CITED.span.start}–${BRIEF_CITED.span.end}`],
     },
   ]);
   assert.deepEqual(
@@ -1888,7 +1878,7 @@ test("an ended sub-agent reads from its transcript, links under its target, and 
 const SAVES = `${SESSION_VIEW}?.querySelector("sl-answer-saves")`;
 
 const answerEntry = (seq: number) =>
-  `${SAVES}.shadowRoot.querySelector(${JSON.stringify(`li[data-seq="${seq}"]`)})`;
+  `${SAVES}.querySelector(${JSON.stringify(`li[data-seq="${seq}"]`)})`;
 
 interface Savable {
   seq: number;
@@ -1899,26 +1889,26 @@ interface Savable {
 
 const savable = (page: Page): Promise<Savable[]> =>
   page.evaluate(`${SAVES}.updateComplete.then(() =>
-    [...${SAVES}.shadowRoot.querySelectorAll("li[data-seq]")].map((entry) => {
-      const link = entry.querySelector(".saved a");
+    [...${SAVES}.querySelectorAll("li[data-seq]")].map((entry) => {
+      const link = entry.querySelector(".answer-saved a");
       return {
         seq: Number(entry.dataset.seq),
-        text: entry.querySelector(".text").textContent.replace(/\\s+/g, " ").trim(),
-        placeholder: entry.querySelector("input.name")?.placeholder ?? null,
+        text: entry.querySelector(".row-name").textContent + " " + entry.querySelector(".answer-text").textContent,
+        placeholder: entry.querySelector('form:not([aria-hidden]) .answer-name')?.placeholder ?? null,
         saved: link && { text: link.textContent, href: link.getAttribute("href") },
       };
     }))`);
 
 async function nameAnswer(page: Page, seq: number, name: string): Promise<void> {
-  await page.evaluate(`${answerEntry(seq)}.querySelector("input.name").focus()`);
+  await page.evaluate(`${answerEntry(seq)}.querySelector(".answer-name").focus()`);
   await page.cdp("Input.insertText", { text: name });
   await until(
     page,
-    `${answerEntry(seq)}.querySelector("input.name").value === ${JSON.stringify(name)}`,
+    `${answerEntry(seq)}.querySelector(".answer-name").value === ${JSON.stringify(name)}`,
   );
 }
 
-const savedLink = (seq: number) => `${answerEntry(seq)}?.querySelector(".saved a")`;
+const savedLink = (seq: number) => `${answerEntry(seq)}?.querySelector(".answer-saved a")`;
 
 interface ResultShown {
   line: string;
@@ -2069,9 +2059,9 @@ test("each answer the main agent commits saves as an analysis, by name or by def
 
   await nameAnswer(page, 1, "history-note.md");
   await press(page, "Enter");
-  await until(page, `${SAVES}.shadowRoot && ${savedLink(1)}`);
-  await clickAt(page, `${answerEntry(2)}.querySelector("button.save")`);
-  await until(page, `${SAVES}.shadowRoot && ${savedLink(2)}`);
+  await until(page, `${savedLink(1)}`);
+  await clickAt(page, `${answerEntry(2)}.querySelector("button[type=submit]")`);
+  await until(page, `${savedLink(2)}`);
   const saved = await savable(page);
   assert.deepEqual(
     saved.map(({ saved }) => saved?.text),
@@ -2131,36 +2121,67 @@ test("a stored session's answers to save come from its read, a turn with no answ
   ]);
 });
 
-test("a refused save shows its problem, the name given kept", async (t) => {
-  const { app } = await serve(t);
-  const page = await open(
-    app,
-    `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
-    "app-session",
-    t,
-  );
-  await openDialog(page, "session-answers", "name 3");
-  await page.evaluate(`fetch("${API}contexts/${CONTEXT}?confirm=0", { method: "DELETE" })
-    .then((response) => response.status)`);
-  await nameAnswer(page, 3, "tapes.md");
-  await clickAt(page, `${answerEntry(3)}.querySelector("button.save")`);
-  const problem = `${DIALOG("session-answers")}.querySelector(".session-dialog-problem")`;
-  await until(page, `${problem}.textContent !== ""`);
-  assert.equal(await page.evaluate(`${problem}.textContent`), "Not Found");
-  assert.equal(
-    await page.evaluate(`${problem}.checkVisibility()`),
-    true,
-    "the refusal shows in the dialog",
-  );
-  assert.deepEqual(
-    await page.evaluate(`${SAVES}.updateComplete.then(() => ({
-      name: ${answerEntry(3)}.querySelector("input.name").value,
+const deleted = (path: string) =>
+  `fetch("${API}${path}", { method: "DELETE" }).then((response) => response.status)`;
+
+const REFUSED_SAVES = [
+  {
+    of: "a deleted chat",
+    refuse: deleted(`contexts/${CONTEXT}/sessions/${CHATS.psyops.session.id}`),
+    says: "This chat is gone.",
+  },
+  {
+    of: "a deleted context",
+    refuse: deleted(`contexts/${CONTEXT}?confirm=0`),
+    says: "This chat is gone.",
+  },
+  {
+    of: "a chat that stands",
+    refuse: `(() => {
+      const sent = window.fetch;
+      window.fetch = async (input, init) => {
+        const { url, method } = new Request(input, init);
+        if (method !== "POST" || !url.endsWith("/analyses")) return sent(input, init);
+        const body = { type: "about:blank", title: "Bad Request", status: 400, detail: "no such name" };
+        const headers = { "content-type": "application/problem+json" };
+        return new Response(JSON.stringify(body), { status: 400, headers });
+      };
+    })()`,
+    says: "Bad Request: no such name",
+  },
+];
+
+for (const { of, refuse, says } of REFUSED_SAVES) {
+  test(`a refused save of ${of} says why, the name given kept`, async (t) => {
+    const { app } = await serve(t);
+    const page = await open(
+      app,
+      `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+      "app-session",
+      t,
+    );
+    await openDialog(page, "session-answers", "name 3");
+    await page.evaluate(refuse);
+    await nameAnswer(page, 3, "tapes.md");
+    await clickAt(page, `${answerEntry(3)}.querySelector("button[type=submit]")`);
+    const problem = `${DIALOG("session-answers")}.querySelector(".session-dialog-problem")`;
+    await until(page, `${problem}.textContent !== ""`);
+    assert.equal(await page.evaluate(`${problem}.textContent`), says);
+    assert.equal(
+      await page.evaluate(`${problem}.checkVisibility()`),
+      true,
+      "the refusal shows in the dialog",
+    );
+    assert.deepEqual(
+      await page.evaluate(`${SAVES}.updateComplete.then(() => ({
+      name: ${answerEntry(3)}.querySelector(".answer-name").value,
       saved: ${savedLink(3)} !== null,
-      sendable: !${answerEntry(3)}.querySelector("button.save").disabled,
+      sendable: !${answerEntry(3)}.querySelector("button[type=submit]").disabled,
     }))`),
-    { name: "tapes.md", saved: false, sendable: true },
-  );
-});
+      { name: "tapes.md", saved: false, sendable: true },
+    );
+  });
+}
 
 test("each agent's calls wait at the end of its thread, its choices go into one draft, and the last press sends them all", async (t) => {
   const { app, release } = await serve(t);
@@ -2194,7 +2215,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   assert.equal(
     await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
       ${callEntry(sub.id)}.querySelector(".waiting-note").textContent)`),
-    "Decidable once the answer stops.",
+    "You can decide once the answer stops.",
   );
   assert.deepEqual(await progress(page), { progress: null, elsewhere: null });
   assert.equal(

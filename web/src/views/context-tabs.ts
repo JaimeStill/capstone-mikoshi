@@ -1,18 +1,17 @@
-// The heading every context view opens with: the context's path of names, read through the contexts
-// service's path route, then a tab row linking its views, context and chat, the current view's link
-// marked aria-current="page", and none marked on a view that isn't one of the two, as an item's or
-// its search. The way to the list of all chats, which the entry binds to T, is a row of its own,
-// which a context's Chat tab has under the tabs. The path is known before the view is drawn, from
-// what the page has read (page-contexts.ts) or by a read the entry waits for (readPath), so a view
-// opens with its path and nothing moves for it. A path that can't be read, or not within
-// PATH_LASTS, shows the context's id. Each link is relative to the document's base, which the
-// router takes.
+// The heading every context view opens with: the context's path of names, which stands where no
+// open tree names the context (arrangement.css), then a tab row linking its views, context and
+// chat, the current view's link marked aria-current="page", and none marked on a view that isn't
+// one of the two, as an item's or its search. The way to the list of all chats, which the entry
+// binds to T, is a row of its own, which a context's Chat tab has under the tabs. The path is known
+// before the view is drawn, from what the page has read (page-contexts.ts) or by a read the entry
+// waits for (readPath), so a view opens with its path and nothing moves for it, and it follows what
+// the page learns of the context as the view stands. A path that can't be read, or not within
+// PATH_LASTS, shows the context's id, and stands beside an open tree too, which can't name the
+// context then. Each link is relative to the document's base, which the router takes.
 
 import "../components/context-path.ts";
 import type { ContextPath } from "../components/context-path.ts";
 import { contextPaths, contextsService } from "../page-contexts.ts";
-import { pathNames } from "../domains/contexts.ts";
-import type { Context } from "../domains/contexts.ts";
 import { TURN_PARAM } from "../domains/chat.ts";
 import { ROOT } from "../selection.ts";
 
@@ -70,30 +69,6 @@ export function turnHref(context: string, session: string, turn: number): string
   return `${sessionHref(context, session)}?${query.toString()}`;
 }
 
-const reads = new WeakMap<ContextPath, AbortController>();
-
-/** Shows context `id`'s path of names in `element`: clears it, then reads the path and shows its
- * names, or the id when the read fails. A later call on the same element abandons an earlier read.
- * Resolves to the path read, or undefined when the read fails or is abandoned. */
-export function showContextPath(element: ContextPath, id: string): Promise<Context[] | undefined> {
-  reads.get(element)?.abort();
-  const read = new AbortController();
-  reads.set(element, read);
-  element.names = undefined;
-  element.fallback = "";
-  return contextsService()
-    .path(id, read.signal)
-    .then((result) => {
-      if (read.signal.aborted) return undefined;
-      if (!result.ok) {
-        element.fallback = id;
-        return undefined;
-      }
-      element.names = pathNames(result.data);
-      return result.data;
-    });
-}
-
 /** How long a view waits for its context's path before it is drawn without it, in milliseconds. */
 export const PATH_LASTS = 1000;
 
@@ -101,23 +76,71 @@ const knowsPath = (id: string): boolean => contextPaths.names(id) !== undefined;
 
 /** Reads context `id`'s path for the views under it, which show it as they are drawn (contextTabs).
  * Resolves once the page knows it, or once it can't be read, or not within PATH_LASTS; one known
- * before is read again for the next view, waiting for nothing. */
-export async function readPath(id: string): Promise<void> {
+ * before is read again for the next view, waiting for nothing. What it resolves to is false where
+ * no context is there. */
+export async function readPath(id: string): Promise<boolean> {
+  if (contextPaths.isGone(id)) return false;
   const read = contextsService().path(id, AbortSignal.timeout(PATH_LASTS));
   if (!knowsPath(id)) await read;
+  return !contextPaths.isGone(id);
 }
 
-/** Shows context `id`'s path anew in `element`, a view's, after a context was renamed or moved: at
- * once when the page knows it, else once it is read. */
-export async function renewPath(element: ContextPath, id: string): Promise<void> {
-  if (knowsPath(id)) showPath(element, id);
-  await contextsService().path(id, AbortSignal.timeout(PATH_LASTS));
-  showPath(element, id);
+/** Calls `draw` each time what the page knows of a context may have changed, for as long as
+ * `element` stands in the page. */
+export function whileShown(element: Element, draw: () => void): void {
+  const told = () => {
+    if (element.isConnected) draw();
+    else contextPaths.removeEventListener("change", told);
+  };
+  contextPaths.addEventListener("change", told);
 }
 
 function showPath(element: ContextPath, id: string): void {
-  element.names = contextPaths.names(id);
+  const names = contextPaths.names(id);
+  if (names) element.names = names;
   element.fallback = id;
+}
+
+/** What the way to the root is called where nothing else is left to go to. */
+export const TO_ROOT = "Go to the root context";
+
+/** What stands in the place of something that isn't there: `why`, and the way to the root. */
+export function nothingAt(why: string): HTMLElement[] {
+  const text = document.createElement("p");
+  text.textContent = why;
+  const way = document.createElement("p");
+  const link = document.createElement("a");
+  link.href = contextHref(ROOT, "context");
+  link.textContent = TO_ROOT;
+  way.append(link);
+  return [text, way];
+}
+
+/** What stands in the place of something under context `context` that isn't there, `.view-gone`:
+ * `why`, over the way to the context's `view`, called `label`, or to the root once the context is
+ * gone too. */
+export function goneNote(
+  why: string,
+  context: string,
+  view: ContextView,
+  label: string,
+): HTMLElement {
+  const says = document.createElement("p");
+  says.setAttribute("role", "alert");
+  says.textContent = why;
+  const way = document.createElement("a");
+  way.className = "button";
+  const lead = () => {
+    const isLeft = !contextPaths.isGone(context);
+    way.href = isLeft ? contextHref(context, view) : contextHref(ROOT, "context");
+    way.textContent = isLeft ? label : TO_ROOT;
+  };
+  lead();
+  const note = document.createElement("div");
+  note.className = "view-gone";
+  note.append(says, way);
+  whileShown(note, lead);
+  return note;
 }
 
 /** The way to the list of all chats, `.context-chats`: its link, then its key. */
@@ -134,16 +157,21 @@ export function wayToChats(): HTMLElement {
   return way;
 }
 
-/** The `.context-tabs` block for context `id` with `current` the view shown, if it is one of the
- * two: the path, then a navigation landmark of the views' links. */
-export function contextTabs(id: string, current?: ContextView): HTMLElement {
-  const block = document.createElement("div");
-  block.className = "context-tabs";
+/** The path of context `id`, `.context-path`, which keeps to what the page knows, and `.is-unread`
+ * for as long as it stands when the page didn't know it at first. */
+export function contextPath(id: string): HTMLElement {
   const path = document.createElement("p");
   path.className = "context-path";
   const names = document.createElement("sl-context-path");
+  path.classList.toggle("is-unread", !knowsPath(id));
   showPath(names, id);
   path.append(names);
+  whileShown(path, () => showPath(names, id));
+  return path;
+}
+
+/** The navigation landmark of context `id`'s views' links, `current` the view shown. */
+export function contextNav(id: string, current?: ContextView): HTMLElement {
   const nav = document.createElement("nav");
   nav.setAttribute("aria-label", "Context views");
   const list = document.createElement("ul");
@@ -159,6 +187,14 @@ export function contextTabs(id: string, current?: ContextView): HTMLElement {
     }),
   );
   nav.append(list);
-  block.append(path, nav);
+  return nav;
+}
+
+/** The `.context-tabs` block for context `id` with `current` the view shown, if it is one of the
+ * two: the path, then a navigation landmark of the views' links. */
+export function contextTabs(id: string, current?: ContextView): HTMLElement {
+  const block = document.createElement("div");
+  block.className = "context-tabs";
+  block.append(contextPath(id), contextNav(id, current));
   return block;
 }

@@ -8,22 +8,21 @@
 // through the fixture API and every page read, its path and tabs and its composer around it; and a
 // session's thread, with messages sent through the fixture API, its agent row, status line, and
 // composer around it; and a context's search, its answer and item reads replaced with many matches
-// of long names and long snippets under long filters, its path and tabs, toolbar, filters' summary,
-// lexical-only row, and the results' status line around it, nothing scrolling sideways. A context's
-// items and a search's matches reach the main pane's edges, what their rows hold in line with the
-// view's heading. A long
+// of long names and long snippets under long filters, its path and tabs, filters' summary, and the
+// results' status line around it, nothing scrolling sideways. A context's items and a search's
+// matches reach the main pane's edges, what their rows hold in line with the view's heading. A long
 // thread that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport,
 // leaves the page the viewport, its header at the top and its panes at the foot, whether the thread
 // follows to its end or is scrolled back to its start. The header holds the search field, at 390px
-// a row of its own under the title and the buttons, the header's width, the first button starting
-// where the field starts, at 1280px between the title and the actions, taking the width they leave,
-// the actions ending at the header's end, its key hint inside its box; the page scrolls neither
-// down nor sideways, and a long placeholder moves nothing. The signal-flow view over a busy relay,
-// forty jobs, one named past 120 characters and retried many times, moves none of its rows or its
-// region as the events arrive, and nothing in it scrolls sideways. A session's queued strip, given
-// more messages than it holds, stays at most a quarter of the view tall and scrolls on its own.
-// A running file's details, open on Events over its ingesting run, move none of the steps, the
-// details, or the content as the steps advance and end, and nothing in them scrolls sideways.
+// over the header's whole width once it is taken, at 1280px between the title and the actions,
+// taking the width they leave, the actions ending at the header's end, its key hint inside its box;
+// the page scrolls neither down nor sideways, and a long placeholder moves nothing. The signal-flow
+// view over a busy relay, forty jobs, one named past 120 characters and retried many times, moves
+// none of its rows or its region as the events arrive, and nothing in it scrolls sideways. A
+// session's queued strip, given more messages than it holds, stays at most a quarter of the view
+// tall and scrolls on its own. A running file's details, open on Events over its ingesting run,
+// move none of the steps, the details, or the content as the steps advance and end, and nothing in
+// them scrolls sideways.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -32,9 +31,10 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { API, ASKING_MESSAGE, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
-import { mounted, openWith } from "./support/app.ts";
+import { mounted, openWith, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { FILE_ROWS, ITEMS_LIST, LISTED, PAGER, PAGER_PARTS } from "./support/files.ts";
 import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "./support/relay.ts";
 import { recordStages, stagesSeen } from "./support/stages.ts";
 
@@ -52,8 +52,6 @@ after(async () => {
 
 const CONTEXT = CONTEXTS.psyops.id;
 
-const LIST = `document.querySelector("main > app-context sl-document-list")`;
-const PAGINATION = `${LIST}.shadowRoot.querySelector("sl-pagination").shadowRoot`;
 const THREAD_FRAME = `document.querySelector("main sl-chat-thread").shadowRoot.querySelector(".frame")`;
 const CONTENT = `document.querySelector("main .item-content")`;
 const REGION = `document.querySelector("main .view-region")`;
@@ -68,7 +66,6 @@ interface Header {
   toggle: Edges;
   title: Edges;
   actions: Edges;
-  first: Edges;
   form: Edges;
   field: Edges;
   hint: Edges;
@@ -121,16 +118,16 @@ const VIEWS: View[] = [
     name: "a context's view",
     path: `contexts/${CONTEXT}`,
     tag: "app-context",
-    ready: `${LIST}?.getAttribute("state") === "ready"`,
+    ready: LISTED,
     fixed: [".context-tabs", "app-context > h2"],
-    region: `${PAGINATION}.querySelector(".page")`,
+    region: `${PAGER_PARTS}.querySelector(".page")`,
   },
   {
     name: "a context's search",
     path: `contexts/${CONTEXT}/search?q=ghost`,
     tag: "app-search",
     ready: `${RESULTS}?.getAttribute("state") === "ready" && ${RESULTS}.items.length > 0`,
-    fixed: [".context-tabs", ".search-toolbar", ".search-summary", ".search-lexical"],
+    fixed: [".context-tabs"],
     region: RESULTS,
   },
   {
@@ -410,9 +407,13 @@ for (const width of [390, 1280]) {
       });
     }
 
-    test("the header holds the search field, its key hint inside its box, and a long placeholder moves nothing", async (t) => {
+    test("the header holds the search field, at 390px over its whole row once taken, and else its key hint inside its box, and a long placeholder moves nothing", async (t) => {
       const page = await open(width, `contexts/${CONTEXT}`, "app-context", t);
       await until(page, `${SEARCH_FIELD}.placeholder === "Search share/psyops"`);
+      if (width < 768) {
+        await press(page, "/");
+        await until(page, `document.activeElement === ${SEARCH_FIELD}`);
+      }
       const placed = (): Promise<Header> =>
         page.evaluate(`(() => {
           const edges = (element) => {
@@ -433,7 +434,6 @@ for (const width of [390, 1280]) {
             toggle: edges(header.querySelector('[commandfor="contexts"]')),
             title: edges(header.querySelector("h1")),
             actions: edges(header.querySelector(".header-actions")),
-            first: edges(header.querySelector(".header-actions > button")),
             form: edges(form),
             field: edges(form.querySelector("input")),
             hint: edges(form.querySelector("kbd")),
@@ -446,18 +446,13 @@ for (const width of [390, 1280]) {
       const shown = await placed();
       assert.deepEqual(shown.document, [0, 0], "the page scrolls neither down nor sideways");
       assert.equal(shown.wide, false, "the header doesn't scroll sideways");
-      assert.ok(inside(shown.hint, shown.field), `the key hint ${shown.hint} in ${shown.field}`);
+      if (width >= 768)
+        assert.ok(inside(shown.hint, shown.field), `the key hint ${shown.hint} in ${shown.field}`);
       if (width < 768) {
-        const above = Math.max(shown.toggle[1], shown.title[1], shown.actions[1]);
-        assert.ok(shown.form[0] >= above - 0.5, `the field ${shown.form} below the rest`);
         assert.ok(
           Math.abs(shown.form[2] - shown.content[0]) <= 0.5 &&
             Math.abs(shown.form[3] - shown.content[1]) <= 0.5,
           `the field ${shown.form} the header's width ${shown.content}`,
-        );
-        assert.ok(
-          Math.abs(shown.first[2] - shown.field[2]) <= 0.5,
-          `the first action ${shown.first} starts where the field ${shown.field} starts`,
         );
       } else {
         assert.ok(
@@ -574,32 +569,28 @@ for (const width of [390, 1280]) {
 
     test("a long list scrolls inside its region, its summary and page controls in view and in place", async (t) => {
       const page = await open(width, "", "app-context", t);
-      await until(page, `${LIST}?.getAttribute("state") === "ready"`);
+      await until(page, LISTED);
       await page.evaluate(`(() => {
-        const select = ${PAGINATION}.querySelector("select");
+        const select = ${PAGER_PARTS}.querySelector("select");
         select.value = "100";
         select.dispatchEvent(new Event("change"));
       })()`);
-      await until(
-        page,
-        `${LIST}.getAttribute("state") === "ready" && ${LIST}.size === 100 &&
-          ${LIST}.shadowRoot.querySelectorAll("sl-entry").length > 3`,
-      );
-      await scrollsInside(page, `${PAGINATION}.querySelector(".page")`, {
-        "the summary": `${PAGINATION}.querySelector(".summary")`,
-        "the page controls": `${PAGINATION}.querySelector(".pagination")`,
+      await until(page, `${LISTED} && ${PAGER}.size === 100 && ${FILE_ROWS}.length > 3`);
+      await scrollsInside(page, `${PAGER_PARTS}.querySelector(".page")`, {
+        "the summary": `${PAGER_PARTS}.querySelector(".summary")`,
+        "the page controls": `${PAGER_PARTS}.querySelector(".pagination")`,
       });
     });
 
-    for (const { name, path, tag, ready, list, row, heading } of [
+    for (const { name, path, tag, ready, list, row, head } of [
       {
         name: "a context's items",
         path: `contexts/${CONTEXT}`,
         tag: "app-context",
-        ready: `${LIST}?.getAttribute("state") === "ready"`,
-        list: LIST,
-        row: `${LIST}.shadowRoot.querySelector("sl-entry").shadowRoot.querySelector(".row")`,
-        heading: `document.querySelector("main > app-context > h2")`,
+        ready: LISTED,
+        list: ITEMS_LIST,
+        row: `${FILE_ROWS}[0]`,
+        head: `document.querySelector("main .context-tabs")`,
       },
       {
         name: "a search's matches",
@@ -608,13 +599,13 @@ for (const width of [390, 1280]) {
         ready: `${RESULTS}?.getAttribute("state") === "ready" && ${RESULTS}.items.length > 0`,
         list: RESULTS,
         row: `${RESULTS}.shadowRoot.querySelector(".row")`,
-        heading: `document.querySelector("main .search-toolbar > h2")`,
+        head: `document.querySelector("main .context-tabs")`,
       },
     ]) {
-      test(`the list of ${name} reaches the main pane's edges, what its rows hold in line with the heading`, async (t) => {
+      test(`the list of ${name} reaches the main pane's edges, what its rows hold in line with the view's head`, async (t) => {
         const page = await open(width, path, tag, t);
         await until(page, `${ready} && ${row} != null`);
-        const { sides, pane, rowStart, icon, headingStart } = await page.evaluate(`(() => {
+        const { sides, pane, rowStart, icon, headStart } = await page.evaluate(`(() => {
           const row = ${row};
           const main = document.querySelector("main");
           const start = main.getBoundingClientRect().left + main.clientLeft;
@@ -623,16 +614,16 @@ for (const width of [390, 1280]) {
             sides: [${list}.getBoundingClientRect().left, ${list}.getBoundingClientRect().right],
             icon: row.querySelector(".row-icon").getBoundingClientRect().left,
             pane: [start, start + main.clientWidth],
-            headingStart: ${heading}.getBoundingClientRect().left,
+            headStart: ${head}.getBoundingClientRect().left,
           };
         })()`);
         assert.deepEqual(sides, pane);
         assert.equal(rowStart, pane[0]);
-        assert.equal(icon, headingStart);
+        assert.equal(icon, headStart);
       });
     }
 
-    test("many long search matches scroll inside the results, the toolbar and rows in view and in place, nothing sideways", async (t) => {
+    test("many long search matches scroll inside the results, the head and the summary in view and in place, nothing sideways", async (t) => {
       const page = await openWith(browser, "about:blank", async (page) => {
         await page.cdp("Emulation.setDeviceMetricsOverride", {
           width,
@@ -671,9 +662,7 @@ for (const width of [390, 1280]) {
       const matches = `${RESULTS}.shadowRoot.querySelector(".matches")`;
       await scrollsInside(page, matches, {
         "the path and tabs": `document.querySelector("main .context-tabs")`,
-        "the toolbar": `document.querySelector("main .search-toolbar")`,
         "the filters' summary": `document.querySelector("main .search-summary")`,
-        "the lexical-only row": `document.querySelector("main .search-lexical")`,
         "the status line": `${RESULTS}.shadowRoot.querySelector(".status")`,
       });
       const sideways: Record<string, number> = await page.evaluate(`(() => {

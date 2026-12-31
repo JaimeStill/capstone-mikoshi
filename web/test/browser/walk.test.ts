@@ -1,19 +1,14 @@
 // The walk: every address of the client, opened in each layout at 390, 768, and 1280px, in the
 // built client over the fixture API, with a name of 200 characters, a path five deep, a hundred
-// chats, and long unsent messages. At each the page stands in the table's cells
-// (src/arrangement.ts), with the list of all chats and a context's own parts where the table has
-// them; nothing shifts as it arrives; nothing goes past an edge or scrolls sideways, light or dark,
-// no text or control stands under anything, and the page itself doesn't scroll. Tab reaches the
-// same controls in the same order in either layout, but for those the table leaves out, each in
-// sight as it takes the focus, and the rows and the header's keys are the same. A long item stands
-// so too with its details open, on either tab; where they lie over the view, only what is in them
-// is looked at for cover and reached by Tab. The eight keys that Help shows, and the ninth, I, on
-// an item, do the same in either layout. By the keyboard alone, in each layout at each width, why
-// an item of a long name failed is read whole, and what is known of it. By the keyboard alone, in
-// each layout at each width, calls that wait are read, allowed always, given a reason, chosen on,
-// and sent, in two agents' threads, and one decided elsewhere keeps its room and the focus; no
-// choice moves anything, and once all is sent the focus is on the thread. A screen joins the walk
-// by a line in ADDRESSES.
+// chats, and long unsent messages, and held to the table of the layouts, to the page's edges, and
+// to one place as it arrives (support/walk.ts); what is empty, or fails, or is longer still is
+// walk-states.test.ts's. A long item stands so too with its details open, on either tab. The eight
+// keys that Help shows, and the ninth, I, on an item, do the same in either layout. By the keyboard
+// alone, in each layout at each width, why an item of a long name failed is read whole, and what is
+// known of it; and calls that wait are read, allowed always, given a reason, chosen on, and sent,
+// in two agents' threads, and one decided elsewhere keeps its room and the focus; no choice moves
+// anything, and once all is sent the focus is on the thread. A screen joins the walk by a line in
+// ADDRESSES.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -21,9 +16,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { ARRANGEMENTS, LAYOUTS } from "../../src/arrangement.ts";
-import type { Arrangement, Layout } from "../../src/arrangement.ts";
-import { areaOf } from "../../src/areas.ts";
+import { LAYOUTS } from "../../src/arrangement.ts";
 import {
   API,
   CHATS,
@@ -41,8 +34,6 @@ import {
 } from "./support/api.ts";
 import type { Chat, Resuming } from "./support/api.ts";
 import { click, mounted, press } from "./support/app.ts";
-import { boxes, openIn, reads, rowsOf, settled, stands, tiles } from "./support/arranged.ts";
-import type { Case } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import { RUN_LENGTH } from "./support/relay.ts";
 import type { Served } from "./support/build.ts";
@@ -61,6 +52,8 @@ import {
   waits,
 } from "./support/waiting.ts";
 import type { Control } from "./support/waiting.ts";
+import { WIDTHS, fits, open, quiet, walks } from "./support/walk.ts";
+import type { Address } from "./support/walk.ts";
 
 const DEEP = DEEP_CONTEXTS.relays.id;
 
@@ -77,15 +70,6 @@ async function writes(page: Page): Promise<void> {
   }
   await page.evaluate(`${COMPOSER}.focus()`);
   await page.cdp("Input.insertText", { text: LONG_TEXT });
-}
-
-interface Address {
-  name: string;
-  path: string;
-  tag: string;
-  fill?: (page: Page) => Promise<void>;
-  then?: (page: Page) => Promise<void>;
-  settledOnce?: string;
 }
 
 const DETAILS = `[...document.querySelectorAll("main .item-details")]
@@ -197,296 +181,7 @@ after(async () => {
   await app?.stop();
 });
 
-const scheme = (page: Page, value: "light" | "dark"): Promise<unknown> =>
-  page.cdp("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-color-scheme", value }],
-  });
-
-const quiet = (page: Page): Promise<unknown> =>
-  page.evaluate("new Promise((done) => setTimeout(done, 300))");
-
-async function open(
-  t: Case,
-  { path, tag, then }: Pick<Address, "path" | "tag" | "then">,
-  layout: Layout,
-  width: number,
-): Promise<Page> {
-  const page = await openIn(t, browser, app, path, {
-    layout,
-    width,
-    script: `window.shifts = [];
-      new PerformanceObserver((list) => {
-        for (const { hadRecentInput, sources } of list.getEntries()) {
-          if (hadRecentInput) continue;
-          const view = document.querySelector("main");
-          const parts = [...document.querySelectorAll("body > header *, .strip *"), view];
-          shifts.push(...sources.map(({ node }) => node)
-            .filter((node) => node && (view.contains(node) || parts.includes(node)))
-            .map((node) => node.className || node.nodeName));
-        }
-      }).observe({ type: "layout-shift", buffered: true });`,
-  });
-  await mounted(page, tag);
-  await settled(page);
-  await until(page, `!document.querySelector("main [aria-busy=true]")`);
-  await then?.(page);
-  await quiet(page);
-  return page;
-}
-
-const DEEPLY = `const deeply = (root, found = []) => {
-  for (const it of root.querySelectorAll("*")) {
-    if (it.checkVisibility({ visibilityProperty: true })) found.push(it);
-    if (it.shadowRoot) deeply(it.shadowRoot, found);
-  }
-  return found;
-};
-const above = (it) => it.parentElement ?? it.getRootNode().host;
-const within = (it, selector) => {
-  for (let up = it; up; up = above(up)) if (up.matches(selector)) return true;
-  return false;
-};
-const words = (it) => (it.innerText ?? it.textContent).replace(/\\s+/g, " ").trim();`;
-
-const past = (page: Page): Promise<string[]> =>
-  page.evaluate(`(() => {
-    ${DEEPLY}
-    const seen = [document.documentElement, ...deeply(document.body)]
-      .filter((it) => !within(it, "svg, .visually-hidden, [popover]"));
-    const isScrolled = (it) => {
-      const { overflowX, textOverflow } = getComputedStyle(it);
-      return overflowX !== "visible" && textOverflow !== "ellipsis" && it.clientWidth > 0 &&
-        it.scrollWidth > it.clientWidth + 1;
-    };
-    const regionOf = (it) => {
-      for (let up = it; up; up = above(up)) {
-        if (up.matches("body > header, main, sl-drawer, .strip")) return up;
-      }
-      return document.documentElement;
-    };
-    const isOut = (it) => {
-      const edge = regionOf(it).getBoundingClientRect();
-      return [...it.childNodes].filter((node) => node.nodeType === 3 && node.data.trim())
-        .some((node) => {
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          return [...range.getClientRects()].some(({ left, right }) =>
-            left < Math.max(edge.left, 0) - 0.5 || right > Math.min(edge.right, innerWidth) + 0.5);
-        }) && getComputedStyle(it).textOverflow !== "ellipsis";
-    };
-    return seen.filter((it) => isScrolled(it) || isOut(it))
-      .map((it) => it.localName + "." + it.className);
-  })()`);
-
-const covered = (page: Page): Promise<string[]> =>
-  page.evaluate(
-    `(() => {
-    ${DEEPLY}
-    const under = (it) => it.assignedSlot ?? above(it);
-    const has = (outer, it) => {
-      for (let up = it; up; up = under(up)) if (up === outer) return true;
-      return false;
-    };
-    const cut = (it, { left, right, top, bottom }) => {
-      const box = { left, right, top, bottom };
-      for (let up = it; up; up = under(up)) {
-        if (getComputedStyle(up).overflowY === "visible") continue;
-        const edge = up.getBoundingClientRect();
-        box.left = Math.max(box.left, edge.left + up.clientLeft);
-        box.right = Math.min(box.right, edge.left + up.clientLeft + up.clientWidth);
-        box.top = Math.max(box.top, edge.top + up.clientTop);
-        box.bottom = Math.min(box.bottom, edge.top + up.clientTop + up.clientHeight);
-      }
-      return box;
-    };
-    const hit = (x, y) => {
-      let it = document.elementFromPoint(x, y);
-      while (it?.shadowRoot) {
-        const inner = it.shadowRoot.elementFromPoint(x, y);
-        if (!inner || inner === it) break;
-        it = inner;
-      }
-      return it;
-    };
-    const drawn = (it) => it.matches("a, button, input, select, textarea, summary")
-      ? [it.getBoundingClientRect()]
-      : [...it.childNodes].filter((node) => node.nodeType === 3 && node.data.trim())
-        .flatMap((node) => {
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          return [...range.getClientRects()];
-        });
-    const found = new Set();
-    for (const it of deeply(document.querySelector("dialog:modal") ?? document.body)) {
-      if (within(it, "svg, option, .visually-hidden, [popover]")) continue;
-      if (getComputedStyle(it).pointerEvents === "none") continue;
-      for (const rect of drawn(it)) {
-        const { left, right, top, bottom } = cut(it, rect);
-        if (right - left < 2 * INSET || bottom - top < 2 * INSET) continue;
-        for (const x of [left + INSET, (left + right) / 2, right - INSET]) {
-          for (const y of [top + INSET, (top + bottom) / 2, bottom - INSET]) {
-            const over = hit(x, y);
-            if (over && (has(it, over) || has(over, it))) continue;
-            found.add(it.localName + "." + it.className + " under " +
-              (over ? over.localName + "." + over.className : "nothing"));
-          }
-        }
-      }
-    }
-    return [...found];
-  })()`.replaceAll("INSET", "3"),
-  );
-
-const LEFT_OUT = ".context-tabs nav, .context-chats, .own-chats";
-
-const scopes = (path: string, width: number): string[] => [
-  "body > header",
-  "main",
-  ...(path.startsWith("chats") ? ["sl-drawer sl-chat-list"] : []),
-  ...(areaOf(path) !== "chats" && width >= 768 ? ["sl-drawer"] : []),
-];
-
-const rows = (page: Page, scope: string[]): Promise<string[]> =>
-  page.evaluate(`(() => {
-    ${DEEPLY}
-    return deeply(document.body)
-      .filter((it) => it.matches("li, tr") && within(it, ${JSON.stringify(scope.join(","))}))
-      .filter((it) => !within(it, ${JSON.stringify(LEFT_OUT)}))
-      .map(words);
-  })()`);
-
-interface Stop {
-  name: string;
-  isInSight: boolean;
-  isStrip: boolean;
-  isScoped: boolean;
-}
-
-async function stops(page: Page, scope: string[]): Promise<Stop[]> {
-  await page.evaluate(`{
-    const start = document.querySelector("dialog:modal") ?? document.body;
-    document.activeElement?.blur();
-    getSelection().removeAllRanges();
-    start.tabIndex = -1;
-    start.focus();
-    start.removeAttribute("tabindex");
-    window.met = new Set();
-  }`);
-  const found: Stop[] = [];
-  for (let count = 0; count < 200; count += 1) {
-    await press(page, "Tab");
-    const stop: Stop | null = await page.evaluate(`(() => {
-      ${DEEPLY}
-      let it = document.activeElement;
-      while (it?.shadowRoot?.activeElement) it = it.shadowRoot.activeElement;
-      if (!it || it === document.body || met.has(it)) return null;
-      met.add(it);
-      const { left, right, top, bottom } = it.getBoundingClientRect();
-      const isControl = it.matches("a, button, input, select, textarea, summary, [tabindex]");
-      return {
-        name: it.localName + " " + (it.ariaLabel || it.title || words(it)),
-        isInSight: right > 0 && bottom > 0 && left < innerWidth && top < innerHeight &&
-          it.checkVisibility({ visibilityProperty: true }),
-        isStrip: within(it, ".strip"),
-        isScoped: isControl && within(it, ${JSON.stringify(scope.join(","))}) &&
-          !within(it, ${JSON.stringify(LEFT_OUT)}),
-      };
-    })()`);
-    if (stop === null) return found;
-    found.push(stop);
-  }
-  throw new Error("Tab goes on past 200 stops");
-}
-
-const KEYS = `[...document.querySelectorAll("body > header [data-keys]")]
-  .map((it) => (it.ariaLabel ?? "") + " " + it.getAttribute("aria-keyshortcuts"))`;
-
-for (const address of ADDRESSES) {
-  describe(address.name, () => {
-    for (const width of [390, 768, 1280]) {
-      test(`at ${width}px, stands as the table says, holds still, and is the same in either layout`, async (t) => {
-        const scope = scopes(address.path, width);
-        const steady = (text: string) => (address.settledOnce ? text.replace(/\s*\d.*/, "") : text);
-        const told: { rows: string[]; stops: string[]; keys: string[]; isCovered: boolean }[] = [];
-        for (const layout of LAYOUTS) {
-          const cell: Arrangement = ARRANGEMENTS[layout][width < 768 ? "narrow" : "wide"];
-          const page = await open(t, address, layout, width);
-          const hold = async (when: string): Promise<void> => {
-            const at = `${layout}, ${when}`;
-            const parts = rowsOf(await boxes(page));
-            assert.deepEqual(
-              parts.map((row) => row.map(({ part }) => part)),
-              cell.rows,
-              at,
-            );
-            tiles(parts, width, at);
-            for (const value of ["light", "dark"] as const) {
-              await scheme(page, value);
-              assert.deepEqual(await past(page), [], `${at}, ${value}: past an edge`);
-            }
-            assert.deepEqual(await covered(page), [], `${at}: covered`);
-            assert.deepEqual(
-              await page.evaluate(`[document.documentElement.scrollHeight <= innerHeight,
-                document.documentElement.scrollTop]`),
-              [true, 0],
-              `${at}: the page doesn't scroll`,
-            );
-          };
-          const shifted: string[] = await page.evaluate("shifts");
-          assert.deepEqual(shifted, [], `${layout}: what shifted`);
-          await hold("open");
-          const hasStrip = cell.rows.flat().includes("strip");
-          const isCovered: boolean = await page.evaluate(
-            `document.querySelector("dialog:modal") !== null`,
-          );
-          assert.equal(await reads(page, "Areas"), hasStrip && !isCovered);
-          for (const [part, selector] of [
-            ["tabs", "main .context-tabs nav"],
-            ["allChats", "main .context-chats"],
-            ["ownChats", "main .own-chats"],
-          ] as const) {
-            const isDrawn = await page.evaluate(`document.querySelector("${selector}") !== null`);
-            assert.equal(await stands(page, selector), isDrawn && cell.context[part], part);
-          }
-          if (address.settledOnce) await until(page, address.settledOnce);
-          const isChats = areaOf(address.path) === "chats";
-          assert.deepEqual(
-            [
-              await stands(page, "sl-drawer sl-chat-list"),
-              await stands(page, "main sl-chat-list:not(.own-chats)"),
-            ],
-            [
-              isChats && cell.chats === "pane",
-              address.tag === "app-chats" && cell.chats === "view",
-            ],
-            `${layout}: the list of all chats`,
-          );
-          const reached = await stops(page, scope);
-          assert.deepEqual(
-            reached.filter(({ isInSight }) => !isInSight),
-            [],
-            `${layout}: Tab goes out of sight`,
-          );
-          assert.equal(
-            reached.filter(({ isStrip }) => isStrip).length,
-            hasStrip && !isCovered ? 2 : 0,
-          );
-          told.push({
-            rows: (await rows(page, scope)).map(steady),
-            stops: reached.filter(({ isScoped }) => isScoped).map(({ name }) => steady(name)),
-            keys: await page.evaluate(KEYS),
-            isCovered,
-          });
-          await address.fill?.(page);
-          if (address.fill) await hold("filled");
-        }
-        const [first, ...others] = told;
-        assert.ok(first.stops.length > (first.isCovered ? 2 : 7), first.stops.join(" | "));
-        for (const other of others) assert.deepEqual(other, first);
-      });
-    }
-  });
-}
+walks(ADDRESSES, () => ({ browser, app }));
 
 const isDetailsOpen = `${DETAILS} !== undefined`;
 
@@ -499,12 +194,11 @@ for (const [name, address, listed] of [
       `document.querySelector("#${id}").matches(":modal, :popover-open")`;
     for (const layout of LAYOUTS) {
       for (const width of [390, 1280]) {
-        const page = await open(t, address, layout, width);
+        const page = await open(t, browser, app, address, layout, width);
         const at = `${layout}, ${width}px`;
         await press(page, "?");
         await until(page, isOpen("help"));
-        const shown = `[...document.querySelector("sl-shortcuts").shadowRoot
-        .querySelectorAll("tbody tr kbd")].map((key) => key.textContent.trim())`;
+        const shown = `[...document.querySelectorAll("#help .help-app kbd")].map((key) => key.textContent.trim())`;
         await until(page, `${shown}.length > 0`);
         const keys: string[] = await page.evaluate(shown);
         assert.deepEqual(keys.map((key) => key.toLowerCase()).sort(), listed.split(""), at);
@@ -598,21 +292,20 @@ async function chooses(page: Page, id: string, name: "approve" | "deny"): Promis
   assert.equal(await page.evaluate(`${FOCUSED} === ${control(id, name)}`), true, "focus stays");
 }
 
-async function fits(page: Page, when: string): Promise<void> {
-  for (const value of ["light", "dark"] as const) {
-    await scheme(page, value);
-    assert.deepEqual(await past(page), [], `${when}, ${value}: past an edge`);
-  }
-  assert.deepEqual(await covered(page), [], `${when}: covered`);
-}
-
 describe("by the keyboard alone", () => {
   for (const layout of LAYOUTS) {
-    for (const width of [390, 768, 1280]) {
+    for (const width of WIDTHS) {
       const opening = { width, height: 720, layout };
 
       test(`${layout}, ${width}px: why an item failed is read whole, and what is known of it`, async (t) => {
-        const page = await open(t, { path: LONG_ITEM_PATH, tag: "app-item" }, layout, width);
+        const page = await open(
+          t,
+          browser,
+          app,
+          { path: LONG_ITEM_PATH, tag: "app-item" },
+          layout,
+          width,
+        );
         await fits(page, "closed");
         const at = `document.activeElement`;
         const to = async (what: string): Promise<void> => {

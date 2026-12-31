@@ -20,6 +20,7 @@ import type { FixtureOptions, Placed } from "./support/api.ts";
 import { click, mounted, openWith, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { PAGER, shownFiles } from "./support/files.ts";
 
 type Context = { after(fn: () => Promise<void>): void };
 
@@ -160,14 +161,15 @@ test("Delete ends the bar, named Delete, binding no key, and opens item-delete o
   })()`);
   assert.deepEqual(glyph, { label: "Delete", hint: "Delete", last: true, keys: [], svg: true });
   assert.equal(
-    await page.evaluate(`document.querySelectorAll("[data-keys]").length`),
+    await page.evaluate(`[...document.querySelectorAll("[data-keys]")]
+      .filter((element) => element.checkVisibility()).length`),
     7,
-    "the page still has seven elements that bind a key",
+    "the page still has seven elements in sight that bind a key",
   );
   await openDialog(page);
   await until(page, `document.activeElement === ${DIALOG}.querySelector("h2")`);
   const shown = await asked(page);
-  assert.equal(shown.heading, "Delete item");
+  assert.equal(shown.heading, "Delete file");
   assert.equal(shown.focused, "-1", "focus on the heading, held out of the Tab order");
   assert.equal(shown.question, `Delete ${ITEMS.plan.item.name}?`);
   assert.equal(shown.submit, "Delete");
@@ -195,8 +197,6 @@ for (const [name, placed, fixture, text] of [
   });
 }
 
-const LIST = `document.querySelector("main > app-context sl-document-list")`;
-
 test("Delete deletes the item and opens the context's view in its place, the item gone from the list", async (t) => {
   const app = await serve(t);
   const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
@@ -204,20 +204,19 @@ test("Delete deletes the item and opens the context's view in its place, the ite
   await openDialog(page);
   await click(page, "dialog#item-delete button[type=submit]");
   await mounted(page, "app-context");
-  await until(page, `${LIST}.state === "ready"`);
-  const landed: { path: string; open: boolean; entries: number; total: number; ids: string[] } =
+  const listed = await shownFiles(page);
+  const landed: { path: string; open: boolean; entries: number; total: number } =
     await page.evaluate(`({
       path: location.pathname,
       open: ${DIALOG}.open,
       entries: navigation.entries().length,
-      total: ${LIST}.total,
-      ids: ${LIST}.items.map(({ id }) => id),
+      total: ${PAGER}.total,
     })`);
   assert.equal(landed.path, `${app.base}contexts/${INTELLIGENCE}`);
   assert.equal(landed.open, false, "the dialog closes");
   assert.equal(landed.entries, entries, "the context's view replaces the deleted item's");
   assert.equal(landed.total, 3, "the context covers one item fewer");
-  assert.ok(!landed.ids.includes(ITEMS.plan.item.id), "the item is gone from the list");
+  assert.ok(!listed.some(({ id }) => id === ITEMS.plan.item.id), "the item is gone from the list");
   const gone: number = await page.evaluate(
     `fetch("${API}items/${ITEMS.plan.item.id}").then((response) => response.status)`,
   );
@@ -349,3 +348,31 @@ for (const width of [390, 1280]) {
     assert.ok(fits.inside, "the dialog inside the viewport");
   });
 }
+
+test("a delete answered after the person has gone to Signals leaves them there", async (t) => {
+  const held = Promise.withResolvers<void>();
+  let deletes = 0;
+  const app = await serve(t, {
+    filing: (method) => {
+      if (method !== "DELETE") return undefined;
+      deletes += 1;
+      return { hold: held.promise };
+    },
+  });
+  const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
+  await openDialog(page);
+  await click(page, "dialog#item-delete button[type=submit]");
+  while (deletes === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  await press(page, "Escape");
+  await until(page, `!${DIALOG}.open`);
+  await press(page, "f");
+  await mounted(page, "app-signals");
+  const answered = `performance.getEntriesByType("resource")
+    .filter(({ name }) => name.endsWith("/items/${ITEMS.plan.item.id}")).length`;
+  const before: number = await page.evaluate(answered);
+  held.resolve();
+  await until(page, `${answered} > ${before}`);
+  await page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))");
+  await mounted(page, "app-signals");
+  assert.equal(await page.evaluate("location.pathname"), `${app.base}signals`);
+});

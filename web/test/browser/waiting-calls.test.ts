@@ -27,7 +27,7 @@ import {
   UNKNOWN_TARGET,
 } from "./support/api.ts";
 import type { Pending } from "./support/api.ts";
-import { clickAt, press as key } from "./support/app.ts";
+import { canDo, clickAt, contextAction, press as key } from "./support/app.ts";
 import {
   CARD,
   LONG_NAME,
@@ -480,8 +480,13 @@ test("renaming the chat's context holds the press, and the tag says the new name
   const page = await openChat(browser, t, waitingChat(intelligence, [call]));
   await ready(page, call.id, "approve");
   const dialog = `document.querySelector("dialog#context-rename")`;
-  await clickAt(page, `document.querySelector('sl-drawer [data-action="rename"]')`);
+  await page.evaluate(`navigation.navigate(new URL("contexts/${intelligence.id}", document.baseURI).href)
+    .finished.then(() => undefined)`);
+  await until(page, canDo("rename"));
+  await clickAt(page, contextAction("rename"));
   await until(page, `${dialog}.open`);
+  await page.evaluate("void history.back()");
+  await until(page, `${entry(call.id)}?.checkVisibility()`);
   await page.evaluate(`${dialog}.querySelector("input[name=name]").value = "renamed"`);
   await until(page, `!${dialog}.querySelector("[type=submit]").disabled`);
   await clickAt(page, `${dialog}.querySelector("[type=submit]")`);

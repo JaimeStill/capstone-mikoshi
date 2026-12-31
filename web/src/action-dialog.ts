@@ -1,5 +1,5 @@
 // The dialogs of the page's actions (page.ts), each a form over an actions row, as what answers
-// them takes hold of their parts: the side pane's (context-actions.ts) and a chat's
+// them takes hold of their parts: a context's (context-actions.ts) and a chat's
 // (chat-actions.ts).
 
 import { find } from "./find.ts";

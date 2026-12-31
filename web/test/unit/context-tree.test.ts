@@ -3,7 +3,8 @@
 // explicit context with no children don't expand, a failed read closes the context again, and
 // revealing a path expands each ancestor, reading pages until the next context down shows. A
 // context created, renamed, or moved takes its place by name among its parent's children read, or
-// waits for a later read, and a context deleted leaves with its subtree.
+// waits for a later read, and a context deleted leaves with its subtree. A context a tree doesn't
+// offer is left out with what is beneath it, a page of such contexts alone reading the next.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -11,6 +12,7 @@ import { test } from "node:test";
 import type { Page, Result } from "@standards-lab/web-app-sdk/api.js";
 
 import { ContextTreeModel } from "../../src/context-tree.ts";
+import type { Offers } from "../../src/context-tree.ts";
 import type { TreeNode } from "../../src/components/tree-rows.ts";
 import type { Context } from "../../src/domains/contexts.ts";
 import { ROOT } from "../../src/selection.ts";
@@ -63,12 +65,16 @@ const names = (nodes: readonly TreeNode[] | undefined): string[] =>
     ...(node.expanded && node.more ? ["  more"] : []),
   ]);
 
-function model(fail?: Set<string>) {
+function model(fail?: Set<string>, offers?: Offers) {
   const read = reader(fail);
   let shown: TreeNode[] = [];
-  const tree = new ContextTreeModel(read, (nodes) => {
-    shown = nodes;
-  });
+  const tree = new ContextTreeModel(
+    read,
+    (nodes) => {
+      shown = nodes;
+    },
+    offers,
+  );
   return { tree, read, shown: () => names(shown) };
 }
 
@@ -222,4 +228,30 @@ test("a context deleted leaves the tree with its subtree, and an emptied parent 
   tree.remove("share");
   tree.remove(ROOT);
   assert.deepEqual(shown(), ["root+", "  tour", "  views."]);
+});
+
+const isExplicit: Offers = ({ kind }) => kind === "explicit";
+
+test("a context the tree doesn't offer is left out, with what is beneath it", async () => {
+  const { tree, shown } = model(undefined, ({ id }) => id !== "share");
+  await tree.reveal([{ id: ROOT }, { id: "share" }, { id: "psyops" }]);
+  assert.deepEqual(shown(), ["root+", "  tour", "  more"]);
+});
+
+test("a context with none but such contexts beneath it no longer expands once they are read", async () => {
+  const { tree, shown } = model(undefined, isExplicit);
+  await tree.expand(ROOT);
+  await tree.more(ROOT);
+  await tree.expand("views");
+  assert.deepEqual(shown(), ["root+", "  share", "  tour", "  views."]);
+});
+
+test("a page of such contexts alone reads the next, in the one read, until one is offered or none is left", async () => {
+  const { tree, read, shown } = model(undefined, ({ id }) => id === ROOT || id === "views");
+  await tree.expand(ROOT);
+  assert.deepEqual(read.calls, [
+    [ROOT, undefined],
+    [ROOT, "2"],
+  ]);
+  assert.deepEqual(shown(), ["root+", "  views"]);
 });

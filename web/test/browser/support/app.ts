@@ -31,15 +31,19 @@ export async function click(page: Page, selector: string): Promise<void> {
   await clickAt(page, `document.querySelector(${JSON.stringify(selector)})`);
 }
 
+const FIRST_BOX = `(it) =>
+  [...it.getClientRects()].find(({ width }) => width > 0) ?? it.getBoundingClientRect()`;
+
 /** Clicks the element the page expression `element` evaluates to, as a mouse does, at its center,
- * once a press there reaches it: an element inside a shadow root, say. */
+ * or at that of its first line when it is text that wraps, once a press there reaches it: an
+ * element inside a shadow root, say. */
 export async function clickAt(page: Page, element: string): Promise<void> {
   await until(
     page,
     `(() => {
       const it = ${element};
       if (!it?.checkVisibility({ visibilityProperty: true }) || it.disabled) return false;
-      const { x, y, width, height } = it.getBoundingClientRect();
+      const { x, y, width, height } = (${FIRST_BOX})(it);
       const at = [x + width / 2, y + height / 2];
       let hit = document.elementFromPoint(...at);
       while (hit?.shadowRoot) {
@@ -52,7 +56,7 @@ export async function clickAt(page: Page, element: string): Promise<void> {
     })()`,
   );
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
-    const box = (${element}).getBoundingClientRect();
+    const box = (${FIRST_BOX})(${element});
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   })()`);
   for (const type of ["mousePressed", "mouseReleased"]) {
@@ -72,6 +76,7 @@ const KEYS = {
   "?": { key: "?", code: "Slash", windowsVirtualKeyCode: 191, modifiers: 8, text: "?" },
   " ": { key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " },
   Tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
+  "Shift+Tab": { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
   Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
   "Shift+Enter": {
@@ -121,6 +126,27 @@ export async function openWith(
   return page;
 }
 
+/** Whether the tree of contexts has shown, as a page expression. */
+export const TREE_SHOWN = `document.querySelector("sl-drawer sl-context-tree")?.nodes?.length > 0`;
+
+/** The button of the context's action `name` in the bar of its view, as a page expression. */
+export const contextAction = (name: string): string =>
+  `document.querySelector('main .context-tabs .action-bar-actions > [data-action="${name}"]')`;
+
+/** Whether the context's action `name` can be used, as a page expression. */
+export const canDo = (name: string): string =>
+  `(${contextAction(name)}?.checkVisibility() && ${contextAction(name)}.ariaDisabled !== "true")`;
+
+/** Presses the context's action `name`, in its bar or, where it is folded, in the bar's menu. */
+export async function act(page: Page, name: string): Promise<void> {
+  await until(page, `${contextAction(name)} && ${contextAction(name)}.ariaDisabled !== "true"`);
+  if (await page.evaluate(`${contextAction(name)}.checkVisibility()`)) {
+    return clickAt(page, contextAction(name));
+  }
+  await click(page, "main .context-tabs .action-more");
+  await click(page, `main .action-menu:popover-open [data-action="${name}"]`);
+}
+
 /**
  * What the sl-context-path `selector` finds shows, once it shows anything: its shadow root's text.
  */
@@ -146,4 +172,26 @@ export const pathLines = (page: Page, element: string): Promise<string[]> =>
       }
     }
     return [...lines.entries()].sort(([a], [b]) => a - b).map(([, text]) => text);
+  })()`);
+
+/** The names of the path that the sl-context-path `element`, an expression evaluated in the page,
+ * shows, that break over lines though each would fit on one, in whatever font it is drawn. */
+export const cutNames = (page: Page, element: string): Promise<string[]> =>
+  page.evaluate(`(() => {
+    const path = ${element};
+    let block = path.parentElement;
+    while (getComputedStyle(block).display === "inline") block = block.parentElement;
+    const { paddingLeft, paddingRight } = getComputedStyle(block);
+    const room = block.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+    return [...path.shadowRoot.querySelectorAll(".whole")].filter((name) => {
+      const text = document.createRange();
+      text.selectNodeContents(name);
+      const lines = new Set([...text.getClientRects()].map(({ top }) => Math.round(top)));
+      if (lines.size < 2) return false;
+      const was = name.style.cssText;
+      name.style.cssText = "display: inline-block; max-inline-size: none; white-space: nowrap";
+      const { width } = name.getBoundingClientRect();
+      name.style.cssText = was;
+      return width <= room;
+    }).map((name) => name.textContent);
   })()`);

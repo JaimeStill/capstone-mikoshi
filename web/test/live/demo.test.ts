@@ -1,18 +1,18 @@
 // The live tier: the demo walk through the client a running Mikoshi serves, at the address
 // MIKOSHI_URL names (support/mikoshi.ts), over the dataset's tree (support/dataset.ts) as `dataset
-// tree load` leaves it. It skips when MIKOSHI_URL is unset. Through the side pane's actions, each
-// found by its accessible name, it performs the dataset's live steps, each in its dialog; then it
-// uploads each live file from the header's Upload dialog, opened on the view of its context, at the
-// path the context has after the steps, its target that context, and checks the context covers an
-// item of the file's SHA-256 and name, the one an earlier run created or a new one. The page's
-// #app-config is given an uploadChunkSize below the signal log's size by a script the DevTools
-// Protocol adds to each new document, which rewrites the element once the document is parsed,
-// before the app's modules run. The signal log's third append is held by the protocol's request
-// interception while the page reloads, so the server holds its first two; the dialog, opened again,
-// then lists it as waiting for its file, and the same file picked again finishes it. Last, in the
-// chat sessions view of the context covering the uploads, Enter in the composer sends a short
-// message that starts a session, and in the session's view its answer streams to its end with
-// `done`: the composer no longer busy, no status, no problem. Then Enter in the session view's
+// tree load` leaves it. It skips when MIKOSHI_URL is unset. Through the actions in a context's
+// view, each found by its accessible name, it performs the dataset's live steps, each in its
+// dialog; then it uploads each live file from the header's Upload dialog, opened on the view of its
+// context, at the path the context has after the steps, its target that context, and checks the
+// context covers an item of the file's SHA-256 and name, the one an earlier run created or a new
+// one. The page's #app-config is given an uploadChunkSize below the signal log's size by a script
+// the DevTools Protocol adds to each new document, which rewrites the element once the document is
+// parsed, before the app's modules run. The signal log's third append is held by the protocol's
+// request interception while the page reloads, so the server holds its first two; the dialog,
+// opened again, then lists it as waiting for its file, and the same file picked again finishes it.
+// Last, in the chat sessions view of the context covering the uploads, Enter in the composer sends
+// a short message that starts a session, and in the session's view its answer streams to its end
+// with `done`: the composer no longer busy, no status, no problem. Then Enter in the session view's
 // composer sends the question about the uploads, and its answer streams to its end the same way. A
 // live answer's words are the model's, so the walk checks structure: at least one answer turn
 // offered to save, and each citation, when there are any, an item the context covers linked under
@@ -49,7 +49,16 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { QUEUE_KEY } from "../../src/sdk/upload-queue.ts";
-import { click, clickAt, mounted, openWith, press, reload } from "../browser/support/app.ts";
+import {
+  act,
+  canDo,
+  click,
+  clickAt,
+  mounted,
+  openWith,
+  press,
+  reload,
+} from "../browser/support/app.ts";
 import {
   afterSteps,
   contentPath,
@@ -60,6 +69,7 @@ import {
 import type { DatasetFile, LiveStep } from "./support/dataset.ts";
 import { contextAt, covered, resolve, target } from "./support/mikoshi.ts";
 import type { Item } from "./support/mikoshi.ts";
+import { LISTED, shownFiles } from "../browser/support/files.ts";
 import { bunreiUnready, cancelJob, ingestOff, killBunrei } from "./support/stack.ts";
 
 import { STAGES } from "../../src/domains/stages.ts";
@@ -70,17 +80,7 @@ const CHUNK = 8 * 1024;
 
 const INTERRUPTED = "mikoshi-live-signal-log";
 
-const NAMES: Record<string, string> = {
-  create: "New context",
-  rename: "Rename",
-  move: "Move",
-  delete: "Delete",
-};
-const ACTION_BUTTON = (action: string) =>
-  `sl-drawer .context-actions button[aria-label="${NAMES[action]}"]`;
-const ACTION = (action: string) =>
-  `document.querySelector(${JSON.stringify(ACTION_BUTTON(action))})`;
-const SIDE_PATH = "sl-drawer .context-selected sl-context-path";
+const HEAD_PATH = "main .context-tabs .context-path sl-context-path";
 const MOVE_TREE = `document.querySelector("#context-move sl-context-tree").shadowRoot`;
 const ROWS = (tree: string) => `[...${tree}.querySelectorAll('[role="treeitem"]')]`;
 const NAME = (row: string) => `${row}.querySelector(":scope > .row .name").textContent`;
@@ -116,7 +116,6 @@ const RETRY = `${ITEM_VIEW}?.querySelector(".item-reading-actions > :last-child"
 const ENDED = ["completed", "incomplete", "failed", "cancelled"];
 const DELETE_GLYPH = 'main > app-item .action-bar-actions > [data-action="delete"]';
 const ITEM_DELETE = `document.querySelector("dialog#item-delete")`;
-const CONTEXT_LIST = `document.querySelector("main > app-context sl-document-list")`;
 
 async function openEvents(page: Page): Promise<void> {
   await mounted(page, "app-item");
@@ -259,16 +258,16 @@ function walk(url: string): void {
       const id = await contextAt(url, path);
       await page.goto(`${url}/contexts/${id}`);
       await mounted(page, "app-context");
-      await until(page, `${ACTION("rename")}.hidden || !${ACTION("rename")}.disabled`);
+      await until(page, canDo("rules"));
       await until(
         page,
-        `document.querySelector(${JSON.stringify(SIDE_PATH)})?.text === ${JSON.stringify(path)}`,
+        `document.querySelector(${JSON.stringify(HEAD_PATH)})?.text === ${JSON.stringify(path)}`,
       );
       return id;
     }
 
     async function dialog(action: string): Promise<void> {
-      await click(page, ACTION_BUTTON(action));
+      await act(page, action);
       await until(page, `document.querySelector("#context-${action}").open`);
     }
 
@@ -292,7 +291,7 @@ function walk(url: string): void {
     async function shows(path: string): Promise<void> {
       await until(
         page,
-        `document.querySelector(${JSON.stringify(SIDE_PATH)})?.text === ${JSON.stringify(path)}`,
+        `document.querySelector(${JSON.stringify(HEAD_PATH)})?.text === ${JSON.stringify(path)}`,
       );
     }
 
@@ -322,6 +321,8 @@ function walk(url: string): void {
           const names = step.parent.split("/");
           for (const ancestor of names.slice(0, -1)) {
             await until(page, `${row(MOVE_TREE, ancestor)} !== undefined`);
+            const isOpen = `${row(MOVE_TREE, ancestor)}.ariaExpanded === "true"`;
+            if (await page.evaluate(isOpen)) continue;
             await clickAt(page, `${row(MOVE_TREE, ancestor)}.querySelector(".toggle")`);
           }
           await until(page, `${row(MOVE_TREE, names.at(-1) ?? "")} !== undefined`);
@@ -353,10 +354,6 @@ function walk(url: string): void {
     }
 
     async function openUpload(path: string): Promise<void> {
-      await until(
-        page,
-        `document.querySelector(${JSON.stringify(SIDE_PATH)})?.text === ${JSON.stringify(path)}`,
-      );
       await click(page, 'body > header [commandfor="upload"][command="show-modal"]');
       await until(page, `${UPLOAD}.open && ${UPLOAD_TARGET}.text === ${JSON.stringify(path)}`);
     }
@@ -475,9 +472,9 @@ function walk(url: string): void {
 
     async function cited(context: string): Promise<void> {
       const occurrences: { item: string; href: string | null }[] = await page.evaluate(
-        `[...(${CITATIONS}?.shadowRoot?.querySelectorAll("li.occurrence") ?? [])].map((occurrence) => ({
-          item: occurrence.dataset.item,
-          href: occurrence.querySelector("a")?.getAttribute("href") ?? null,
+        `[...(${CITATIONS}?.querySelectorAll("li.row") ?? [])].map((row) => ({
+          item: row.dataset.item,
+          href: row.querySelector("a")?.getAttribute("href") ?? null,
         }))`,
       );
       if (occurrences.length === 0) return;
@@ -514,24 +511,24 @@ function walk(url: string): void {
       await clickAt(page, answers);
       await until(page, `${SESSION_VIEW}.querySelector("dialog#session-answers").open`);
       const seqs: number[] = await page.evaluate(`${SAVES}.updateComplete.then(() =>
-        [...${SAVES}.shadowRoot.querySelectorAll("li[data-seq]")].map((entry) => Number(entry.dataset.seq)))`);
+        [...${SAVES}.querySelectorAll("li[data-seq]")].map((entry) => Number(entry.dataset.seq)))`);
       assert.ok(seqs.length > 0, "at least one answer turn can be saved");
       await cited(context);
 
       const seq = Math.max(...seqs);
-      const entry = `${SAVES}.shadowRoot.querySelector('li[data-seq="${seq}"]')`;
-      await page.evaluate(`${entry}.querySelector("input.name").focus()`);
+      const entry = `${SAVES}.querySelector('li[data-seq="${seq}"]')`;
+      await page.evaluate(`${entry}.querySelector(".answer-name").focus()`);
       await page.cdp("Input.insertText", { text: "live-answer.md" });
-      await until(page, `${entry}.querySelector("input.name").value === "live-answer.md"`);
-      await clickAt(page, `${entry}.querySelector("button.save")`);
+      await until(page, `${entry}.querySelector(".answer-name").value === "live-answer.md"`);
+      await clickAt(page, `${entry}.querySelector("button[type=submit]")`);
       await until(
         page,
-        `${entry}?.querySelector(".saved a") || ${SESSION_VIEW}.querySelector(".session-dialog-problem").textContent !== ""`,
+        `${entry}?.querySelector(".answer-saved a") || ${SESSION_VIEW}.querySelector(".session-dialog-problem").textContent !== ""`,
         30_000,
       );
       assert.equal(await text(`${SESSION_VIEW}.querySelector(".session-dialog-problem")`), "");
-      assert.equal(await text(`${entry}.querySelector(".saved a")`), "live-answer.md");
-      await clickAt(page, `${entry}.querySelector(".saved a")`);
+      assert.equal(await text(`${entry}.querySelector(".answer-saved a")`), "live-answer.md");
+      await clickAt(page, `${entry}.querySelector(".answer-saved a")`);
 
       await mounted(page, "app-item");
       assert.match(
@@ -596,9 +593,9 @@ function walk(url: string): void {
       );
       assert.equal(await text(`${ITEM_DELETE}.querySelector(".context-problem")`), "");
       await mounted(page, "app-context");
-      await until(page, `${CONTEXT_LIST}?.state === "ready"`);
+      await until(page, LISTED);
       assert.equal(await page.evaluate("location.pathname"), `/contexts/${context}`);
-      const listed: string[] = await page.evaluate(`${CONTEXT_LIST}.items.map(({ id }) => id)`);
+      const listed = (await shownFiles(page)).map(({ id }) => id);
       assert.ok(!listed.includes(item.id), "the context's list no longer holds the item");
       assert.ok(
         !(await covered(url, context)).some(({ id }) => id === item.id),

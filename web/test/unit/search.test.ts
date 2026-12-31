@@ -296,8 +296,11 @@ describe("the lexical-only row", () => {
     ];
     const phrases = reasons.map((reason) => lexicalOnly({ ran: false, reason }));
     assert.equal(new Set(phrases).size, reasons.length);
-    for (const phrase of phrases) assert.match(phrase, /^Lexical only: \S/);
-    assert.equal(lexicalOnly({ ran: false, reason: "toString" as Reason }), "Lexical only");
-    assert.equal(lexicalOnly({ ran: false }), "Lexical only");
+    for (const phrase of phrases) assert.match(phrase, /^Searched by words alone: \S/);
+    assert.equal(
+      lexicalOnly({ ran: false, reason: "toString" as Reason }),
+      "Searched by words alone",
+    );
+    assert.equal(lexicalOnly({ ran: false }), "Searched by words alone");
   });
 });

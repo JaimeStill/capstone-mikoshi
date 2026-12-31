@@ -1,10 +1,11 @@
-// The stored queue of unfinished uploads: what an app keeps of each resumable upload so that, after
-// a reload, it can list the upload as waiting for its file, resume it with web-app-sdk's uploader's
-// `open` once the file is given again, or place a file that completed before the reload. It keeps
-// no file bytes, only an upload's location and what names its file and its destination, as JSON
-// under one key of a Storage, sessionStorage in a browser. Every read and write is guarded: a
-// storage that is missing or throws, or holds what isn't a queue, reads as empty, and a write it
-// refuses is dropped, so the app works as it would with nothing stored.
+// The stored queue of unfinished uploads: what an app keeps of each upload so that, after a reload,
+// it can list the upload as waiting for its file and say why it failed, resume it with
+// web-app-sdk's uploader's `open` once the file is given again, or place a file that completed
+// before the reload. It keeps no file bytes, only an upload's location, what names its file and its
+// destination, and how it failed, as JSON under one key of a Storage, sessionStorage in a browser.
+// Every read and write is guarded: a storage that is missing or throws, or holds what isn't a
+// queue, reads as empty, and a write it refuses is dropped, so the app works as it would with
+// nothing stored.
 
 /** The part of the Web Storage interface the queue uses; sessionStorage is one. */
 export interface QueueStorage {
@@ -13,16 +14,21 @@ export interface QueueStorage {
   removeItem(key: string): void;
 }
 
-/** One unfinished upload: the id the app gave it, the upload resource's location, its file's name
- * and size in bytes, the context its file is placed in, and, once the upload has completed, the
- * id of the item it created, which is yet to be placed. */
+/** One unfinished upload: the id the app gave it, the upload resource's location once the server
+ * has made it, its file's name and size in bytes, the context its file is placed in, the file's
+ * media type when the browser gave one, once the upload has completed, the id of the item it
+ * created, which is yet to be placed, and, once it has failed, why, and whether the server refused
+ * it. */
 export interface PendingUpload {
   id: string;
-  location: string;
+  location?: string;
   name: string;
   size: number;
   context: string;
+  type?: string;
   item?: string;
+  why?: string;
+  isRefused?: boolean;
 }
 
 /** The key a queue keeps its uploads under unless it is given another. */
@@ -30,15 +36,18 @@ export const QUEUE_KEY = "mikoshi.uploads";
 
 const isPending = (value: unknown): value is PendingUpload => {
   if (value === null || typeof value !== "object") return false;
-  const { id, location, name, size, context, item } = value as Record<string, unknown>;
+  const { id, location, name, size, context, type, item, why, isRefused } = value as Record<
+    string,
+    unknown
+  >;
   return (
     typeof id === "string" &&
-    typeof location === "string" &&
     typeof name === "string" &&
     typeof context === "string" &&
     Number.isSafeInteger(size) &&
     (size as number) >= 0 &&
-    (item === undefined || typeof item === "string")
+    [location, type, item, why].every((it) => it === undefined || typeof it === "string") &&
+    (isRefused === undefined || typeof isRefused === "boolean")
   );
 };
 
