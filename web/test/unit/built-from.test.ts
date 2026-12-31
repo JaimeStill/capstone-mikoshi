@@ -1,10 +1,19 @@
 // The hold on a stale build, over a small client of its own in TMPDIR: a build of the sources as
-// they are passes, whatever their times; a source changed, added, removed, or renamed since the
-// build, though its time says it is older, refuses it, as do a build that says nothing of what it
-// was made from and no build at all, each naming the command that builds the client.
+// they are passes, whatever their times, and beside the lock an editor leaves in them; a source
+// changed, added, removed, or renamed since the build, though its time says it is older, refuses
+// it, as do a build that says nothing of what it was made from and no build at all, each naming the
+// command that builds the client.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -52,12 +61,18 @@ test("a build of the sources as they are passes, whatever their times", () => {
   requireBuilt(dist(), root);
 });
 
+test("a lock that an editor leaves in the sources refuses nothing", () => {
+  symlinkSync("nobody@nowhere", at("src/.#main.ts"));
+  requireBuilt(dist(), root);
+});
+
 const CHANGES: Record<string, () => void> = {
   changed: () => write("src/views/chat.ts", "export {}\n;"),
   added: () => write("src/views/item.ts", ""),
   removed: () => rmSync(at("src/views/chat.ts")),
   renamed: () => renameSync(at("src/views/chat.ts"), at("src/views/chats.ts")),
-  "changed in its packages": () => write("package.json", "[]\n"),
+  "changed in their packages": () => write("package.json", "[]\n"),
+  "changed in their install's settings": () => write("pnpm-workspace.yaml", "overrides: {}\n"),
 };
 
 for (const [name, change] of Object.entries(CHANGES)) {

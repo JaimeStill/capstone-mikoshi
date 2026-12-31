@@ -6,19 +6,27 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import type { Plugin } from "vite";
 
-const SOURCES = ["src", "package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.ts"];
+const SOURCES = [
+  "src",
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "scripts/built-from.ts",
+  "tsconfig.json",
+  "vite.config.ts",
+];
 const BUILT_FROM = ".vite/built-from.txt";
 
 function filesOf(source: string): string[] {
   if (!existsSync(source)) return [];
   if (!statSync(source).isDirectory()) return [source];
-  return readdirSync(source, { recursive: true, encoding: "utf8" })
-    .map((name) => join(source, name))
-    .filter((path) => !statSync(path).isDirectory())
+  return readdirSync(source, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
     .sort();
 }
 
@@ -27,7 +35,7 @@ function digestOf(root: string): string {
   for (const source of SOURCES) {
     for (const path of filesOf(join(root, source))) {
       const bytes = readFileSync(path);
-      digest.update(`${path.slice(root.length)}\0${String(bytes.length)}\0`).update(bytes);
+      digest.update(`${relative(root, path)}\0${String(bytes.length)}\0`).update(bytes);
     }
   }
   return digest.digest("hex");
