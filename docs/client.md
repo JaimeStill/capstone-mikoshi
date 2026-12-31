@@ -690,8 +690,8 @@ and is one line of the small type tall in every state. Until the session is read
 chat…" shows there, since a long name may move the bar as it comes. At its inline start, the status
 line says "Answering…", "The answer stopped before it ended.", "The answer waits for your
 decisions.", "Your message is queued until you decide.", "The calls no longer wait for you.", or
-nothing; it cuts its text to the line with an ellipsis, and the polite region
-announces the whole text. At its inline end, `.session-usage` is the slot that the `chat-usage` task
+nothing; it cuts its text to the line with an ellipsis, and the polite region announces the whole
+text. At its inline end, `.session-usage` is the slot that the `chat-usage` task
 fills with the context's usage; it stays empty until then. The alert and the ended agent's note take
 room only while they have something to say; the note sits with the composer it disables.
 
@@ -780,40 +780,42 @@ view's parts:
 - **Decisions.** When the answer ends with `interaction_required`, or the read's `pending` lists
   calls with no `decision`, `sl-waiting-calls`
   ([`web/src/components/waiting-calls.ts`](../web/src/components/waiting-calls.ts)) asks for a
-  decision on each call at the end of its agent's thread, in the thread's `after` slot. A call is
-  its `agent`'s; one that names no agent the chat lists says "It can't be told which agent asks" and
-  stands in the main agent's thread. Each shows its tool, who asks, where it acts, and its
-  arguments, indented, their long lines following Code lines, in a box of ten lines that scrolls.
-  - **Where it acts.** In the context it targets, in that of the sub-agent it names, or else in that
-    of the agent that asks. Outside the chat's context and all beneath it, the call has a red frame,
-    a tag, "Acts outside", with the chat's path, and the place's path. While that path is being read,
-    or when it can't be, the tag says "May act outside".
-  - **Choosing.** "Always allow", which says the rule it adds and the context it adds it to, and
-    "Add a reason", which goes with a denial, come before Approve and Deny. The box can't be ticked
-    while its rule isn't known. A lone call is decided by one press. With several, in any agent's
-    thread, a press is kept and can be changed, and on the last call without a choice the buttons say
-    "Approve and send all" and "Deny and send all", under a line that counts what they send, the
-    approved that act outside, and those out of view. A footer counts the calls decided and links to
-    each other agent whose calls wait. The choices are the page's
+  decision on each call at the end of its `agent`'s thread, in the thread's `after` slot. A call
+  whose agent the chat doesn't list says "It can't be told which agent asks" and stands in the main
+  agent's thread. Each call shows its tool, who asks, where it acts, and its arguments, indented,
+  their long lines following Code lines, in a box of at most ten lines that scrolls.
+  - **Where it acts.** A call acts in the context it targets, in that of the sub-agent it names, or
+    else in that of the agent that asks. When that is neither the chat's context nor beneath it, the
+    call has a red frame, a tag, "Acts outside", with the chat's path, and the place's path. While
+    the place's path is being read, or when it can't be, the tag says "May act outside".
+  - **Choosing.** "Always allow" and "Add a reason" come before Approve and Deny. "Always allow"
+    says which rule it adds and to which context, and can't be ticked while that isn't known; the
+    reason goes with a denial. One press decides a lone call. With several, in any agent's thread, a
+    press is kept and can be changed. On the last call without a choice the buttons say "Approve and
+    send all" and "Deny and send all", under a line that counts the choices they send, the approved
+    calls that act outside, and the calls out of view. A footer counts the calls decided and links
+    to each other agent whose calls wait. The page holds the choices
     ([`web/src/answers.ts`](../web/src/answers.ts)), so switching agents, views, or layouts keeps
     them.
   - **The half second.** Approve, Deny, and "Always allow" look disabled, and take no press, until
-    they have stood whole in view and uncovered for half a second. It starts anew when anything but
-    the person moves them, and when what a press would do changes. A press counts when it begins and
-    ends on one button that takes it; a held key does nothing.
-  - **Sending.** The decisions go by each call's `id`, in one request (`POST
-    /api/contexts/{id}/sessions/{session}/decisions`), and the resumed answer streams once the
-    service opens it. Refused, with no answer, or when the answer stops before it keeps them, the
-    chat is read again. The choices stay on the calls that still wait, but the call pressed last is
-    open again and says why, and each approved call that may have run says so. Nothing is sent again
-    without a press.
-  - **Decided elsewhere.** The session and the places are read again as the page comes back into
-    sight. A call that another tab decided keeps its room, and says "This call no longer waits."
-  - **Two calls with one `call_id`** in one turn of an agent have Deny alone, and say why
-    ([Chat](chat.md#the-decisions)).
-  - **Meanwhile.** A message sent while calls wait is queued, and the status line says so. While the
-    answer streams, a sub-agent paused at a call (`subagent_paused`) shows that call in its thread as
-    waiting, "Decidable once the answer stops."
+    they have stood whole in view and uncovered for half a second. The half second starts again when
+    anything but the person's own scrolling, or their opening the reason, moves them, and when what
+    a press would do changes. A press counts when it begins and ends on one button that is ready; a
+    held key does nothing.
+  - **Sending.** One request (`POST /api/contexts/{id}/sessions/{session}/decisions`) sends the
+    decisions by each call's `id`, and the resumed answer streams once the service opens it. When
+    the service refuses them, no answer comes, or the answer stops before it keeps them, the view
+    reads the chat again. The calls that still wait keep their choices, but the call pressed last is
+    open again and says why, and each approved call that may have run says so. Only another press
+    sends anything again.
+  - **Decided elsewhere.** The view reads the session and the places' paths again when the page
+    comes back into sight. A call that another tab decided keeps its room and says "This call no
+    longer waits."
+  - **A shared `call_id`.** A call whose `call_id` another call in its agent's turn has, waiting or
+    already run, has Deny alone and says why ([Chat](chat.md#the-decisions)).
+  - **While calls wait or an answer streams.** A message sent while calls wait is queued. While the
+    answer streams, a sub-agent paused at a call (`subagent_paused`) shows that call in its thread,
+    with "Decidable once the answer stops." in place of the buttons.
 - **The decision notice.** A session whose calls wait on decisions has a notice among the page's
   notices ([The layout](#the-layout)), keyed by the session. The notice names the calls and quotes
   the session's first message, cut at 60 characters. For one call, it names the tool and whose call

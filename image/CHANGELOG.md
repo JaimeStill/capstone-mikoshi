@@ -37,7 +37,7 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   `mikoshi.chat.interaction.required`, a session that began to wait on a decision.
 - A call that waits on a decision has `agent`, the id of the sub-agent that asks or `null` for the main
   agent, in the session read's `pending`, `interaction_required`, and `subagent_paused`.
-- A decision names its call by `id`, beside `call_id`, which still works.
+- A decision can name its call by `id`; `call_id` still works.
 - The settings dialog's Code lines row, wrap or scroll, through web-components v0.17.0.
 
 ### Changed
@@ -45,10 +45,10 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - The first start migrates the database, once for all stored turns, and installs the `pg_trgm`
   extension, for which the service's role must own the database or have `CREATE` on it. Stop every
   earlier version first, and take a dump: v0.2.0 refuses to start on the migrated schema.
-- A decision whose `call_id` two waiting calls share is refused with a 400 that says to decide by
-  `id`, where it decided both. A waiting call whose `call_id` another call in the same turn of its agent
-  has, waiting or already run, can't be approved, only denied.
-- One press on Approve or Deny decides a call that waits, once the button has stood still for half a
+- A decision by a `call_id` that two waiting calls share is refused with a 400 that says to decide by
+  `id`; it used to decide both. A waiting call whose `call_id` another call in its agent's turn has,
+  waiting or already run, can only be denied.
+- One press on Approve or Deny decides a waiting call, once the button has stood still for half a
   second. With several, each press is kept, and the last sends them all; "Send decisions" is gone.
 - A call that acts outside the chat's context, or may, has a red frame and a tag that says so, and
   "Always allow" names the rule it adds and where.

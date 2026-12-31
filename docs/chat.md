@@ -156,7 +156,7 @@ The routes refuse with:
   context's, or a cursor it did not issue; a saved answer's `seq` below 1, or a turn with no answer text; a rule naming an unknown tool, an argument its tool does
   not declare, values without an argument, an argument with no values, or an effect other than
   `allow`, `deny`, or `ask`, the detail naming the rule; decisions that do not decide each pending
-  call exactly once, or that name a call as [The decisions](#the-decisions) says they can't, a
+  call exactly once, or that break the naming rules of [The decisions](#the-decisions), a
   decision other than `approve` or `deny`, `always` on a denial, or `always`
   on a call that names no value of its tool's permission key.
 - 404: an unknown context, a filter's among them; an unknown session, or a session of another
@@ -609,21 +609,19 @@ resumes within the answer as slots allow, and the rest wait for a slot ([Asks](#
 main agent had no call of its own pending, it waits for its sub-agents' results before its first
 model call.
 
-Models issue the call ids, so two pending calls can share a `call_id`, and `id` tells them apart.
-The response is refused with a 400, and every call still waits, when a decision
+The model issues the call ids, so two pending calls can share a `call_id`; their `id`s tell them
+apart. The response is refused with a 400, and every call stays pending, when a decision:
 
-- names no call, by neither `id` nor `call_id`;
+- has neither `id` nor `call_id`;
 - has an `id` and a `call_id` that name different calls;
-- names a `call_id` alone that two pending calls share, for which the detail says to decide each
-  by its `id`;
-- names a call that another decision names already, by either name;
-- approves a call whose `call_id` another call in the same turn of its agent has, whether that one is
-  pending or has already run.
+- has only a `call_id` that two pending calls share, the detail saying to decide each by its `id`;
+- names a call that another decision names;
+- approves a call whose `call_id` another call in its agent's turn has, pending or already run.
 
-Calls in one turn with one `call_id` can't be told apart once the turn goes on: approving the one that
-waits could run the other again. So such a call can only be denied, by `id` or by an interrupting
-message, and two pending ones only together. Neither then runs, and the output of one that has already
-run stays as it was. Each denial's own note is recorded, and each denied call's output gives the model
+Calls in one turn with one `call_id` can't be told apart once the turn goes on: approving one could
+run the other. So such a call can only be denied, by `id` or by an interrupting message, and two
+pending ones only together. A denied call doesn't run, and the output of a call that has already run
+stays as it was. Each denial's own note is recorded, and each denied call's output gives the model
 the notes of both, a line each, or one when they are equal. When the other call had already run, the
 denial's `tool_result` has the right `call_id` but may carry the other call's `name`.
 
@@ -825,9 +823,8 @@ call is stored as pending under its child session, the child is `paused`, the st
 `subagent_paused` with its pending calls, and the main agent and the other sub-agents go on. The
 paused sub-agent's slot is free for another. Once nothing runs, the answer ends with
 `interaction_required` ([The stop](#the-stop)), each paused sub-agent's calls after the main
-agent's, in the order the children were created. A sub-agent's call is listed as its start call's
-id, a `/`, and the id the sub-agent's model issued, such as `call-1/call-2`, with the sub-agent's
-id as its `agent`.
+agent's, in the order the children were created. The `call_id` of a sub-agent's call is its start
+call's id, a `/`, and the id the sub-agent's model issued, such as `call-1/call-2`.
 
 The decisions route decides them all ([The decisions](#the-decisions)). Its answer resumes the
 paused sub-agents, oldest first, up to the free slots, each as a running child of the answer,

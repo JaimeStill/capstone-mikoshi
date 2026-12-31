@@ -79,14 +79,14 @@ adds the routes and fixtures its views read.
   - **Decisions.** The message `Survey the tapes and the signals.` streams an answer that stops for
     decisions. Its `start_subagent` call starts the sub-agent Tape survey (`call-x`), which pauses
     at an `extract` call, `call-x/call-y`; the main agent's own `start_subagent` call, `call-z`,
-    waits too. `interaction_required` lists the two, and the session's read lists them in
-    `pending`, with the sub-agent in `children`, each with the `agent` that asks. The decisions
-    route takes each undecided call decided exactly once, named by `id`, by `call_id`, or by both.
-    It refuses with 400 otherwise, and for an approval of a call that shares its `call_id` within
-    its agent's turn, and with 409 when nothing is pending or an answer holds the session. A
-    server's `deciding` option holds, refuses, or drops a request that decides, and `resuming` ends
-    or holds a resumed answer before the decisions are kept, or has it stop for further calls. A
-    message sent while calls wait is queued with 202. The route streams a resumed answer: a
+    waits too. `interaction_required` lists the two, each with the `agent` that asks, and the
+    session's read lists them in `pending`, with the sub-agent in `children`. The decisions route
+    takes one decision for each undecided call, named by `id`, by `call_id`, or by both. It refuses
+    anything else with 400, as it does an approval of a call that shares its `call_id` within its
+    agent's turn, and answers 409 when nothing is pending or an answer holds the session. A
+    server's `deciding` option holds, refuses, or drops a request that decides, and its `resuming`
+    option ends or holds a resumed answer before the decisions are kept, or has it stop for further
+    calls. A message sent while calls wait is queued with 202. The route streams a resumed answer: a
     `tool_result` for each main-agent call, a denial's carrying its note, `turn_committed` of call
     0, each paused sub-agent resumed and finished, its start call's result, closing text, and
     `done`. An `always` approval adds an allow rule, keyed by `target` for `start_subagent`, at the
@@ -228,10 +228,11 @@ beyond `root` and `context` are:
 - **The layouts** (*viewport*), each page in `standard` and in `places`, at 390, 768, and 1280px:
   `layouts-context`, a context five deep; `layouts-search`; `layouts-item`; `layouts-chats`, the list
   of all chats; `layouts-settings`; and, with two long messages that weren't sent over a long draft,
-  `layouts-new-chat` and `layouts-chat`, a chat named by 200 characters. The calls that wait, in a
-  chat of such a name five deep, are `layouts-calls`, three of them, a long one that acts outside
-  first; `layouts-calls-last`, the last, which sends the choices on the others; `layouts-calls-pair`,
-  two that share a `call_id`; and `layouts-calls-gone`, those two decided elsewhere.
+  `layouts-new-chat` and `layouts-chat`, a chat named by 200 characters. Four pages show waiting
+  calls, in a chat five deep whose name is as long: `layouts-calls`, three calls, the first a long
+  one that acts outside; `layouts-calls-last`, the last call, whose press sends all the choices;
+  `layouts-calls-pair`, two calls that share a `call_id`; and `layouts-calls-gone`, those two decided
+  elsewhere.
 - **Items.** `item` is an audio file's item view in `share/psyops`, and `analysis` a bound analysis's
   there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping beside the Delete
   glyph, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
@@ -517,9 +518,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
       in `src/components/pending-calls.ts`; where a call acts, and which rule "Always allow" adds,
       in `src/components/call-places.ts`. The unit tier tests both.
     - `StillButtons` (`src/components/still-buttons.ts`), a Lit controller, lets no press reach a
-      button until it has stood for half a second. The rule is `Standing`
-      (`src/components/standing.ts`), which the unit tier tests in random orders of moves, frames,
-      and presses.
+      button until it has stood for half a second. `Standing` (`src/components/standing.ts`) decides
+      when it has, and the unit tier tests it in random orders of moves, frames, and presses.
     - `KeptChoices` (`src/sdk/kept-choices.ts`), which the unit tier tests, holds each session's
       choices by the call's `id`, and how sending them went. `src/answers.ts` keeps one for the page
       and sends the decisions (`sendDecisions`) through `SessionStreams.resume`, which starts the
