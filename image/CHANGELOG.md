@@ -116,6 +116,10 @@ In the image:
   docproc v0.14.1, web-components v0.17.0, and web-foundation v0.6.0. Search still sets
   `hnsw.iterative_scan` to `relaxed_order` in each search transaction.
 
+### Fixed
+
+- The client uploads files when it is opened over plain HTTP from another machine.
+
 ### Removed
 
 - The expiry of chats, and the client's Save session: a chat stays until a person deletes it, or its

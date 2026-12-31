@@ -601,6 +601,7 @@ interface Transcript extends AgentThread<SessionItem> {
 
 const READ_LASTS_MS = 10_000;
 
+// How long waiting calls are held back for their places' paths before they first show.
 const PATHS_FIRST_MS = 300;
 
 const EMPTY: Shown = {

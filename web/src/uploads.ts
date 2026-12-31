@@ -34,6 +34,7 @@ import type { UploadStart } from "./domains/signals.ts";
 import type { UnfinishedUploads } from "./domains/uploads.ts";
 import { problemText } from "./problem-text.ts";
 import type { PendingUpload, UploadQueue } from "./sdk/upload-queue.ts";
+import { token } from "./token.ts";
 
 /** What an upload waiting for its file says, its state failed, as the dropzone has no waiting
  * state. */
@@ -261,7 +262,7 @@ export class Uploads extends EventTarget {
         );
       if (failed) this.retry(failed.row.id, file);
       else if (waiting) this.#again(waiting, context, file);
-      else void this.#start(crypto.randomUUID(), context, file);
+      else void this.#start(token(), context, file);
     }
   }
 

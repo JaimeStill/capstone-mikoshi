@@ -232,6 +232,19 @@ test("a file picked in the Upload dialog on an explicit context's view uploads i
   assert.deepEqual(await stored(page), []);
 });
 
+test("a file uploads on a page served by plain HTTP from another machine, where a browser has no crypto.randomUUID", async (t) => {
+  const app = await serve(0, t);
+  const page = await open(app, `contexts/${TOUR}`, t);
+  assert.equal(
+    await page.evaluate(`delete Crypto.prototype.randomUUID && typeof crypto.randomUUID`),
+    "undefined",
+  );
+  await openUpload(page, "tour");
+  await pick(page, await file("brief.txt", CHUNK, "field brief "));
+  await until(page, `${DROPZONE}.uploads[0]?.state === "done"`);
+  await listShows(page, "brief.txt");
+});
+
 test("closed mid-upload, the dialog leaves the upload running: it is placed, the list shows it, and the dialog lists it done", async (t) => {
   const app = await serve(100, t);
   const page = await open(app, `contexts/${TOUR}`, t);
