@@ -3,9 +3,9 @@
 // its own, one approved and one denied, and each gets its own decision, sent by the interaction's
 // id. Two calls of one turn that share one can only be denied, and say why, a choice each, and are
 // denied together; so can one whose id a call that has run in its turn has. Where the page can't
-// tell, the service's refusal shows, and leaves Deny. The choices
-// stay through an answer that fails before it keeps them, and a call that waits next has none,
-// though its call id is an old one's. A call's entry on the page is its own, never another's.
+// tell, the service's refusal shows, and leaves Deny. The choices stay through an answer that fails
+// before it keeps them, and a call that waits next has none, though its call id is an old one's. A
+// call's entry on the page is its own, never another's.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

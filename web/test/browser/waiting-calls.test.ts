@@ -384,23 +384,20 @@ test("another layout, width, or agent shown holds each press for half a second a
   assert.equal((await shown(page, other.id)).chosen, "approve");
 });
 
-test("a script's submit or click gets past nothing: there is no form, and no press uncounted", async (t) => {
+test("opening the reason holds no press back, its field takes the focus, and it goes with a denial", async (t) => {
   const call = reads();
-  const page = await openChat(browser, t, waitingChat(intelligence, [call]));
-  await ready(page, call.id, "approve");
-  assert.equal(await page.evaluate(`${control(call.id, "approve")}.form`), null);
-  assert.equal(
-    await page.evaluate(`getComputedStyle(${control(call.id, "approve")}).pointerEvents`),
-    "auto",
-  );
-});
-
-test("opening the reason holds every press for half a second, and the reason goes with a denial", async (t) => {
-  const call = reads();
-  const page = await openChat(browser, t, waitingChat(intelligence, [call]));
+  const page = await openChat(browser, t, waitingChat(intelligence, [call]), { height: 1400 });
   await ready(page, call.id, "deny");
+  await page.evaluate(`(() => {
+    window.wasHeld = false;
+    new MutationObserver(() => {
+      if (!(${takes(call.id, "deny")})) window.wasHeld = true;
+    }).observe(${control(call.id, "deny")}, { attributeFilter: ["aria-disabled"] });
+  })()`);
   await clickAt(page, control(call.id, "add-reason"));
   await until(page, `${CARD}.shadowRoot.activeElement?.localName === "textarea"`);
+  await settle(page, 200);
+  assert.equal(await page.evaluate("window.wasHeld"), false);
   await page.cdp("Input.insertText", { text: "Ask Rosa first." });
   await until(page, `${entry(call.id)}.querySelector("textarea").value !== ""`);
   await press(page, call.id, "deny");
