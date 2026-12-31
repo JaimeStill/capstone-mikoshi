@@ -1,7 +1,7 @@
 # goal · capstone.data-intelligence.web-alignment
 
 - **State:** building
-- **Task:** the retro's R1, R2, R5, R6
+- **Task:** settings-row, sound, and the retro's R1, R2, R5, R6
 - **Branch:** retro-web-alignment, retro-client-docs
 
 ## Tasks
@@ -13,6 +13,8 @@
 5. [x] approvals
 6. [x] item-details
 7. [x] screens
+8. [ ] settings-row
+9. [ ] sound
 
 ## Goal brief
 
@@ -28,16 +30,17 @@ file beside the file. Every screen follows the native client's rules, in a layou
    wide, light and dark, and choose.
 2. After `approvals`: in both layouts, you find an old chat by a word said in it, rename it, delete
    another, get a refused message back, and approve a call that acts outside its chat's context.
-3. After `screens`, the last task: you open a file's Metadata and Events beside its content, for one
-   that was read and one that failed, then go through every screen but Signals, at 390 and 1280 wide.
+3. After `screens`: you open a file's Metadata and Events beside its content, for one
+   read and one that failed, then go through every screen but Signals.
+4. After `sound`: you choose Layout among Settings' rows, and play a sound in each look.
 
 **Limits**
-- Changes: `web/`, its tests, the documents and notes on it, and version pins across the repository;
-  web-components, in `library`; and in the service, only which agent a waiting call names and taking
-  decisions by its `id`, and denying together the calls of one agent that share a name. No other service code, migration, or `sdk/`: what is lacking is proposed.
-- Leaves as they are: how messages read; the browser's players and PDF viewer; and Signals.
+- Changes: `web/`, its tests, documents and notes, and version pins; web-components, in `library`, `settings-row`,
+  and `sound`; and in the service, only which agent a waiting call names, decisions by its `id`, and denying one
+  agent's calls of one name together. No other service code, migration, or `sdk/`: what is lacking is proposed.
+- Leaves as they are: how messages read; the browser's video player and PDF viewer; and Signals.
 - Publishes: pull requests in both repositories, the goal's record and file, and private drawings with
-  made-up content. The lead merges. Releases web-components v0.17.0; no other tag, image, or release,
+  made-up content. The lead merges. Releases web-components v0.17.0 and v0.18.0; no other tag, image, or release,
   and nothing elsewhere before sync.
 - Spends: automated checks call no model. Tries and the live tier use the lab's models, one request
   or dataset load at a time, and don't start while the gateway overflows to Azure.
@@ -150,9 +153,13 @@ Two-way: nothing is released or stored, and the service isn't changed.
 - the architect, 2026-12-31, on checkpoints 2 and 3: pull requests 53 and 54 go in, and are merged; filters stay as
   they are, to be drawn later; STANDARDS.md takes the three widths in both layouts and the unsent strip's half; of the
   retro, R1, R2, R5, and R6. R3 and R4 were not chosen.
-- redirect, 2026-12-31: why is Layout a radio group apart from Settings' other rows, where the native client has it
-  among them; and the native client's picture of a sound (its D28) isn't here. Both need web-components and a release
-  of it, and the second changes "the browser's players stay": asked, not begun.
+- redirect, 2026-12-31: Layout among Settings' rows, as the native client has it, and a sound that shows itself, as
+  decided on the drawing "Seeing a sound play" (https://claude.ai/artifact/BvDW1ncMuSRQHjnQ8JCyw1, 2026-12-28). The
+  architect added both as tasks and approved the release of web-components v0.18.0 with both, once reviewed. So the
+  limit on the players no longer holds for sound; video stays the browser's. One more checkpoint after them.
+- to tell at the checkpoint: the native client doesn't draw sound yet: its part A is merged, its wave (pull request
+  430) was closed unmerged as the experiment ended. The lead had said that it does.
+- settings-row: branch `settings-row` of web-components, in its `.agent/worktrees/`; sound: probed there, on `sound`.
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
 places: merged (pull request 51); air is at 1.69.0
