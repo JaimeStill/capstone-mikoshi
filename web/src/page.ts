@@ -54,13 +54,13 @@ import x from "@standards-lab/web-icons/octicon/x-16";
 import { areaOf } from "./areas.ts";
 import type { Area } from "./areas.ts";
 import { headerFit } from "./header-fit.ts";
-import { chatsPlace, holdStoredLayout } from "./layout.ts";
+import { chatsPlace, drawLayout } from "./layout.ts";
 import { BESIDE_CLASS, COLLAPSED_CLASS, NARROW, sideCollapsed } from "./side-pane.ts";
 
 const title = "Mikoshi";
 const collapsed = sideCollapsed.get() === "true";
 const expanded = !collapsed && !matchMedia(NARROW).matches;
-holdStoredLayout();
+drawLayout();
 const area = areaOf(location.pathname.slice(new URL(document.baseURI).pathname.length));
 const isTreeAway = area === "chats" && chatsPlace().inPane;
 

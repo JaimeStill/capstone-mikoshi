@@ -1,11 +1,10 @@
 // The look a person chose for sounds, one of sl-artifact-viewer's: how the picture over a sound's
-// controls is drawn. It is stored under LOOK_KEPT, per browser, and the browser's other tabs follow
-// it, a sound that shows there at once; one a storage refuses holds while the page is open.
+// controls is drawn. It is a held choice (held-choice.ts), stored under LOOK_KEPT.
 // See ../../docs/client.md
 
 import type { LookChangeDetail, SoundLook } from "@standards-lab/web-components/artifact-viewer.js";
 
-import { StoredChoice } from "./sdk/stored-choice.ts";
+import { HeldChoice } from "./held-choice.ts";
 
 /** The localStorage key of the look chosen. */
 export const LOOK_KEPT = "mikoshi.sound-look";
@@ -24,15 +23,10 @@ const LOOKS: Record<SoundLook, true> = {
   spectrogram: true,
 };
 
-const stored = new StoredChoice(() => localStorage, {
+const choice = new HeldChoice({
   key: LOOK_KEPT,
   names: Object.keys(LOOKS) as SoundLook[],
   fallback: "wave",
-});
-
-let held = stored.get();
-addEventListener("storage", ({ key }) => {
-  if (key === LOOK_KEPT || key === null) held = stored.get();
 });
 
 /** Shows `viewer`'s sounds in the look chosen, stores the one a person chooses in it, and follows a
@@ -41,15 +35,12 @@ export function keepLook(
   viewer: HTMLElementTagNameMap["sl-artifact-viewer"],
   signal: AbortSignal,
 ): void {
-  const show = () => (viewer.look = held);
+  const show = () => (viewer.look = choice.held);
   show();
   viewer.addEventListener(
     "look-change",
-    (event) => {
-      held = (event as CustomEvent<LookChangeDetail>).detail.look;
-      stored.set(held);
-    },
+    (event) => choice.choose((event as CustomEvent<LookChangeDetail>).detail.look),
     { signal },
   );
-  addEventListener("storage", show, { signal });
+  choice.follow(show, signal);
 }
