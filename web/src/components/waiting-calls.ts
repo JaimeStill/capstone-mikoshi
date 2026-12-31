@@ -532,9 +532,11 @@ export class WaitingCalls extends LitElement {
     }
   }
 
-  /** Where the first call to decide begins in the viewport, once it is drawn, or undefined. */
+  /** Where the first call to decide begins in the viewport, once it is drawn, or undefined when
+   * there is none, or the person is at one already, the focus on it. */
   async firstOpen(): Promise<DOMRect | undefined> {
     await this.updateComplete;
+    if (this.renderRoot.querySelector("li:not([data-gone]):focus-within")) return undefined;
     const open = this.#open().find(({ id }) => this.#choice(id).decision === undefined);
     return open && this.#entry(open.id)?.getBoundingClientRect();
   }

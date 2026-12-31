@@ -93,20 +93,29 @@ export const isBeforeReturn = (
 ): boolean =>
   isCutOff(answer) && queued.length < answer.queued.length && turns.length <= answer.turns.length;
 
-async function readAfter(
-  made: SessionStreams<SessionItem>,
+async function readUntil(
   context: string,
   session: string,
+  waits: readonly number[],
+  isEnough: (read: Transcript) => boolean,
 ): Promise<void> {
-  const answer = made.answer(session);
-  if (answer === undefined || (isCutOff(answer) && !answer.begun)) return;
-  for (const wait of isCutOff(answer) ? REREADS : [0]) {
+  for (const wait of waits) {
     await new Promise((resolve) => setTimeout(resolve, wait));
-    if (made.streaming(session) || drafts.isSending(session)) return;
+    if (answers().streaming(session) || drafts.isSending(session)) return;
     const read = await readChat(context, session);
-    if (!read.ok) continue;
-    if (!isBeforeReturn(read.data, answer) && !mayBeUnkept(session, read.data)) return;
+    if (read.ok && isEnough(read.data)) return;
   }
+}
+
+async function readAfter(context: string, session: string): Promise<void> {
+  const answer = answers().answer(session);
+  if (answer === undefined || (isCutOff(answer) && !answer.begun)) return;
+  await readUntil(
+    context,
+    session,
+    isCutOff(answer) ? REREADS : [0],
+    (read) => !isBeforeReturn(read, answer) && !mayBeUnkept(session, read),
+  );
 }
 
 const mayBeUnkept = (session: string, { pending }: Pick<Transcript, "pending">): boolean =>
@@ -114,15 +123,6 @@ const mayBeUnkept = (session: string, { pending }: Pick<Transcript, "pending">):
     const { last, ran } = drafts.outcome(session);
     return id === last || ran.has(id);
   });
-
-async function readAfterSend(context: string, session: string): Promise<void> {
-  for (const wait of REREADS.slice(1)) {
-    await new Promise((resolve) => setTimeout(resolve, wait));
-    if (answers().streaming(session) || drafts.isSending(session)) return;
-    const read = await readChat(context, session);
-    if (read.ok && !mayBeUnkept(session, read.data)) return;
-  }
-}
 
 /** The page's answers, made on the first call. */
 export function answers(): SessionStreams<SessionItem> {
@@ -140,7 +140,7 @@ export function answers(): SessionStreams<SessionItem> {
         drafts.settled(session);
         keepChoices(session, answer.pending);
       } else drafts.cut(session, NOT_KEPT);
-      void readAfter(made, context, session);
+      void readAfter(context, session);
     }
     if (answer.status === "streaming" && answer.pending.length > 0) return;
     noticeDecisions(context, session, answer.pending, answer.subagents, answer.items);
@@ -157,6 +157,12 @@ export function decisionDraft(session: string): ReadonlyMap<string, Choice> {
 /** Puts `choice` as that of the call with id `id` in session `session`'s draft of its decisions. */
 export function chooseDecision(session: string, id: string, choice: Choice): void {
   drafts.choose(session, id, choice);
+}
+
+/** Opens the call with id `id` in session `session`'s draft again, its reason kept. */
+export function dropDecision(session: string, id: string): void {
+  const choice = drafts.of(session).get(id);
+  if (choice) drafts.choose(session, id, { ...choice, decision: undefined });
 }
 
 /** Keeps of session `session`'s draft only the choices on `pending`, the calls it waits on now.
@@ -192,11 +198,7 @@ async function sendCopy(
   const shared = answers();
   if (thread.pending?.length && !shared.streaming(session)) {
     const refused = await shared.queue(session, open, message, { ...thread, pending: [] });
-    if (refused !== undefined) return;
-    for (const wait of REREADS) {
-      await new Promise((resolve) => setTimeout(resolve, wait));
-      if (shared.streaming(session) || (await readChat(context, session)).ok) return;
-    }
+    if (refused === undefined) await readUntil(context, session, REREADS, () => true);
     return;
   }
   if (!shared.start(session, thread, open, message)) await shared.queue(session, open, message);
@@ -250,8 +252,6 @@ export async function sendAgain(
   return session;
 }
 
-const REFUSALS = 4;
-
 const barredBy = (
   { detail = "" }: StreamProblem,
   decisions: readonly Decision[],
@@ -289,16 +289,18 @@ export async function sendDecisions(
     return undefined;
   }
   const read = await readChat(context, session);
-  const isRefused = Math.floor((problem.status ?? 0) / 100) === REFUSALS;
-  const said = problem.status ? [refusalText(problem)] : [];
+  const { status = 0 } = problem;
+  const isRefused = status >= 400 && status < 500;
+  const said = status ? [refusalText(problem)] : [];
   const isDecided = read.ok && !undecided(read.data.pending).some(({ id }) => id === last);
   const refusal = isDecided ? DECIDED : NOT_TAKEN;
-  const lead = isRefused ? refusal : problem.status ? FAILED : NO_ANSWER;
+  const lead = isRefused ? refusal : status ? FAILED : NO_ANSWER;
   const why = [lead, ...said].join(" ");
   if (isRefused) drafts.refused(session, why, barredBy(problem, decisions));
   else {
     drafts.lost(session, why);
-    void readAfterSend(context, session);
+    const isKnown = (after: Transcript) => !mayBeUnkept(session, after);
+    void readUntil(context, session, REREADS.slice(1), isKnown);
   }
   keepChoices(session, read.ok ? undecided(read.data.pending) : thread.pending);
   tellSend(session);

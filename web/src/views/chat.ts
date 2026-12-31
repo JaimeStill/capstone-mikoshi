@@ -69,7 +69,8 @@
 // lead to the other agents whose calls wait. The press on the last call without a choice sends
 // every decision together, as the line over it counted them, their resumed answer streaming
 // through the page's answers as a message's does. A press is taken only while every call acts
-// where it was shown to; else the calls are shown anew. After a refusal, or when no answer comes,
+// where it was shown to; else the calls are shown anew. An approval that no longer counts as one is
+// pressed is dropped, so the call stays open. After a refusal, or when no answer comes,
 // the session is read again, the choices kept but the one pressed last, as they are for each call
 // that still waits once an answer stops, and that call says why it is asked again; it stays so
 // when the view is opened again. A call that another tab decided keeps its room until an answer
@@ -115,6 +116,7 @@ import {
   chooseDecision,
   decisionDraft,
   decisionSends,
+  dropDecision,
   beginSession,
   isBeforeReturn,
   isSending,
@@ -1160,10 +1162,15 @@ class AppSession extends HTMLElement {
     );
     const take = ({ id, choice }: ChooseDetail): boolean => {
       const isMeant = !isSending(session) && isAsShown();
-      const { always = false, ...kept } = decisionDraft(session).get(id) ?? {};
-      if (isMeant) chooseDecision(session, id, choice);
-      else if (!isSending(session)) {
-        chooseDecision(session, id, { ...kept, always, note: choice.note });
+      const draft = decisionDraft(session);
+      if (isMeant) {
+        const now = choicesNow(decisions.all, draft, decisions.reaches, decisions.denied);
+        for (const [other, { decision }] of now) {
+          if (decision === undefined) dropDecision(session, other);
+        }
+        chooseDecision(session, id, choice);
+      } else {
+        chooseDecision(session, id, { always: false, ...draft.get(id), note: choice.note });
       }
       showCalls();
       return isMeant;

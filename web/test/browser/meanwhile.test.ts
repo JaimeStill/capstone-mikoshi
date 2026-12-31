@@ -6,9 +6,10 @@
 // holds every button too, and says the same. A call that another tab decided keeps its room and
 // says that it no longer waits, at a press or as the page comes back into sight, when the place of
 // each call is read again too, every button held until then. A press on a call whose place has
-// another name than it was shown with sends nothing. A message sent meanwhile is queued, once, and
-// says so. The line over the last button says where its call acts, and how many it approves act
-// outside.
+// another name than it was shown with sends nothing, and an approval that stopped counting isn't
+// taken up again once another call was pressed. A sub-agent's thread that arrives late scrolls no
+// call away from the focus. A message sent meanwhile is queued, once, and says so. The line over
+// the last button says where its call acts, and how many it approves act outside.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -362,6 +363,60 @@ test("as the page comes back into sight each place is read again, and nothing is
   );
   await press(page, call.id, "approve");
   assert.deepEqual(await sentAll(page, 1), [approvals([call])]);
+});
+
+test("an approval that stopped counting is not taken up again, so a call is always left to press", async (t) => {
+  const calls = [starts(psyops.id), reads("a.csv")];
+  const [moved, other] = calls;
+  const page = await openChat(browser, t, waitingChat(share, calls));
+  const moves = (parent: string) =>
+    requests(page, `contexts/${psyops.id}/move`, "POST", { parent_id: parent });
+  await press(page, moved.id, "approve");
+  await sight(page, "hidden");
+  await moves(tour.id);
+  await sight(page, "visible");
+  await until(page, `${entry(moved.id)}.matches(".warned")`);
+  assert.equal((await shown(page, moved.id)).chosen, null, "it was approved for another place");
+  await press(page, other.id, "deny");
+  await moves(share.id);
+  await page.evaluate(`document.querySelector("sl-drawer sl-context-tree").dispatchEvent(
+    new CustomEvent("expand", { detail: { id: ${JSON.stringify(share.id)} } }))`);
+  await until(
+    page,
+    `(document.dispatchEvent(new Event("close")), ${entry(moved.id)}.matches(":not(.warned)"))`,
+  );
+  assert.deepEqual(
+    [(await shown(page, moved.id)).chosen, (await shown(page, other.id)).chosen],
+    [null, "deny"],
+  );
+  await press(page, moved.id, "approve");
+  assert.deepEqual(await sentAll(page, 1), [
+    [
+      { id: moved.id, decision: "approve" },
+      { id: other.id, decision: "deny" },
+    ],
+  ]);
+});
+
+test("a sub-agent's thread that arrives late moves no call that the person is at", async (t) => {
+  const agent: Agent = { id: ASKING_AGENTS.survey.id, name: "Tape survey", target: psyops.id };
+  const long = { item: "a.csv", note: "Read each report. ".repeat(60) };
+  const call = waitingCall("read", long, agent.id);
+  const page = await openChat(browser, t, waitingChat(share, [call], [agent]), {
+    held: [`children/${agent.id}`],
+    height: 560,
+  });
+  await pick(page, agent.id);
+  await ready(page, call.id, "approve");
+  await page.evaluate(`${control(call.id, "approve")}.focus()`);
+  const top = `${control(call.id, "approve")}.getBoundingClientRect().top`;
+  const frame = `${VIEW}.querySelector("sl-chat-thread").shadowRoot.querySelector(".frame")`;
+  await page.evaluate(`void ${frame}.scrollTo(0, ${frame}.scrollHeight)`);
+  await settle(page, 300);
+  const before = await page.evaluate(top);
+  await page.evaluate("window.holds[0].go()");
+  await settle(page, 500);
+  assert.equal(await page.evaluate(top), before);
 });
 
 test("a press on a call whose place has another name than it was shown with sends nothing", async (t) => {
