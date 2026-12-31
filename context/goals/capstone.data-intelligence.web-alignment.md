@@ -170,6 +170,7 @@ screens: all 8 slices built, in standards review, on `screens` in `.agent/worktr
 `item-details` as of 8ddd36f. Its brief is `.agent/state/briefs/screens-draft.md`, with the builders' facts beside it
 - decided without the architect: a failed upload that arrives moves no row that is pointed at or focused; a
   double-click on "Leave it out" leaves out one; at 390px the header's search is a button.
+- the live tier passed on `screens` at 3fa40a8, with the lab's models (2026-12-31)
 - to ask at the checkpoint: filters in plain words, "Added on or after" for `created_at ge …`? Recommended:
   leave them, as the native client has them, and draw it later. It is built as they are.
 - to ask at the checkpoint: may STANDARDS.md, "Design", say 390, 768, and 1280 in both layouts, and name
