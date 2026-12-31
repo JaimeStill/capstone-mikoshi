@@ -1,7 +1,7 @@
 # goal · capstone.data-intelligence.web-alignment
 
 - **State:** building
-- **Task:** item-details
+- **Task:** item-details, screens
 - **Branch:** none
 
 ## Tasks
@@ -160,14 +160,14 @@ started one sub-agent outside its chat's context, and the answer ended
   with scroll bars that take room, a chat's view ends 15px before other views.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat, and an agent's name
   of 200 characters leaves the thread about 150px high.
-item-details: slices 0/6, on `item-details` in `.agent/worktrees/item-details/`; slice 3 on
-`item-details-bar` in `.agent/worktrees/item-details-bar/`, beside slice 2
+item-details: slices 3/6, on `item-details` in `.agent/worktrees/item-details/`; 4 is being built
 - redirect, 2026-12-30: "continue pressing on with as much as you can accomplish … consolidate into a
   single checkpoint": checkpoint 2 is held with what follows it, once the architect says they are awake.
   Until they have answered it, `item-details` and `screens` are built and reviewed, and not merged.
 - the architect, 2026-12-30: a file open here and deleted elsewhere is A: the person stays, and is told.
 - to tell at the checkpoint: I and Escape don't reach the app while the browser's PDF viewer has the focus.
-screens: its brief is drafted, in `.agent/state/briefs/screens-draft.md`; it starts on `item-details`
+screens: slices 0/8, on `screens` in `.agent/worktrees/screens/`, stacked on `item-details`; its brief is
+`.agent/state/briefs/screens-draft.md`, with the builders' facts in `screens-facts.md` beside it
 - to ask at the checkpoint: filters in plain words, "Added on or after" for `created_at ge …`? Recommended:
   leave them, as the native client has them, and draw it later. It is built as they are.
 - to ask at the checkpoint: may STANDARDS.md, "Design", say 390, 768, and 1280 in both layouts, and name
@@ -214,8 +214,7 @@ screens: its brief is drafted, in `.agent/state/briefs/screens-draft.md`; it sta
 - item-details: the service gives no page count. In the drawings the wheel doesn't scroll a long text,
   since the viewer's region and the view's both contain it: check the real item view for the same. A step
   done in part is `incomplete`.
-- screens: one of the two `allChats` gets another name (`web/src/all-chats.ts`,
-  `web/src/views/context-tabs.ts`); `StoredFlag` and `StoredChoice` do nearly the same.
+- screens: `StoredFlag` and `StoredChoice` do nearly the same.
 - screens: in `places`, in a window 480px tall, the strip of unsent messages moves 15px as a chat arrives.
 
 ## Pending edits
