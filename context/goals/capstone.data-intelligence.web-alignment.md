@@ -1,6 +1,6 @@
 # goal · capstone.data-intelligence.web-alignment
 
-- **State:** building
+- **State:** brief ready
 - **Task:** item-details, screens
 - **Branch:** none
 
@@ -166,16 +166,18 @@ item-details: built and reviewed at 8ddd36f, CI passes, draft pull request 53, o
   Until they have answered it, `item-details` and `screens` are built and reviewed, and not merged.
 - the architect, 2026-12-30: a file open here and deleted elsewhere is A: the person stays, and is told.
 - to tell at the checkpoint: I and Escape don't reach the app while the browser's PDF viewer has the focus.
-screens: all 8 slices built, in spec review, draft pull request 54, on `screens` in `.agent/worktrees/screens/`, with
+screens: built and reviewed at 541bdd1 but for the fault below, draft pull request 54, on `screens` in `.agent/worktrees/screens/`, with
 `item-details` as of 8ddd36f. Its brief is `.agent/state/briefs/screens-draft.md`, with the builders' facts beside it
 - decided without the architect: a failed upload that arrives moves no row that is pointed at or focused; a
   double-click on "Leave it out" leaves out one; at 390px the header's search is a button.
 - to tell at the checkpoint: files are listed in creation order, where the drawing has the newest first: the
   service gives no other order.
-- the live tier passed on `screens` at 3fa40a8, with the lab's models (2026-12-31)
+- the live tier passed on `screens` at 541bdd1, with the lab's models (2026-12-31)
+- open: a file whose placing takes over 10 seconds, while a second upload ends, stands twice in the list, as
+  the file and as a failed row, until Try again or Leave it out (`uploads.ts`). Mend before the merge.
 - the checkpoint's data is in the development stack, under `harbor`: five chats, one of them with a call that
   waits and acts outside; `cranes` has a file that failed, `night-gate-procedure.md`. The stack is the
-  lead's, and so is the server on 8080 (built from 3fa40a8).
+  lead's, and so is the server on 8080 (`.agent/state/builds/checkpoint-2-3`, from 541bdd1).
 - to ask at the checkpoint: filters in plain words, "Added on or after" for `created_at ge …`? Recommended:
   leave them, as the native client has them, and draw it later. It is built as they are.
 - to ask at the checkpoint: may STANDARDS.md, "Design", say 390, 768, and 1280 in both layouts, and name
