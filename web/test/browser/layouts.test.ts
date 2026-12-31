@@ -35,7 +35,7 @@ import {
   tiles,
 } from "./support/arranged.ts";
 import type { Case, Opening } from "./support/arranged.ts";
-import { click, clickAt, mounted, press, reload } from "./support/app.ts";
+import { canDo, click, clickAt, contextAction, mounted, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -552,8 +552,9 @@ describe("what was deleted is never led to", () => {
   test("a context, with the chats and the items under it", async (t) => {
     const page = await open(t, pathOf(CHAT), { served: await serve(t) });
     await goes(page, `contexts/${HERE.id}/items/${ITEMS.tape1.item.id}`);
-    const action = `document.querySelector('sl-drawer [data-action="delete"]')`;
-    await until(page, `!${action}.disabled`);
+    await goes(page, `contexts/${HERE.id}`);
+    const action = contextAction("delete");
+    await until(page, canDo("delete"));
     await clickAt(page, action);
     await until(page, `!document.querySelector("#context-delete [type=submit]").disabled`);
     await deletes(page, "context-delete");

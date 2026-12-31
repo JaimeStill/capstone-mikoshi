@@ -14,7 +14,7 @@ import { after, before, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { click, mounted, openWith, reload, route } from "./support/app.ts";
+import { click, mounted, openWith, reload, route, TREE_SHOWN } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -85,10 +85,7 @@ test("the base shows the root context's view", async (t) => {
   const logged = await open(app.base, t);
   const { page } = logged;
   await mounted(page, "app-context");
-  await until(
-    page,
-    `document.querySelector("sl-drawer sl-context-path")?.matches(":state(named)")`,
-  );
+  await until(page, TREE_SHOWN);
   assert.ok(
     logged.responses.some(({ url }) => url === `${app.origin}${apiBase}contexts/${ROOT}/path`),
     "the root's path read at the apiBase",

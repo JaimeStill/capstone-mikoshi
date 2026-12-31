@@ -36,7 +36,7 @@ import type { PendingUpload } from "../../src/sdk/upload-queue.ts";
 import { ASKS, CUT_OFF, DISCONNECTED, otherFile } from "../../src/uploads.ts";
 import { CONTEXTS, DIGEST_MISMATCH, ITEMS, problem } from "./support/api.ts";
 import type { Filing, Placed } from "./support/api.ts";
-import { click, clickAt, mounted, openWith, press, reload } from "./support/app.ts";
+import { click, clickAt, mounted, openWith, press, reload, TREE_SHOWN } from "./support/app.ts";
 import { CONFIG, serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 import {
@@ -74,8 +74,6 @@ async function serve(appendDelay: number, t: Context): Promise<Served> {
   return app;
 }
 
-const SIDE_PATH = `document.querySelector("sl-drawer .context-selected sl-context-path")`;
-
 async function open(app: Served, path: string, t: Context, width = 1280): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -89,7 +87,7 @@ async function open(app: Served, path: string, t: Context, width = 1280): Promis
   t.after(() => page.close());
   await page.goto(`${app.origin}${app.base}${path}`);
   await mounted(page, "app-context");
-  await until(page, `${SIDE_PATH}?.matches(":state(named)")`);
+  await until(page, TREE_SHOWN);
   return page;
 }
 
@@ -366,7 +364,7 @@ async function interrupted(t: Context, name: string, size: number) {
   await until(page, `${DROPZONE}.uploads.some((u) => u.sent >= ${2 * CHUNK})`);
   await reload(page);
   await mounted(page, "app-context");
-  await until(page, `${SIDE_PATH}?.matches(":state(named)")`);
+  await until(page, TREE_SHOWN);
   await openUpload(page, "tour");
   await until(page, `${DROPZONE}.uploads[0]?.state === "failed"`);
   const [upload] = await stored(page);
@@ -433,7 +431,7 @@ test("an upload that completed but wasn't placed is placed when the view mounts"
   await mounted(page, "app-context");
   await listShows(page, item.name);
   assert.deepEqual(await stored(page), []);
-  await until(page, `${SIDE_PATH}?.matches(":state(named)")`);
+  await until(page, TREE_SHOWN);
   await openUpload(page, "tour");
   await until(page, `${DROPZONE}.uploads[0]?.state === "done"`);
 });

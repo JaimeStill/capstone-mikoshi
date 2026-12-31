@@ -1,13 +1,14 @@
-// The context view: a context's path and tab row, then the files the context covers, in the
+// The context view: the context's head (context-head.ts), then the files the context covers, in the
 // client's own rows (file-rows.ts), a page at a time in sl-pagination, each mapped from the API's
 // item (domains/items.ts), an item covered from below with its place beneath this context, each
 // placement's path read once a view. The view is a column of fixed rows around one region, the
 // list, which takes the height the rows leave it and scrolls inside, the pager's summary and
 // controls in view. The first page is read at the service's default size; a page or page size asked
 // for is read in its place, the old rows staying until it is, abandoning a read still running. A
-// read that fails says why in the rows' place, and is tried again there. Opening an item navigates
-// to its item view under the context. With no files there is no pager: the list says why, and an
-// explicit context offers Upload, into itself.
+// read that fails says why in the rows' place, and is tried again there. Once the context is known
+// to be deleted, that place says so, with the way to the root, and the person stays. Opening an
+// item navigates to its item view under the context. With no files there is no pager: the list says
+// why, and an explicit context offers Upload, into itself.
 //
 // Files are uploaded from the header's Upload dialog (upload-dialog.ts); on mounting, the view
 // attaches the context's stored uploads (uploads.ts), so one completed before a reload is placed,
@@ -49,16 +50,18 @@ import {
 } from "../domains/items.ts";
 import type { FileRow, PageQuery } from "../domains/items.ts";
 import { go } from "../navigate.ts";
-import { contextsService } from "../page-contexts.ts";
+import { contextPaths, contextsService, goneText } from "../page-contexts.ts";
 import { ROOT } from "../selection.ts";
 import { uploads } from "../page-uploads.ts";
 import type { FailedUpload, PlacedDetail } from "../uploads.ts";
-import { contextTabs, itemHref } from "./context-tabs.ts";
+import { contextHead } from "./context-head.ts";
+import { itemHref, nothingAt, whileShown } from "./context-tabs.ts";
 import { failedList, fileList } from "./file-rows.ts";
 
 /** The context view's tag, which the router mounts. */
 export const contextTag = "app-context";
 
+const NOT_FOUND = 404;
 const PAGE_SIZES = [10, 20, 50, 100];
 const IN_SIGHT = 0.01;
 
@@ -72,7 +75,10 @@ interface FilePage {
 }
 
 type Listing =
-  { state: "reading" } | { state: "ready"; page: FilePage } | { state: "failed"; problem: Problem };
+  | { state: "reading" }
+  | { state: "ready"; page: FilePage }
+  | { state: "failed"; problem: Problem }
+  | { state: "gone" };
 
 interface Held {
   key: string | undefined;
@@ -121,8 +127,10 @@ class AppContext extends HTMLElement {
 
   constructor() {
     super();
+    this.#heading.className = "visually-hidden";
     this.#heading.textContent = "Items";
     this.#heading.tabIndex = -1;
+    this.#heading.autofocus = true;
     this.#items.className = "context-items";
     new RowKeys(this.#items);
     for (const type of ["pointerout", "focusout"]) {
@@ -149,7 +157,8 @@ class AppContext extends HTMLElement {
     document
       .querySelector("dialog#upload")
       ?.addEventListener("close", () => this.#afterDialog(), { signal });
-    this.replaceChildren(contextTabs(this.#id, "context"), this.#heading, this.#items);
+    this.replaceChildren(contextHead(this.#id, "context", signal), this.#heading, this.#items);
+    whileShown(this, () => this.#miss());
     this.#draw();
     this.#attached = shared.attach(this.#id);
     void this.#show({});
@@ -159,6 +168,15 @@ class AppContext extends HTMLElement {
     this.#read?.abort();
     this.#listening?.abort();
     this.#sight.disconnect();
+  }
+
+  #miss(): void {
+    if (!contextPaths.isGone(this.#id) || this.#listing.state === "gone") return;
+    this.#read?.abort();
+    this.#isReading = false;
+    this.#listing = { state: "gone" };
+    this.#failed = [];
+    this.#draw();
   }
 
   #pathOf = (id: string): Promise<Context[] | undefined> => {
@@ -173,6 +191,7 @@ class AppContext extends HTMLElement {
   };
 
   async #show(query: PageQuery): Promise<void> {
+    if (contextPaths.isGone(this.#id)) return this.#miss();
     const isOther = query.page !== this.#query.page || query.size !== this.#query.size;
     this.#query = query;
     this.#read?.abort();
@@ -193,7 +212,10 @@ class AppContext extends HTMLElement {
   async #list(query: PageQuery, signal: AbortSignal): Promise<Listing> {
     const id = this.#id;
     const result = await items(api()).covered(id, query, signal);
-    if (!result.ok) return { state: "failed", problem: result.problem };
+    if (!result.ok) {
+      if (result.problem.status === NOT_FOUND) await contextsService().path(id);
+      return { state: "failed", problem: result.problem };
+    }
     const { items: page, page: number, size, total, more } = result.data;
     const places = await Promise.all(page.map((item) => placeBelow(item, id, this.#pathOf)));
     const isEmpty = page.length === 0 && !total;
@@ -236,7 +258,7 @@ class AppContext extends HTMLElement {
   }
 
   #takeFailed(): void {
-    if (this.#listing.state === "reading") return;
+    if (this.#listing.state === "reading" || this.#listing.state === "gone") return;
     const now = new Map(
       uploads()
         .failures(this.#id)
@@ -361,6 +383,9 @@ class AppContext extends HTMLElement {
 
   #unlisted(): TemplateResult {
     const listing = this.#listing;
+    if (listing.state === "gone") {
+      return html`<div class="list-empty" role="alert">${nothingAt(goneText(this.#id))}</div>`;
+    }
     if (listing.state === "failed" && !this.#isReading) {
       return html`<div class="list-failure" role="alert">
         <p><strong>Couldn't read the files.</strong> ${problemText(listing.problem)}</p>

@@ -6,9 +6,10 @@
 // reads more or selects. Selecting a context, by Enter or a click, navigates to its view, whose
 // path shows and whose row is marked, the focus kept on the row; a click on a chevron expands
 // without navigating. A deep link and a reload expand the tree down to the selected context,
-// reading further pages to reach it, and mark it. The selected row is marked by an accent tint
-// and strong text, no edge drawn on any side, its fill unlike an unselected row's or a hovered
-// one's.
+// reading further pages to reach it, and mark it, the tree showing once the way there is read, or
+// after a second. The selected row is marked by an accent tint, its fill unlike an unselected
+// row's or a hovered one's, and a bar at its start, its text in the weight of the others. A name
+// breaks inside a word only where the word is wider than its line.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -16,7 +17,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { CONTEXTS } from "./support/api.ts";
+import { API, CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
 import { clickAt, mounted, openWith, press, reload, shownPath } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -33,7 +34,13 @@ after(async () => {
   await app?.stop();
 });
 
-async function open(path: string, t: { after(fn: () => Promise<void>): void }): Promise<Page> {
+async function open(
+  path: string,
+  t: { after(fn: () => Promise<void>): void },
+  served = app,
+  script?: string,
+  once?: string,
+): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
       width: 1280,
@@ -42,9 +49,17 @@ async function open(path: string, t: { after(fn: () => Promise<void>): void }): 
       mobile: false,
     });
     await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
+    if (script === undefined) return;
+    await page.cdp("Page.enable");
+    await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source: script });
   });
   t.after(() => page.close());
-  await page.goto(`${app.origin}${app.base}${path}`);
+  await page.goto(`${served.origin}${served.base}${path}`);
+  if (script !== undefined) {
+    await until(page, `window.trees?.length > 0`);
+    if (once === undefined) return page;
+    await page.evaluate(once);
+  }
   await mounted(page, "app-context");
   return page;
 }
@@ -114,7 +129,7 @@ const explicit = (
   selected = false,
 ): Shown => ({
   name,
-  kind: "explicit",
+  kind: null,
   level: String(level),
   position: String(position),
   size: String(size),
@@ -190,7 +205,7 @@ test("the keys move between rows, expand and collapse them, and read more, one r
   const audio: Shown[] = await rows(page);
   assert.deepEqual(audio.at(-1), {
     name: "audio",
-    kind: "query",
+    kind: "Query",
     level: "3",
     position: "1",
     size: "1",
@@ -218,7 +233,7 @@ test("the keys move between rows, expand and collapse them, and read more, one r
   );
 });
 
-test("the selected row is tinted in the accent, its text strong, with no edge, unlike a hovered row", async (t) => {
+test("the selected row is tinted in the accent, a bar at its start, in the weight of the others", async (t) => {
   const page = await open("", t);
   await showing(page, ["root", "share", "tour", "More"]);
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
@@ -227,23 +242,152 @@ test("the selected row is tinted in the accent, its text strong, with no edge, u
   })()`);
   await page.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
   await until(page, `${row("tour")}.querySelector(":scope > .row").matches(":hover")`);
-  const styles: Record<string, { background: string; edge: string; weight: string }> =
+  const styles: Record<string, { background: string; bar: string; weight: string }> =
     await page.evaluate(`Object.fromEntries(["root", "share", "tour"].map((name) => {
-      const style = getComputedStyle(${ROWS}.find((row) => ${NAME("row")} === name).querySelector(":scope > .row"));
+      const row = ${ROWS}.find((row) => ${NAME("row")} === name).querySelector(":scope > .row");
+      const { backgroundColor, fontWeight } = getComputedStyle(row);
+      const bar = getComputedStyle(row, "::before");
       return [name, {
-        background: style.backgroundColor,
-        edge: [style.boxShadow, style.borderInlineStartWidth, style.borderInlineEndWidth,
-          style.borderTopLeftRadius, style.borderTopRightRadius].join(" "),
-        weight: style.fontWeight,
+        background: backgroundColor,
+        bar: bar.content === "none" ? "" : [bar.insetInlineStart, bar.blockSize === row.offsetHeight + "px",
+          parseFloat(bar.inlineSize) > 1, bar.backgroundColor !== "rgba(0, 0, 0, 0)"].join(" "),
+        weight: fontWeight,
       }];
     }))`);
   const { root: selected, share: unselected, tour: hovered } = styles;
   assert.deepEqual(await selectedRow(page), ["root"]);
-  assert.equal(selected.edge, "none 0px 0px 0px 0px", "no shadow, border, or rounding");
+  assert.deepEqual([selected.bar, unselected.bar, hovered.bar], ["0px true true true", "", ""]);
   assert.notEqual(selected.background, unselected.background, "unlike an unselected row");
   assert.notEqual(selected.background, hovered.background, "unlike a hovered row");
   assert.notEqual(hovered.background, unselected.background, "the hovered row is filled");
-  assert.ok(Number(selected.weight) > Number(unselected.weight), "its text is strong");
+  assert.equal(selected.weight, unselected.weight);
+});
+
+const DEEP_SERVED = { fixture: DEEP_FIXTURE };
+
+const LINES = (name: string) => `{
+  const text = [...${row(name)}.querySelector(":scope > .row .name").childNodes]
+    .find((node) => node.nodeType === 3);
+  const range = document.createRange();
+  const lines = [];
+  let top;
+  for (let at = 0; at < text.data.length; at += 1) {
+    range.setStart(text, at);
+    range.setEnd(text, at + 1);
+    const box = range.getClientRects()[0];
+    if (!box) continue;
+    if (top === undefined || box.top > top + 2) lines.push("");
+    top = box.top;
+    lines[lines.length - 1] += text.data[at];
+  }
+  lines.map((line) => line.trim());
+}`;
+
+test("a name breaks between its words, and inside one only where it is wider than its line", async (t) => {
+  const served = await serveBuild(DEEP_SERVED);
+  t.after(() => served.stop());
+  const long = "interferometricreconnaissanceobservations";
+  const names = ["mission planning and rehearsal notes for the relay stations", `the ${long}`];
+  const [words, word] = await Promise.all(
+    names.map(async (name) => {
+      const made = await fetch(`${served.origin}${API}contexts`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ parent_id: CONTEXTS.tour.id, name, kind: "explicit", filter: null }),
+      });
+      return (await made.json()) as { id: string };
+    }),
+  );
+  const page = await open(`contexts/${words.id}`, t, served);
+  await until(page, `${row(names[0])} !== undefined`);
+  const lines: string[] = await page.evaluate(LINES(names[0]));
+  assert.ok(lines.length > 1, "it takes more than one line");
+  assert.equal(lines.join(" "), names[0]);
+  const split = await open(`contexts/${word.id}`, t, served);
+  await until(split, `${row(names[1])} !== undefined`);
+  const cut: string[] = await split.evaluate(LINES(names[1]));
+  assert.equal(cut[0], "the");
+  assert.equal(cut.slice(1).join(""), long);
+  assert.ok(cut.length > 2, "the word takes more than one line");
+  assert.equal(
+    await split.evaluate(`{
+      const tree = document.querySelector("sl-drawer .side-tree");
+      tree.scrollWidth <= tree.clientWidth;
+    }`),
+    true,
+  );
+});
+
+test("the selected row is in sight once it shows, and stays where the person scrolls it", async (t) => {
+  const served = await serveBuild(DEEP_SERVED);
+  t.after(() => served.stop());
+  const page = await open("", t, served);
+  await page.cdp("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 160,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await page.evaluate(`navigation.navigate(new URL("contexts/${DEEP_CONTEXTS.shift.id}",
+    document.baseURI).href).finished.then(() => undefined)`);
+  const tree = `document.querySelector("sl-drawer .side-tree")`;
+  const inSight = `(() => {
+    const row = ${ROWS}.find((row) => row.getAttribute("aria-selected") === "true" &&
+      ${NAME("row")} === "vlf-channel-shift")?.querySelector(".row").getBoundingClientRect();
+    const { top, bottom } = ${tree}.getBoundingClientRect();
+    return row !== undefined && row.top >= top - 1 && row.bottom <= bottom + 1;
+  })()`;
+  await until(page, inSight);
+  assert.ok(Number(await page.evaluate(`${tree}.scrollTop`)) > 0);
+  const { x, y }: { x: number; y: number } = await page.evaluate(
+    `(({ x, y }) => ({ x: x + 20, y: y + 20 }))(${tree}.getBoundingClientRect())`,
+  );
+  await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: -500 });
+  await until(page, `${tree}.scrollTop === 0`);
+  await clickAt(page, `${row("root")}.querySelector(".toggle")`);
+  await clickAt(page, `${row("root")}.querySelector(".toggle")`);
+  assert.equal(await page.evaluate(`${tree}.scrollTop`), 0);
+});
+
+const GROWS = `{
+  window.trees = [];
+  window.letGo = () => {};
+  const held = new Promise((go) => (window.letGo = go));
+  const { fetch } = window;
+  window.fetch = async (...request) => {
+    if (/\\/path$/.test(String(request[0]?.url ?? request[0]))) await held;
+    return fetch(...request);
+  };
+  let from;
+  const look = () => {
+    const root = document.querySelector("sl-drawer .side-tree")?.shadowRoot;
+    if (root) {
+      from ??= performance.now();
+      const names = [...root.querySelectorAll('[role="treeitem"] > .row .name')].map((it) => it.textContent).join();
+      if (names !== window.trees.at(-1)?.names) window.trees.push({ names, at: performance.now() - from });
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+}`;
+
+test("on a cold load the tree shows once, with the way to the context", async (t) => {
+  const page = await open(`contexts/${CONTEXTS.psyops.id}`, t, app, GROWS, "letGo()");
+  await showing(page, ["root", "share", "intelligence", "psyops", "tour", "More"]);
+  await until(page, "window.trees.length > 1");
+  const names: string[] = await page.evaluate("window.trees.map(({ names }) => names)");
+  assert.deepEqual(names, ["", "root,share,intelligence,psyops,tour,More"]);
+});
+
+test("a way that takes long keeps the tree back a second at most", async (t) => {
+  const page = await open(`contexts/${CONTEXTS.psyops.id}`, t, app, GROWS);
+  await until(page, "window.trees.length > 1");
+  const [, first]: { names: string; at: number }[] = await page.evaluate("window.trees");
+  assert.equal(first.names, "root,share,tour,More");
+  assert.ok(first.at > 500 && first.at < 2500, `${first.at} ms`);
+  await page.evaluate("letGo()");
+  await showing(page, ["root", "share", "intelligence", "psyops", "tour", "More"]);
+  assert.deepEqual(await selectedRow(page), ["psyops"]);
 });
 
 describe("selecting a context", () => {
@@ -263,7 +407,10 @@ describe("selecting a context", () => {
       await shownPath(page, "main > app-context .context-tabs .context-path sl-context-path"),
       "share",
     );
-    assert.equal(await shownPath(page, "sl-drawer .context-selected sl-context-path"), "share");
+    assert.equal(
+      await shownPath(page, "main .context-tabs .context-path sl-context-path"),
+      "share",
+    );
     await until(page, `${row("share")}.getAttribute("aria-selected") === "true"`);
     assert.deepEqual(await selectedRow(page), ["share"]);
     await focusedOn(page, "share");
@@ -282,7 +429,7 @@ describe("selecting a context", () => {
     );
     await mounted(page, "app-context");
     assert.equal(
-      await shownPath(page, "sl-drawer .context-selected sl-context-path"),
+      await shownPath(page, "main .context-tabs .context-path sl-context-path"),
       "share/psyops",
     );
     await until(page, `${row("psyops")}.getAttribute("aria-selected") === "true"`);

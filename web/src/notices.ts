@@ -1,10 +1,11 @@
 // The page's notices: one Notices (sdk/notices.ts) for as long as the page lives, and the page's
 // parts that show it, which main binds once: the header's Notices button, its count over the glyph
-// while the set holds any and its name saying how many; the popover the button opens, listing each
-// notice in web-components' row, a link to its href, the rows one stop of Tab (row-keys.ts), or
-// saying there are none, following a link closing it; and the page's one polite live region, which
-// says each notice newly set once. A notice keeps its row while it stands, so the focus stays as
-// others come and go, and goes to the first row left, else to the button, once its own is gone.
+// while the set holds any, "99+" past that, and its name saying how many; the popover the button
+// opens, listing each notice in web-components' row, a link to its href, the rows one stop of Tab
+// (row-keys.ts), or saying there are none, following a link closing it; and the page's one polite
+// live region, which says each notice newly set once. A notice keeps its row while it stands, so
+// the focus stays as others come and go, and goes to the first row left, else to the button, once
+// its own is gone.
 // See ../../docs/client.md
 
 import { RowKeys } from "./components/row-keys.ts";
@@ -22,6 +23,11 @@ export function notices(): Notices {
 /** What the Notices button is named while the set holds `count` notices. */
 export const noticesLabel = (count: number): string =>
   count === 0 ? "Notices" : `Notices, ${count}`;
+
+const MOST = 99;
+
+/** What the count over the Notices button's glyph shows of `count` notices. */
+export const noticesCount = (count: number): string => (count > MOST ? `${MOST}+` : String(count));
 
 const followed = (event: MouseEvent): boolean =>
   event.button === 0 &&
@@ -82,7 +88,7 @@ export function showNotices(root: ParentNode = document): void {
     list.hidden = shown.length === 0;
     empty.hidden = shown.length > 0;
     count.hidden = shown.length === 0;
-    count.textContent = String(shown.length);
+    count.textContent = noticesCount(shown.length);
     button.setAttribute("aria-label", noticesLabel(shown.length));
   };
   held.addEventListener("change", render);

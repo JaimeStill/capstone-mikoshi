@@ -193,7 +193,7 @@ test("the rows are one stop of Tab, the arrows, Home, and End go through them, a
     const page = await open("", t);
     await shownFiles(page);
     const [first, second, third] = ORDER;
-    await page.evaluate(`document.querySelector("main .context-tabs li:last-child a").focus()`);
+    await page.evaluate(`document.querySelector("main h2").focus()`);
     for (const [press_, at] of [
       ["Tab", first.id],
       ["ArrowDown", second.id],
@@ -349,10 +349,4 @@ test("a query context that selects nothing says that no file fits its filter", a
   assert.deepEqual(await shownFiles(page), []);
   assert.equal(await page.evaluate(NOW), NOTHING_FITS);
   assert.equal(await page.evaluate(PAGER), null);
-});
-
-test("a context the API doesn't know says that its files can't be read", async (t) => {
-  const page = await open("contexts/9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a", t);
-  await until(page, `document.querySelector("main .list-failure") !== null`);
-  assert.match(await page.evaluate(NOW), /^Couldn't read the files\. Not Found/);
 });

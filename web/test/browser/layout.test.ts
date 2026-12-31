@@ -578,7 +578,7 @@ for (const width of [390, 1280]) {
       });
     });
 
-    for (const { name, path, tag, ready, list, row, heading } of [
+    for (const { name, path, tag, ready, list, row, head } of [
       {
         name: "a context's items",
         path: `contexts/${CONTEXT}`,
@@ -586,7 +586,7 @@ for (const width of [390, 1280]) {
         ready: LISTED,
         list: ITEMS_LIST,
         row: `${FILE_ROWS}[0]`,
-        heading: `document.querySelector("main > app-context > h2")`,
+        head: `document.querySelector("main .context-tabs")`,
       },
       {
         name: "a search's matches",
@@ -595,13 +595,13 @@ for (const width of [390, 1280]) {
         ready: `${RESULTS}?.getAttribute("state") === "ready" && ${RESULTS}.items.length > 0`,
         list: RESULTS,
         row: `${RESULTS}.shadowRoot.querySelector(".row")`,
-        heading: `document.querySelector("main .search-toolbar > h2")`,
+        head: `document.querySelector("main .context-tabs")`,
       },
     ]) {
-      test(`the list of ${name} reaches the main pane's edges, what its rows hold in line with the heading`, async (t) => {
+      test(`the list of ${name} reaches the main pane's edges, what its rows hold in line with the view's head`, async (t) => {
         const page = await open(width, path, tag, t);
         await until(page, `${ready} && ${row} != null`);
-        const { sides, pane, rowStart, icon, headingStart } = await page.evaluate(`(() => {
+        const { sides, pane, rowStart, icon, headStart } = await page.evaluate(`(() => {
           const row = ${row};
           const main = document.querySelector("main");
           const start = main.getBoundingClientRect().left + main.clientLeft;
@@ -610,12 +610,12 @@ for (const width of [390, 1280]) {
             sides: [${list}.getBoundingClientRect().left, ${list}.getBoundingClientRect().right],
             icon: row.querySelector(".row-icon").getBoundingClientRect().left,
             pane: [start, start + main.clientWidth],
-            headingStart: ${heading}.getBoundingClientRect().left,
+            headStart: ${head}.getBoundingClientRect().left,
           };
         })()`);
         assert.deepEqual(sides, pane);
         assert.equal(rowStart, pane[0]);
-        assert.equal(icon, headingStart);
+        assert.equal(icon, headStart);
       });
     }
 

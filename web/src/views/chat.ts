@@ -166,7 +166,7 @@ import {
   undecided,
 } from "../domains/chat.ts";
 import type { Message, Session, SessionItem, Transcript as SessionRead } from "../domains/chat.ts";
-import { contextPaths, contextsService } from "../page-contexts.ts";
+import { contextPaths, contextsService, goneText } from "../page-contexts.ts";
 import { typedTexts } from "../page-texts.ts";
 import { pathNames } from "../domains/contexts.ts";
 import { items } from "../domains/items.ts";
@@ -184,7 +184,16 @@ import { ROOT } from "../selection.ts";
 import { chatReads, notSentAt, readChat, unsent } from "../unsent.ts";
 import type { ChatReadDetail } from "../unsent.ts";
 import { ActionBar } from "./action-bar.ts";
-import { contextHref, contextTabs, itemHref, sessionHref, wayToChats } from "./context-tabs.ts";
+import { contextHead } from "./context-head.ts";
+import {
+  contextHref,
+  contextTabs,
+  itemHref,
+  nothingAt,
+  sessionHref,
+  wayToChats,
+  whileShown,
+} from "./context-tabs.ts";
 import { glyphButton } from "./glyph-button.ts";
 
 const MAC = /mac|iphone|ipad/i.test(
@@ -483,7 +492,23 @@ class AppChat extends HTMLElement {
     );
     on("more", () => void finder.more());
     on("again", () => finder.again());
-    const [over] = rowsOver(contextTabs(id, "chat"), heading, head, region, wayToChats(), list);
+    const [over] = rowsOver(
+      contextHead(id, "chat", listening.signal),
+      heading,
+      head,
+      region,
+      wayToChats(),
+      list,
+    );
+    const miss = () => {
+      if (!contextPaths.isGone(id) || !list.isConnected) return;
+      const gone = document.createElement("div");
+      gone.className = "own-chats list-empty";
+      gone.append(...nothingAt(goneText(id)));
+      list.replaceWith(gone);
+      region.replaceChildren(...nothingAt(goneText(id)));
+    };
+    whileShown(this, miss);
     this.classList.add("fixed-rows", "chat-view");
     this.replaceChildren(over, notSent, composer);
     finder.look({ words: "", within: id });

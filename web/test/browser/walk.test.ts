@@ -292,7 +292,7 @@ const covered = (page: Page): Promise<string[]> =>
   })()`.replaceAll("INSET", "3"),
   );
 
-const LEFT_OUT = ".context-tabs nav, .context-chats, .own-chats";
+const LEFT_OUT = ".context-tabs nav, .context-tabs .action-bar-actions, .context-chats, .own-chats";
 
 const scopes = (path: string, width: number): string[] => [
   "body > header",
@@ -399,6 +399,13 @@ for (const address of ADDRESSES) {
             assert.equal(await stands(page, selector), isDrawn && cell.context[part], part);
           }
           if (address.settledOnce) await until(page, address.settledOnce);
+          assert.equal(
+            await page.evaluate(`[...document.querySelectorAll(
+              "main .context-tabs .action-bar-actions > :is([data-action], .action-more)")]
+              .some((it) => it.checkVisibility())`),
+            address.tag === "app-context" || (address.tag === "app-chat" && cell.context.tabs),
+            `${layout}: the context's actions`,
+          );
           const isChats = areaOf(address.path) === "chats";
           assert.deepEqual(
             [

@@ -121,6 +121,27 @@ export async function openWith(
   return page;
 }
 
+/** Whether the tree of contexts has shown, as a page expression. */
+export const TREE_SHOWN = `document.querySelector("sl-drawer sl-context-tree")?.nodes?.length > 0`;
+
+/** The button of the context's action `name` in the bar of its view, as a page expression. */
+export const contextAction = (name: string): string =>
+  `document.querySelector('main .context-tabs .action-bar-actions > [data-action="${name}"]')`;
+
+/** Whether the context's action `name` can be used, as a page expression. */
+export const canDo = (name: string): string =>
+  `(${contextAction(name)}?.checkVisibility() && ${contextAction(name)}.ariaDisabled !== "true")`;
+
+/** Presses the context's action `name`, in its bar or, where it is folded, in the bar's menu. */
+export async function act(page: Page, name: string): Promise<void> {
+  await until(page, `${contextAction(name)} && ${contextAction(name)}.ariaDisabled !== "true"`);
+  if (await page.evaluate(`${contextAction(name)}.checkVisibility()`)) {
+    return clickAt(page, contextAction(name));
+  }
+  await click(page, "main .context-tabs .action-more");
+  await click(page, `main .action-menu:popover-open [data-action="${name}"]`);
+}
+
 /**
  * What the sl-context-path `selector` finds shows, once it shows anything: its shadow root's text.
  */

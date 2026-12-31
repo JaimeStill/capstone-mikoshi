@@ -48,7 +48,16 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { QUEUE_KEY } from "../../src/sdk/upload-queue.ts";
-import { click, clickAt, mounted, openWith, press, reload } from "../browser/support/app.ts";
+import {
+  act,
+  canDo,
+  click,
+  clickAt,
+  mounted,
+  openWith,
+  press,
+  reload,
+} from "../browser/support/app.ts";
 import {
   afterSteps,
   contentPath,
@@ -70,17 +79,7 @@ const CHUNK = 8 * 1024;
 
 const INTERRUPTED = "mikoshi-live-signal-log";
 
-const NAMES: Record<string, string> = {
-  create: "New context",
-  rename: "Rename",
-  move: "Move",
-  delete: "Delete",
-};
-const ACTION_BUTTON = (action: string) =>
-  `sl-drawer .context-actions button[aria-label="${NAMES[action]}"]`;
-const ACTION = (action: string) =>
-  `document.querySelector(${JSON.stringify(ACTION_BUTTON(action))})`;
-const SIDE_PATH = "sl-drawer .context-selected sl-context-path";
+const HEAD_PATH = "main .context-tabs .context-path sl-context-path";
 const MOVE_TREE = `document.querySelector("#context-move sl-context-tree").shadowRoot`;
 const ROWS = (tree: string) => `[...${tree}.querySelectorAll('[role="treeitem"]')]`;
 const NAME = (row: string) => `${row}.querySelector(":scope > .row .name").textContent`;
@@ -247,16 +246,16 @@ function walk(url: string): void {
       const id = await contextAt(url, path);
       await page.goto(`${url}/contexts/${id}`);
       await mounted(page, "app-context");
-      await until(page, `${ACTION("rename")}.hidden || !${ACTION("rename")}.disabled`);
+      await until(page, canDo("rules"));
       await until(
         page,
-        `document.querySelector(${JSON.stringify(SIDE_PATH)})?.text === ${JSON.stringify(path)}`,
+        `document.querySelector(${JSON.stringify(HEAD_PATH)})?.text === ${JSON.stringify(path)}`,
       );
       return id;
     }
 
     async function dialog(action: string): Promise<void> {
-      await click(page, ACTION_BUTTON(action));
+      await act(page, action);
       await until(page, `document.querySelector("#context-${action}").open`);
     }
 
@@ -280,7 +279,7 @@ function walk(url: string): void {
     async function shows(path: string): Promise<void> {
       await until(
         page,
-        `document.querySelector(${JSON.stringify(SIDE_PATH)})?.text === ${JSON.stringify(path)}`,
+        `document.querySelector(${JSON.stringify(HEAD_PATH)})?.text === ${JSON.stringify(path)}`,
       );
     }
 
@@ -343,7 +342,7 @@ function walk(url: string): void {
     async function openUpload(path: string): Promise<void> {
       await until(
         page,
-        `document.querySelector(${JSON.stringify(SIDE_PATH)})?.text === ${JSON.stringify(path)}`,
+        `document.querySelector(${JSON.stringify(HEAD_PATH)})?.text === ${JSON.stringify(path)}`,
       );
       await click(page, 'body > header [commandfor="upload"][command="show-modal"]');
       await until(page, `${UPLOAD}.open && ${UPLOAD_TARGET}.text === ${JSON.stringify(path)}`);

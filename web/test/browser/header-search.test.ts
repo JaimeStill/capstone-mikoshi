@@ -231,7 +231,17 @@ describe("the field that takes the row", () => {
     assert.deepEqual(await inSight(page), ROW);
     await press(page, "/");
     await until(page, `document.activeElement === ${FIELD}`);
-    await click(page, "main h2");
+    await click(page, "main .context-path");
+    await until(page, `${OPENER}.checkVisibility()`);
+    assert.deepEqual(await inSight(page), ROW);
+  });
+
+  test("gives the row back once a search leads to its view, whose heading takes the focus", async (t) => {
+    const page = await open(390, "", "app-context", t);
+    await search(page, "ghost tape");
+    await mounted(page, "app-search");
+    await until(page, `document.activeElement.matches("main h2")`);
+    assert.equal(await page.evaluate("document.activeElement.textContent"), "Search");
     await until(page, `${OPENER}.checkVisibility()`);
     assert.deepEqual(await inSight(page), ROW);
   });

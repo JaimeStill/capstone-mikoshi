@@ -2,9 +2,11 @@
 // be done with it, a destructive action apart. The room it has decides how the actions show: with
 // their words and keys, with their words, the main action alone with its word, as glyphs with a
 // hint, or with those that fold in a menu, the first of these that leaves the name on two lines at
-// most; a name longer than that has a line of its own over them. An action that can't be used
-// stays, and says why: in its hint, which a press on it shows too, in its description, and in the
-// menu under its word. The arrows, Home, and End go through the menu, and Escape closes it alone.
+// most; a name longer than that has a line of its own over them. Something else can lead the bar in
+// the name's place, as a context's tabs do, and says itself whether it has its room. An action that
+// can't be used stays, and says why: in its hint, which a press on it shows too, in its
+// description, and in the menu under its word. The arrows, Home, and End go through the menu, and
+// Escape closes it alone.
 
 import kebab from "@standards-lab/web-icons/octicon/kebab-horizontal-16";
 
@@ -26,12 +28,21 @@ export interface BarAction<Id extends string> {
   destroys?: boolean;
 }
 
+/** What stands in the name's place: its parts, whether they have their room beside the actions, and
+ * the one whose size says that this may have changed. */
+export interface BarLead {
+  parts: readonly HTMLElement[];
+  hasRoom(): boolean;
+  sized: Element;
+}
+
 /** What a bar holds: `id`, which starts the ids of its parts in the page, `label`, what its actions
- * are called together, and the actions in their order. */
+ * are called together, the actions in their order, and what leads it where that isn't a name. */
 export interface BarParts<Id extends string> {
   id: string;
   label: string;
   actions: readonly BarAction<Id>[];
+  lead?: BarLead;
 }
 
 /** Why each action can't be used, undefined for one that can. */
@@ -49,6 +60,12 @@ const linesOf = (name: HTMLElement): number => {
   const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(name);
   const height = name.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom);
   return Math.round(height / parseFloat(lineHeight));
+};
+
+/** Whether `name` has its room beside the actions: a word's at least, and two lines at most. */
+export const nameHasRoom = (name: HTMLElement): boolean => {
+  const { fontSize } = getComputedStyle(document.documentElement);
+  return name.clientWidth >= NAME_ROOM * parseFloat(fontSize) && linesOf(name) <= LINES;
 };
 
 const span = (className: string, text = ""): HTMLElement => {
@@ -80,16 +97,18 @@ export class ActionBar<Id extends string> {
   readonly #id: string;
   readonly #ids: readonly Id[];
   readonly #forms: readonly Form[];
+  readonly #lead: BarLead | undefined;
   readonly #name = document.createElement("h2");
   readonly #actions = document.createElement("div");
   readonly #menu = document.createElement("div");
   readonly #buttons = new Map<Id, [HTMLButtonElement, HTMLElement, string]>();
   readonly #items = new Map<Id, [HTMLButtonElement, HTMLElement]>();
 
-  constructor({ id, label, actions }: BarParts<Id>, signal: AbortSignal) {
+  constructor({ id, label, actions, lead }: BarParts<Id>, signal: AbortSignal) {
     this.#id = id;
     this.#ids = actions.map((action) => action.id);
     this.#forms = formsOf(actions);
+    this.#lead = lead;
     this.element.className = "action-bar";
     this.#name.className = "action-bar-name";
     this.#name.tabIndex = -1;
@@ -99,18 +118,24 @@ export class ActionBar<Id extends string> {
     for (const action of actions) this.#actions.append(...this.#button(action));
     const folding = actions.filter(({ folds }) => folds);
     if (folding.length > 0) this.#actions.append(...this.#more(folding));
-    this.element.append(this.#name, this.#actions);
-    const sized = new ResizeObserver(() => this.#fit());
+    this.element.append(...(lead?.parts ?? [this.#name]), this.#actions);
+    const sized = new ResizeObserver(() => this.fit());
     sized.observe(this.element);
+    if (lead) sized.observe(lead.sized);
     signal.addEventListener("abort", () => sized.disconnect());
   }
 
   /** Shows `name`, and why each action can't be used, by `refusals`. */
   show(name: string, refusals: Refusals<Id>): void {
-    for (const id of this.#ids) this.#refuse(id, refusals[id]);
+    this.allow(refusals);
     if (this.#name.textContent === name) return;
     this.#name.textContent = name;
-    this.#fit();
+    this.fit();
+  }
+
+  /** Shows why each action can't be used, by `refusals`. */
+  allow(refusals: Refusals<Id>): void {
+    for (const id of this.#ids) this.#refuse(id, refusals[id]);
   }
 
   /** Marks `id`, an action that shows something and puts it away, as on or off. */
@@ -205,18 +230,23 @@ export class ActionBar<Id extends string> {
     if (reason) reason.textContent = why ?? "";
   }
 
-  #fit(): void {
+  /** Gives the actions the form their room allows, as the bar does by itself whenever its size or
+   * its lead's changes. */
+  fit(): void {
     const { element } = this;
+    const lead = this.#lead;
     if (element.clientWidth === 0) return;
     const focused = this.#actions.contains(document.activeElement);
-    const room = NAME_ROOM * parseFloat(getComputedStyle(document.documentElement).fontSize);
     const isOne = (isRight: () => boolean) =>
       this.#forms.some((form) => {
         element.dataset.form = form;
         return isRight();
       });
     delete element.dataset.beneath;
-    const isBeside = isOne(() => this.#name.clientWidth >= room && linesOf(this.#name) <= LINES);
+    const isBeside = isOne(() => {
+      const isInside = this.#actions.offsetWidth <= element.clientWidth;
+      return isInside && (lead ? lead.hasRoom() : nameHasRoom(this.#name));
+    });
     if (!isBeside) {
       element.dataset.beneath = "";
       isOne(() => this.#actions.scrollWidth <= element.clientWidth);

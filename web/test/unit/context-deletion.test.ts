@@ -1,7 +1,8 @@
-// The deletion of a context over a fake service: the contexts beneath are counted at every depth
-// and page, each once; nothing is deleted while a count is missing, failed, or incomplete; the
-// delete confirms the number shown; a number that changed is shown anew and must stand before a
-// press deletes; and a deletion cancelled before its delete is sent sends none.
+// The deletion of a context over a fake service: the context is named as it is now, and named anew
+// before anything is deleted when it was renamed or moved; the contexts beneath are counted at
+// every depth and page, each once; nothing is deleted while a count is missing, failed, or
+// incomplete; the delete confirms the number shown; a number that changed is shown anew and must
+// stand before a press deletes; and a deletion cancelled before its delete is sent sends none.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,9 +23,19 @@ const refusal = (
   problem: { type: "about:blank", title: "Refused", status, ...extras },
 });
 
+const context = (id: string, name: string, kind: Context["kind"] = "explicit"): Context => ({
+  id,
+  parent_id: null,
+  name,
+  kind,
+  filter: null,
+  created_at: "2026-11-02T09:30:00Z",
+});
+
 class Fake implements DeletionService {
   tree: Record<string, string[]> = { top: ["a", "b", "c"], b: ["d"], d: ["e", "f", "g"] };
   queries = new Set<string>();
+  places = ["top"];
   total: number | undefined = 4;
   read: string[] = [];
   confirms: number[] = [];
@@ -37,6 +48,16 @@ class Fake implements DeletionService {
     return (this.tree[id] ?? []).reduce((sum, child) => sum + 1 + this.#beneath(child), 0);
   }
 
+  path = async (id: string): Promise<Result<Context[]>> => {
+    if (this.failing.has("path")) return refusal(502);
+    return {
+      ok: true,
+      data: [context("top-of-all", "root"), ...this.places.map((name) => context(name, name))].map(
+        (step, at, all) => (at === all.length - 1 ? { ...step, id } : step),
+      ),
+    };
+  };
+
   children = async (id: string, cursor?: string): Promise<Result<Page<Context>>> => {
     this.read.push(id);
     if (this.failing.has(id)) return refusal(502);
@@ -44,12 +65,8 @@ class Fake implements DeletionService {
     const from = Number(cursor ?? 0);
     const more = from + PAGE < all.length;
     const items = all.slice(from, from + PAGE).map((child) => ({
-      id: child,
+      ...context(child, child, this.queries.has(child) ? "query" : "explicit"),
       parent_id: id,
-      name: child,
-      kind: this.queries.has(child) ? ("query" as const) : ("explicit" as const),
-      filter: null,
-      created_at: "2026-11-02T09:30:00Z",
     }));
     const next = more && !this.cutPages ? { next: String(from + PAGE) } : {};
     return { ok: true, data: { items, size: PAGE, more, ...next } };
@@ -92,7 +109,7 @@ test("asks with both numbers and confirms the one shown, zero included", async (
   await own.count();
   assert.deepEqual(states.at(-1), {
     at: "asking",
-    counts: { contexts: 7, chats: 4 },
+    counts: { names: ["top"], contexts: 7, chats: 4 },
     ready: true,
     changed: false,
   });
@@ -107,6 +124,7 @@ test("asks with both numbers and confirms the one shown, zero included", async (
 test("deletes nothing without both counts, and counts again", async () => {
   const cases: [string, (service: Fake) => void, string[]][] = [
     ["a child's read fails", (service) => service.failing.add("d"), ["contexts"]],
+    ["the path's read fails", (service) => service.failing.add("path"), ["names"]],
     ["the chats' read fails", (service) => service.failing.add("chats"), ["chats"]],
     ["the chats come with no total", (service) => (service.total = undefined), ["chats"]],
     ["a page can't be followed", (service) => (service.cutPages = true), ["contexts"]],
@@ -158,7 +176,7 @@ test("a changed number of contexts is refused, and the new one stands before a p
   assert.deepEqual(service.confirms, [7]);
   assert.deepEqual(states.at(-1), {
     at: "asking",
-    counts: { contexts: 8, chats: 4 },
+    counts: { names: ["top"], contexts: 8, chats: 4 },
     ready: true,
     changed: true,
   });
@@ -174,7 +192,7 @@ test("a changed number of chats, or one that can't be read, sends no delete", as
   assert.equal(await own.delete(), false);
   assert.deepEqual(states.at(-1), {
     at: "asking",
-    counts: { contexts: 7, chats: 5 },
+    counts: { names: ["top"], contexts: 7, chats: 5 },
     ready: true,
     changed: true,
   });
@@ -182,6 +200,24 @@ test("a changed number of chats, or one that can't be read, sends no delete", as
   assert.equal(await own.delete(), false);
   assert.equal(states.at(-1)?.at, "uncounted");
   assert.deepEqual(service.confirms, []);
+});
+
+test("a context renamed or moved after it was named sends no delete, and is named anew", async () => {
+  const service = new Fake();
+  const { own, states } = deletion(service);
+  await own.count();
+  for (const places of [["renamed"], ["elsewhere", "renamed"]]) {
+    service.places = places;
+    assert.equal(await own.delete(), false);
+    assert.deepEqual(states.at(-1), {
+      at: "asking",
+      counts: { names: places, contexts: 7, chats: 4 },
+      ready: true,
+      changed: true,
+    });
+    assert.deepEqual(service.confirms, []);
+  }
+  assert.equal(await own.delete(), true);
 });
 
 test("another refusal shows, and the same numbers can be pressed again", async () => {
@@ -192,7 +228,7 @@ test("another refusal shows, and the same numbers can be pressed again", async (
   assert.equal(await own.delete(), false);
   assert.deepEqual(states.at(-1), {
     at: "asking",
-    counts: { contexts: 7, chats: 4 },
+    counts: { names: ["top"], contexts: 7, chats: 4 },
     ready: true,
     changed: false,
     problem: service.refuse,

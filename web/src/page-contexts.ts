@@ -1,6 +1,7 @@
 // The contexts service every part of the page calls, which tells the paths the page knows
-// (context-paths.ts) what each call answers, and drops the texts typed in and beneath a context it
-// deletes (page-texts.ts); and what a dialog says of a problem with its context.
+// (context-paths.ts) what each call answers, that nothing is at an id for one, and drops the texts
+// typed in and beneath a context it deletes (page-texts.ts); and what a dialog says of a problem
+// with its context.
 // See ../../docs/client.md
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
@@ -15,6 +16,8 @@ export const contextPaths = new ContextPaths();
 
 const NOT_FOUND = 404;
 
+const MISSING = [NOT_FOUND, 400];
+
 /** The contexts service, whose answers contextPaths learns from. */
 export function contextsService(): ReturnType<typeof contexts> {
   const service = contexts(api());
@@ -24,7 +27,7 @@ export function contextsService(): ReturnType<typeof contexts> {
       const { changes } = paths;
       const result = await service.path(id, signal);
       if (result.ok) paths.read(result.data, changes);
-      else if (result.problem.status === NOT_FOUND) paths.gone(id);
+      else if (MISSING.includes(result.problem.status)) paths.gone(id);
       return result;
     },
     async children(id, cursor, signal) {
@@ -57,6 +60,15 @@ export function contextsService(): ReturnType<typeof contexts> {
     },
   };
 }
+
+/** What says that nothing is where an address leads. */
+export const NOWHERE = "Nothing is at this place. It may have been deleted.";
+
+/** What a view says once its context is gone. */
+export const DELETED = "This context is gone: it was deleted.";
+
+/** What stands in the place of what context `id`, which is gone, held. */
+export const goneText = (id: string): string => (contextPaths.wasMet(id) ? DELETED : NOWHERE);
 
 /** What a dialog says once the context it is about is gone. */
 export const GONE = "This context is gone: it was deleted since this opened.";

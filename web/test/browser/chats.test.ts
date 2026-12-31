@@ -29,7 +29,16 @@ import {
   problem,
 } from "./support/api.ts";
 import type { Answer, FixtureOptions } from "./support/api.ts";
-import { click, clickAt, mounted, openWith, press, reload, route } from "./support/app.ts";
+import {
+  click,
+  clickAt,
+  mounted,
+  openWith,
+  press,
+  reload,
+  route,
+  TREE_SHOWN,
+} from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -134,10 +143,7 @@ describe("the way to it", () => {
       const page = await open(t, path);
       await mounted(page, tag);
       await until(page, `document.querySelector("body > header [aria-keyshortcuts]")`);
-      await until(
-        page,
-        `document.querySelector("sl-drawer .context-selected sl-context-path").matches(":state(named)")`,
-      );
+      await until(page, TREE_SHOWN);
       await press(page, "t");
       await mounted(page, "app-chats");
       assert.deepEqual(await route(page), { path: `${app.base}chats`, tag: "app-chats" });

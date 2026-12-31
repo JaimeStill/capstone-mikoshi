@@ -24,7 +24,7 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { API, CHATS, CONTEXTS, ITEMS } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
-import { click, clickAt, mounted, openWith, press } from "./support/app.ts";
+import { act, canDo, click, clickAt, mounted, openWith, press } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import { BUSY_LENGTH, RUN_LENGTH } from "./support/relay.ts";
 
@@ -109,20 +109,8 @@ const opener = (id: string) => `body > header [commandfor="${id}"][command="show
 const DRAWER = `document.querySelector("sl-drawer")`;
 const DRAWER_DIALOG = `${DRAWER}.shadowRoot.querySelector("dialog")`;
 
-async function action(page: Page, name: string): Promise<void> {
-  const action = `sl-drawer [data-action="${name}"]`;
-  await until(page, `!document.querySelector('${action}').disabled`);
-  if (await page.evaluate(`${DRAWER}.matches(":state(drawer)") && !${DRAWER}.open`)) {
-    await click(page, `body > header [commandfor="contexts"]`);
-    await until(page, `${DRAWER_DIALOG}?.matches(":modal")`);
-    await page.evaluate(`Promise.all(${DRAWER_DIALOG}.getAnimations({ subtree: true })
-      .map((animation) => animation.finished))`);
-  }
-  await click(page, action);
-}
-
 describe("each dialog opens on its first control that edits or chooses, or else its heading, never on Close", () => {
-  test("the header's dialogs and the side pane's actions", async (t) => {
+  test("the header's dialogs and the context's actions", async (t) => {
     const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t);
     for (const [id, focus] of [
       ["help", "heading #help-title, held"],
@@ -138,7 +126,7 @@ describe("each dialog opens on its first control that edits or chooses, or else 
       ["delete", "heading #context-delete-title, held"],
       ["rules", "select#context-rules-tool"],
     ]) {
-      await lands(page, `context-${name}`, () => action(page, name), focus);
+      await lands(page, `context-${name}`, () => act(page, name), focus);
     }
   });
 
@@ -205,11 +193,11 @@ describe("each dialog opens on its first control that edits or chooses, or else 
     assert.equal(await page.evaluate(ACTIVE), "row of Context tree, current");
   });
 
-  test("docked, the drawer takes no focus", async (t) => {
+  test("docked, the drawer takes no focus from the view's heading", async (t) => {
     const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t);
     await until(page, `${DRAWER}.matches(":state(docked)")`);
-    await until(page, `!document.querySelector('sl-drawer [data-action="move"]').disabled`);
-    assert.equal(await page.evaluate(ACTIVE), "nothing");
+    await until(page, canDo("move"));
+    assert.equal(await page.evaluate(`document.activeElement.textContent`), "Items");
   });
 });
 
@@ -304,7 +292,7 @@ for (const width of [390, 1280]) {
         });
       }
     })()`);
-    await action(page, "move");
+    await act(page, "move");
     await until(page, `${DIALOG("context-move")}?.matches(":modal") && ${MORE} != null`);
     while (await page.evaluate(`${MORE} != null`)) {
       const rows: number = await page.evaluate(ROW_COUNT);
@@ -325,7 +313,7 @@ for (const width of [390, 1280]) {
 
   test(`at ${width}px, New context's long filter scrolls its body, between its header and its actions, which stay`, async (t) => {
     const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t, width);
-    await action(page, "create");
+    await act(page, "create");
     await until(page, `${DIALOG("context-create")}?.matches(":modal")`);
     await clickAt(page, `${DIALOG("context-create")}.querySelector('input[value="query"]')`);
     await until(page, `!${FILTER}.hidden`);

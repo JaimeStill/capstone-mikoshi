@@ -8,54 +8,44 @@
 // and opening the notices popover, its count over the glyph hidden until the entry binds the page's
 // notices (notices.ts), Signals bound to F and opening the signal-flow view, which the entry
 // answers; beside them the button that stands for the search field and the menu that takes the
-// actions, each where the row has no room for more (header-fit.ts); the strip, a nav of
-// two links, the ways to the areas Contexts and Chats, the one the address is in marked, which the
-// entry answers (page-areas.ts) and only some layouts show (arrangement.css); the side pane,
+// actions, each where the row has no room for more (header-fit.ts); the strip, a nav of two links,
+// the ways to the areas Contexts and Chats, the one the address is in marked, which the entry
+// answers (page-areas.ts) and only some layouts show (arrangement.css); the side pane,
 // web-components' sl-drawer labelled Contexts and frameless, so docked it draws no frame and its
-// heading names it unseen, its head a row of the selected context's path of names, an
-// sl-context-path the entry fills, beside the actions on the selected context, glyph buttons named
-// New context, Rename, Move, Delete, and Tool rules, each with its hint, opening its dialog by the
-// show-modal command, disabled until the entry enables them, and under it the context tree, an
-// sl-context-tree the entry defines and fills, which the drawer, as a modal below 48rem, opens on,
-// all of it out of sight, and the pane labelled Chats, where the layout has the list of all chats
-// in its place (all-chats.ts);
-// <main>, the main pane, where the router mounts each view; the Help and Settings dialogs; the
-// Upload dialog, whose body holds the target's path, the target's tree, a frame of its own, the
-// dropzone, its status line, and its note, which the entry answers (upload-dialog.ts); and the
-// dialog of each action, a form the entry answers, its fields in the body over an actions row of
-// its submit button, Move's tree a frame of its own; the item view's Delete dialog, a form the item
-// view answers (views/item.ts), the item's name and the count of the contexts it is placed in over
-// a red Delete; a chat's Rename and Delete dialogs, forms its view answers (chat-actions.ts);
-// Choose a context, a form over a tree, which narrows the list of all chats (all-chats.ts); the
-// Tool rules dialog, a form the entry answers, the selected context's path over its rules,
-// sl-tool-rules, a frame of its own, the add form's Tool select, which it opens on, the tool's
-// default, the Effect radios, the target's tree, a frame of its own shown for a tool with a
-// permission key, and the target's path, then a refusal, over an actions row of its Add rule
-// button; the notices popover, its heading, its list of notices, and what it says while there are
-// none; and the page's one polite live region, which says each new notice. Each
-// dialog is the foundation's dialog column, its header and any actions fixed around a body that
-// scrolls. Each opens on its first control that edits or chooses, a field, the checked radio, a
-// select, or a tree's current row, or else on its heading, never on its Close button. The body
-// takes the side pane's stored collapsed state (side-pane.ts) before first paint, and the root the
-// stored layout (layout.ts), whose row Settings begins with and opens on. The drawer's
-// module loads with the entry, so app.css keeps the drawer out of sight until it is defined. The
-// glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders the page
-// and no build fills a marker.
+// heading names it unseen, holding the context tree alone, an sl-context-tree the entry defines and
+// fills, which the drawer, as a modal below 48rem, opens on, out of sight, and the pane labelled
+// Chats, where the layout has the list of all chats in its place (all-chats.ts); <main>, the main
+// pane, where the router mounts each view; the Help and Settings dialogs; the Upload dialog, whose
+// body holds the target's path, the target's tree, a frame of its own, the dropzone, its status
+// line, and its note, which the entry answers (upload-dialog.ts); and the dialog of each action on
+// a context, a form (context-actions.ts), its fields in the body over an actions row of its submit
+// button, Move's tree a frame of its own; the item view's Delete dialog, a form the item view
+// answers (views/item.ts), the item's name and the count of the contexts it is placed in over a red
+// Delete; a chat's Rename and Delete dialogs, forms its view answers (chat-actions.ts); Choose a
+// context, a form over a tree, which narrows the list of all chats (all-chats.ts); the Tool rules
+// dialog, a form (rules-dialog.ts), the context's path over its rules, sl-tool-rules, a frame of
+// its own, the add form's Tool select, which it opens on, the tool's default, the Effect radios,
+// the target's tree, a frame of its own shown for a tool with a permission key, and the target's
+// path, then a refusal, over an actions row of its Add rule button; the notices popover, its
+// heading, its list of notices, and what it says while there are none; and the page's one polite
+// live region, which says each new notice. Each dialog is the foundation's dialog column, its
+// header and any actions fixed around a body that scrolls. Each opens on its first control that
+// edits or chooses, a field, the checked radio, a select, or a tree's current row, or else on its
+// heading, never on its Close button. The body takes the side pane's stored collapsed state
+// (side-pane.ts) before first paint, and the root the stored layout (layout.ts), whose row Settings
+// begins with and opens on. The drawer's module loads with the entry, so app.css keeps the drawer
+// out of sight until it is defined. The glyphs are web-icons' modules, each its icon's <svg>
+// markup, since the service renders the page and no build fills a marker.
 
-import moved from "@standards-lab/web-icons/octicon/file-moved-16";
 import bell from "@standards-lab/web-icons/octicon/bell-16";
 import chats from "@standards-lab/web-icons/octicon/comment-discussion-16";
 import folder from "@standards-lab/web-icons/octicon/file-directory-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
 import kebab from "@standards-lab/web-icons/octicon/kebab-horizontal-16";
-import pencil from "@standards-lab/web-icons/octicon/pencil-16";
-import plus from "@standards-lab/web-icons/octicon/plus-16";
 import pulse from "@standards-lab/web-icons/octicon/pulse-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
 import search from "@standards-lab/web-icons/octicon/search-16";
-import shield from "@standards-lab/web-icons/octicon/shield-16";
 import sidebar from "@standards-lab/web-icons/octicon/sidebar-expand-16";
-import trash from "@standards-lab/web-icons/octicon/trash-16";
 import upload from "@standards-lab/web-icons/octicon/upload-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
@@ -226,17 +216,6 @@ document.body.innerHTML = `
   </nav>
   <sl-drawer id="contexts" label="${isTreeAway ? "Chats" : "Contexts"}" frameless initial-focus="side-tree">
     <div class="side-pane fixed-rows${isTreeAway ? ` ${BESIDE_CLASS}` : ""}">
-      <div class="side-head">
-        <p class="context-selected"><span class="visually-hidden">Selected: </span><sl-context-path></sl-context-path></p>
-        <div class="context-actions" role="group" aria-label="Context actions">
-          ${action("create", "New context", plus)}
-          ${action("rename", "Rename", pencil)}
-          ${action("move", "Move", moved)}
-          ${action("delete", "Delete", trash)}
-          ${action("rules", "Tool rules", shield)}
-        </div>
-      </div>
-      <p id="context-create-note" class="context-actions-note text-quiet-s" hidden>A query context is a leaf: no context is created under it.</p>
       <sl-context-tree id="side-tree" class="side-tree scroll-frame" label="Context tree"></sl-context-tree>
     </div>
   </sl-drawer>
@@ -441,23 +420,6 @@ headerFit();
 function way(to: Area, name: string, start: string, glyph: string) {
   const current = to === area ? ` aria-current="true"` : "";
   return `<a class="strip-way" data-area="${to}" href="${start}"${current}>${glyph}<span>${name}</span></a>`;
-}
-
-function action(name: string, label: string, glyph: string) {
-  return `<button
-      type="button"
-      class="glyph-button"
-      data-action="${name}"
-      commandfor="context-${name}"
-      command="show-modal"
-      aria-label="${label}"
-      aria-description=""
-      interestfor="context-${name}-hint"
-      disabled
-    >
-      ${glyph}
-    </button>
-    <div id="context-${name}-hint" class="glyph-hint" popover="hint" aria-hidden="true">${label}</div>`;
 }
 
 function dialog(

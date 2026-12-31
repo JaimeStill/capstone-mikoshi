@@ -5,7 +5,8 @@
 // its analysis in the room of its form, which moves nothing and takes the focus, and a refused save
 // gives the focus back. The notices are one stop of Tab too; one that comes or goes elsewhere moves
 // the focus from no other, the focus of one that goes is the first's, and more of them than the
-// window holds scroll inside it, at 390px and 1280px.
+// window holds scroll inside it, at 390px and 1280px. The count on their button is 99+ above 99,
+// the whole number in the button's name.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -237,7 +238,7 @@ async function withNotices(t: Case, count: number, width: number): Promise<[Page
   await page.evaluate(`${composer}.updateComplete.then(() => ${composer}.focus())`);
   await page.cdp("Input.insertText", { text: "Which tapes were added this week?" });
   await press(page, "Enter");
-  const shown = (is: number) =>
+  const shown = (is: number | string) =>
     until(page, `document.querySelector(".notices-count").textContent === "${is}"`);
   await shown(1);
   await page.evaluate(`(() => {
@@ -252,7 +253,7 @@ async function withNotices(t: Case, count: number, width: number): Promise<[Page
   })()`);
   await reload(page);
   await mounted(page, "app-session");
-  await shown(count);
+  await shown(count > 99 ? "99+" : count);
   const other = await openWith(browser, `${app.origin}${app.base}signals`, async () => {});
   t.after(() => other.close());
   return [page, other];
@@ -308,3 +309,11 @@ for (const width of [390, 1280]) {
     );
   });
 }
+
+test("above 99 the notices' count is 99+, and the button's name says the whole number", async (t) => {
+  const [page] = await withNotices(t, 120, 390);
+  assert.equal(
+    await page.evaluate(`document.querySelector(".notices-button").ariaLabel`),
+    "Notices, 120",
+  );
+});

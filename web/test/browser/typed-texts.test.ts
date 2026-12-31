@@ -15,7 +15,7 @@ import { LAYOUTS } from "../../src/arrangement.ts";
 import type { Layout } from "../../src/arrangement.ts";
 import { CHATS, CONTEXTS, problem } from "./support/api.ts";
 import type { SendTrouble } from "./support/api.ts";
-import { clickAt, mounted, press, reload } from "./support/app.ts";
+import { canDo, clickAt, contextAction, mounted, press, reload } from "./support/app.ts";
 import { openIn } from "./support/arranged.ts";
 import type { Case } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
@@ -220,25 +220,30 @@ for (const layout of LAYOUTS) {
         await goes(page, path);
         await type(page, `At ${path}`);
       }
-      const remove = `document.querySelector('sl-drawer [data-action="delete"]')`;
+      const remove = contextAction("delete");
       await page.evaluate(`navigation.navigate(new URL("contexts/${CONTEXT}", document.baseURI).href)
         .finished.then(() => undefined)`);
       await mounted(page, "app-context");
-      await until(page, `!${remove}.disabled`);
+      await until(page, canDo("delete"));
       await clickAt(page, remove);
       await clickAt(page, `document.querySelector("#context-delete [type=submit]")`);
       await until(page, `location.pathname.endsWith("contexts/${ABOVE}")`);
       await mounted(page, "app-context");
+      const kept = await page.evaluate(`JSON.stringify({ ...sessionStorage, ...localStorage })`);
+      for (const path of [NEW, CHAT]) {
+        assert.ok(!String(kept).includes(`At ${path}`), path);
+        await page.evaluate(`navigation.navigate(new URL(${JSON.stringify(path)}, document.baseURI).href)
+          .finished.then(() => undefined)`);
+        await mounted(page, "app-not-found");
+      }
       const at = (path: string): Promise<string> =>
         page
           .evaluate(
             `navigation.navigate(new URL(${JSON.stringify(path)}, document.baseURI).href)
               .finished.then(() => undefined)`,
           )
-          .then(() => mounted(page, path === CHAT ? "app-session" : "app-chat"))
+          .then(() => mounted(page, "app-chat"))
           .then(() => page.evaluate(`${COMPOSER}.value`));
-      assert.equal(await at(NEW), "");
-      assert.equal(await at(CHAT), "");
       assert.equal(await at(NEW_ABOVE), `At ${NEW_ABOVE}`);
       assert.equal(await at(FAR), "Far");
     });

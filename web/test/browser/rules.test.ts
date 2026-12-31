@@ -42,7 +42,17 @@ import {
   UNKNOWN_TARGET,
 } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
-import { click, clickAt, cutNames, mounted, openWith, pathLines, press } from "./support/app.ts";
+import {
+  act,
+  canDo,
+  clickAt,
+  contextAction,
+  cutNames,
+  mounted,
+  openWith,
+  pathLines,
+  press,
+} from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 import { CARD, press as decide, waits } from "./support/waiting.ts";
@@ -97,21 +107,24 @@ async function open(
   return { page, app, requests };
 }
 
-const BUTTON = `document.querySelector('sl-drawer [data-action="rules"]')`;
+const BUTTON = contextAction("rules");
+const CAN = canDo("rules");
 const DIALOG = `document.querySelector("dialog#context-rules")`;
 const RULES = `${DIALOG}.querySelector("sl-tool-rules")`;
-const DRAWER = `document.querySelector("sl-drawer")`;
-const DRAWER_DIALOG = `${DRAWER}.shadowRoot.querySelector("dialog")`;
+
+async function backToChat(page: Page): Promise<void> {
+  await closeRules(page);
+  await page.evaluate("void history.back()");
+  await mounted(page, "app-session");
+  await until(page, `document.querySelector("main sl-composer")?.disabled === false`);
+}
 
 async function openRules(page: Page): Promise<void> {
-  await until(page, `!${BUTTON}.disabled`);
-  if (await page.evaluate(`${DRAWER}.matches(":state(drawer)") && !${DRAWER}.open`)) {
-    await click(page, `body > header [commandfor="contexts"]`);
-    await until(page, `${DRAWER_DIALOG}?.matches(":modal")`);
-    await page.evaluate(`Promise.all(${DRAWER_DIALOG}.getAnimations({ subtree: true })
-      .map((animation) => animation.finished))`);
+  if (await page.evaluate(`document.querySelector("main > app-session") !== null`)) {
+    await page.evaluate(`navigation.navigate(document.querySelector("main .context-tabs a").href)
+      .finished.then(() => undefined)`);
   }
-  await clickAt(page, BUTTON);
+  await act(page, "rules");
   await until(page, `${DIALOG}.matches(":modal")`);
   await until(page, `${RULES}.rules !== undefined || ${RULES}.problem !== ""`);
   await page.evaluate(`${RULES}.updateComplete`);
@@ -187,64 +200,24 @@ const FINDINGS_PATH = [
   "recommendations-for-the-cell",
 ].join("/");
 
-test("Tool rules follows Delete, a glyph button with its hint and no key, disabled until the path is read", async (t) => {
+test("Tool rules stands before Delete in the context's bar, in words, with no key, and the root offers it", async (t) => {
   const { page, app } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
-  await until(page, `!${BUTTON}.disabled`);
+  await until(page, CAN);
   assert.deepEqual(
-    await page.evaluate(`(() => {
+    await page.evaluate(`{
       const button = ${BUTTON};
-      const hint = document.getElementById(button.getAttribute("interestfor"));
-      return {
-        actions: [...document.querySelectorAll("sl-drawer .context-actions button")]
-          .map((action) => action.getAttribute("aria-label")),
-        hint: hint.textContent.trim(),
-        popover: hint.getAttribute("popover"),
+      ({
+        actions: [...document.querySelectorAll("main .action-bar-actions > [data-action]")]
+          .map((action) => action.innerText.trim()),
         keys: button.hasAttribute("data-keys") || button.hasAttribute("aria-keyshortcuts"),
-        text: button.textContent.trim(),
-        commandfor: button.getAttribute("commandfor"),
-        command: button.getAttribute("command"),
-      };
-    })()`),
-    {
-      actions: ["New context", "Rename", "Move", "Delete", "Tool rules"],
-      hint: "Tool rules",
-      popover: "hint",
-      keys: false,
-      text: "",
-      commandfor: "context-rules",
-      command: "show-modal",
-    },
+      });
+    }`),
+    { actions: ["New context", "Rename", "Move", "Tool rules", "Delete"], keys: false },
   );
-  const held: string[] = [];
-  let released = false;
-  const proceed = (requestId: string) =>
-    page.cdp("Fetch.continueRequest", { requestId }).catch(() => {});
-  page.on("Fetch.requestPaused", ({ requestId }: { requestId: string }) => {
-    if (released) void proceed(requestId);
-    else held.push(requestId);
-  });
-  await page.cdp("Fetch.enable", {
-    patterns: [{ urlPattern: `*/api/contexts/${CONTEXTS.share.id}/path` }],
-  });
-  await page.evaluate(
-    `void navigation.navigate(new URL(${JSON.stringify(`contexts/${CONTEXTS.share.id}`)}, document.baseURI))`,
-  );
-  await until(page, `location.pathname.endsWith(${JSON.stringify(CONTEXTS.share.id)})`);
-  while (held.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(
-    await page.evaluate(`${BUTTON}.disabled`),
-    true,
-    "disabled while the next context's path is read",
-  );
-  released = true;
-  for (const requestId of held) await proceed(requestId);
-  await until(page, `!${BUTTON}.disabled`);
-  await page.cdp("Fetch.disable");
-
   await page.goto(`${app.origin}${app.base}`);
   await mounted(page, "app-context");
-  await until(page, `!${BUTTON}.disabled`);
-  assert.equal(await page.evaluate(`${BUTTON}.hidden`), false, "the root offers it too");
+  await until(page, CAN);
+  await openRules(page);
 });
 
 test("the dialog fills the cap, its header, its form's body and actions row in place, and opens on its Tool select", async (t) => {
@@ -404,7 +377,7 @@ test("a rule an always approval writes shows the next time the dialog opens", as
   const { page } = await open(`contexts/${context}/chat/${session.id}`, t, { tag: "app-session" });
   await openRules(page);
   assert.equal((await shown(page)).empty, "No rules on this context.");
-  await closeRules(page);
+  await backToChat(page);
 
   const [waiting, , held] = CHATS.asking.pending;
   await waits(page, [waiting.id]);
@@ -437,7 +410,7 @@ test("the rules' place says that they are read, and why they can't be, with a wa
     return paused.shift()!;
   };
   const line = `${RULES}.querySelector(".tool-rules-line")?.textContent.trim()`;
-  await until(page, `!${BUTTON}.disabled`);
+  await until(page, `${CAN}`);
   await clickAt(page, BUTTON);
   await until(page, `${line} === "Reading the rules…"`);
   const first = await asked();
@@ -778,7 +751,7 @@ test("an allow added on the target from the dialog lets the next chat call start
   await chooseTool(page, "start_subagent");
   await pickTarget(page, ["share", "intelligence"]);
   await addRule(page, "start_subagent Allow target share/intelligence");
-  await closeRules(page);
+  await backToChat(page);
 
   await sendMessage(page, ASKING_MESSAGE);
   await until(
@@ -822,7 +795,7 @@ test("a deny added on an ancestor shows as inherited and denies the next chat ca
     rules.groups.map(({ from, rules }) => [from, rules.map(({ words }) => words)]),
     [["From share", ["start_subagent Deny target share/intelligence"]]],
   );
-  await closeRules(page);
+  await backToChat(page);
 
   await sendMessage(page, ASKING_MESSAGE);
   await until(

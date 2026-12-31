@@ -73,6 +73,7 @@ import {
   problem,
 } from "../test/browser/support/api.ts";
 import type { Chat } from "../test/browser/support/api.ts";
+import { act } from "../test/browser/support/app.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 import { LAYOUTS } from "../src/arrangement.ts";
 import type { Layout } from "../src/arrangement.ts";
@@ -293,9 +294,7 @@ const noticesOpen: Step = async (page) => {
 
 const rulesOpen: Step = async (page) => {
   await shown(page);
-  const button = `document.querySelector('sl-drawer [data-action="rules"]')`;
-  await until(page, `!${button}.disabled`);
-  await page.evaluate(`${button}.click()`);
+  await act(page, "rules");
   await until(page, `document.getElementById("context-rules").open`);
   const rules = `document.querySelector("#context-rules sl-tool-rules")`;
   await until(page, `${rules}.rules !== undefined`);

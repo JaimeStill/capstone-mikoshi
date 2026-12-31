@@ -27,7 +27,7 @@ import {
   problem,
 } from "./support/api.ts";
 import type { Chat, FixtureOptions } from "./support/api.ts";
-import { clickAt, mounted, press } from "./support/app.ts";
+import { canDo, clickAt, contextAction, mounted, press, TREE_SHOWN } from "./support/app.ts";
 import { openIn, resize, settled } from "./support/arranged.ts";
 import type { Case, Opening } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
@@ -570,6 +570,7 @@ describe("the focus", () => {
     test(`on ${name}, goes to the view's heading`, async (t) => {
       const page = await open(t, await serve(t), path, opening);
       await until(page, `${element}?.checkVisibility({ visibilityProperty: true })`);
+      await until(page, TREE_SHOWN);
       if (path !== `contexts/${HERE}`) await ready(page);
       await press(page, "Tab");
       await page.evaluate(`${element}.focus()`);
@@ -696,12 +697,14 @@ describe("the focus", () => {
 
   test("once a dialog closes whose opener the change took away, is on the heading", async (t) => {
     const page = await open(t, await serve(t), `contexts/${HERE}`, { layout: "standard" });
-    const rename = `document.querySelector('sl-drawer [data-action="rename"]')`;
-    await until(page, `!${rename}.disabled`);
+    const rename = contextAction("rename");
+    await until(page, canDo("rename"));
     await clickAt(page, rename);
     await until(page, `document.querySelector("#context-rename").open`);
     await crosses(page, 390);
+    await elsewhere(page, "places");
     await quiet(page);
+    assert.equal(await page.evaluate(`${rename}.checkVisibility()`), false);
     assert.equal(await page.evaluate(`${FOCUSED}.id`), "context-rename-name");
     await press(page, "Escape");
     await until(page, heading("Items"));

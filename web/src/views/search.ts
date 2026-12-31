@@ -1,24 +1,25 @@
-// The search view: a context's path and tab row, no tab current, then its toolbar, the heading and
-// the Filters button, the count of the applied filters laid over the button, then the one-line
-// summary of those filters and the lexical-only row, each one line tall whatever it holds, cut with
-// an ellipsis, its whole text its title, its fixed rows; then its one region, sl-search-results,
-// which takes the height they leave it and scrolls inside. The query is the URL's `q` and the
-// filters its `field[op]=value` parameters, read again on each change of the history's entry. With
-// no query, nothing is searched and the results prompt; with one, the context's search is read with
-// the query and the filters at the service's default size, abandoning a read still running, then
-// each distinct item its hits occur in, for its name and media type, each read once, and the
-// matches show, one per item a hit occurs in. A refused search shows its problem's detail. Opening
-// a match navigates to its item's view under the context.
+// The search view: a context's path and tab row, no tab current, then its toolbar, the heading,
+// unseen, which takes the focus as the view opens, and the Filters button, the count of the applied
+// filters laid over the button, then the one-line summary of those filters and the lexical-only
+// row, each one line tall whatever it holds, cut with an ellipsis, its whole text its title, its
+// fixed rows; then its one region, sl-search-results, which takes the height they leave it and
+// scrolls inside. The query is the URL's `q` and the filters its `field[op]=value` parameters, read
+// again on each change of the history's entry. With no query, nothing is searched and the results
+// prompt; with one, the context's search is read with the query and the filters at the service's
+// default size, abandoning a read still running, then each distinct item its hits occur in, for its
+// name and media type, each read once, and the matches show, one per item a hit occurs in. A
+// refused search shows its problem's detail. Opening a match navigates to its item's view under the
+// context.
 //
 // The Filters button opens the Filters dialog, the foundation's dialog column: its heading and
 // Close, a body holding sl-filter-editor over the search's fields, one value per field and
 // operator, which may hold no condition, and an actions row of Apply. As it opens, the editor is
 // seeded from the URL's filters, a time shown in local time, the conditions the last search's
 // problem named marked refused, and focuses its first control. Apply, refused while a condition
-// repeats another's field and operator or lacks its value, closes the dialog and writes the
-// filters into the URL, keeping `q`, in a new history entry; closing it otherwise changes nothing.
-// Its route sets the context's id as the `context` attribute. It renders into light DOM, as the
-// context view does. Loaded on its first visit.
+// repeats another's field and operator or lacks its value, closes the dialog and writes the filters
+// into the URL, keeping `q`, in a new history entry; closing it otherwise changes nothing. Its
+// route sets the context's id as the `context` attribute. It renders into light DOM, as the context
+// view does. Loaded on its first visit.
 
 import "@standards-lab/web-components/search-results.js";
 import type { SearchOpenDetail } from "@standards-lab/web-components/search-results.js";
@@ -109,6 +110,9 @@ class AppSearch extends HTMLElement {
     const id = this.getAttribute("context") ?? ROOT;
     this.classList.add("fixed-rows");
     const heading = document.createElement("h2");
+    heading.className = "visually-hidden";
+    heading.tabIndex = -1;
+    heading.autofocus = true;
     heading.textContent = "Search";
     const filters = this.#filters;
     filters.type = "button";

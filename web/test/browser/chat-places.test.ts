@@ -187,7 +187,7 @@ describe("in places", () => {
           await page.evaluate(
             `[${PATH}, document.querySelector("main .context-tabs nav")].map((it) => it.checkVisibility())`,
           ),
-          [true, layout === "standard"],
+          [layout === "places" && tag === "app-item", layout === "standard"],
           `${layout}: ${path}`,
         );
       }
