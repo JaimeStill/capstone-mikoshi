@@ -3,8 +3,9 @@
 // glyph-button, dialog, and layout sheets, and the app's own, app.css and arrangement.css, which
 // Vite bundles as CSS; the foundation's keys.js, which binds the header's Contexts, Upload, Help,
 // and Settings buttons to C, U, ?, and S, the Notices button to N, the Signals button to F, and the
-// search field to /, by their data-keys; the page's notices (notices.ts), bound to the header's
-// Notices button, its popover, and the page's live region; the components' sl-settings and
+// search field to /, by their data-keys, and the same keys bound for a button the header has no
+// room for (header-fit.ts); the page's notices (notices.ts), bound to the header's Notices
+// button, its popover, and the page's live region; the components' sl-settings and
 // sl-shortcuts, which the page's dialogs hold, and sl-drawer, the side pane, whose Contexts
 // button's --toggle command collapses it when docked and opens it below its dock (side-pane.ts);
 // Settings' row Layout, which chooses where the page's parts stand (layout.ts), the list of all
@@ -73,6 +74,7 @@ import { api } from "./api.ts";
 import { areaOf } from "./areas.ts";
 import { contextPaths, contextsService } from "./page-contexts.ts";
 import { readConfig, useConfig } from "./config.ts";
+import { headerFit } from "./header-fit.ts";
 import { HeaderSearch } from "./header-search.ts";
 import { holdFocus } from "./held-focus.ts";
 import { showNotices } from "./notices.ts";
@@ -134,6 +136,7 @@ const layouts = document.querySelector("#settings .layout-choice");
 if (!layouts) throw new Error("the page has no .layout-choice for the layouts");
 answerLayout(layouts, change);
 showNotices();
+for (const { keys, label, press } of headerFit().keys()) register(keys, label, press);
 
 try {
   useConfig(await readConfig(document));

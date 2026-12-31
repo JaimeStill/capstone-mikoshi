@@ -160,9 +160,10 @@ test("the trash glyph ends the heading row, named Delete, binding no key, and op
   })()`);
   assert.deepEqual(glyph, { label: "Delete", hint: "Delete", last: true, keys: [], svg: true });
   assert.equal(
-    await page.evaluate(`document.querySelectorAll("[data-keys]").length`),
+    await page.evaluate(`[...document.querySelectorAll("[data-keys]")]
+      .filter((element) => element.checkVisibility()).length`),
     7,
-    "the page still has seven elements that bind a key",
+    "the page still has seven elements in sight that bind a key",
   );
   await openDialog(page);
   await until(page, `document.activeElement === ${DIALOG}.querySelector("h2")`);

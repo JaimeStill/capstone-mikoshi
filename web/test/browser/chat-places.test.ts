@@ -273,7 +273,7 @@ for (const layout of LAYOUTS) {
     const read = Promise.withResolvers<undefined>();
     const app = await serve(t, { chats: [chat], meeting: () => read.promise });
     const path = `contexts/${chat.session.context_id}/chat/${chat.session.id}`;
-    const page = await open(t, app, path, { layout, width: 390, height: 480 });
+    const page = await open(t, app, path, { layout, width: 390, height: 400 });
     const seen = `[...document.querySelectorAll("main .session-bar > *")]
       .filter((it) => it.checkVisibility({ visibilityProperty: true })).map((it) => it.textContent).join("")`;
     await watchShifts(page);

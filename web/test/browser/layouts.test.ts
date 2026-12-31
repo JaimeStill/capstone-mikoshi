@@ -441,9 +441,8 @@ describe("the strip", () => {
   test("Tab goes from the header into the strip, and Enter follows a way", async (t) => {
     for (const width of [1280, 390]) {
       const page = await open(t, "", { width });
-      await page.evaluate(
-        `document.querySelector('body > header [commandfor="settings"]').focus()`,
-      );
+      await page.evaluate(`[...document.querySelectorAll("body > header button")]
+        .findLast((button) => button.checkVisibility()).focus()`);
       const focused = `document.activeElement.dataset.area`;
       await press(page, "Tab");
       assert.equal(await page.evaluate(focused), "contexts");
