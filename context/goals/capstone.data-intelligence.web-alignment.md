@@ -159,7 +159,14 @@ Two-way: nothing is released or stored, and the service isn't changed.
   limit on the players no longer holds for sound; video stays the browser's. One more checkpoint after them.
 - to tell at the checkpoint: the native client doesn't draw sound yet: its part A is merged, its wave (pull request
   430) was closed unmerged as the experiment ended. The lead had said that it does.
-- settings-row: branch `settings-row` of web-components, in its `.agent/worktrees/`; sound: probed there, on `sound`.
+- settings-row: reviewed at f3adba9 on `settings-row` of web-components, in its `.agent/worktrees/`; Mikoshi's side
+  waits for v0.18.0.
+- sound: probed; its brief is `.agent/state/briefs/sound.md`; slice 1, the wave, is being built on `sound` there. A
+  recording is read in pieces of 10 seconds, some 81 to 108 MB for an hour, where one read takes 2.6 GB and more.
+- decided without the architect, to tell: the page keeps the look; no F and no full display, proposed as a task of
+  its own; the viewer takes V only while focused, and Mikoshi binds it on an audio file's page.
+- to tell: nothing of the sound was tried in Firefox or Safari, on real loudspeakers, or over Bluetooth.
+- the retro's R6 is merged (pull request 55), with a mend: files upload over plain HTTP from another machine.
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
 places: merged (pull request 51); air is at 1.69.0
