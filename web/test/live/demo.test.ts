@@ -497,7 +497,7 @@ function walk(url: string): void {
       );
       await answered(before);
 
-      const answers = `${SESSION_VIEW}.querySelector('.chat-actions > [data-action="answers"]')`;
+      const answers = `${SESSION_VIEW}.querySelector('.action-bar-actions > [data-action="answers"]')`;
       await until(page, `${answers}.ariaDisabled !== "true"`);
       await clickAt(page, answers);
       await until(page, `${SESSION_VIEW}.querySelector("dialog#session-answers").open`);

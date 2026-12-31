@@ -147,7 +147,7 @@ const VIEWS: View[] = [
     ready: `document.querySelector("main sl-composer")?.disabled === false`,
     fixed: [
       ".context-tabs",
-      ".chat-head",
+      ".action-bar",
       ".session-toolbar",
       ".session-bar",
       "app-session > sl-composer",

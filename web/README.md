@@ -487,7 +487,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
     shows, is logic the unit tier tests with a clock and a service of its own.
   - **Layout and keys.** A chat view is a `.fixed-rows` column the main pane's height (`.chat-view`
     in `src/app.css`): its rows in a frame (`.chat-over`), the messages that weren't sent, and the
-    composer. A session's rows (`.session-work`) are the heading (`src/views/chat-head.ts`), the
+    composer. A session's rows (`.session-work`) are the heading (`src/views/action-bar.ts`), the
     toolbar, the thread (`.session-thread`), the status bar, and the queued strip. The agent's
     decisions sit in the thread's `after` slot, and the thread follows its own end. The citations
     and the answers to save open in dialogs from the heading. `sl-composer` binds no key, so the

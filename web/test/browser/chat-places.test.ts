@@ -58,7 +58,7 @@ const open = (t: Case, app: Served, path: string, opening?: Opening): Promise<Pa
   openIn(t, browser, app, path, opening);
 
 const COMPOSER = `document.querySelector("main sl-composer")`;
-const HEADING = `document.querySelector("main .chat-name")`;
+const HEADING = `document.querySelector("main .action-bar-name")`;
 const PATH = `document.querySelector("main .context-path")`;
 const STRIP = `document.querySelector("main sl-unsent-messages")`;
 

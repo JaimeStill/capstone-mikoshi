@@ -147,21 +147,24 @@
  *   .chat-rows      its .fixed-rows column: a context's own chats, .own-chats, or a new chat's
  *                   words, under their rows, or a session's rows, .session-work.
  *   .session-work   a session view's rows over its composer: the path and tab row, the heading,
- *                   .chat-head, the toolbar, the thread, .session-thread, taking the rest of the
+ *                   .action-bar, the toolbar, the thread, .session-thread, taking the rest of the
  *                   height, then the status bar, the alert, the ended agent's note, and the queued
  *                   strip, --space-2xs apart, the status bar --space-3xs from its neighbours; a
  *                   note or alert with nothing to say takes no room. What its first read fills,
  *                   .session-unplaced, is out of sight until then.
- *   .chat-head      a session view's heading, a row: its name, .chat-name, which breaks anywhere,
- *                   then its actions, .chat-actions, at the inline end, Delete a space apart. By
- *                   its data-form the actions show their words, .chat-action-word, or their glyphs
- *                   alone, or the last two stand in the menu of .chat-more; with data-beneath the
- *                   name has the whole width, over the actions. The actions' glyphs keep their size
- *                   in any room. An action that can't be used,
- *                   aria-disabled, is drawn as a disabled button is.
- *   .chat-menu      the menu of a session view's heading, under its button at the inline end: its
- *                   items, .chat-menu-item, each a glyph and a word, and under the word why it
- *                   can't be used, .chat-menu-why, Delete in the danger hook under a hairline.
+ *   .action-bar     the heading of a view about one thing, a row: the thing's name,
+ *                   .action-bar-name, which breaks anywhere, then its actions,
+ *                   .action-bar-actions, at the inline end, one that destroys, .destroys, a space
+ *                   apart. By its data-form the actions show their words, .action-word, with their
+ *                   keys or without, or the main one alone, .is-main, shows its word, or all are
+ *                   glyphs, or those that fold, .folds, stand in the menu of .action-more; with
+ *                   data-beneath the name has the whole width, over the actions. The actions'
+ *                   glyphs keep their size in any room. An action turned on, aria-pressed, has the
+ *                   accent hook's border and tint, and one that can't be used, aria-disabled, is
+ *                   drawn as a disabled button is.
+ *   .action-menu    the menu of the bar, under its button at the inline end: its items,
+ *                   .action-menu-item, each a glyph and a word, and under the word why it can't be
+ *                   used, .action-menu-why, one that destroys in the danger hook under a hairline.
  *   .session-bar    a session view's status bar, one line of the small type tall whatever it holds:
  *                   the status line, .session-status, at its inline start, its text kept to the
  *                   line and cut with an ellipsis, and the slot for the context's usage,
@@ -1000,7 +1003,7 @@
     visibility: hidden;
   }
 
-  .chat-head {
+  .action-bar {
     display: flex;
     align-items: start;
     gap: var(--space-2xs) var(--space-s);
@@ -1009,14 +1012,14 @@
       flex-direction: column;
     }
 
-    &[data-beneath] > .chat-name {
+    &[data-beneath] > .action-bar-name {
       inline-size: 100%;
       flex: none;
       padding-block: 0;
     }
   }
 
-  body.page-app > main .chat-name {
+  body.page-app > main .action-bar-name {
     flex: 1 1 0;
     min-inline-size: 0;
     margin: 0;
@@ -1025,7 +1028,7 @@
     overflow-wrap: anywhere;
   }
 
-  .chat-actions {
+  .action-bar-actions {
     flex: none;
     display: flex;
     gap: var(--space-2xs);
@@ -1040,8 +1043,13 @@
       }
     }
 
-    & > [data-action="delete"] {
+    & > .destroys {
       margin-inline-start: calc(var(--space-s) - var(--space-2xs));
+    }
+
+    & > [aria-pressed="true"] {
+      border-color: var(--color-accent);
+      background-color: color-mix(in srgb, var(--color-accent) var(--tint), var(--bg));
     }
 
     & > [aria-disabled="true"] {
@@ -1052,16 +1060,19 @@
     }
   }
 
-  .chat-head:not([data-form="words"]) .chat-action-word,
-  .chat-head:not([data-form="menu"]) :is(.chat-more, .chat-menu),
-  .chat-head[data-form="menu"]
-    > .chat-actions
-    > :is([data-action="rename"], [data-action="delete"]),
-  .chat-head[data-form="words"] :not([aria-disabled="true"]) + .glyph-hint {
+  .action-bar:is([data-form="glyphs"], [data-form="menu"]) .action-word,
+  .action-bar[data-form="main"] :not(.is-main) > .action-word,
+  .action-bar:not([data-form="keys"]) .action-bar-actions kbd,
+  .action-bar:not([data-form="menu"]) :is(.action-more, .action-menu),
+  .action-bar[data-form="menu"] > .action-bar-actions > .folds,
+  .action-bar:is([data-form="keys"], [data-form="words"])
+    :not([aria-disabled="true"])
+    + .glyph-hint,
+  .action-bar[data-form="main"] .is-main:not([aria-disabled="true"]) + .glyph-hint {
     display: none;
   }
 
-  .chat-menu {
+  .action-menu {
     position-area: block-end span-inline-start;
     position-try-fallbacks: flip-block;
     max-inline-size: min(22rem, calc(100vi - 2 * var(--page-gutter)));
@@ -1073,7 +1084,7 @@
     color: var(--fg);
   }
 
-  .chat-menu-item {
+  .action-menu-item {
     display: flex;
     align-items: center;
     gap: var(--space-2xs);
@@ -1096,7 +1107,7 @@
       outline-offset: calc(-1 * var(--line-m));
     }
 
-    &[data-action="delete"] {
+    &.destroys {
       border-block-start: var(--line-s) solid var(--border);
       color: var(--color-danger, var(--red));
     }
@@ -1107,7 +1118,7 @@
     }
   }
 
-  .chat-menu-why {
+  .action-menu-why {
     display: block;
     font-family: var(--font-body);
     font-size: var(--text-s);

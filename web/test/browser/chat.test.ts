@@ -503,7 +503,7 @@ const listed = (page: Page): Promise<Listed[]> =>
     })))`);
 
 const opener = (dialog: string) =>
-  `${SESSION_VIEW}?.querySelector('.chat-actions > [data-action="${dialog.replace("session-", "")}"]')`;
+  `${SESSION_VIEW}?.querySelector('.action-bar-actions > [data-action="${dialog.replace("session-", "")}"]')`;
 
 const usable = (dialog: string) =>
   `(${opener(dialog)} !== null && ${opener(dialog)}?.ariaDisabled !== "true")`;
@@ -800,7 +800,7 @@ test("a session's view fills the main pane: the toolbar at the top, the thread s
   const quiet = await layout(page);
   assert.deepEqual(quiet.parts, [
     "context-tabs",
-    "chat-head",
+    "action-bar",
     "session-toolbar",
     "session-thread",
     "session-bar",
@@ -1154,7 +1154,7 @@ test("a session with citations and answers to save fits the main pane at 1280×7
     "the composer sits at the pane's foot, inside its padding",
   );
   assert.deepEqual(
-    await page.evaluate(`[...${SESSION_VIEW}.querySelectorAll(".chat-actions > button")]
+    await page.evaluate(`[...${SESSION_VIEW}.querySelectorAll(".action-bar-actions > button")]
       .filter((button) => button.checkVisibility())
       .map((button) => button.getAttribute("aria-label"))`),
     ["Citations", "Answers", "Rename", "Delete"],
@@ -1174,7 +1174,7 @@ test("at 390px, no part of a session's view scrolls sideways", async (t) => {
     const wide: string[] = await page.evaluate(`(() => {
       const main = document.querySelector("main").getBoundingClientRect();
       const parts = [...${SESSION_VIEW}.querySelectorAll(
-        ".session-work > *, .session-thread > *, .session-toolbar > *, .session-toolbar-start *, .chat-head > *, .chat-actions > *",
+        ".session-work > *, .session-thread > *, .session-toolbar > *, .session-toolbar-start *, .action-bar > *, .action-bar-actions > *",
       )];
       return parts
         .filter((part) => {
@@ -1335,7 +1335,7 @@ test("messages sent while an answer streams show as queued, then take their plac
   );
   assert.deepEqual(
     await page.evaluate(
-      `[...${WORK}.querySelectorAll("button")].filter((button) => !button.closest(".chat-head") && button.checkVisibility()).map((button) => button.textContent.trim())`,
+      `[...${WORK}.querySelectorAll("button")].filter((button) => !button.closest(".action-bar") && button.checkVisibility()).map((button) => button.textContent.trim())`,
     ),
     [],
     "no buttons beside the composer: its keys queue and interrupt",

@@ -703,7 +703,7 @@ view's parts:
 
 - **The heading.** The heading is the session's name, or "Chat of" and its time while it has none
   yet, and shows whole at any length. Beside it sit its actions
-  ([`web/src/views/chat-head.ts`](../web/src/views/chat-head.ts)), in this order: Citations,
+  ([`web/src/views/action-bar.ts`](../web/src/views/action-bar.ts)), in this order: Citations,
   Answers, Rename, and, a space apart, Delete. They show with their words, else as glyphs each
   with its hint, else with Rename and Delete in a More actions menu, whichever first leaves the
   name on two lines at most; a longer name has its own lines over them. The glyphs keep their size

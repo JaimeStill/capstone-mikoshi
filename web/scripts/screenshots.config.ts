@@ -130,7 +130,7 @@ const dialogOpen =
   (dialog: string): Step =>
   async (page) => {
     await shown(page);
-    const opener = `document.querySelector('main .chat-actions > [data-action="${dialog.replace("session-", "")}"]')`;
+    const opener = `document.querySelector('main .action-bar-actions > [data-action="${dialog.replace("session-", "")}"]')`;
     await until(page, `${opener} && ${opener}.ariaDisabled !== "true"`);
     await page.evaluate(`${opener}.click()`);
     await until(page, `document.getElementById(${JSON.stringify(dialog)}).open`);
@@ -161,10 +161,10 @@ const headingOpen =
     await shown(page);
     const dialog = `document.querySelector("dialog#chat-${action}")`;
     await page.evaluate(`(() => {
-      const own = document.querySelector('main .chat-actions > [data-action="${action}"]');
+      const own = document.querySelector('main .action-bar-actions > [data-action="${action}"]');
       if (own.checkVisibility()) return own.click();
-      document.querySelector("main .chat-more").click();
-      document.querySelector('main .chat-menu [data-action="${action}"]').click();
+      document.querySelector("main .action-more").click();
+      document.querySelector('main .action-menu [data-action="${action}"]').click();
     })()`);
     await until(page, `${dialog}.open && !${dialog}.querySelector("[type=submit]").disabled`);
     await page.evaluate(SETTLED);

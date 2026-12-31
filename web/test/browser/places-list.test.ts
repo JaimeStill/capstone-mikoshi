@@ -521,7 +521,7 @@ describe("what changes here", () => {
     const before = await more(page);
     isDown = true;
     const act = async (name: string) => {
-      const action = `document.querySelector('main .chat-actions > [data-action="${name}"]')`;
+      const action = `document.querySelector('main .action-bar-actions > [data-action="${name}"]')`;
       await until(page, `${action} && !${action}.ariaDisabled`);
       await clickAt(page, action);
       await until(page, `document.querySelector("#chat-${name}").open`);
