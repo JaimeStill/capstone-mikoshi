@@ -166,9 +166,10 @@ item-details: slices 3/6, on `item-details` in `.agent/worktrees/item-details/`;
   Until they have answered it, `item-details` and `screens` are built and reviewed, and not merged.
 - the architect, 2026-12-30: a file open here and deleted elsewhere is A: the person stays, and is told.
 - to tell at the checkpoint: I and Escape don't reach the app while the browser's PDF viewer has the focus.
-screens: slices 1/8, on `screens` in `.agent/worktrees/screens/`, stacked on `item-details`; 2 is built
-there, 3 on `screens-header` and 4 on `screens-lists`, each in a worktree of that name; its brief is
-`.agent/state/briefs/screens-draft.md`, with the builders' facts in `screens-facts.md` beside it
+screens: slices 4/8, on `screens` in `.agent/worktrees/screens/`, stacked on `item-details`; 5 is being
+built. Its brief is `.agent/state/briefs/screens-draft.md`, with the builders' facts beside it
+- decided without the architect: a failed upload that arrives moves no row that is pointed at or focused; a
+  double-click on "Leave it out" leaves out one; at 390px the header's search is a button.
 - to ask at the checkpoint: filters in plain words, "Added on or after" for `created_at ge …`? Recommended:
   leave them, as the native client has them, and draw it later. It is built as they are.
 - to ask at the checkpoint: may STANDARDS.md, "Design", say 390, 768, and 1280 in both layouts, and name
@@ -200,8 +201,6 @@ there, 3 on `screens-header` and 4 on `screens-lists`, each in a worktree of tha
   https://claude.ai/artifact/3sg6NemvoeDKt6kBt72rTc
 - screens: at 768, the tree's names break inside words from four deep, beside "explicit". On a cold load
   of a deep path the side pane's head and tree move, and an item's viewer moves as its head arrives.
-- screens: with Liberation Mono as the fixed font, six browser tests fail (`chat`, `panes`, `places-list`,
-  `rules`), the cause unknown. CI's fonts, Liberation Sans over DejaVu Sans Mono, pass.
 - item-details: Events shows the five steps alone (2026-12-30).
 - screens: every list has the native client's row, "and we should align the lower level libraries with
   the updated component designs" (2026-12-30).
@@ -216,7 +215,6 @@ there, 3 on `screens-header` and 4 on `screens-lists`, each in a worktree of tha
   since the viewer's region and the view's both contain it: check the real item view for the same. A step
   done in part is `incomplete`.
 - screens: `StoredFlag` and `StoredChoice` do nearly the same.
-- screens: in `places`, in a window 480px tall, the strip of unsent messages moves 15px as a chat arrives.
 
 ## Pending edits
 
