@@ -481,10 +481,12 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   - **The lists.** The page's one list of all chats (`src/all-chats.ts`), which stands in the side
     pane or in its view (`src/views/chats.ts`), and a context's Chat tab show their sessions in
     `sl-chat-list` (`src/components/chat-list.ts`). It draws into the page's own tree, so
-    web-components' `row.css`, which `src/main.ts` links, styles its rows. The sessions are read
-    through the sessions service, `src/domains/sessions.ts`, by a `ChatFinder`, and what was said
-    beside them by a `ChatSearch` (`src/sdk/chat-finder.ts`). When each looks, and which answer
-    shows, is logic the unit tier tests with a clock and a service of its own.
+    web-components' `row.css`, which `src/main.ts` links, styles its rows. The rows' keys are
+    `RowKeys` (`src/components/row-keys.ts`), for any list whose rows open something, given the
+    element or the open shadow root that holds them. The sessions are read through the sessions
+    service, `src/domains/sessions.ts`, by a `ChatFinder`, and what was said beside them by a
+    `ChatSearch` (`src/sdk/chat-finder.ts`). When each looks, and which answer shows, is logic the
+    unit tier tests with a clock and a service of its own.
   - **Layout and keys.** A chat view is a `.fixed-rows` column the main pane's height (`.chat-view`
     in `src/app.css`): its rows in a frame (`.chat-over`), the messages that weren't sent, and the
     composer. A session's rows (`.session-work`) are the heading (`src/views/action-bar.ts`), the

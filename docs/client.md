@@ -634,7 +634,8 @@ context. In `standard` each visit starts a new list from the address.
   the list, or else of the selected one, with the cursor in its field.
 - **The keys.** The down arrow goes from the field to the rows, the arrows, Home, and End between
   them, and the up arrow from the first back to the field, where Enter opens the first row and
-  Escape clears the words. The rows are one stop of Tab.
+  Escape clears the words. The rows are one stop of Tab
+  ([`web/src/components/row-keys.ts`](../web/src/components/row-keys.ts)).
 - **The states.** The list says in its place that it reads, that it has no sessions, that nothing was
   found, or why it couldn't be read, each with the next step. The search of what was said says there
   that its words are too short, that it took too long, or why it failed, and is tried again alone:
