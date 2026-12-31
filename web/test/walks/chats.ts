@@ -5,11 +5,12 @@
 // every call. Messages and decisions are late, refused, or cut off, and a resumed answer fails, or
 // asks for more calls.
 //
-// `approvals`: the walk notes the button that stood where it looked before each press, and what the
-// card then showed of every call. No call is shown as approved, or allowed always, whose button
-// was never looked at so, and each request that approves is one press's: that call as its button
-// says, the others as the card showed them; and nothing comes of a press within the half second that
-// a button has to stand once the width changed. `asked`: the same of a request that only denies.
+// `approvals`: the walk notes the button that stood where it looked before each press, and what
+// the card then showed of every call. No call is shown as approved, or allowed always, whose
+// button was never looked at so, and each request that approves is one press's: that call as its
+// button says, the others as the card showed them; and nothing comes of a press within the half
+// second that a button has to stand once the width changed. `asked`: the same of a request that
+// only denies.
 // `messages`: at the end, with no more trouble, each message the field gave up is in the chat, or
 // stands as one that wasn't sent; and it is in the chat once at most, as nothing is sent again but
 // what the page said wasn't sent.

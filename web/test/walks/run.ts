@@ -1,11 +1,11 @@
 // mise run walks (scripts/walks.sh): random walks of the client in the browser, over the build and
 // the fixture API, each held to the rules (rules.ts): over the places (places.ts), of the uploads
 // (uploads.ts), and in a chat (chats.ts), by turns. A walk that breaks a rule, throws, or outlasts
-// its time prints the rule, how it was broken, the steps, and the command that takes the same steps
-// again; what the server answers, and when, comes from the seed too, but in the order that the
-// page asks, so a fault of timing may need its walk taken a few times. Thirty walks or more end with
-// the steps that none of them took: a few steps are rare, and one that a hundred walks never take
-// can no longer find what it presses.
+// its time prints the rule, how it was broken, the steps, and the command that takes the same
+// steps again; what the server answers, and when, comes from the seed too, but in the order that
+// the page asks, so a fault of timing may need its walk taken a few times. Thirty walks or more
+// end with the steps that none of them took: a few steps are rare, and one that a hundred walks
+// never take can no longer find what it presses.
 //
 //   node test/walks/run.ts [walks] [first seed]
 //
