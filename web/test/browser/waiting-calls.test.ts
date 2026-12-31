@@ -296,11 +296,12 @@ test("with several, a press is kept and can be changed, and the last sends what 
 
 test("the last line counts the choices out of view, and moves on as they come into it", async (t) => {
   const calls = [reads("a.csv"), reads("b.csv")];
-  const page = await openChat(browser, t, waitingChat(intelligence, calls), { height: 700 });
+  const page = await openChat(browser, t, waitingChat(intelligence, calls), { height: 600 });
   await press(page, calls[0].id, "approve");
   await ready(page, calls[1].id, "approve");
   const last = `${entry(calls[1].id)}.querySelector(".line > span").textContent`;
-  await page.evaluate(`${control(calls[1].id, "deny")}.scrollIntoView({ block: "end" })`);
+  await page.evaluate(`${control(calls[1].id, "deny")}.scrollIntoView({ block: "center" })`);
+  await settle(page, 300);
   await until(
     page,
     `${last} === "This sends all 2: 1 approved, and this one. 1 of them is out of view."`,
@@ -308,6 +309,7 @@ test("the last line counts the choices out of view, and moves on as they come in
   await page.evaluate(
     `${entry(calls[0].id)}.querySelector(".arguments").scrollIntoView({ block: "start" })`,
   );
+  await settle(page, 300);
   await until(page, `${last} === "This sends all 2: 1 approved, and this one."`);
 });
 
