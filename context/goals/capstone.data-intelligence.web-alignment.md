@@ -156,11 +156,11 @@ started one sub-agent outside its chat's context, and the answer ended
   its agent's turn has, though that one has run: the wrong call ran, as a test showed. A denial goes on.
 - decided without the architect: text typed and not sent is kept, while the page is open, for each chat;
   T always leads to the list of all chats, as drawn, where the native code now goes to the last chat.
-- to tell at the checkpoint: STANDARDS.md says "390px and 1280px", where 768px and both layouts now count;
-  with scroll bars that take room, a chat's view ends 15px before other views.
+- to tell at the checkpoint: with scroll bars that take room, a chat's view ends 15px before other views.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat, and an agent's name
   of 200 characters leaves the thread about 150px high.
-item-details: all 6 slices built, in standards review, on `item-details` in `.agent/worktrees/item-details/`
+item-details: all 6 slices built and edited, in spec review, draft pull request 53, on `item-details` in
+`.agent/worktrees/item-details/`; not merged until the architect has reviewed it
 - redirect, 2026-12-30: "continue pressing on with as much as you can accomplish … consolidate into a
   single checkpoint": checkpoint 2 is held with what follows it, once the architect says they are awake.
   Until they have answered it, `item-details` and `screens` are built and reviewed, and not merged.
@@ -201,8 +201,7 @@ Its brief is `.agent/state/briefs/screens-draft.md`, with the builders' facts be
   https://claude.ai/artifact/K3S4UhDccyWizA6hwb2RYb · screens
   https://claude.ai/artifact/3sg6NemvoeDKt6kBt72rTc
 - screens: at 768, the tree's names break inside words from four deep, beside "explicit". On a cold load
-  of a deep path the side pane's head and tree move, and an item's viewer moves as its head arrives.
-- item-details: Events shows the five steps alone (2026-12-30).
+  of a deep path the side pane's head and tree move.
 - screens: every list has the native client's row, "and we should align the lower level libraries with
   the updated component designs" (2026-12-30).
 - library: its captures are shown at the second checkpoint. A correction then is a later version.
@@ -210,11 +209,6 @@ Its brief is `.agent/state/briefs/screens-draft.md`, with the builders' facts be
   sheet. The arrows between rows are the client's as well.
 - screens: slot what stands under the thread, such as the waiting calls, before `showItem`: what comes
   frames later can scroll the turn out of view when it is near the end.
-- item-details: why a file failed stands above the steps, since the timeline can't be scrolled to it.
-  Try early whether I and Escape reach the app while the focus is in the browser's PDF viewer.
-- item-details: the service gives no page count. In the drawings the wheel doesn't scroll a long text,
-  since the viewer's region and the view's both contain it: check the real item view for the same. A step
-  done in part is `incomplete`.
 - screens: `StoredFlag` and `StoredChoice` do nearly the same.
 
 ## Pending edits
@@ -238,3 +232,7 @@ Its brief is `.agent/state/briefs/screens-draft.md`, with the builders' facts be
 - coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose a field in the problem that names
   the call that can't be approved: the client finds it by the words "can't be approved" in the detail
   (`barredBy`, `web/src/answers.ts`), so a rewording would break it.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose for web-components that
+  `sl-stage-timeline` can hold the room of a stage's note, and that `sl-artifact-viewer` exposes the frame
+  that scrolls: the client styles the first's shadow root (`web/src/views/item-details.ts`) and finds
+  `.body` in the second's (`web/src/views/item.ts`).
