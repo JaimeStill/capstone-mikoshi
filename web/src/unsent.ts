@@ -15,6 +15,7 @@ import { storedLocks, webLocks } from "./sdk/page-locks.ts";
 import { pageClock } from "./sdk/page-storage.ts";
 import { UnsentMessages } from "./sdk/unsent-messages.ts";
 import type { Asked, ChatService, Home, UnsentMessage } from "./sdk/unsent-messages.ts";
+import { token } from "./token.ts";
 import { contextHref, sessionHref } from "./views/context-tabs.ts";
 
 const READ_LASTS_MS = 10_000;
@@ -62,11 +63,6 @@ const service: ChatService = {
     return read.ok ? { ok: true, data: readingOf(read.data, read.data) } : read;
   },
 };
-
-const token = (): string =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
 
 const storage = () => localStorage;
 
