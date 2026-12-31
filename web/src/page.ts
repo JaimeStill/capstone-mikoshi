@@ -34,10 +34,10 @@
 // its header and any actions fixed around a body that scrolls. Each opens on its first control
 // that edits or chooses, a field, the checked radio, a select, or a tree's current row, or else on
 // its heading, never on its Close button. The body takes the side pane's stored collapsed state
-// (side-pane.ts) before first paint, and the root the stored layout (layout.ts), whose row
-// Settings begins with and opens on. The drawer's module loads with the entry, so app.css keeps
-// the drawer out of sight until it is defined. The glyphs are web-icons' modules, each its icon's
-// <svg> markup, since the service renders the page and no build fills a marker.
+// (side-pane.ts) before first paint, and the root the stored layout (layout.ts). The drawer's
+// module loads with the entry, so app.css keeps the drawer out of sight until it is defined. The
+// glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders the page
+// and no build fills a marker.
 
 import bell from "@standards-lab/web-icons/octicon/bell-16";
 import chats from "@standards-lab/web-icons/octicon/comment-discussion-16";
@@ -54,13 +54,13 @@ import x from "@standards-lab/web-icons/octicon/x-16";
 import { areaOf } from "./areas.ts";
 import type { Area } from "./areas.ts";
 import { headerFit } from "./header-fit.ts";
-import { chatsPlace, holdStoredLayout, layoutRow } from "./layout.ts";
+import { chatsPlace, holdStoredLayout } from "./layout.ts";
 import { BESIDE_CLASS, COLLAPSED_CLASS, NARROW, sideCollapsed } from "./side-pane.ts";
 
 const title = "Mikoshi";
 const collapsed = sideCollapsed.get() === "true";
 const expanded = !collapsed && !matchMedia(NARROW).matches;
-const layout = holdStoredLayout();
+holdStoredLayout();
 const area = areaOf(location.pathname.slice(new URL(document.baseURI).pathname.length));
 const isTreeAway = area === "chats" && chatsPlace().inPane;
 
@@ -251,7 +251,6 @@ document.body.innerHTML = `
   <dialog id="settings" class="dialog-wide" aria-labelledby="settings-title">
     ${dialogHeader("settings", "Settings")}
     <div class="dialog-body">
-      ${layoutRow(layout)}
       <sl-settings></sl-settings>
     </div>
   </dialog>

@@ -83,6 +83,7 @@ import {
 } from "../test/browser/support/api.ts";
 import type { Chat } from "../test/browser/support/api.ts";
 import { act, mounted, press as pressKey, reload } from "../test/browser/support/app.ts";
+import { chooseLayout } from "../test/browser/support/arranged.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 import { LAYOUTS } from "../src/arrangement.ts";
 import type { Layout } from "../src/arrangement.ts";
@@ -236,10 +237,8 @@ const inLayout =
   (layout: Layout, then: Step = async () => {}, isShown: Step = shown): Step =>
   async (page) => {
     await isShown(page);
-    await page.evaluate(`(() => {
-      document.querySelector('.layout-choice input[value="${layout}"]').click();
-      localStorage.removeItem("mikoshi.layout");
-    })()`);
+    await chooseLayout(page, layout);
+    await page.evaluate(`localStorage.removeItem("mikoshi.layout")`);
     await until(page, `document.documentElement.dataset.layout === "${layout}"`);
     await until(
       page,
@@ -874,7 +873,7 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
     pathOf(DEEP_WAITING.pair),
     "arranged-calls-gone",
   ],
-  ["layouts-settings", "Settings, its row Layout first", ".", "arranged-settings"],
+  ["layouts-settings", "Settings, its row Layout last", ".", "arranged-settings"],
   ["layouts-help", "Help, the keys that work here", ".", "arranged-help"],
   [
     "layouts-upload",

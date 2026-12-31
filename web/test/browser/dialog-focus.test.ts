@@ -1,7 +1,7 @@
 // Where focus lands as each dialog opens, and how a long dialog lays out. Each of the sixteen
 // dialogs, opened as a person opens it, focuses its first control that edits or chooses, or else
 // its heading, held out of the Tab order, and never its Close: Help its heading, Settings its
-// checked layout, Upload its target tree's current row, New context and Rename their Name field,
+// checked color, Upload its target tree's current row, New context and Rename their Name field,
 // Move its tree's current row, Delete its heading, Tool rules its Tool select, a query context's
 // filter its heading, a session's Citations its heading, Answers its first unsaved answer's name
 // field, Rename its Name field, Delete its heading, a search's Filters its first condition's field
@@ -114,7 +114,7 @@ describe("each dialog opens on its first control that edits or chooses, or else 
     const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t);
     for (const [id, focus] of [
       ["help", "heading #help-title, held"],
-      ["settings", "radio layout, checked"],
+      ["settings", "radio color, checked"],
       ["upload", "row of Target context, current"],
     ]) {
       await lands(page, id, () => click(page, opener(id)), focus);

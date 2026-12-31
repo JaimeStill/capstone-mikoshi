@@ -57,7 +57,6 @@
  *                   list alone, over the pane's whole height. Else that list, while it is kept in
  *                   the side pane, is out of sight.
  *   .side-tree      the side pane's sl-context-tree, a .scroll-frame, the column's one region.
- *   .layout-choice  Settings' first row, the layouts: its legend, then a radio for each, unframed.
  *   .context-tabs   a context view's head: its path, .context-path, over the tab row, a nav of
  *                   links, the current one, aria-current="page", underlined in the accent hook,
  *                   var(--color-accent), a space below it; a fixed row of its view. In a context's
@@ -534,27 +533,6 @@
 
   .side-tree {
     padding-block-start: var(--space-2xs);
-  }
-
-  .layout-choice {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3xs) var(--space-s);
-    margin-block-end: var(--space-m);
-    padding: 0;
-    border: 0;
-
-    & legend {
-      float: inline-start;
-      padding: 0;
-    }
-
-    & label {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-2xs);
-    }
   }
 
   .context-tabs {

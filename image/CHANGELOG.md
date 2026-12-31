@@ -23,10 +23,10 @@ In the client:
 - The list of all chats, `/chats`, bound to `t`: every context's chats, the latest active first,
   found by name, by context, and by what was said in them. A press on something said opens the chat
   at that turn.
-- Two layouts, chosen in Settings and stored per browser: `standard`, the default, and `places`.
-  `places` adds a strip of links to Contexts and Chats, at the side in a wide window and at the foot
-  in a narrow one, each leading back to where the person last was there. In a wide window it shows
-  the list of all chats in the side pane, beside the open chat.
+- Two layouts, chosen in Settings' Layout row and stored per browser: `standard`, the default, and
+  `places`. `places` adds a strip of links to Contexts and Chats, at the side in a wide window and at
+  the foot in a narrow one, each leading back to where the person last was there. In a wide window it
+  shows the list of all chats in the side pane, beside the open chat.
 - Rename and Delete for a chat, beside its name.
 - Text typed in a chat and not sent is kept until the page is reloaded. A message that wasn't sent,
   or may not have been, is kept in the browser until the service has it or the person discards it: it

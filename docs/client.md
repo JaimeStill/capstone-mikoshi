@@ -88,7 +88,8 @@ what to do next.
 
 ### The two layouts
 
-A person chooses `standard`, the default, or `places` in Settings.
+A person chooses `standard`, the default, or `places` in Settings, in the row Layout, the last of
+`sl-settings`' rows ([`web/src/layout.ts`](../web/src/layout.ts)).
 [`web/src/arrangement.ts`](../web/src/arrangement.ts) is the table of where each part stands in each.
 They differ in how a person reaches the chats:
 

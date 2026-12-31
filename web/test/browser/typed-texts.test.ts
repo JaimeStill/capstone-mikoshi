@@ -16,7 +16,7 @@ import type { Layout } from "../../src/arrangement.ts";
 import { CHATS, CONTEXTS, problem } from "./support/api.ts";
 import type { SendTrouble } from "./support/api.ts";
 import { canDo, clickAt, contextAction, mounted, press, reload } from "./support/app.ts";
-import { openIn } from "./support/arranged.ts";
+import { chooseLayout, openIn } from "./support/arranged.ts";
 import type { Case } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -257,7 +257,7 @@ test("a change of layout leaves what is typed", async (t) => {
     await page.evaluate(`document.activeElement.blur()`);
     await press(page, "s");
     await until(page, `document.querySelector("#settings").open`);
-    await press(page, "ArrowRight");
+    await chooseLayout(page, "places");
     await until(page, `document.documentElement.dataset.layout === "places"`);
     await press(page, "Escape");
     assert.equal(await typed(page), TEXT);

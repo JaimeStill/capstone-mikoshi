@@ -30,7 +30,8 @@ import {
 } from "./support/api.ts";
 import type { FixtureOptions } from "./support/api.ts";
 import { canDo, click, clickAt, contextAction, mounted, press, reload } from "./support/app.ts";
-import { openIn, resize, settled } from "./support/arranged.ts";
+import type { Layout } from "../../src/arrangement.ts";
+import { chooseLayout, openIn, resize, settled } from "./support/arranged.ts";
 import type { Case, Opening } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -237,10 +238,10 @@ describe("where it stands", () => {
 
   test("a layout chosen while a chat is open brings the list, and takes it away", async (t) => {
     const page = await open(t, pathOf(TAPES), { layout: "standard" });
-    const choose = async (name: string) => {
+    const choose = async (name: Layout) => {
       await press(page, "s");
       await until(page, `document.querySelector("#settings").open`);
-      await clickAt(page, `document.querySelector('.layout-choice [value="${name}"]')`);
+      await chooseLayout(page, name);
       await press(page, "Escape");
       await until(page, `!document.querySelector("#settings").open`);
     };

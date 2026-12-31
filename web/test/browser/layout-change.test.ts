@@ -28,7 +28,14 @@ import {
 } from "./support/api.ts";
 import type { Chat, FixtureOptions } from "./support/api.ts";
 import { canDo, clickAt, contextAction, mounted, press, TREE_SHOWN } from "./support/app.ts";
-import { openIn, resize, settled } from "./support/arranged.ts";
+import {
+  SETTING_FOCUSED,
+  chooseLayout,
+  openIn,
+  resize,
+  settled,
+  toLayoutRow,
+} from "./support/arranged.ts";
 import type { Case, Opening } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -133,7 +140,7 @@ const crosses = async (page: Page, width: number, height = 720): Promise<void> =
 const chooses = async (page: Page, layout: Layout): Promise<void> => {
   await page.evaluate(`document.querySelector('body > header [data-keys="s"]').click()`);
   await until(page, SETTINGS);
-  await press(page, layout === "places" ? "ArrowRight" : "ArrowLeft");
+  await chooseLayout(page, layout);
   await until(page, `${ROOTED} === "${layout}"`);
   await press(page, "Escape");
   await until(page, `!${SETTINGS}`);
@@ -669,17 +676,13 @@ describe("the focus", () => {
     await ready(page);
     await press(page, "Tab");
     await press(page, "s");
-    await until(page, `${SETTINGS} && ${FOCUSED}.value === "places"`);
-    const chosen = `[${FOCUSED}.type, ${FOCUSED}.closest("#settings") !== null, ${SETTINGS}]`;
+    await until(page, SETTINGS);
+    await toLayoutRow(page);
+    const chosen = `[${SETTING_FOCUSED}?.value, ${FOCUSED}.localName, ${SETTINGS}]`;
     await press(page, "ArrowLeft");
     await until(page, `${ROOTED} === "standard"`);
     await quiet(page);
-    assert.deepEqual(await page.evaluate(`[${FOCUSED}.value, ...${chosen}]`), [
-      "standard",
-      "radio",
-      true,
-      true,
-    ]);
+    assert.deepEqual(await page.evaluate(chosen), ["standard", "sl-settings", true]);
     for (const change of [
       () => elsewhere(page, "places"),
       () => crosses(page, 390),
@@ -687,7 +690,7 @@ describe("the focus", () => {
     ]) {
       await change();
       await quiet(page);
-      assert.deepEqual(await page.evaluate(chosen), ["radio", true, true]);
+      assert.deepEqual(await page.evaluate(chosen), ["places", "sl-settings", true]);
     }
     await press(page, "Escape");
     await until(page, `!${SETTINGS}`);
