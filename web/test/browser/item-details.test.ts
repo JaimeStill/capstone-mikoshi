@@ -366,9 +366,9 @@ describe("the content", () => {
       [ITEMS.tape1, "audio"],
     ] as const) {
       const page = await open(t, placed);
-      await until(page, `${VIEWER}.shadowRoot.querySelector("${part}")`);
+      await until(page, `(window.part = ${VIEWER}.shadowRoot.querySelector("${part}"))`);
+      await until(page, "window.part.readyState !== 0");
       await page.evaluate(`{
-        window.part = ${VIEWER}.shadowRoot.querySelector("${part}");
         window.lost = 0;
         for (const type of ["load", "loadstart", "emptied", "pause"]) {
           part.addEventListener(type, () => (window.lost += 1));
