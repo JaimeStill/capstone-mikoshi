@@ -232,7 +232,7 @@ test("at 390px, under a deep path and a name of 200 characters, the unsent messa
   await until(page, `${STRIP}?.messages.length === 2 && ${NAMED}`);
   await until(
     page,
-    `document.querySelector(".chat-name")?.checkVisibility({ visibilityProperty: true })`,
+    `document.querySelector(".action-bar-name")?.checkVisibility({ visibilityProperty: true })`,
   );
   assert.deepEqual(await page.evaluate(STANDS), held);
   assert.equal(await page.evaluate(foot), before);
@@ -350,7 +350,7 @@ for (const [what, answer] of [
     if (waited !== null) assert.ok(waited >= 900 && waited < 2500, `${waited} ms`);
     await until(
       page,
-      `document.querySelector("main .chat-name")?.checkVisibility({ visibilityProperty: true })`,
+      `document.querySelector("main .action-bar-name")?.checkVisibility({ visibilityProperty: true })`,
     );
     await page.evaluate("nameIt()");
     await page.evaluate("new Promise((resolve) => setTimeout(resolve, 200))");

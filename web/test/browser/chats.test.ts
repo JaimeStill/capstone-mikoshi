@@ -442,15 +442,15 @@ for (const width of [390, 1280]) {
     assert.equal(await page.evaluate(`${FOCUSED} === ${ROWS}[0]`), true);
     await press(page, "Enter");
     await mounted(page, "app-session");
-    const head = `document.querySelector("main .chat-head")`;
+    const head = `document.querySelector("main .action-bar")`;
     await until(page, `document.querySelector("main sl-composer")?.disabled === false`);
     const act = async (name: string) => {
-      const own = `${head}.querySelector('.chat-actions > [data-action="${name}"]')`;
+      const own = `${head}.querySelector('.action-bar-actions > [data-action="${name}"]')`;
       const inMenu = !(await page.evaluate(`${own}.checkVisibility()`));
-      await tabTo(page, inMenu ? `${head}.querySelector(".chat-more")` : own);
+      await tabTo(page, inMenu ? `${head}.querySelector(".action-more")` : own);
       await press(page, "Enter");
       if (inMenu) {
-        await until(page, `${head}.querySelector(".chat-menu").contains(${FOCUSED})`);
+        await until(page, `${head}.querySelector(".action-menu").contains(${FOCUSED})`);
         await press(page, name === "delete" ? "End" : "Home");
         await press(page, "Enter");
       }

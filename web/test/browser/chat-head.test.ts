@@ -112,15 +112,15 @@ async function open(
 }
 
 const VIEW = `document.querySelector("main > app-session")`;
-const HEAD = `${VIEW}?.querySelector(".chat-head")`;
+const HEAD = `${VIEW}?.querySelector(".action-bar")`;
 const NAME = `${HEAD}?.querySelector("h2")`;
-const MORE = `${HEAD}?.querySelector(".chat-more")`;
+const MORE = `${HEAD}?.querySelector(".action-more")`;
 const COMPOSER = `document.querySelector("main sl-composer")`;
 const STRIP = `document.querySelector("main sl-unsent-messages")`;
 const FOCUSED = "document.activeElement";
 const action = (name: string) =>
-  `${HEAD}?.querySelector('.chat-actions > [data-action="${name}"]')`;
-const item = (name: string) => `${HEAD}?.querySelector('.chat-menu [data-action="${name}"]')`;
+  `${HEAD}?.querySelector('.action-bar-actions > [data-action="${name}"]')`;
+const item = (name: string) => `${HEAD}?.querySelector('.action-menu [data-action="${name}"]')`;
 const dialog = (name: string) => `document.querySelector("dialog#chat-${name}")`;
 const submit = (name: string) => `${dialog(name)}.querySelector("[type=submit]")`;
 const refusal = (name: string) => `${dialog(name)}.querySelector(".context-problem").textContent`;
@@ -175,7 +175,7 @@ interface Shown {
 
 const shown = (page: Page): Promise<Shown> =>
   page.evaluate(`(() => {
-    const buttons = [...${HEAD}.querySelectorAll(".chat-actions > button")]
+    const buttons = [...${HEAD}.querySelectorAll(".action-bar-actions > button")]
       .filter((button) => button.checkVisibility());
     const at = buttons.map((button) => button.getBoundingClientRect());
     return {
@@ -258,7 +258,7 @@ describe("the heading", () => {
         await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
         return {
           form: ${HEAD}.dataset.form,
-          sizes: [...${HEAD}.querySelectorAll(".chat-actions > button > svg")]
+          sizes: [...${HEAD}.querySelectorAll(".action-bar-actions > button > svg")]
             .filter((icon) => icon.checkVisibility())
             .map((icon) => icon.getBoundingClientRect().width),
         };

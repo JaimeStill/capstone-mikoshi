@@ -154,7 +154,7 @@ describe("each dialog opens on its first control that edits or chooses, or else 
       ["chat-rename", "input#chat-rename-name"],
       ["chat-delete", "heading #chat-delete-title, held"],
     ]) {
-      const button = `main .chat-actions > [data-action="${id.replace(/^\w+-/, "")}"]`;
+      const button = `main .action-bar-actions > [data-action="${id.replace(/^\w+-/, "")}"]`;
       await until(page, `document.querySelector('${button}:not([aria-disabled])') !== null`);
       await lands(page, id, () => click(page, button), focus);
     }

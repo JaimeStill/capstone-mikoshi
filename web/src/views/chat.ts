@@ -14,7 +14,7 @@
 // heading New chat and a line that says what to do. Each view is a column filling the main pane:
 // its rows, in a frame that scrolls once there is no room for them (rowsOver), then the messages
 // that weren't sent, then the composer. A session's rows, .session-work, are the path and tab row,
-// then its heading, its name with what can be done with it (chat-head.ts), then a toolbar, the
+// then its heading, its name with what can be done with it (action-bar.ts), then a toolbar, the
 // agent select at its start and a sub-agent's saved analysis at its end, then the session's turns
 // in sl-chat-thread, verbose, so each tool call and its output shows, taking the rest of the
 // pane's height, its frame the view's one region, which the thread follows while the reader is at
@@ -109,6 +109,10 @@ import "@standards-lab/web-components/composer.js";
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
 import { register } from "@standards-lab/web-foundation/keys.js";
+import note from "@standards-lab/web-icons/octicon/note-16";
+import pencil from "@standards-lab/web-icons/octicon/pencil-16";
+import quote from "@standards-lab/web-icons/octicon/quote-16";
+import trash from "@standards-lab/web-icons/octicon/trash-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
 import {
@@ -179,9 +183,8 @@ import type { Home } from "../sdk/unsent-messages.ts";
 import { ROOT } from "../selection.ts";
 import { chatReads, notSentAt, readChat, unsent } from "../unsent.ts";
 import type { ChatReadDetail } from "../unsent.ts";
-import { ChatHead } from "./chat-head.ts";
-import type { Refusals } from "./chat-head.ts";
-import { allChats, contextHref, contextTabs, itemHref, sessionHref } from "./context-tabs.ts";
+import { ActionBar } from "./action-bar.ts";
+import { contextHref, contextTabs, itemHref, sessionHref, wayToChats } from "./context-tabs.ts";
 import { glyphButton } from "./glyph-button.ts";
 
 const MAC = /mac|iphone|ipad/i.test(
@@ -414,11 +417,11 @@ class AppChat extends HTMLElement {
     heading.className = "visually-hidden chat-tab-title";
     heading.textContent = "Chat";
     const title = document.createElement("h2");
-    title.className = "chat-name";
+    title.className = "action-bar-name";
     title.tabIndex = -1;
     title.textContent = NEW_CHAT;
     const head = document.createElement("div");
-    head.className = "chat-head chat-new";
+    head.className = "action-bar chat-new";
     head.append(title);
     const ask = document.createElement("p");
     ask.textContent = NEW_CHAT_ASK;
@@ -480,7 +483,7 @@ class AppChat extends HTMLElement {
     );
     on("more", () => void finder.more());
     on("again", () => finder.again());
-    const [over] = rowsOver(contextTabs(id, "chat"), heading, head, region, allChats(), list);
+    const [over] = rowsOver(contextTabs(id, "chat"), heading, head, region, wayToChats(), list);
     this.classList.add("fixed-rows", "chat-view");
     this.replaceChildren(over, notSent, composer);
     finder.look({ words: "", within: id });
@@ -695,12 +698,41 @@ class AppSession extends HTMLElement {
       },
       listening.signal,
     );
-    const head = new ChatHead((action) => {
-      if (action === "citations") cited.showModal();
-      else if (action === "answers") answered.showModal();
-      else if (known && action === "rename") actions.rename(known.name);
-      else if (known) actions.delete(chatName(known));
-    }, listening.signal);
+    const head = new ActionBar(
+      {
+        id: "chat",
+        label: "Chat actions",
+        actions: [
+          {
+            id: "citations",
+            word: CITATIONS_LABEL,
+            glyph: quote,
+            press: () => cited.showModal(),
+          },
+          { id: "answers", word: ANSWERS_LABEL, glyph: note, press: () => answered.showModal() },
+          {
+            id: "rename",
+            word: "Rename",
+            glyph: pencil,
+            folds: true,
+            press: () => {
+              if (known) actions.rename(known.name);
+            },
+          },
+          {
+            id: "delete",
+            word: "Delete",
+            glyph: trash,
+            folds: true,
+            destroys: true,
+            press: () => {
+              if (known) actions.delete(chatName(known));
+            },
+          },
+        ],
+      },
+      listening.signal,
+    );
     let kept: KeptPlace | undefined;
     void thread.updateComplete.then(() => {
       const frame = thread.renderRoot.firstElementChild;
@@ -815,7 +847,7 @@ class AppSession extends HTMLElement {
       const isPlaced = name !== undefined || unread !== READING;
       head.element.classList.toggle("session-unplaced", !isPlaced);
       const notRead = known === undefined ? unread : undefined;
-      const refusals: Refusals = {
+      head.show(name ?? UNNAMED, {
         citations: ready ? (citations.citations.length > 0 ? undefined : NOTHING_CITED) : unread,
         answers: ready
           ? saves.answers.length > 0
@@ -826,8 +858,7 @@ class AppSession extends HTMLElement {
           : unread,
         rename: notRead,
         delete: notRead ?? (isRunning ? UNDER_WAY : undefined),
-      };
-      head.show(name ?? UNNAMED, refusals);
+      });
     };
     const know = (read: Session, asked: number) => {
       if (asked < knownAt) return;

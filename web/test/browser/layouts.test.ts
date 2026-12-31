@@ -478,7 +478,7 @@ describe("what was deleted is never led to", () => {
   test("a chat, nor when the person goes back to it", async (t) => {
     const page = await open(t, pathOf(CHAT), { served: await serve(t) });
     await goes(page, `${pathOf(CHAT)}?agent=`);
-    const action = `document.querySelector('main .chat-actions > [data-action="delete"]')`;
+    const action = `document.querySelector('main .action-bar-actions > [data-action="delete"]')`;
     await until(page, `${action} && !${action}.ariaDisabled`);
     await clickAt(page, action);
     await deletes(page, "chat-delete");
@@ -502,7 +502,7 @@ describe("what was deleted is never led to", () => {
       return hold;
     });
     const page = await open(t, pathOf(CHAT), { served });
-    const action = `document.querySelector('main .chat-actions > [data-action="delete"]')`;
+    const action = `document.querySelector('main .action-bar-actions > [data-action="delete"]')`;
     await until(page, `${action} && !${action}.ariaDisabled`);
     await clickAt(page, action);
     await deletes(page, "chat-delete");

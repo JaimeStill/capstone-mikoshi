@@ -28,7 +28,7 @@
  *   .chat-tab-title  the heading of a context's Chat tab, for a screen reader.
  *   .own-chats       a context's own chats, in its Chat tab.
  *   .chat-new        what a view where a chat begins has where it isn't a tab: its heading, a
- *                    .chat-head, and what to do, .chat-new-ask, which takes the height left.
+ *                    .action-bar, and what to do, .chat-new-ask, which takes the height left.
  */
 
 @layer app {
@@ -120,15 +120,15 @@
       display: none;
     }
 
-    & .fixed-rows:has(> .chat-head) {
+    & .fixed-rows:has(> .action-bar) {
       gap: var(--space-2xs);
       reading-flow: flex-visual;
 
-      & > .chat-head {
+      & > .action-bar {
         order: -1;
       }
 
-      &:has(> .chat-head.session-unplaced) > .context-tabs {
+      &:has(> .action-bar.session-unplaced) > .context-tabs {
         visibility: hidden;
       }
 
