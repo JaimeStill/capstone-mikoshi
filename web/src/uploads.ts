@@ -137,10 +137,10 @@ const isSame = (row: Pick<UploadItem, "name" | "size">, file: File): boolean =>
  * that `targets` knows, and read and deleted after a reload through `unfinished`: `rows`, a
  * context's uploads as the dropzone lists them; `notes`, what its uploads say beside the dropzone;
  * `failures`, its failed ones; `add`, files given for a context; `retry` and `leave`, a failed
- * upload by its id, tried again or left out; `cancel`, a running one by its id; and `attach`, a
- * context's stored uploads, on its view mounting. Dispatches `change` each time a row changes and
- * `placed`, a CustomEvent of PlacedDetail, each time an upload's item is found to be in its
- * context, whichever request or tab placed it. */
+ * upload by its id, tried again or left out; `cancel`, a running one by its id; `found`, the items
+ * a read found in a context; and `attach`, a context's stored uploads, on its view mounting.
+ * Dispatches `change` each time a row changes and `placed`, a CustomEvent of PlacedDetail, each
+ * time an upload's item is found to be in its context, whichever request or tab placed it. */
 export class Uploads extends EventTarget {
   readonly #uploader: Uploader;
   readonly #queue: UploadQueue;
@@ -306,6 +306,17 @@ export class Uploads extends EventTarget {
     else if (run.location !== undefined) void this.#unfinished.remove(run.location);
   }
 
+  /** Takes a read of context `context` that found `items` placed in it: a failed upload of one of
+   * them is done. */
+  found(context: string, items: readonly string[]): void {
+    for (const run of this.#of(context)) {
+      const { row, arrived } = run;
+      if (row.state === "failed" && arrived !== undefined && items.includes(arrived)) {
+        this.#done(run);
+      }
+    }
+  }
+
   /** Cancels the running upload with id `id`: aborts its request, deletes it on the server, and
    * forgets it. One whose item was being placed by then is done if the service placed it. An upload
    * not running is left as it is. */
@@ -433,11 +444,15 @@ export class Uploads extends EventTarget {
         return this.#fail(run, placed.problem);
       }
     }
+    if (already) run.note = alreadyNote(run.row.name);
+    this.#done(run);
+    this.#tell(context, item);
+  }
+
+  #done(run: Run): void {
     this.#queue.remove(run.row.id);
     run.file = undefined;
-    if (already) run.note = alreadyNote(run.row.name);
-    this.#set(run, { state: "done", sent: run.row.size });
-    this.#tell(context, item);
+    this.#set(run, { state: "done", sent: run.row.size, message: undefined });
   }
 
   async #isPlaced(context: string, item: string, signal?: AbortSignal): Promise<boolean> {

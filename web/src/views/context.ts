@@ -15,13 +15,14 @@
 // attaches the context's stored uploads (uploads.ts), so one completed before a reload is placed,
 // and each item placed in the context reads the list's page again. The context's failed uploads
 // stand first, on the first page. Try again goes on with one, and first asks for its file when the
-// page no longer has it, and Leave it out discards one. A failed upload that arrives moves no row
-// that a person points at, that has the focus, or that a scrolled list shows: a list longer than
-// its region is scrolled by as much as came over them, and a shorter one takes the upload in once
-// the person is done there. While one is out of sight, a button at the end of the summary's line
-// leads to it, taking no room. As rows go, the focus stays with what it was on, or goes to the row
-// of the nearest failed upload, not to its buttons, so that a key held down does nothing to it, or
-// to the view's heading.
+// page no longer has it, and Leave it out discards one. One whose item the list's page holds as
+// placed in the context is done, so a file never stands as both. A failed upload that arrives moves
+// no row that a person points at, that has the focus, or that a scrolled list shows: a list longer
+// than its region is scrolled by as much as came over them, and a shorter one takes the upload in
+// once the person is done there. While one is out of sight, a button at the end of the summary's
+// line leads to it, taking no room. As rows go, the focus stays with what it was on, or goes to the
+// row of the nearest failed upload, not to its buttons, so that a key held down does nothing to it,
+// or to the view's heading.
 //
 // The root context's view is at the base, which sets the root's id as the `context` attribute; a
 // route that names a context sets its id. It renders into light DOM, so the page's sheets style it.
@@ -69,6 +70,7 @@ const IN_SIGHT = 0.01;
 
 interface FilePage {
   rows: FileRow[];
+  here: string[];
   number: number | null;
   size: number;
   total: number | null;
@@ -177,7 +179,7 @@ class AppContext extends HTMLElement {
     this.#read?.abort();
     this.#isReading = false;
     this.#listing = { state: "gone" };
-    this.#failed = uploads().failures(this.#id);
+    this.#failed = this.#failures();
     this.#draw();
   }
 
@@ -225,6 +227,7 @@ class AppContext extends HTMLElement {
       state: "ready",
       page: {
         rows: page.map((item, at) => fileRow(item, places[at])),
+        here: page.filter(({ contexts }) => contexts.includes(id)).map((item) => item.id),
         number: number ?? null,
         size,
         total: total ?? null,
@@ -246,8 +249,13 @@ class AppContext extends HTMLElement {
     return this.#listing.state !== "ready" || (this.#listing.page.number ?? 1) === 1;
   }
 
+  #failures(): FailedUpload[] {
+    if (this.#listing.state === "ready") uploads().found(this.#id, this.#listing.page.here);
+    return uploads().failures(this.#id);
+  }
+
   #turn(): void {
-    this.#failed = uploads().failures(this.#id);
+    this.#failed = this.#failures();
     this.#isHeldBack = false;
     this.#draw();
     const region = this.#region;
@@ -261,11 +269,7 @@ class AppContext extends HTMLElement {
 
   #takeFailed(): void {
     if (this.#listing.state === "reading") return;
-    const now = new Map(
-      uploads()
-        .failures(this.#id)
-        .map((it) => [it.id, it]),
-    );
+    const now = new Map(this.#failures().map((it) => [it.id, it]));
     const kept = this.#failed.flatMap(({ id }) => now.get(id) ?? []);
     for (const { id } of kept) now.delete(id);
     const come = [...now.values()];

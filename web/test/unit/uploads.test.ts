@@ -510,3 +510,21 @@ for (const { isCancelled, place, state } of [
     assert.ok(waits.every((ms) => ms === PLACING_LASTS));
   });
 }
+
+test("a failed upload whose item a read finds in its own context is done, and no other", async () => {
+  const { answers, queue, uploads, settled } = world();
+  answers.place = problem(503);
+  uploads.add(HERE, [tape(), tape(NAMES[1])]);
+  await settled();
+  const [first, second] = uploads.failures(HERE);
+  uploads.found("elsewhere", ["item of /u/1"]);
+  uploads.found(HERE, ["item of /u/9"]);
+  assert.equal(uploads.failures(HERE).length, 2);
+  uploads.found(HERE, ["item of /u/1"]);
+  assert.deepEqual(
+    [uploads.failures(HERE), queue.list()].map((all) => all.map(({ id }) => id)),
+    [[second.id], [second.id]],
+  );
+  const { state, message } = uploads.rows(HERE).find(({ id }) => id === first.id)!;
+  assert.deepEqual([state, message], ["done", undefined]);
+});

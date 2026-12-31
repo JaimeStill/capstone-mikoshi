@@ -1339,3 +1339,77 @@ for (const answer of ["is lost", "never comes"]) {
     held.resolve();
   });
 }
+
+for (const { order, isLate } of [
+  { order: "fails, then is found placed", isLate: false },
+  { order: "is found placed, then fails", isLate: true },
+]) {
+  test(`a file whose upload ${order} by another's read of the list stands once, as the file`, async (t) => {
+    const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let places = 0;
+    const app = await serveBuild({
+      config: { ...CONFIG, uploadChunkSize: CHUNK },
+      fixture: {
+        filing: (method, path) => {
+          if (method !== "PUT" || path !== "contexts/:id/items/:item") return undefined;
+          places += 1;
+          if (places === 2) return { hold: second.promise };
+          return isLate ? { hold: first.promise, dropped: "after" } : { hold: first.promise };
+        },
+      },
+    });
+    t.after(() => app.stop());
+    const page = await open(app, `contexts/${TOUR}`, t);
+    await page.evaluate(`void (() => {
+      const { timeout } = AbortSignal;
+      window.waits = [];
+      AbortSignal.timeout = (ms) => {
+        if (ms !== ${PLACING_LASTS}) return timeout.call(AbortSignal, ms);
+        waits.push(new AbortController());
+        return waits.at(-1).signal;
+      };
+    })()`);
+    const placing = async (count: number) => {
+      while (places < count) await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    await give(page, "tour", await file("first.txt", 2 * CHUNK, "first "));
+    await placing(1);
+    await give(page, "tour", await file("second.txt", 2 * CHUNK, "second "));
+    await placing(2);
+    if (!isLate) {
+      await page.evaluate("waits[1].abort()");
+      await fails(page);
+      first.resolve();
+      await until(
+        page,
+        `fetch("${app.origin}/api/contexts/${TOUR}/items").then((it) => it.json())
+          .then(({ items }) => items.length === 1)`,
+      );
+    }
+    second.resolve();
+    await listShows(page, "second.txt");
+    first.resolve();
+    await until(page, `${DROPZONE}.uploads.every(({ state }) => state === "done")`);
+    assert.deepEqual((await listed(page)).sort(), ["first.txt", "second.txt"]);
+    assert.deepEqual([await shownFailed(page), await stored(page)], [[], []]);
+  });
+}
+
+test("a failed upload stands beside its file while that is only in a context beneath", async (t) => {
+  const { app, page, trouble } = await troubled(t, `contexts/${CONTEXTS.share.id}`);
+  trouble.appends = "ok";
+  const path = await file("beneath.txt", 2 * CHUNK, "beneath ");
+  const beneath = await open(app, `contexts/${CONTEXTS.psyops.id}`, t);
+  await give(beneath, "share/psyops", path);
+  await until(beneath, `${DROPZONE}.uploads[0]?.state === "done"`);
+  await reload(page);
+  await mounted(page, "app-context");
+  await until(page, TREE_SHOWN);
+  await shownFiles(page);
+  await sizeTo(page, 100);
+  await listShows(page, "beneath.txt");
+  trouble.placing = true;
+  await give(page, "share", path);
+  await fails(page);
+  assert.equal((await listed(page)).filter((name) => name === "beneath.txt").length, 1);
+});
