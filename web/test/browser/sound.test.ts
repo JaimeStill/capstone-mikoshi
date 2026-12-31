@@ -134,10 +134,10 @@ describe("the look chosen", () => {
     await goes(page, ITEMS.notes);
     await page.evaluate("frames.clear()");
     await goes(page, ITEMS.tape2);
-    await looks(page, "Ring");
+    await until(page, `frames.has("Look: Ring")`);
     assert.deepEqual(await page.evaluate("[...frames]"), ["ring", "Look: Ring"]);
     await reload(page);
-    await looks(page, "Ring");
+    await until(page, `frames.has("Look: Ring")`);
     assert.deepEqual(await page.evaluate("[...frames]"), ["ring", "Look: Ring"]);
   });
 
