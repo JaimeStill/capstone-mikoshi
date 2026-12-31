@@ -107,7 +107,7 @@ const ADDRESSES: Address[] = [
     name: "a sound",
     path: `contexts/${DEEP}/items/${ITEMS.tape1.item.id}`,
     tag: "app-item",
-    folds: "button Mute",
+    folds: { stop: "button Mute", layout: "places", width: 768 },
   },
   { name: "an item that failed, each of its parts long", path: LONG_ITEM_PATH, tag: "app-item" },
   {

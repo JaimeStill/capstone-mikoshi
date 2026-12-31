@@ -27,8 +27,8 @@ export const WIDTHS = [390, 768, 1280];
 /** A place the walk goes to: its path under the base and the tag of its view; `then`, what is done
  * there before anything is held; `fill`, what is done before it is all held again; `settledOnce`,
  * a page expression, true once a view that goes on changing holds what it is compared by;
- * `script`, run before the page's own on each load; and `folds`, a stop of Tab that a part leaves
- * out where its own room is narrow, which one layout can make it and the other not. */
+ * `script`, run before the page's own on each load; and `folds`, the one stop of Tab that a part
+ * leaves out for want of room in `layout` alone, at `width`. */
 export interface Address {
   name: string;
   path: string;
@@ -37,7 +37,7 @@ export interface Address {
   then?: (page: Page) => Promise<void>;
   settledOnce?: string;
   script?: string;
-  folds?: string;
+  folds?: { stop: string; layout: Layout; width: number };
 }
 
 /** Has the page of `page` take the scheme `value`. */
@@ -272,6 +272,7 @@ export function walks(
           const told: { rows: string[]; stops: string[]; keys: string[]; isCovered: boolean }[] =
             [];
           const { browser, app } = on();
+          const folded = address.folds?.width === width ? address.folds : undefined;
           for (const layout of LAYOUTS) {
             const cell: Arrangement = ARRANGEMENTS[layout][width < 768 ? "narrow" : "wide"];
             const page = await open(t, browser, app, address, layout, width);
@@ -342,10 +343,17 @@ export function walks(
               reached.filter(({ isStrip }) => isStrip).length,
               hasStrip && !isCovered ? 2 : 0,
             );
+            if (folded) {
+              assert.equal(
+                reached.some(({ name }) => name === folded.stop),
+                layout !== folded.layout,
+                `${layout}: ${folded.stop}`,
+              );
+            }
             told.push({
               rows: (await rows(page, scope)).map(steady),
               stops: reached
-                .filter(({ isScoped, name }) => isScoped && name !== address.folds)
+                .filter(({ isScoped, name }) => isScoped && name !== folded?.stop)
                 .map(({ name }) => steady(name)),
               keys: await page.evaluate(KEYS),
               isCovered,
