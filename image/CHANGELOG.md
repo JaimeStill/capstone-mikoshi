@@ -13,6 +13,13 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   first start migrates the database, once for all stored turns, and installs the `pg_trgm`
   extension, for which the service's role must own the database or have `CREATE` on it. The migrator
   also updates the `vector` extension, to pgvector 1.0.0.
+- Let every ingest finish before you take the dump. One that is `pending` or `running` in the dump
+  stays unfinished when the dump is restored, and can't be retried.
+- To go back to v0.2.0, restore that dump, which loses every change made since. Do it within 24 hours:
+  after that, by the default `sweep` settings, a file deleted since the dump has lost its stored
+  content, though the restored database lists it.
+- Allow for the migration in a deployment's probes: the service answers none until it ends. In a
+  rehearsal the first start took 0.24 s on a small database and 4.7 s on one with 20,000 turns.
 - Take `sweep.sessions` out of the configuration file: the service refuses to start with it.
   `MIKOSHI_SWEEP_SESSIONS_*` is ignored.
 
@@ -35,9 +42,10 @@ In the client:
 - An item's details, which Details and the key `i` show and hide, beside the content or over it.
   Metadata has what is known of the item, with the paths of its contexts. Events has the steps of its
   latest run, however old, with when it was processed and in how long, or why the run ended early.
-- A sound shows itself as it plays: a picture in one of five looks, over a slider whose track has the
-  shape of the whole recording. The look is chosen beside the slider or by the key `v`, and is stored
-  per browser. A sound in a format that the client can't read the shape of plays under a flat line.
+- A sound shows as a picture, in one of five looks, over a slider whose track has the shape of the
+  whole recording. The look is chosen beside the slider or by the key `v`, and is stored per browser.
+  WAV, MP3, FLAC, Ogg, and MP4 have a shape; a sound in any other format shows a flat line and has no
+  look to choose.
 - An item view's Download, and a line under the item's name that says how far it has been read, with
   See why and Process again when the run ended early.
 - A failed upload stands over its context's files, with how much was sent and why it failed, Try
