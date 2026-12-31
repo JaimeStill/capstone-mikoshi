@@ -38,8 +38,8 @@ import type { ItemRun, RunEnd } from "../domains/stages.ts";
 import { contextsService } from "../page-contexts.ts";
 import { glyphButton } from "./glyph-button.ts";
 
-/** The key that opens the details and closes them. The browser's PDF viewer keeps every key while it
- * has the focus, so there only the buttons work. */
+/** The key that opens the details and closes them. The browser's PDF viewer keeps every key while
+ * it has the focus, so there only the buttons work. */
 export const DETAILS_KEY = "i";
 
 /** What Help calls that key. */
