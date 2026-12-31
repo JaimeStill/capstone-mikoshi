@@ -7,10 +7,11 @@
 // scrolls in it, so that a wheel, a finger, or a key moves it from anywhere over it. It is drawn
 // once: neither the details nor a change of its room draws it anew, and a text keeps the line at
 // its top. An analysis shares the height with its origin, which scrolls by itself.
-// The item is read through the items service, and nothing but the path and the tab row shows until
-// that read is answered, as what stands over the content would move it. Its content is shown in
-// sl-artifact-viewer, read through the content route as text or as a Blob, whichever the viewer's
-// viewOf asks for the media type; Download has the browser save the same route's answer.
+// The item is read through the items service. Until that read is answered nothing but the path and
+// the tab row shows, as what stands over the content would move it, and the content's place says
+// that the file is being read. Its content is shown in sl-artifact-viewer, read through the content
+// route as text or as a Blob, whichever the viewer's viewOf asks for the media type; Download has
+// the browser save the same route's answer.
 // How far it has been read is told by the service's record of the item's runs and by the item's
 // own events, read from the stream's start, `events?item=<id>`, through web-app-sdk's sseSequence,
 // which reconnects from the last event's cursor, and kept in an EventFeed (sdk/event-feed.ts) that
@@ -30,7 +31,8 @@
 // ingest in flight runs on. An item that was deleted elsewhere, as its events or a 404 to any of
 // its reads and writes tell, gives its content's place to a line that says so, over the way to the
 // context, and takes everything else that was read of it along but its name; its actions then say
-// why they can't be used.
+// why they can't be used. A place where nothing was found as it was opened, and no item had been
+// read in this page, says that alone, with the same way.
 // An analysis's origin, in sl-analysis-origin, has its contexts labelled by their paths and its
 // cited and continued items by their names as their reads arrive, each linked to the client's own
 // route: a context to its view, and an item to its view under the context the origin's citations
@@ -97,6 +99,12 @@ export const HOW_READ: Readonly<Record<IngestState, string>> = {
 /** What stands in the content's place of an item that was deleted elsewhere. */
 export const GONE = "This file is gone: it was deleted.";
 
+/** Why the actions can't be used of a place that holds no item. */
+export const NOTHING = "Nothing is at this place.";
+
+/** What such a place says, where no item had been read in this page. */
+export const MISSING = `${NOTHING} It may have been deleted.`;
+
 /** What the way from there to the context is called. */
 export const TO_CONTEXT = "Open its context";
 
@@ -105,6 +113,9 @@ export const DELETED = "The file was deleted.";
 
 /** Why an item's actions can't be used until its read gives it. */
 export const READING = "The item is being read.";
+
+/** What stands in the content's place until then. */
+export const READING_FILE = "Reading the file…";
 
 /** Why they can't be used when that read failed. */
 export const NOT_READ = "The item couldn't be read.";
@@ -123,6 +134,8 @@ export const itemEventsPath = (id: string): string => `events?item=${encodeURICo
 export const STORY_AGAIN = 1000;
 
 type Action = "download" | "details" | "delete";
+
+const known = new Set<string>();
 
 type Viewer = HTMLElementTagNameMap["sl-artifact-viewer"];
 
@@ -147,6 +160,7 @@ function readingLine(seeWhy: () => void, processAgain: () => void): Reading {
   words.append(...held, said);
   const line = document.createElement("p");
   line.className = "item-reading-words";
+  line.tabIndex = -1;
   line.append(words);
   const button = (word: string, press: () => void) => {
     const element = document.createElement("button");
@@ -166,7 +180,6 @@ function readingLine(seeWhy: () => void, processAgain: () => void): Reading {
   alert.setAttribute("role", "alert");
   const element = document.createElement("div");
   element.className = "item-reading";
-  element.tabIndex = -1;
   element.hidden = true;
   element.append(line, actions, alert);
   return {
@@ -179,7 +192,7 @@ function readingLine(seeWhy: () => void, processAgain: () => void): Reading {
       const hasEnded = retryable(state);
       if (!hasEnded) alert.textContent = "";
       if (!hasEnded && actions.contains(document.activeElement)) {
-        element.focus({ preventScroll: true });
+        line.focus({ preventScroll: true });
       }
       actions.hidden = !hasEnded;
     },
@@ -188,10 +201,10 @@ function readingLine(seeWhy: () => void, processAgain: () => void): Reading {
   };
 }
 
-function goneNote(context: string): HTMLElement {
+function goneNote(context: string, why: string): HTMLElement {
   const says = document.createElement("p");
   says.setAttribute("role", "alert");
-  says.textContent = GONE;
+  says.textContent = why;
   const way = document.createElement("a");
   way.className = "button";
   way.href = contextHref(context, "context");
@@ -454,11 +467,18 @@ class AppItem extends HTMLElement {
     );
     const shown = document.createElement("div");
     shown.className = "item-shown";
+    const room = document.createElement("div");
+    room.className = "item-room";
+    const waiting = document.createElement("p");
+    waiting.className = "item-waiting";
+    waiting.setAttribute("role", "status");
+    waiting.textContent = READING_FILE;
     const refuse = (why?: string) => {
       bar.show(item?.name ?? ITEM_HEADING, { download: why, details: why, delete: why });
-      for (const part of [bar.element, shown]) {
+      for (const part of [bar.element, room]) {
         part.classList.toggle("view-unplaced", why === READING);
       }
+      if (why !== READING) waiting.remove();
     };
     const gone = () => {
       if (live.aborted) return;
@@ -466,9 +486,10 @@ class AppItem extends HTMLElement {
       reading.abort();
       areas.gone(id);
       followed?.line.remove();
-      refuse(DELETED);
+      const isKnown = known.has(id);
+      refuse(isKnown ? DELETED : NOTHING);
       details.leave();
-      const note = goneNote(context);
+      const note = goneNote(context, isKnown ? GONE : MISSING);
       shown.replaceChildren(note);
       const { activeElement } = document;
       const isLost = activeElement === document.body || !activeElement?.checkVisibility();
@@ -494,9 +515,7 @@ class AppItem extends HTMLElement {
     const origin = document.createElement("section");
     origin.className = "item-origin scroll-frame";
     origin.hidden = true;
-    shown.append(viewer, origin);
-    const room = document.createElement("div");
-    room.className = "item-room";
+    shown.append(waiting, viewer, origin);
     room.append(shown, details.beside);
     this.classList.add("fixed-rows");
     this.replaceChildren(over, room, details.over);
@@ -516,6 +535,7 @@ class AppItem extends HTMLElement {
           return;
         }
         item = found.data;
+        known.add(id);
         const { told } = (removes = removal(context, item, gone, live));
         followed = follow(item, details, told, live);
         rows.append(followed.line);

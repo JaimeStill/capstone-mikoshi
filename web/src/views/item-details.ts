@@ -10,8 +10,10 @@
 // item, and nothing of what isn't. Events shows the five steps of its latest run
 // (domains/stages.ts) under how the run stands and, where it ended early, why, in the service's
 // words or, where it gave none, in words that say so. From when a run goes on, what stands over the
-// steps has one height, in which a long reason scrolls, and the note of Processing three lines, for
-// its replica's name, so that no step moves as the run goes on and ends. Events that are no longer
+// steps has one height, in which a long reason scrolls, and the note of Processing three lines and
+// a half, for its replica's name, a longer one scrolling, so that no step moves as the run goes on
+// and ends. The reason of a run that had ended takes eight lines at most, and scrolls past that.
+// What scrolls takes the focus, so that the keyboard reads it whole. Events that are no longer
 // heard and a record that can't be read are said over all of it, with one way to try both again.
 // See ../../../docs/client.md
 
@@ -94,11 +96,9 @@ type Tab = (typeof TABS)[number][0];
 const HELD_NOTE = new CSSStyleSheet();
 HELD_NOTE.replaceSync(`
   :host([data-held]) [data-name="${STAGES.processing}"] > .note {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    block-size: 3lh;
-    overflow: hidden;
+    display: block;
+    block-size: 3.5lh;
+    overflow-y: auto;
   }
 `);
 
@@ -271,7 +271,15 @@ export class ItemDetails {
     document.addEventListener("keydown", (event) => this.#escape(event), { signal });
     const sized = new ResizeObserver(([{ contentRect }]) => this.#settle(contentRect));
     sized.observe(host.view);
-    signal.addEventListener("abort", () => sized.disconnect());
+    const run = this.#run;
+    const filled = new ResizeObserver(() => {
+      run.tabIndex = run.scrollHeight > run.clientHeight + 1 ? 0 : -1;
+    });
+    for (const part of [run, ...run.children]) filled.observe(part);
+    signal.addEventListener("abort", () => {
+      sized.disconnect();
+      filled.disconnect();
+    });
   }
 
   /** Whether they show. */
@@ -281,6 +289,7 @@ export class ItemDetails {
 
   /** Shows them where they don't show, and closes them where they do. */
   toggle(): void {
+    this.#isOver &&= this.over.open;
     if (this.isOpen) this.close();
     else this.open();
   }

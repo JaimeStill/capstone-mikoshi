@@ -122,7 +122,8 @@
  *                   .signals-events-count, in the muted text color, at the inline start.
  *   .item-over      what stands over an item's content, a .scroll-frame that takes half the view at
  *                   most, around .item-rows, its .fixed-rows column: the path and tab row, the bar,
- *                   .action-bar, then where the ingest stands, --space-2xs apart.
+ *                   .action-bar, then where the ingest stands, --space-2xs apart. The room of its
+ *                   scroll bar is held, so that one that comes moves nothing.
  *   .item-reading   how far an item has been read, a wrapping row: its words, .item-reading-words,
  *                   after a dot in the state's hue, as tall as those of the state that needs most,
  *                   then its buttons, .item-reading-actions, their room held while hidden, and
@@ -132,8 +133,10 @@
  *                   details where they stand beside it.
  *   .item-content   an item view's sl-artifact-viewer, as tall as its content up to the room's
  *                   height, a PDF's the whole of it, scrolling inside.
- *   .item-gone      what stands in the content's place of an item that was deleted: what is so,
- *                   over the way to its context.
+ *   .item-waiting   the line in the content's place that says the item is being read, in the muted
+ *                   text color.
+ *   .item-gone      what stands in the content's place where there is no item: what is so, over the
+ *                   way to its context.
  *   .item-origin    an item view's section of an analysis's origin, a .scroll-frame under the
  *                   content, which shares the height equally with it.
  *   .item-details   an item's details, a column: beside the content 19rem wide, a hairline at their
@@ -147,8 +150,9 @@
  *   .item-trouble   Events' first lines where the item's events aren't heard or its record can't be
  *                   read, over the button that tries again.
  *   .item-run       how the run stands, a line tall while empty, and under it why it ended early,
- *                   .item-run-why, in the danger hook, and what is no longer kept. From when a run
- *                   goes on, data-held, it is five lines tall and scrolls.
+ *                   .item-run-why, in the danger hook, and what is no longer kept, eight lines and
+ *                   a half at most, scrolling past that. From when a run goes on, data-held, it is
+ *                   five lines tall.
  *   .chat-view      a chat view, a .fixed-rows column filling the main pane, its parts --space-2xs
  *                   apart: .chat-over, then the messages that weren't sent, .chat-unsent, then the
  *                   composer, which stays at the foot. As the room runs out what stands over the
@@ -861,6 +865,7 @@
     flex: 0 1 auto;
     max-block-size: 50%;
     grid-template-rows: auto;
+    scrollbar-gutter: stable;
     margin: calc(-1 * var(--focus-reach)) calc(-1 * var(--focus-reach)) 0;
     padding: var(--focus-reach);
   }
@@ -969,6 +974,12 @@
     & > p {
       margin: 0;
     }
+  }
+
+  .item-waiting {
+    margin: 0;
+    color: var(--fg-2);
+    visibility: visible;
   }
 
   .item-room {
@@ -1109,6 +1120,7 @@
 
   .item-details-panel {
     flex: 1 1 0;
+    grid-auto-rows: max-content;
     min-block-size: 0;
     padding: var(--space-s);
     font-size: var(--text-s);
@@ -1145,10 +1157,11 @@
 
   .item-run {
     margin-block-end: var(--space-xs);
+    max-block-size: calc(8.5lh + var(--space-2xs));
+    overflow-y: auto;
 
     &[data-held] {
       block-size: calc(5lh + var(--space-2xs));
-      overflow-y: auto;
     }
 
     & > p {

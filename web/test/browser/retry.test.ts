@@ -194,7 +194,7 @@ for (const [width, context, placed, from] of [
     for (const sample of seen) {
       assert.equal(sample.hidden, sample.state !== from, "the buttons go as the run goes on");
       assert.equal(sample.alert, "");
-      if (sample.state !== from) assert.equal(sample.focused, "item-reading");
+      if (sample.state !== from) assert.equal(sample.focused, "item-reading-words");
       for (const part of ["wordsBox", "actions", "line", "next"] as const) {
         assert.deepEqual(sample[part], seen[0][part], `${part} stays`);
       }

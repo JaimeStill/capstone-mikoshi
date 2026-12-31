@@ -36,7 +36,7 @@
 // next part, an inference, a committed batch, its completion, and the ingest, with no queueing and
 // no start. An item's delete appends its `mikoshi.item.deleted`, which its open reads carry. The
 // job that first read an item's content has an id made from the item's. A long relay's runs take
-// INGEST.long's replicas, named past 80 characters, its attempts, three, and its reason, past 300
+// INGEST.long's replicas, named past 180 characters, its attempts, three, and its reason, past 300
 // characters.
 // See ../../../../docs/events.md
 // See ../../../../docs/ingest.md
@@ -92,7 +92,7 @@ export const BUSY = {
 /** The milliseconds between two of an ingesting item's run's events. */
 export const ITEM_STEP = 100;
 
-const LONG_REPLICA = "bunrei-ingest-workers-europe-west4-preemptible-pool-7f9c4d8b6a-";
+const LONG_REPLICA = "bunrei-ingest-workers-europe-west4-preemptible-pool-7f9c4d8b6a-".repeat(3);
 
 /** An ingesting item's run: the replicas its attempts run on, in turn, how many attempts a run
  * that completes makes, and the reason a run that fails fails with; a long relay's in `long`. */

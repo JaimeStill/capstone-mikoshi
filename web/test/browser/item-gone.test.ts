@@ -2,8 +2,9 @@
 // stays: the content's place says that the file is gone and has the way to its context, a sound
 // stops, the details close, and the actions say why they can't be used. It is told by the item's
 // events as it happens, with the item-delete dialog open too, and, when they aren't heard, by the
-// read as it is opened, by Download, Delete, Process again, and Try again. An item deleted from
-// its own view leads to its context as ever, and isn't told as gone, though its event comes first.
+// read as the person comes back to it, by Download, Delete, Process again, and Try again. An item
+// deleted from its own view leads to its context as ever, and isn't told as gone, though its event
+// comes first. A place where this page never read an item says that nothing is there.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -57,13 +58,24 @@ const deletes = (page: Page, { item }: Placed): Promise<number> =>
     `fetch("${API}items/${item.id}", { method: "DELETE" }).then(({ status }) => status)`,
   );
 
-async function isGone(page: Page, name: string): Promise<void> {
+const GONE = { says: "This file is gone: it was deleted.", why: "The file was deleted." };
+const MISSING = {
+  says: "Nothing is at this place. It may have been deleted.",
+  why: "Nothing is at this place.",
+};
+
+const goes = (page: Page, context: string, id: string): Promise<unknown> =>
+  page.evaluate(`navigation.navigate(
+    new URL("contexts/${context}/items/${id}", document.baseURI).href)
+    .finished.then(() => undefined)`);
+
+async function isGone(page: Page, name: string, { says, why } = GONE): Promise<void> {
   await until(page, NOTE);
   const told: Record<string, unknown> = await page.evaluate(`({
     says: ${NOTE}.innerText.split("\\n").filter(Boolean),
     role: ${NOTE}.querySelector("p").getAttribute("role"),
     name: document.querySelector("main h2").textContent,
-    rest: [".item-content", ".item-origin", ".item-reading"]
+    rest: [".item-content", ".item-origin", ".item-reading", ".item-waiting"]
       .filter((part) => document.querySelector("main " + part)),
     details: [...document.querySelectorAll("main .item-details")]
       .some((details) => details.checkVisibility()),
@@ -72,13 +84,13 @@ async function isGone(page: Page, name: string): Promise<void> {
       .map((button) => [button.ariaDisabled, button.getAttribute("aria-description")].join(" ")),
   })`);
   assert.deepEqual(told, {
-    says: ["This file is gone: it was deleted.", "Open its context"],
+    says: [says, "Open its context"],
     role: "alert",
     name,
     rest: [],
     details: false,
     dialog: false,
-    actions: Array(3).fill("true The file was deleted."),
+    actions: Array(3).fill(`true ${why}`),
   });
 }
 
@@ -197,12 +209,24 @@ describe("when its events aren't heard", () => {
     await isGone(page, name);
   });
 
-  test("opened after it was deleted, its read tells", async (t) => {
-    const page = await open(t, INTELLIGENCE, ITEMS.contact, deaf);
+  test("come back to after it was deleted, its read tells", async (t) => {
+    const page = await open(t, INTELLIGENCE, ITEMS.plan, deaf);
+    await goes(page, INTELLIGENCE, ITEMS.contact.item.id);
+    await until(page, `${VIEWER}?.state === "ready"`);
     await deletes(page, ITEMS.plan);
-    await page.evaluate(`navigation.navigate(
-      new URL("contexts/${INTELLIGENCE}/items/${ITEMS.plan.item.id}", document.baseURI).href)
-      .finished.then(() => undefined)`);
+    await page.evaluate("history.back()");
     await isGone(page, "Item");
   });
+});
+
+test("a place where nothing is, as it is opened, says that alone, with the way to its context", async (t) => {
+  const page = await open(t, INTELLIGENCE, ITEMS.contact);
+  await deletes(page, ITEMS.plan);
+  for (const id of [ITEMS.plan.item.id, "019adf00-0000-7000-8000-00000000ffff"]) {
+    await goes(page, PSYOPS, id);
+    await isGone(page, "Item", MISSING);
+  }
+  await clickAt(page, `${NOTE}.querySelector("a")`);
+  await mounted(page, "app-context");
+  assert.equal(await page.evaluate(`location.pathname.endsWith("${PSYOPS}")`), true);
 });

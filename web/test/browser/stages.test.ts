@@ -11,7 +11,8 @@
 // and events that are no longer heard, are said over the steps, with one button that tries both
 // again, and no step goes back for it. A run that ended early for no reason given says so. A run
 // that goes on has the room of its reason and of a long replica's name from the start, so that no
-// step moves as it ends.
+// step moves as it ends; a longer name, and a long reason of a run that had ended, scroll in a room
+// of their own, by the keyboard too.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -19,9 +20,16 @@ import { after, before, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { CONTEXTS, ITEMS } from "./support/api.ts";
+import {
+  CONTEXTS,
+  DEEP_CONTEXTS,
+  ITEMS,
+  LONG_ITEM,
+  LONG_ITEM_FIXTURE,
+  LONG_ITEM_REASON,
+} from "./support/api.ts";
 import type { FixtureOptions, Placed } from "./support/api.ts";
-import { clickAt, mounted, openWith, reload } from "./support/app.ts";
+import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 import { INGEST, PROFILE } from "./support/relay.ts";
@@ -348,23 +356,77 @@ test("what the run's end adds, over the steps and to Processing, has its room fr
     for (const { steps } of [...seen, ...(await stagesSeen(page))]) {
       assert.deepEqual(steps, first.steps);
     }
-    const run: { height: number; line: number; scrolls: boolean; note: number } =
-      await page.evaluate(`(() => {
+    const run: { height: number; line: number; scrolls: boolean } = await page.evaluate(`(() => {
         const run = ${PANEL}.querySelector(".item-run");
         run.scrollTop = 1000;
-        const note = ${PANEL}.querySelector("sl-stage-timeline").shadowRoot
-          .querySelector('[data-name="Processing"] .note');
         return {
           height: run.clientHeight,
           line: parseFloat(getComputedStyle(run).lineHeight),
           scrolls: run.scrollTop > 0,
-          note: note.clientHeight / parseFloat(getComputedStyle(note).lineHeight),
         };
       })()`);
     assert.ok(run.height >= 5 * run.line, "a line, and four for the reason");
     assert.equal(run.scrolls, placed === ITEMS.notes, "a longer reason scrolls");
-    assert.equal(Math.round(run.note), 3);
   }
+});
+
+const NOTE = `${PANEL}.querySelector("sl-stage-timeline").shadowRoot
+  .querySelector('[data-name="Processing"] .note')`;
+
+test("a replica's name longer than its room shows that it goes on, and the keyboard reads it whole", async (t) => {
+  const hold = Promise.withResolvers<void>();
+  t.after(async () => hold.resolve());
+  const app = await serve(t, { longIngest: true, ingestHold: hold.promise });
+  const page = await open(app, itemPath(SHARE, ITEMS.opord), t);
+  await until(page, `${NOTE}?.textContent === ${JSON.stringify(INGEST.long.replicas[2])}`, 10000);
+  const lines: number = await page.evaluate(
+    `${NOTE}.clientHeight / parseFloat(getComputedStyle(${NOTE}).lineHeight)`,
+  );
+  assert.ok(Math.abs(lines - 3.5) < 0.1, `${lines} lines, the last of them cut through`);
+  await page.evaluate(`document.getElementById("item-tab-events").focus()`);
+  const isThere = `document.activeElement.shadowRoot?.activeElement === ${NOTE}`;
+  for (let count = 0; count < 5 && !(await page.evaluate(isThere)); count += 1) {
+    await press(page, "Tab");
+  }
+  assert.equal(await page.evaluate(isThere), true, "Tab reaches it");
+  await press(page, "End");
+  await until(
+    page,
+    `${NOTE}.scrollTop > 0 && ${NOTE}.scrollTop + ${NOTE}.clientHeight >= ${NOTE}.scrollHeight - 1`,
+  );
+});
+
+test("a run that had ended keeps a long reason to eight lines, which the keyboard scrolls", async (t) => {
+  const app = await serve(t, LONG_ITEM_FIXTURE);
+  const page = await open(app, itemPath(DEEP_CONTEXTS.relays.id, LONG_ITEM), t);
+  const run = `${PANEL}?.querySelector(".item-run")`;
+  await until(
+    page,
+    `${run}?.checkVisibility() &&
+      ${run}.textContent.includes(${JSON.stringify(LONG_ITEM_REASON)})`,
+  );
+  const { lines, first, foot }: Record<string, number> = await page.evaluate(`({
+    lines: ${run}.clientHeight / parseFloat(getComputedStyle(${run}).lineHeight),
+    first: ${PANEL}.querySelector("sl-stage-timeline").shadowRoot
+      .querySelector("li").getBoundingClientRect().bottom,
+    foot: ${PANEL}.getBoundingClientRect().bottom,
+  })`);
+  assert.ok(lines > 7 && lines < 9.5, `${lines} lines`);
+  assert.ok(first < foot, "the steps are in sight under it");
+  await page.evaluate(`document.getElementById("item-tab-events").focus()`);
+  const isThere = `document.activeElement === ${run}`;
+  for (let count = 0; count < 4 && !(await page.evaluate(isThere)); count += 1) {
+    await press(page, "Tab");
+  }
+  assert.equal(await page.evaluate(isThere), true, "Tab reaches it");
+  await press(page, "End");
+  await until(
+    page,
+    `${run}.scrollTop > 0 && ${run}.scrollTop + ${run}.clientHeight >= ${run}.scrollHeight - 1`,
+  );
+  const short = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
+  await until(short, `${PANEL} && ${HOW}.startsWith("Couldn't be read")`);
+  assert.equal(await short.evaluate(`${run}.tabIndex`), -1, "a short one is no stop");
 });
 
 test("a run that ended early with no reason says that none was given", async (t) => {

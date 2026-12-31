@@ -1,15 +1,15 @@
 // An item's view under a context: its name as the heading in its bar, then its content in
 // sl-artifact-viewer, read through the fixture API's content route as text or as a Blob, as the
-// viewer's viewOf asks for its media type, each fixture item's kind shown in its view: audio in
-// its element, a PDF in a frame, a Word document as the note with a download link, Markdown
-// rendered, and JSON formatted. A content read that fails, and an item that can't be read, show
-// the viewer's error state with the problem. An analysis shows its origin in sl-analysis-origin,
-// each field its kind keeps, its contexts labelled by their paths and its items by their names,
-// each a link: a context to its view and an item to its view under the context the citations were
-// resolved in, and following one navigates there. A file shows no origin. A long text alone
-// scrolls, from anywhere over it; an analysis shares the height with its origin; what stands over
-// them takes half the view at most. Download has the browser save the content under the item's
-// name.
+// viewer's viewOf asks for its media type, each fixture item's kind shown in its view: audio in its
+// element, a PDF in a frame, a Word document as the note with a download link, Markdown rendered,
+// and JSON formatted. Until the item is read, the content's place says so. A content read that
+// fails, and an item that can't be read, show the viewer's error state with the problem. An
+// analysis shows its origin in sl-analysis-origin, each field its kind keeps, its contexts labelled
+// by their paths and its items by their names, each a link: a context to its view and an item to
+// its view under the context the citations were resolved in, and following one navigates there. A
+// file shows no origin. A long text alone scrolls, from anywhere over it; an analysis shares the
+// height with its origin; what stands over them takes half the view at most. Download has the
+// browser save the content under the item's name.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -17,7 +17,18 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { API, APPROVAL, CONTEXTS, ITEMS, LONG_FILE, LONG_NAMED, SESSIONS } from "./support/api.ts";
+import {
+  API,
+  APPROVAL,
+  CONTEXTS,
+  DEEP_CONTEXTS,
+  ITEMS,
+  LONG_FILE,
+  LONG_ITEM,
+  LONG_ITEM_FIXTURE,
+  LONG_NAMED,
+  SESSIONS,
+} from "./support/api.ts";
 import type { Placed } from "./support/api.ts";
 import { clickAt, mounted, openWith, press, route } from "./support/app.ts";
 import { resize } from "./support/arranged.ts";
@@ -200,6 +211,57 @@ test("an item that can't be read shows the viewer's error state", async (t) => {
   assert.match(await errorNote(page), /^Couldn't load this artifact\. Network error/);
   assert.equal(await page.evaluate(`${VIEW}.querySelector(".item-origin").hidden`), true);
 });
+
+for (const [width, context, placed] of [
+  [1280, INTELLIGENCE, ITEMS.contact],
+  [390, DEEP_CONTEXTS.relays.id, LONG_ITEM],
+] as const) {
+  test(`at ${width}px, until it is read, the content's place says so, and nothing moves as it arrives`, async (t) => {
+    const served = await serveBuild({ fixture: LONG_ITEM_FIXTURE });
+    t.after(() => served.stop());
+    const path = `items/${placed.item.id}`;
+    const held = Promise.withResolvers<string>();
+    const page = await open(
+      itemPath(context, placed),
+      t,
+      async (page) => {
+        await resize(page, width, 720);
+        page.on("Fetch.requestPaused", ({ requestId }: { requestId: string }) =>
+          held.resolve(requestId),
+        );
+        await page.cdp("Fetch.enable", { patterns: [{ urlPattern: `*/api/${path}` }] });
+        await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
+          source: `window.shifts = [];
+        new PerformanceObserver((list) => {
+          for (const { sources } of list.getEntries()) {
+            shifts.push(...sources.map(({ node }) => node)
+              .filter((node) => node && document.querySelector("main").contains(node))
+              .map((node) => node.className || node.nodeName));
+          }
+        }).observe({ type: "layout-shift", buffered: true });`,
+        });
+      },
+      served,
+    );
+    const requestId = await held.promise;
+    const says = `${VIEW}.querySelector(".item-shown > .item-waiting")`;
+    await until(page, `${says}?.checkVisibility({ visibilityProperty: true })`);
+    assert.deepEqual(
+      await page.evaluate(`[${says}.textContent, ${says}.getAttribute("role"),
+      ${VIEWER}.checkVisibility({ visibilityProperty: true }),
+      ${VIEW}.querySelector(".action-bar").checkVisibility({ visibilityProperty: true })]`),
+      ["Reading the file…", "status", false, false],
+    );
+    await page.cdp("Fetch.continueRequest", { requestId });
+    await viewed(page);
+    assert.equal(await page.evaluate(says), null);
+    assert.equal(
+      await page.evaluate(`${VIEWER}.checkVisibility({ visibilityProperty: true })`),
+      true,
+    );
+    assert.deepEqual(await page.evaluate("shifts"), []);
+  });
+}
 
 test("a file shows no origin", async (t) => {
   const page = await open(itemPath(PSYOPS, ITEMS.tape1), t);
@@ -480,6 +542,7 @@ test("an item that can't be read has nothing to press, and says why", async (t) 
       .map((button) => [button.ariaDisabled, button.getAttribute("aria-description")])`,
   );
   assert.deepEqual(actions, Array(3).fill(["true", "The item couldn't be read."]));
+  assert.equal(await page.evaluate(`${VIEW}.querySelector(".item-waiting")`), null);
   await press(page, "i");
   assert.equal(
     await page.evaluate(`[...${VIEW}.querySelectorAll(".item-details")]

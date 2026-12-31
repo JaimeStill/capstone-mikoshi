@@ -1784,6 +1784,50 @@ export const LONG_CHAT: Chat = {
   },
 };
 
+const STATIONS = Array.from({ length: 24 }, (_, at) =>
+  explicit(
+    `9b1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c${String(at + 10)}`,
+    CONTEXTS.views.id,
+    `relay-station-${String(at + 1)}`,
+  ),
+);
+
+/** A file as long as each of its parts goes: named by 200 characters, placed five deep in
+ * DEEP_CONTEXTS.relays and in 24 contexts more, its ingest failed for a reason of 2,000
+ * characters. A server's fixture has it by LONG_ITEM_FIXTURE. */
+export const LONG_ITEM = item(
+  25,
+  {
+    type: "file",
+    name: `${"northern-relay-stations-overnight-watch-".repeat(5).slice(0, 197)}.md`,
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "failed",
+  },
+  [DEEP_CONTEXTS.relays, ...STATIONS],
+  LONG_FILE.content,
+);
+
+/** Why the ingest of LONG_ITEM failed. */
+export const LONG_ITEM_REASON =
+  "docproc: the document's cross-reference table points past the end of the file. "
+    .repeat(26)
+    .slice(0, 2000);
+
+/** The fixture's options that add DEEP_CONTEXTS and LONG_ITEM with all its contexts. */
+export const LONG_ITEM_FIXTURE = {
+  contexts: [...Object.values(DEEP_CONTEXTS), ...STATIONS],
+  items: [LONG_ITEM],
+  telling: (id) => {
+    if (id !== LONG_ITEM.item.id) return undefined;
+    const story = storyOf(LONG_ITEM.item, LONG_ITEM.item.ingest, "", []);
+    const runs = story.runs.map((run) => ({ ...run, error: LONG_ITEM_REASON }));
+    return { status: 200, body: { ...story, runs } };
+  },
+} satisfies FixtureOptions;
+
 /** A message as long as a composer shows, with a word wider than any field. */
 export const LONG_TEXT = `${"A long thought about the ghost tapes. ".repeat(20)}\n${"x".repeat(300)}`;
 
