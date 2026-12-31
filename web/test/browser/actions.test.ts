@@ -783,6 +783,36 @@ test("a context renamed or deleted elsewhere while the page is out of sight is r
   );
 });
 
+test("a chat's row that has the focus as its context is found deleted leaves it on the tab's heading", async (t) => {
+  const { page, app } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
+  await until(page, NAMED);
+  await click(page, 'main .context-tabs a[href$="/chat"]');
+  await mounted(page, "app-chat");
+  const chats = `document.querySelector("main .own-chats")`;
+  await until(page, `${chats}?.querySelector(".row-main")`);
+  await page.evaluate(`${chats}.querySelector(".row-main").focus()`);
+  await sight(page, "hidden");
+  await fetch(`${app.origin}${API}contexts/${CONTEXTS.psyops.id}`, { method: "DELETE" });
+  await sight(page, "visible");
+  await until(page, `${chats}.innerText.startsWith("This context is gone: it was deleted.")`);
+  assert.equal(await page.evaluate(`document.activeElement.matches("main .chat-tab-title")`), true);
+});
+
+test("Move stays refused on a context found deleted, whatever parent is chosen after", async (t) => {
+  const { page, app } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
+  await until(page, NAMED);
+  await fetch(`${app.origin}${API}contexts/${CONTEXTS.psyops.id}`, { method: "DELETE" });
+  await openDialog(page, "move");
+  await refused(page, "move", "This context is gone");
+  await showing(page, MOVE_TREE, ["root", "share", "intelligence", "tour", "More"]);
+  await clickAt(page, `${row(MOVE_TREE, "tour")}.querySelector(".name")`);
+  await until(page, `${MOVE_TARGET} === "tour"`);
+  assert.equal(
+    await page.evaluate(`document.querySelector("#context-move button[type=submit]").disabled`),
+    true,
+  );
+});
+
 test("a dialog acts on its context while the width and the layout change, and gives the focus back", async (t) => {
   const { page, app } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
   await openDialog(page, "rename");

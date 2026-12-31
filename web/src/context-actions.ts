@@ -223,12 +223,12 @@ export class ContextActions {
     tree.addEventListener("collapse", (event) => model?.collapse(event.detail.id));
     tree.addEventListener("more", (event) => void model?.more(event.detail.id));
     tree.addEventListener("select", (event) => {
-      if (moving?.busy) return;
+      if (!moving || moving.busy) return;
       const { id } = (event as CustomEvent<TreeEventDetail>).detail;
       parent = id;
       tree.selected = id;
       target.names = contextPaths.names(id);
-      parts.submit.disabled = false;
+      parts.submit.disabled = contextPaths.isGone(moving.id);
       void this.#service.path(id).then((result) => {
         if (parent === id && result.ok) target.names = pathNames(result.data);
       });
