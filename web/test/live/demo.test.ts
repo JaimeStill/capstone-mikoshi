@@ -1,6 +1,6 @@
 // The live tier: the demo walk through the client a running Mikoshi serves, at the address
 // MIKOSHI_URL names (support/mikoshi.ts), over the dataset's tree (support/dataset.ts) as `dataset
-// tree load` leaves it. It skips when MIKOSHI_URL is unset. Through the side pane's actions, each
+// tree load` leaves it. It skips when MIKOSHI_URL is unset. Through the actions in a context's view, each
 // found by its accessible name, it performs the dataset's live steps, each in its dialog; then it
 // uploads each live file from the header's Upload dialog, opened on the view of its context, at the
 // path the context has after the steps, its target that context, and checks the context covers an
@@ -354,10 +354,6 @@ function walk(url: string): void {
     }
 
     async function openUpload(path: string): Promise<void> {
-      await until(
-        page,
-        `document.querySelector(${JSON.stringify(HEAD_PATH)})?.text === ${JSON.stringify(path)}`,
-      );
       await click(page, 'body > header [commandfor="upload"][command="show-modal"]');
       await until(page, `${UPLOAD}.open && ${UPLOAD_TARGET}.text === ${JSON.stringify(path)}`);
     }
