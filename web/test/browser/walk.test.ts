@@ -450,8 +450,7 @@ test("the eight keys that Help shows do the same in either layout", async (t) =>
       const at = `${layout}, ${width}px`;
       await press(page, "?");
       await until(page, isOpen("help"));
-      const shown = `[...document.querySelector("sl-shortcuts").shadowRoot
-        .querySelectorAll("tbody tr kbd")].map((key) => key.textContent.trim())`;
+      const shown = `[...document.querySelectorAll("#help .help-app kbd")].map((key) => key.textContent.trim())`;
       await until(page, `${shown}.length > 0`);
       const keys: string[] = await page.evaluate(shown);
       assert.deepEqual(keys.map((key) => key.toLowerCase()).sort(), "/?cfnstu".split(""), at);

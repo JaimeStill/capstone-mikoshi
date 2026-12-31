@@ -6,7 +6,7 @@
 // the arrows, Home, and End go through them, and Enter and Space open the item's view under the
 // context. While it is first read the list says so; a read that fails says why, and Try again
 // reads it; and with nothing to list there is no pager: an explicit context offers Upload, which
-// opens on it, and a query context says that nothing fits its filter.
+// opens on it, and a query context says that nothing fits its filter, which a button shows.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -336,17 +336,35 @@ test("Upload in an empty context opens on it where the page couldn't read which 
   );
 });
 
-test("a query context that selects nothing says that no file fits its filter", async (t) => {
+test("a query context that selects nothing says that no file fits its filter, and shows the filter", async (t) => {
   const none = {
     ...CONTEXTS.audio,
     id: "5c2e1d3f-5e4c-4a9b-8d2f-3c8e6f9a1b99",
     name: "video",
-    filter: [{ field: "route", op: "eq", value: "video" }],
+    filter: [
+      { field: "route", op: "eq", value: "video" },
+      { field: "kind", op: "in", value: ["tape", "film"] },
+      { field: "duration", op: "gt", value: 10 },
+      { field: "kind", op: "notnull" },
+    ],
   };
   const served = await serveBuild({ fixture: { contexts: [none] } });
   t.after(() => served.stop());
   const page = await open(`contexts/${none.id}`, t, served);
   assert.deepEqual(await shownFiles(page), []);
-  assert.equal(await page.evaluate(NOW), NOTHING_FITS);
+  assert.equal(await page.evaluate(NOW), `${NOTHING_FITS} See its filter`);
   assert.equal(await page.evaluate(PAGER), null);
+  await clickAt(page, `document.querySelector("main .list-empty button")`);
+  const dialog = `document.querySelector("dialog#context-filter")`;
+  await until(page, `${dialog}.matches(":modal")`);
+  assert.deepEqual(
+    await page.evaluate(`({
+      path: ${dialog}.querySelector("sl-context-path").text,
+      conditions: [...${dialog}.querySelectorAll("li")].map((it) => it.textContent),
+    })`),
+    {
+      path: "views/video",
+      conditions: ["route eq video", "kind in tape, film", "duration gt 10", "kind notnull"],
+    },
+  );
 });

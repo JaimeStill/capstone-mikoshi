@@ -1,6 +1,6 @@
 // The actions on a context in the bar of its view, over a fixture API of each case's own, so one
-// case's changes never reach another's. Each dialog opens with focus on its first field, Name, Move
-// on its tree's current row, and Delete on its heading, never on its Close, whose hint stays
+// case's changes never reach another's. Each dialog opens with focus on its first field, Name,
+// Move on its tree's current row, and Delete on its heading, never on its Close, whose hint stays
 // hidden. New context creates an explicit or a query context under the selected explicit context,
 // and the created context's view opens, its node under its parent; the filter editor offers route
 // and kind every operator and duration every one but like, each value typed with nothing to pick
@@ -8,14 +8,15 @@
 // index. Every action stands, and one that can't be used says why. A context another tab has
 // deleted is said to be gone in the dialog and then in its view, the person staying, and a dialog
 // acts on its context whatever the width and the layout become. Rename and Move show the server's
-// 409 for a sibling's name, a move into the context's own subtree, and a move under a query
-// context, the new parent picked in a tree browser of the dialog's own; once one lands, the node
-// shows in its new place and the view's path updates. Delete says the contexts beneath and the
-// chats in all of them, both read before it can be pressed, its dialog keeping its size as they
-// arrive at either width; a count held, refused, or incomplete leaves nothing to delete and says
-// why, with Count again; a number, a name, or a place that changed before the delete deletes
-// nothing and is asked with anew, its button still for half a second; a dialog closed before its
-// delete is sent sends none; and once the context and its subtree are gone the parent's view opens.
+// 409 for a sibling's name. Move's own tree opens down to the context's place, offers neither the
+// context, with what is beneath it, nor a query context, and the move goes under the row that
+// showed as chosen, whatever is pressed after; once one lands, the node shows in its new place and
+// the view's path updates. Delete says the contexts beneath and the chats in all of them, both
+// read before it can be pressed, its dialog keeping its size as they arrive at either width; a
+// count held, refused, or incomplete leaves nothing to delete and says why, with Count again; a
+// number, a name, or a place that changed before the delete deletes nothing and is asked with
+// anew, its button still for half a second; a dialog closed before its delete is sent sends none;
+// and once the context and its subtree are gone the parent's view opens.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -24,7 +25,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { API, CHATS, CONTEXTS, problem } from "./support/api.ts";
-import type { Counting } from "./support/api.ts";
+import type { Counting, Filing } from "./support/api.ts";
 import {
   act,
   canDo,
@@ -57,8 +58,9 @@ async function open(
   path: string,
   t: { after(fn: () => Promise<void>): void },
   counting?: Counting,
+  filing?: Filing,
 ): Promise<Opened> {
-  const app = await serveBuild({ fixture: { counting } });
+  const app = await serveBuild({ fixture: { counting, filing } });
   t.after(() => app.stop());
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -379,64 +381,33 @@ test("Rename shows a sibling's name refused, then renames in place, the paths up
   );
 });
 
-test("Move picks the new parent in its own tree, shows each 409, then moves the node, the paths updated", async (t) => {
-  const { page } = await open(`contexts/${CONTEXTS.share.id}`, t);
+const MOVE_TARGET = `document.querySelector("#context-move .context-target sl-context-path").text`;
+const MOVE_FOCUS = `(() => {
+  const row = ${MOVE_TREE}.activeElement;
+  return row ? ${NAME("row")} : null;
+})()`;
+
+test("Move opens its tree down to the context, offers neither it nor a query context, shows a 409, then moves it, the paths updated", async (t) => {
+  const { page } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
   await post(page, "contexts", {
     parent_id: CONTEXTS.views.id,
     name: "psyops",
     kind: "explicit",
     filter: null,
   });
-
   await openDialog(page, "move");
-  await showing(page, MOVE_TREE, ["root", "share", "tour", "More"]);
+  await showing(page, MOVE_TREE, ["root", "share", "intelligence", "tour", "More"]);
+  await until(page, `${MOVE_FOCUS} === "share"`);
+  assert.equal(await page.evaluate(MOVE_TARGET), "none chosen");
   assert.equal(
     await page.evaluate(`document.querySelector("#context-move button[type=submit]").disabled`),
     true,
     "Move waits for a parent",
   );
-  await clickAt(page, `${row(MOVE_TREE, "share")}.querySelector(".toggle")`);
-  await showing(page, MOVE_TREE, ["root", "share", "intelligence", "psyops", "tour", "More"]);
-  await clickAt(page, `${row(MOVE_TREE, "intelligence")}.querySelector(".name")`);
-  await until(
-    page,
-    `document.querySelector("#context-move .context-target sl-context-path").text === "share/intelligence"`,
-  );
-  await submit(page, "move");
-  assert.equal(
-    await refused(page, "move", "own subtree"),
-    "Conflict: a context is not moved into its own subtree",
-  );
   await clickAt(page, `${row(MOVE_TREE, "More")}.querySelector(".name")`);
-  await showing(page, MOVE_TREE, ["root", "share", "intelligence", "psyops", "tour", "views"]);
+  await showing(page, MOVE_TREE, ["root", "share", "intelligence", "tour", "views"]);
   await clickAt(page, `${row(MOVE_TREE, "views")}.querySelector(".toggle")`);
-  await showing(page, MOVE_TREE, [
-    "root",
-    "share",
-    "intelligence",
-    "psyops",
-    "tour",
-    "views",
-    "audio",
-    "psyops",
-  ]);
-  await clickAt(page, `${row(MOVE_TREE, "audio")}.querySelector(".name")`);
-  await submit(page, "move");
-  assert.equal(
-    await refused(page, "move", "leaf"),
-    "Conflict: a query context is a leaf; no context is placed under one",
-  );
-  await page.evaluate(`document.querySelector("#context-move").close()`);
-
-  await clickAt(page, `${row(TREE, "share")}.querySelector(".toggle")`);
-  await showing(page, TREE, ["root", "share", "intelligence", "psyops", "tour", "More"]);
-  await clickAt(page, `${row(TREE, "psyops")}.querySelector(".name")`);
-  await until(page, `document.querySelector(${JSON.stringify(VIEW_PATH)}).text === "share/psyops"`);
-  await ready(page);
-  await openDialog(page, "move");
-  await showing(page, MOVE_TREE, ["root", "share", "tour", "More"]);
-  await clickAt(page, `${row(MOVE_TREE, "More")}.querySelector(".name")`);
-  await showing(page, MOVE_TREE, ["root", "share", "tour", "views"]);
+  await showing(page, MOVE_TREE, ["root", "share", "intelligence", "tour", "views", "psyops"]);
   await clickAt(page, `${row(MOVE_TREE, "views")}.querySelector(".name")`);
   await submit(page, "move");
   assert.equal(
@@ -451,6 +422,46 @@ test("Move picks the new parent in its own tree, shows each 409, then moves the 
   const shown: string[] = await page.evaluate(`${ROWS(TREE)}.map((row) => ${NAME("row")})`);
   assert.deepEqual(shown.slice(0, 6), ["root", "share", "intelligence", "tour", "psyops", "More"]);
   await until(page, `${row(TREE, "psyops")}.getAttribute("aria-selected") === "true"`);
+});
+
+test("Move doesn't offer what is beneath the context", async (t) => {
+  const { page } = await open(`contexts/${CONTEXTS.share.id}`, t);
+  await openDialog(page, "move");
+  await showing(page, MOVE_TREE, ["root", "tour", "More"]);
+  await clickAt(page, `${row(MOVE_TREE, "More")}.querySelector(".name")`);
+  await showing(page, MOVE_TREE, ["root", "tour", "views"]);
+});
+
+test("a move goes under the row that showed as chosen at the press, whose path shows with it", async (t) => {
+  let go = (): void => undefined;
+  const hold = new Promise<void>((resolve) => (go = resolve));
+  const { page } = await open(
+    `contexts/${CONTEXTS.psyops.id}`,
+    t,
+    undefined,
+    (method, path, { id }) => {
+      const isTour = path === "contexts/:id/path" && id === CONTEXTS.tour.id;
+      return isTour || path === "contexts/:id/move" ? { hold } : undefined;
+    },
+  );
+  await openDialog(page, "move");
+  await showing(page, MOVE_TREE, ["root", "share", "intelligence", "tour", "More"]);
+  await clickAt(page, `${row(MOVE_TREE, "intelligence")}.querySelector(".name")`);
+  await until(page, `${MOVE_TARGET} === "share/intelligence"`);
+  await clickAt(page, `${row(MOVE_TREE, "tour")}.querySelector(".name")`);
+  await until(page, `${row(MOVE_TREE, "tour")}.ariaSelected === "true"`);
+  assert.equal(await page.evaluate(MOVE_TARGET), "tour");
+  await submit(page, "move");
+  await until(page, `document.querySelector("#context-move button[type=submit]").disabled`);
+  await clickAt(page, `${row(MOVE_TREE, "intelligence")}.querySelector(".name")`);
+  assert.deepEqual(
+    await page.evaluate(`${MOVE_TREE}.host.updateComplete.then(() =>
+      [${MOVE_TARGET}, ${row(MOVE_TREE, "tour")}.ariaSelected])`),
+    ["tour", "true"],
+  );
+  go();
+  await closed(page, "move");
+  await until(page, `document.querySelector(${JSON.stringify(VIEW_PATH)}).text === "tour/psyops"`);
 });
 
 const DELETE = `document.querySelector("#context-delete")`;

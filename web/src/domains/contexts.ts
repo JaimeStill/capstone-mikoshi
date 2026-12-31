@@ -84,6 +84,6 @@ export function refusedConditions(problem: Problem): number[] {
 
 /** The path of names a path read gives: each context's name after the root's, root first, so the
  * root's is empty. */
-export function pathNames(path: readonly Context[]): string[] {
+export function pathNames(path: readonly Pick<Context, "name">[]): string[] {
   return path.slice(1).map(({ name }) => name);
 }

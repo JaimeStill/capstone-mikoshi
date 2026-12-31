@@ -1,11 +1,11 @@
-// The head of a context's own view, its Context tab or its Chat tab: the context's path and its tabs
-// (context-tabs.ts), and beside them, in the bar that chats and items have (action-bar.ts), what can
-// be done with the context: New context, Rename, Move, Tool rules, and, apart, Delete. Which of the
-// path, the tabs, and the actions stand is the layout's (arrangement.css). An action opens its
-// dialog on the context of the head whose button was pressed (context-actions.ts,
-// rules-dialog.ts). One that can't be used says why: the root can't be changed, a query context has
-// none beneath it, and a context that was deleted, that is being read, or that couldn't be read has
-// none that can.
+// The head of a context's own view, its Context tab or its Chat tab: the context's path and its
+// tabs (context-tabs.ts), and beside them, in the bar that chats and items have (action-bar.ts),
+// what can be done with the context: New context, Rename, Move, Tool rules, and, apart, Delete.
+// Which of the path, the tabs, and the actions stand is the layout's (arrangement.css). An action
+// opens its dialog on the context of the head whose button was pressed (context-actions.ts,
+// rules-dialog.ts). One that can't be used says why: the root can't be changed, a query context
+// has none beneath it, and a context that was deleted, that is being read, or that couldn't be
+// read has none that can.
 // See ../../../docs/client.md
 
 import moved from "@standards-lab/web-icons/octicon/file-moved-16";
@@ -59,8 +59,8 @@ const refusals = (id: string, unknown: string): Refusals<HeadAction> => {
   };
 };
 
-/** The `.context-tabs` block of context `id`'s own view `current`, with the context's actions, until
- * `signal` aborts. */
+/** The `.context-tabs` block of context `id`'s own view `current`, with the context's actions,
+ * until `signal` aborts. */
 export function contextHead(id: string, current: ContextView, signal: AbortSignal): HTMLElement {
   const path = contextPath(id);
   const nav = contextNav(id, current);

@@ -1,26 +1,28 @@
-// The header's Upload button opens the Upload dialog, which holds sl-upload-dropzone. Its target
-// is the selected context, or the root from a query context's view, and a context picked in the
-// dialog's own tree becomes the target; a query context picked there disables the dropzone, which
-// says why. As the dialog opens, focus lands on the tree's row of the target. A file picked into
-// an explicit context is created and sent through web-app-sdk's uploader against the fixture API's
-// uploads, in appends of the config's uploadChunkSize, its progress showing, then placed in the
-// target, and the target's list reads it, the dialog open or closed; a cancel aborts it and
-// deletes it on the server. Each unfinished upload is kept in sessionStorage: after a reload the
-// dialog lists it as waiting for its file, the same file picked again resumes it from the server's
-// offset, and a different file of the same name and size fails with the server's problem; an
-// upload stored as completed but not placed is placed when the view mounts. A file whose content
-// and name match a file item already placed in the context is done, not failed, and the status
-// line under the dropzone says "<name> is already in this context"; the same file in another
-// context is placed there. A file the browser gives no type, such as a .one, uploads with no
-// Content-Type, is kept as application/octet-stream, and is placed. At 390px and 1280px nothing in
-// the dialog scrolls sideways, and given more uploads than its body holds, the body scrolls while
-// the header stays. An upload that fails stands first in its context's list, by what was sent and
-// why, in no other context's: Try again goes on with it, once however often it is pressed, and
-// after a reload asks for its file, taking no other; Leave it out forgets it and deletes what was
-// sent of that upload alone, and never a file that arrived. As one comes it moves no row that is
-// pointed at, focused, or scrolled to. Each case serves the build with fixtures of its own and
-// picks small temp files through the DevTools Protocol's DOM.setFileInputFiles on the dropzone's
-// input.
+// The header's Upload button opens the Upload dialog, which holds sl-upload-dropzone. The dropzone
+// stands first, then the target, and the tree under it. The target is the context of the view it
+// is opened from, from the start, also before its path is read, or the root from a query context's
+// view, and a context picked in the dialog's own tree, which offers no query context, becomes the
+// target. The dropzone takes files only while the target's path shows, says why it can't be read
+// or that the context is gone, and a file goes into the target that showed as it was put in. As
+// the dialog opens, focus lands on the tree's row of the target. A file picked into an explicit
+// context is created and sent through web-app-sdk's uploader against the fixture API's uploads, in
+// appends of the config's uploadChunkSize, its progress showing, then placed in the target, and
+// the target's list reads it, the dialog open or closed; a cancel aborts it and deletes it on the
+// server. Each unfinished upload is kept in sessionStorage: after a reload the dialog lists it as
+// waiting for its file, the same file picked again resumes it from the server's offset, and a
+// different file of the same name and size fails with the server's problem; an upload stored as
+// completed but not placed is placed when the view mounts. A file whose content and name match a
+// file item already placed in the context is done, not failed, and the status line under the
+// dropzone says "<name> is already in this context"; the same file in another context is placed
+// there. A file the browser gives no type, such as a .one, uploads with no Content-Type, is kept
+// as application/octet-stream, and is placed. At 390px and 1280px nothing in the dialog scrolls
+// sideways, and given more uploads than its body holds, the body scrolls while the header stays.
+// An upload that fails stands first in its context's list, by what was sent and why, in no other
+// context's: Try again goes on with it, once however often it is pressed, and after a reload asks
+// for its file, taking no other; Leave it out forgets it and deletes what was sent of that upload
+// alone, and never a file that arrived. As one comes it moves no row that is pointed at, focused,
+// or scrolled to. Each case serves the build with fixtures of its own and picks small temp files
+// through the DevTools Protocol's DOM.setFileInputFiles on the dropzone's input.
 
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -36,6 +38,7 @@ import type { PendingUpload } from "../../src/sdk/upload-queue.ts";
 import { ASKS, CUT_OFF, DISCONNECTED, otherFile } from "../../src/uploads.ts";
 import { CONTEXTS, DIGEST_MISMATCH, ITEMS, problem } from "./support/api.ts";
 import type { Filing, Placed } from "./support/api.ts";
+import { openIn, settled } from "./support/arranged.ts";
 import { click, clickAt, mounted, openWith, press, reload, TREE_SHOWN } from "./support/app.ts";
 import { CONFIG, serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
@@ -286,38 +289,6 @@ test("a context picked in the dialog's tree becomes the target, and the file is 
   assert.deepEqual(await placedIn(app, CONTEXTS.psyops.id, "moved.txt"), [CONTEXTS.psyops.id]);
 });
 
-test("a query context picked as the target disables the dropzone, which says why", async (t) => {
-  const app = await serve(0, t);
-  const page = await open(app, `contexts/${TOUR}`, t);
-  await openUpload(page, "tour");
-  assert.equal(await page.evaluate(`${NOTE}.hidden`), true, "tour takes files");
-  await showing(page, ["root", "share", "tour", "More"]);
-  await clickAt(page, `${row("More")}.querySelector(".name")`);
-  await showing(page, ["root", "share", "tour", "views"]);
-  await clickAt(page, `${row("views")}.querySelector(".toggle")`);
-  await showing(page, ["root", "share", "tour", "views", "audio"]);
-  await clickAt(page, `${row("audio")}.querySelector(".name")`);
-  await until(page, `${NOTE}.hidden === false`);
-  const shown: { target: string; disabled: boolean; picker: boolean; note: string } =
-    await page.evaluate(
-      `${DROPZONE}.updateComplete.then(() => ({
-        target: ${TARGET}.text,
-        disabled: ${DROPZONE}.disabled,
-        picker: ${DROPZONE}.shadowRoot.querySelector("button.pick").disabled,
-        note: ${NOTE}.textContent,
-      }))`,
-    );
-  assert.deepEqual(shown, {
-    target: "views/audio",
-    disabled: true,
-    picker: true,
-    note: "A query context's items are what its filter selects, so no file is uploaded into it.",
-  });
-  await clickAt(page, `${row("tour")}.querySelector(".name")`);
-  await until(page, `${TARGET}.text === "tour" && !${DROPZONE}.disabled`);
-  assert.equal(await page.evaluate(`${NOTE}.hidden`), true, "an explicit target takes files");
-});
-
 const focusedRow = (page: Page): Promise<string | null> =>
   page.evaluate(`(() => {
     if (document.activeElement !== ${TREE_HOST}) return null;
@@ -352,6 +323,184 @@ test("the dialog opens on the tree's row of its target, never on Close, whether 
       `${TREE}.activeElement && ${NAME(`${TREE}.activeElement`)} === ${JSON.stringify(name)}`,
     );
     assert.equal(await focusedRow(page), name, `${target}'s dialog focuses its row again`);
+  }
+});
+
+test("the dialog's tree offers no query context, and a More that brings none gives the focus to the last row", async (t) => {
+  const beneath = ["alpha", "beta", "zeta"].map((name, at) => ({
+    ...(name === "zeta" ? CONTEXTS.audio : CONTEXTS.tour),
+    id: `7a000000-0000-4000-8000-00000000000${at}`,
+    parent_id: TOUR,
+    name,
+  }));
+  const app = await serveBuild({ fixture: { contexts: beneath } });
+  t.after(() => app.stop());
+  const page = await open(app, `contexts/${TOUR}`, t);
+  await openUpload(page, "tour");
+  await showing(page, ["root", "share", "tour", "More"]);
+  await until(page, `${TREE}.activeElement && ${NAME(`${TREE}.activeElement`)} === "tour"`);
+  await press(page, "ArrowRight");
+  await showing(page, ["root", "share", "tour", "alpha", "beta", "More", "More"]);
+  for (const key of ["ArrowDown", "ArrowDown", "ArrowDown", "Enter"] as const) {
+    await press(page, key);
+  }
+  await showing(page, ["root", "share", "tour", "alpha", "beta", "More"]);
+  await until(page, `${TREE}.activeElement !== null`);
+  assert.equal(await focusedRow(page), "beta");
+  await press(page, "End");
+  await press(page, "Enter");
+  await showing(page, ["root", "share", "tour", "alpha", "beta", "views"]);
+  await press(page, "ArrowRight");
+  await until(page, `${row("views")}.ariaExpanded === null`);
+  await showing(page, ["root", "share", "tour", "alpha", "beta", "views"]);
+});
+
+const INTO = `${DIALOG}.querySelector(".upload-target")`;
+const UPLOAD_BUTTON = 'body > header [commandfor="upload"][command="show-modal"]';
+const targeted = `({
+  marked: ${TREE_HOST}.selected,
+  shown: ${INTO}.checkVisibility({ visibilityProperty: true }) ? ${TARGET}.text : "",
+  picker: ${DROPZONE}.updateComplete
+    .then(() => !${DROPZONE}.shadowRoot.querySelector("button.pick").disabled),
+})`;
+
+async function says(page: Page) {
+  return page.evaluate(`(async () => {
+    const { marked, shown, picker } = ${targeted};
+    return { marked, shown, takes: await picker };
+  })()`);
+}
+
+const PATH = "contexts/:id/path";
+const CHILDREN = "contexts/:id/children";
+
+async function cold(t: Context, filing: Filing, script = "") {
+  const app = await serveBuild({
+    config: { ...CONFIG, uploadChunkSize: CHUNK },
+    fixture: { filing },
+  });
+  t.after(() => app.stop());
+  const page = await openIn(t, browser, app, `contexts/${TOUR}`, { layout: "standard", script });
+  return { app, page };
+}
+
+test("Upload opened before the context's path is read is meant for that context from the start, takes no file until it shows, and moves nothing as it does", async (t) => {
+  let go = (): void => undefined;
+  const hold = new Promise<void>((resolve) => (go = resolve));
+  const { app, page } = await cold(t, (_, path, { id }) =>
+    (path === PATH && id === TOUR) || path === CHILDREN ? { hold } : undefined,
+  );
+  await until(
+    page,
+    `document.querySelector('${UPLOAD_BUTTON}')?.hasAttribute("aria-keyshortcuts")`,
+  );
+  await click(page, UPLOAD_BUTTON);
+  await until(page, `${TREE_HOST}.selected`);
+  assert.deepEqual(await says(page), { marked: TOUR, shown: "", takes: false });
+  const places = `JSON.stringify([${DROPZONE}, ${INTO}, ${TREE_HOST}].map((it) => {
+    const { top, bottom } = it.getBoundingClientRect();
+    return [top, bottom];
+  }))`;
+  const before = await page.evaluate(places);
+  go();
+  await until(page, `${TARGET}.text === "tour"`);
+  assert.deepEqual(await says(page), { marked: TOUR, shown: "tour", takes: true });
+  await showing(page, ["root", "share", "tour", "More"]);
+  assert.equal(await page.evaluate(places), before);
+  await pick(page, await file("early.txt", 2 * CHUNK, "early "));
+  await until(page, `${DROPZONE}.uploads[0]?.state === "done"`);
+  assert.deepEqual(await placedIn(app, TOUR, "early.txt"), [TOUR]);
+});
+
+test("Upload pressed before the app has started is meant for the context the address names", async (t) => {
+  const { page } = await cold(
+    t,
+    () => undefined,
+    `new MutationObserver((_, seen) => {
+      const button = document.querySelector('${UPLOAD_BUTTON}');
+      if (!button) return;
+      seen.disconnect();
+      button.click();
+    }).observe(document, { childList: true, subtree: true });`,
+  );
+  await until(page, `${DIALOG}?.open && ${TARGET}.text === "tour"`);
+  assert.deepEqual(await says(page), { marked: TOUR, shown: "tour", takes: true });
+});
+
+test("a target that can't be read takes no file and says why, and its row pressed again reads it again", async (t) => {
+  let isDown = true;
+  let go = (): void => undefined;
+  const hold = new Promise<void>((resolve) => (go = resolve));
+  const { page } = await cold(t, (_, path, { id }) => {
+    if (path === CHILDREN) return { hold };
+    return path === PATH && id === TOUR && isDown ? { refused: problem(503) } : undefined;
+  });
+  await click(page, UPLOAD_BUTTON);
+  await until(page, `${NOTE}.checkVisibility()`);
+  assert.equal(
+    await page.evaluate(`${NOTE}.textContent`),
+    "The context couldn't be read, so no file is uploaded into it.",
+  );
+  assert.equal((await says(page)).takes, false);
+  isDown = false;
+  go();
+  await showing(page, ["root", "share", "tour", "More"]);
+  await clickAt(page, `${row("tour")}.querySelector(".name")`);
+  await until(page, `${TARGET}.text === "tour"`);
+  assert.deepEqual(await says(page), { marked: TOUR, shown: "tour", takes: true });
+  assert.equal(await page.evaluate(`${NOTE}.checkVisibility()`), false);
+});
+
+test("a target another tab has deleted takes no file and says so, and another can be picked", async (t) => {
+  const app = await serve(0, t);
+  const page = await open(app, `contexts/${TOUR}`, t);
+  await until(page, LISTED);
+  await fetch(`${app.origin}/api/contexts/${TOUR}?confirm=0`, { method: "DELETE" });
+  await click(page, UPLOAD_BUTTON);
+  await until(page, `${NOTE}.checkVisibility()`);
+  assert.equal(await page.evaluate(`${NOTE}.textContent`), "This context is gone: it was deleted.");
+  assert.equal((await says(page)).takes, false);
+  await clickAt(page, `${row("share")}.querySelector(".name")`);
+  await until(page, `${TARGET}.text === "share"`);
+  assert.deepEqual(await says(page), { marked: CONTEXTS.share.id, shown: "share", takes: true });
+});
+
+test("a file goes into the target that shows as it is put in, whatever is picked after", async (t) => {
+  let go = (): void => undefined;
+  const hold = new Promise<void>((resolve) => (go = resolve));
+  const { app, page } = await cold(t, (method, path, { id }) =>
+    method === "PATCH" || (path === PATH && id === CONTEXTS.share.id) ? { hold } : undefined,
+  );
+  await settled(page);
+  await openUpload(page, "tour");
+  await showing(page, ["root", "share", "tour", "More"]);
+  await pick(page, await file("first.txt", CHUNK, "first "));
+  await until(page, `${DROPZONE}.uploads.length === 1`);
+  await clickAt(page, `${row("share")}.querySelector(".name")`);
+  await until(page, `${TREE_HOST}.selected === ${JSON.stringify(CONTEXTS.share.id)}`);
+  assert.deepEqual(await says(page), { marked: CONTEXTS.share.id, shown: "share", takes: true });
+  assert.deepEqual(await rows(page), []);
+  await pick(page, await file("second.txt", CHUNK, "second "));
+  await until(page, `${DROPZONE}.uploads.length === 1`);
+  await clickAt(page, `${row("tour")}.querySelector(".name")`);
+  await until(page, `${TARGET}.text === "tour"`);
+  go();
+  await until(page, `${DROPZONE}.uploads[0]?.state === "done"`);
+  await clickAt(page, `${row("share")}.querySelector(".name")`);
+  await until(page, `${TARGET}.text === "share" && ${DROPZONE}.uploads[0]?.state === "done"`);
+  assert.deepEqual(await placedIn(app, TOUR, "first.txt"), [TOUR]);
+  assert.deepEqual(await placedIn(app, CONTEXTS.share.id, "second.txt"), [CONTEXTS.share.id]);
+});
+
+test("the dialog has the place for files first, then its target, and the tree under it", async (t) => {
+  const app = await serve(0, t);
+  for (const width of [390, 768, 1280]) {
+    const page = await open(app, `contexts/${TOUR}`, t, width);
+    await openUpload(page, "tour");
+    const [files, into, tree]: { top: number; bottom: number }[] = await page.evaluate(
+      `[${DROPZONE}, ${INTO}, ${TREE_HOST}].map((it) => it.getBoundingClientRect().toJSON())`,
+    );
+    assert.ok(files.bottom <= into.top && into.bottom <= tree.top, `at ${width}px`);
   }
 });
 

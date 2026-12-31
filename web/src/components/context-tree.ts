@@ -74,12 +74,14 @@ const KEYS = new Set([
  * It changes neither its nodes nor `selected` itself: it sends `expand`, `collapse`, `select`, and
  * `more`, each a bubbling, composed `CustomEvent` whose detail, a `TreeEventDetail`, names the
  * node, and the host answers by setting `nodes` and `selected`. Focus stays on a row the host
- * redraws, and moves from a "more" row to the first child it read once the row is gone. The custom
+ * redraws, and moves from a "more" row to the first child it read, or, once the row is gone and
+ * nothing came, to the last child. The custom
  * state `loading` is set while any row shown is loading.
  *
  * In a dialog that marks nothing `autofocus`, it focuses a row as the dialog opens: the selected
  * node's when it shows, else the first; while the focus stays on that row, untouched, it moves to
- * the selected node's row once the host's nodes show it.
+ * the selected node's row once the host's nodes show it. While no node is selected, the node whose
+ * id is `start` takes that part, unmarked.
  */
 export class ContextTree extends LitElement {
   static styles = css`
@@ -192,11 +194,13 @@ export class ContextTree extends LitElement {
   static properties = {
     nodes: { attribute: false },
     selected: { type: String },
+    start: { type: String },
     label: { type: String },
   } satisfies PropertyDeclarations;
 
   declare nodes: readonly TreeNode[];
   declare selected: string | undefined;
+  declare start: string | undefined;
   declare label: string;
 
   #internals = this.attachInternals();
@@ -213,14 +217,19 @@ export class ContextTree extends LitElement {
     this.addEventListener("wheel", () => (this.#isUnseen = false), { passive: true });
     this.nodes = [];
     this.selected = undefined;
+    this.start = undefined;
     this.label = "Contexts";
+  }
+
+  get #sought(): string | undefined {
+    return this.selected ?? this.start;
   }
 
   get #current(): string | undefined {
     const shown = (key: string | undefined) =>
       key !== undefined && this.#rows.some((row) => row.key === key);
     if (shown(this.#active)) return this.#active;
-    if (shown(this.selected)) return this.selected;
+    if (shown(this.#sought)) return this.#sought;
     return this.#rows[0]?.key;
   }
 
@@ -242,12 +251,15 @@ export class ContextTree extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues<this>): void {
-    if (changed.has("selected")) this.#isUnseen = true;
+    if (changed.has("selected") || changed.has("start")) this.#isUnseen = true;
     this.#rows = visibleRows(this.nodes);
     const from = this.#moreFrom;
     if (from && this.#active === `more:${from.parent}`) {
       const parent = this.#rows.find((row) => row.key === from.parent && !row.more)?.node;
-      const read = parent?.children?.[from.index];
+      const isRead = !this.#rows.some((row) => row.key === this.#active);
+      const read =
+        parent?.children?.[from.index] ??
+        (isRead ? (parent?.children?.at(-1) ?? parent) : undefined);
       if (read) {
         this.#active = read.id;
         this.#moreFrom = undefined;
@@ -343,15 +355,15 @@ export class ContextTree extends LitElement {
       this.#focusActive = false;
       this.#rowElement(this.#current)?.focus();
     }
-    const selected = this.#rowElement(this.selected);
-    if (this.#isUnseen && selected?.checkVisibility()) {
+    const sought = this.#rowElement(this.#sought);
+    if (this.#isUnseen && sought?.checkVisibility()) {
       this.#isUnseen = false;
-      selected.querySelector(".row")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      sought.querySelector(".row")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
-    if (this.#seekSelected && selected && this.#hasFocus) {
+    if (this.#seekSelected && sought && this.#hasFocus) {
       this.#seekSelected = false;
-      this.#active = this.selected;
-      selected.focus();
+      this.#active = this.#sought;
+      sought.focus();
       this.requestUpdate();
     }
   }
@@ -364,7 +376,7 @@ export class ContextTree extends LitElement {
     this.requestUpdate();
     await this.updateComplete;
     this.focus();
-    this.#seekSelected = this.#current !== this.selected;
+    this.#seekSelected = this.#current !== this.#sought;
   };
 
   get #hasFocus(): boolean {

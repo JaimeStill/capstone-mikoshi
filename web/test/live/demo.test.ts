@@ -309,6 +309,8 @@ function walk(url: string): void {
           const names = step.parent.split("/");
           for (const ancestor of names.slice(0, -1)) {
             await until(page, `${row(MOVE_TREE, ancestor)} !== undefined`);
+            const isOpen = `${row(MOVE_TREE, ancestor)}.ariaExpanded === "true"`;
+            if (await page.evaluate(isOpen)) continue;
             await clickAt(page, `${row(MOVE_TREE, ancestor)}.querySelector(".toggle")`);
           }
           await until(page, `${row(MOVE_TREE, names.at(-1) ?? "")} !== undefined`);
