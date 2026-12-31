@@ -23,7 +23,10 @@
 // two buttons of a run that ended early. See why opens the details at the reason. Process again
 // retries the ingest through the items service, once at a time and whether the view is left
 // meanwhile or not; a refusal shows under it unless the record then says that the run goes on. A
-// focus on a button that goes moves to the line.
+// focus on a button that goes moves to the line. Until the record is read the item's own state
+// stands, but for an end that the events tell, which is believed and has the record read again. As
+// a run ends the item is read again for what the run found, a sound's length, its content standing
+// as it is.
 // Delete opens the page's item-delete dialog (page.ts) on its heading, asking to delete the item by
 // its name and, when it is placed in any context, saying how many lose it; its red Delete deletes
 // the item through the items service, once at a time, and, on the 204, closes the dialog and
@@ -133,6 +136,10 @@ export const itemEventsPath = (id: string): string => `events?item=${encodeURICo
 
 /** The milliseconds between two reads of an item's record while its events are ahead of it. */
 export const STORY_AGAIN = 1000;
+
+const READ_LASTS_MS = 10_000;
+
+const isOver = (state: IngestState): boolean => state !== "pending" && state !== "running";
 
 type Action = "download" | "details" | "delete";
 
@@ -291,16 +298,32 @@ function follow(
 ): Followed {
   const { id } = item;
   const service = items(api());
+  const client = api();
+  const stream: typeof client.stream = async (...request) => {
+    const result = await client.stream(...request);
+    if (result.ok) hears();
+    return result;
+  };
   const feed = new EventFeed(
-    sseSequence({ client: api(), path: itemEventsPath(id), attempts: 5, delay: 1000 }),
+    sseSequence({
+      client: { ...client, stream },
+      path: itemEventsPath(id),
+      attempts: 5,
+      delay: 1000,
+    }),
   );
   let earlier: readonly Received[] = [];
   let story: IngestStory | undefined;
   let unread: string | undefined;
   let retry = 0;
   let isAsking = false;
-  let isTrying = false;
+  let isReadAgain = false;
+  let isHeardAgain = false;
   let isUnheard = false;
+  let isSlow = false;
+  let slow: ReturnType<typeof setTimeout> | undefined;
+  let hasEnded = isOver(item.ingest);
+  let isStale = false;
   let reading: AbortController | undefined;
   let readAt = 0;
   let seen = 0;
@@ -313,18 +336,49 @@ function follow(
   };
   const listen = () => {
     earlier = heard();
-    isUnheard = false;
     feed.start();
   };
+  const hears = () => {
+    if (!isUnheard || signal.aborted) return;
+    isUnheard = false;
+    isHeardAgain = false;
+    render();
+  };
   const runNow = () => story && runOf(story, heard(), item.type, retry);
-  const stateNow = () => runNow()?.state ?? (retry > 0 ? "pending" : item.ingest);
+  const stateNow = (): IngestState => {
+    const told = runNow();
+    if (told) return told.state;
+    const state = retry > 0 ? "pending" : item.ingest;
+    if (isOver(state)) return state;
+    const { sha256, created_at: added_at } = item;
+    const none: IngestStory = { sha256, profile: "", added_at, state, retries: 0, runs: [] };
+    return runOf(none, heard(), item.type, retry).end?.outcome ?? state;
+  };
+  const ail = () =>
+    details.ail({ isUnheard, unread, isSlow, isTrying: isReadAgain || isHeardAgain });
+  const renew = async () => {
+    if (!isStale) return;
+    const found = await service.find(id, signal);
+    if (signal.aborted) return;
+    if (found.ok) {
+      isStale = false;
+      details.renew(found.data);
+    } else if (found.problem.status === 404) gone();
+  };
   const render = () => {
     const run = runNow();
     const state = stateNow();
+    const hadEnded = hasEnded;
+    hasEnded = isOver(state);
     line.show(state);
     details.status(state);
     if (run) details.run(run);
-    if (!isTrying) details.ail({ isUnheard, unread, isTrying });
+    ail();
+    if (hasEnded && !hadEnded) {
+      isStale = true;
+      void renew();
+      if (!story) void read();
+    }
     const isAhead = run?.behind === true && (unread === undefined || heard().length > seen);
     if (!isAhead || next !== undefined || reading) return;
     const wait = Math.max(0, readAt + STORY_AGAIN - performance.now());
@@ -337,15 +391,25 @@ function follow(
     const mine = new AbortController();
     reading = mine;
     const { length } = heard();
+    clearTimeout(slow);
+    slow = setTimeout(() => {
+      isSlow = !story && unread === undefined;
+      isReadAgain = false;
+      ail();
+    }, READ_LASTS_MS);
     const result = await service.story(id, AbortSignal.any([signal, mine.signal]));
     if (signal.aborted || mine.signal.aborted) return;
     reading = undefined;
-    isTrying = false;
+    clearTimeout(slow);
+    isSlow = false;
+    isReadAgain = false;
     readAt = performance.now();
     seen = length;
     unread = result.ok ? undefined : problemText(result.problem);
-    if (result.ok) story = result.data;
-    else if (result.problem.status === 404) gone();
+    if (result.ok) {
+      story = result.data;
+      void renew();
+    } else if (result.problem.status === 404) gone();
     if (!signal.aborted) render();
   };
   const processAgain = async () => {
@@ -375,9 +439,10 @@ function follow(
   feed.addEventListener(
     "change",
     () => {
-      if (feed.state === "failed" && !isUnheard) {
+      if (feed.state === "failed") {
+        isHeardAgain = false;
+        if (!isUnheard) void read();
         isUnheard = true;
-        void read();
       }
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
@@ -391,6 +456,7 @@ function follow(
   signal.addEventListener("abort", () => {
     feed.stop();
     clearTimeout(next);
+    clearTimeout(slow);
     cancelAnimationFrame(frame);
   });
   render();
@@ -399,9 +465,10 @@ function follow(
   return {
     line: line.element,
     again: () => {
-      if (isTrying) return;
-      isTrying = true;
-      details.ail({ isUnheard, unread, isTrying });
+      if (isReadAgain || isHeardAgain) return;
+      isReadAgain = true;
+      isHeardAgain = isUnheard;
+      ail();
       if (isUnheard) listen();
       void read();
     },

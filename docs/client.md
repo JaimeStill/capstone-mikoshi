@@ -437,7 +437,8 @@ past that.
   `GET /api/items/{id}/ingest` ([Ingest](ingest.md#what-happened-to-an-item)), gives it, together
   with the item's events, read from the stream's start through the relay's item scope,
   `GET /api/events?item=<id>` ([Events](events.md#an-items-read)). Until that record is read, the
-  item's own read gives it.
+  item's own read gives it, but for an end that the events tell, which is believed and has the
+  record read again.
 - **A run that ended early** has two buttons beside the line. See why opens Events in the details,
   with the focus on the reason. Process again calls `POST /api/items/{id}/ingest/retry`
   ([Ingest](ingest.md#retry)), once at a time; the steps begin anew, and the focus goes to the line.
@@ -479,8 +480,9 @@ past that.
     the chosen tab and keeps it inside. On closing, a focus that was inside returns to what opened
     them, or to Details.
   - *Metadata* lists what is known of the item: its kind, its type where it isn't a file, its size,
-    length, and picture size, when it was added, the paths of its contexts, 20 at most, and its
-    status.
+    when it was added, its status, its length, its picture size, and the paths of its contexts, 20 at
+    most. What is known late has its room held or stands last, so nothing that shows moves. As a run
+    ends the client reads the item again, as only then the service knows a length.
   - *Events* shows the five steps of the latest run
     ([`web/src/domains/stages.ts`](../web/src/domains/stages.ts)) in web-components'
     `sl-stage-timeline`: Uploaded, or Added for an item that isn't a file, Queued, Processing,
@@ -488,8 +490,10 @@ past that.
     content was processed and in how long, or why the run ended early. It also says when the record
     lacks a time, and when the content was read before the item was added.
   - *What moves the steps.* While a run goes on, the item's events do, and the client reads the record
-    again when they are ahead of it. Once the run has ended, the record alone counts. When the events
-    are no longer heard, or the record can't be read, Events says so, and Try again tries both.
+    again when they are ahead of it. Once the run has ended, the record alone counts. Until the
+    record is first read, Events says that it is being read, and after 10 seconds offers Try again.
+    When the events are no longer heard, or the record can't be read, Events says so too, and Try
+    again, which says while it does, tries both.
   - *What keeps the steps still.* From the time a run goes on, the text over the steps and
     Processing's note each keep one height, so that no step moves as the run ends. A longer text
     scrolls in its place, where Tab reaches it.

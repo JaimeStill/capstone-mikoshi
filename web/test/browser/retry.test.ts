@@ -279,7 +279,7 @@ test("pressed while the events aren't heard, it has them heard again", async (t)
   const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
   await until(
     page,
-    `document.querySelector(".item-trouble").textContent.includes("isn't heard")`,
+    `document.querySelector(".item-trouble").textContent.includes("no longer arrive")`,
     15000,
   );
   relay = new AbortController();
