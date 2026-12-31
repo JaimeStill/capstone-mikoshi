@@ -38,7 +38,8 @@ marathon's profiles hold. Beyond them:
 - **The lead** starts no two tasks at once that change the same view, since `web/src/views/chat.ts` holds most
   of the chat. Shared pages, such as `docs/client.md` and the fixture API, are merged by hand.
 - **The spec-reviewer** opens the built page in the pinned `chrome-headless-shell`. A read of the diff isn't
-  enough for a screen.
+  enough for a screen. They run `mise -C web run walks 100` and add to its walks what the task brings
+  ([web/README.md, "The random walks"](../web/README.md#the-random-walks)), rather than write their own.
 
 ## How to work here
 

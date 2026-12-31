@@ -53,6 +53,12 @@ depends = ["build"]
 raw = true
 run = "scripts/fonts.sh"
 
+[tasks.walks]
+description = "Take random walks of the client in the pinned chrome-headless-shell, over the fixture API, each held to the rules in test/walks/rules.ts: mise run walks [walks] [first seed], 30 walks from a random seed by default; a walk that breaks a rule prints its steps and the command that takes them again; the check never runs it"
+depends = ["build"]
+raw = true
+run = "scripts/walks.sh"
+
 [tasks.live]
 description = "Run the live tier, the demo walk in test/live/, in the pinned chrome-headless-shell against the Mikoshi MIKOSHI_URL names (http://localhost:8080 when set but empty) over a freshly loaded tree of the tier's own dataset, test/live/dataset/: the live steps from the views of their contexts, both live files uploaded, the signal log resumed after a reload, a chat answer streamed and saved in the session view, its origin in its item view, and, with ingest on and the service's development stack up, a job's Bunrei killed and the retry seen in the item's Events and the signal-flow view; skips when MIKOSHI_URL is unset, and the check never runs it"
 run = "scripts/live.sh"
