@@ -162,6 +162,12 @@ Two-way: nothing is released or stored, and the service isn't changed.
   deployment". The task `release`: `image/v0.3.0`, after the last checkpoint is accepted; before it, the upgrade from
   v0.2.0 is tried on a throwaway stack with data. The architect changes the cluster themselves (`~/lab-platform`,
   whose CLAUDE.md says so, `dev/capstones/mikoshi.yaml`, today at 0.2.0): they get the change and its steps.
+- the capstones close after this goal's sync (the architect's plan, 2026-12-31). README.md says what isn't
+  built and what is known: a repeated request can send a message or a decision twice; deleting a context
+  doesn't say how many chats go with it; the service's refusals say "session"; no reading newest first;
+  no field naming a barred call; `context-activity`.
+- the upgrade from v0.2.0 was rehearsed on 2026-12-31: all kept, and going back from a dump works. The
+  steps are in `.agent/state/briefs/upgrade-0.3.0.md`.
 - to tell at the checkpoint: the native client doesn't draw sound yet: its part A is merged, its wave (pull request
   430) was closed unmerged as the experiment ended. The lead had said that it does.
 - settings-row: reviewed at f3adba9 on `settings-row` of web-components, in its `.agent/worktrees/`; Mikoshi's side
@@ -237,33 +243,20 @@ screens: built and reviewed at 953e9f3, draft pull request 54, on `screens` in `
 
 ## Pending edits
 
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose that deleting a context also
-  confirms the number of its chats, and says when an answer runs in one: today the service checks the
-  contexts' number alone. The same for a chat: a delete that names the last activity it was shown,
-  refused when that has changed.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose a message id that the service
-  recognizes, so that a repeat is no second message, and the same for a request of decisions: Chrome was
-  seen to send one press up to 7 times when a reused connection closed unanswered.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose trimming `narrow-layout` by
-  what `screens` has built.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose that the service's refusals that
-  a person reads say "chat", not "session".
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose in `sdk/` that an allowed call
-  and a waiting call of one turn with the same id are told apart: today the allowed one runs again.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose for web-components that
-  `sl-chat-thread` keeps its place on a resize, or exposes the frame that scrolls: the client finds it
-  inside the element's shadow root (`web/src/views/chat.ts`).
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose a field in the problem that names
-  the call that can't be approved: the client finds it by the words "can't be approved" in the detail
-  (`barredBy`, `web/src/answers.ts`), so a rewording would break it.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose for web-components that
-  `sl-stage-timeline` can hold the room of a stage's note, and that `sl-artifact-viewer` exposes the frame
-  that scrolls: the client styles the first's shadow root (`web/src/views/item-details.ts`) and finds
-  `.body` in the second's (`web/src/views/item.ts`).
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose for web-components that
-  `sl-search-results` binds the arrows, Home, and End itself: the client binds them through the element's
-  shadow root (`web/src/views/search.ts`).
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose that a context's items can be read
-  newest first.
-- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: add `context-activity`, which
-  `context/README.md` and `docs/client.md` call planned, or drop it there.
+`capstone.data-intelligence.mikoshi` is being retired, so none go there (`~/notes/q1-2027-execution.md`, section 5).
+
+- coordinator · roadmap/web-client-backlog.toml: propose for web-components that `sl-chat-thread` keeps
+  its place on a resize, or exposes the frame that scrolls: the client finds it inside the element's
+  shadow root (`web/src/views/chat.ts`).
+- coordinator · roadmap/web-client-backlog.toml: propose for web-components that `sl-stage-timeline` can
+  hold the room of a stage's note, and that `sl-artifact-viewer` exposes the frame that scrolls: the
+  client styles the first's shadow root (`web/src/views/item-details.ts`) and finds `.body` in the
+  second's (`web/src/views/item.ts`).
+- coordinator · roadmap/web-client-backlog.toml: propose for web-components that `sl-search-results` binds
+  the arrows, Home, and End itself: the client binds them through the element's shadow root
+  (`web/src/views/search.ts`).
+- coordinator · roadmap/web-client-backlog.toml: propose for web-components that `sl-artifact-viewer`
+  tells the page when a sound has no looks to choose, and for web-foundation that a slider isn't taken
+  for a text field, which switches the page's keys off.
+- harness goal · in `sdk/`, an allowed call and a waiting call of one turn with the same id must be told
+  apart: today the allowed one runs again. The planning session has told the goal that copied the loop.
