@@ -172,16 +172,16 @@ adds the routes and fixtures its views read.
   state as the run moves it. With the `retryFollows` option, the run follows the item's job again
   instead, playing no `queued` or `started`. It refuses any other state with a 409 that carries the
   service's detail but no `state` member, and an unknown item with 404. A server's `retryHold`
-  option, a promise, holds each retry before it answers, so a case can see Process again unusable
-  in flight, and its `retryConflict` option names items whose retry the route refuses with the 409 whatever
-  their state, as though their ingest had moved on. The item DELETE, `DELETE /api/items/{id}`,
-  removes the item and its references and answers 204, or 404 for an item the server doesn't hold,
-  so a case deletes the item elsewhere by that route. Its `hearing` option gives each events read
-  the signal that ends it and then refuses more, so a case can take the relay away. A server's `items` option adds items
-  to the fixture's: `LONG_NAMED`, a file in no context named past 120 characters whose ingest
-  failed, and `WIDELY_PLACED`, a file placed in each of the tree's five explicit contexts below the
-  root, its ingest completed. `LONG_ITEM_FIXTURE` adds a file as long as each of its parts goes:
-  named by 200 characters, in 25 contexts, one five deep, and failed for a reason of 2,000.
+  option, a promise, holds each retry before it answers, so a case can see that Process again
+  can't be pressed twice, and its `retryConflict` option names items whose retry the route refuses
+  with the 409 whatever their state, as though their ingest had moved on. The item DELETE,
+  `DELETE /api/items/{id}`, removes the item and its references and answers 204, or 404 for an item
+  the server doesn't hold, so a case can delete an item elsewhere by that route. A server's `hearing`
+  option gives each events read a signal, whose abort ends the read and refuses later ones, so a case
+  can take the relay away. A server's `items` option adds items to the fixture's: `LONG_NAMED`, a
+  file in no context named past 120 characters whose ingest failed, and `WIDELY_PLACED`, a file placed in each of the tree's five explicit contexts below the
+  root, its ingest completed. `LONG_ITEM_FIXTURE` adds `LONG_ITEM`, a file named by
+  200 characters, in 25 contexts, one five deep, its ingest failed for a reason of 2,000 characters.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text
@@ -229,8 +229,8 @@ beyond `root` and `context` are:
   one's with its error, and a message redirected from the ended one.
 - **The layouts** (*viewport*), each page in `standard` and in `places`, at 390, 768, and 1280px:
   `layouts-context`, a context five deep; `layouts-search`; `layouts-item`; `layouts-item-failed`,
-  a file whose ingest failed, `LONG_ITEM`, named by 200 characters, and `layouts-item-metadata` and
-  `layouts-item-events`, its details open on each tab; `layouts-chats`, the list of all chats;
+  the view of `LONG_ITEM`, and `layouts-item-metadata` and `layouts-item-events`, its details open on
+  each tab; `layouts-chats`, the list of all chats;
   `layouts-settings`; and, with two long messages that weren't sent over a long draft,
   `layouts-new-chat` and `layouts-chat`, a chat named by 200 characters. Four pages show waiting
   calls, in a chat five deep whose name is as long: `layouts-calls`, three calls, the first a long
@@ -241,9 +241,9 @@ beyond `root` and `context` are:
   there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping over its
   actions, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
   Delete dialog, saying five contexts lose it.
-- **Stages** (*viewport*), the details open on Events. `stages` is the Word document in `share`, completed on
-  attempt 3, its replicas named past 180 characters. `stages-failed` is the Markdown notes in
-  `share/intelligence`, failed, the reason past 300 characters. `retry` is `LONG_NAMED`'s item view,
+- **Stages** (*viewport*), the details open on Events. `stages` is the Word document in `share`,
+  completed on attempt 3, its replicas named past 180 characters. `stages-failed` is the
+  Markdown notes in `share/intelligence`, failed, the reason past 300 characters. `retry` is `LONG_NAMED`'s item view,
   Process again shown. `stages-retried` is the Markdown notes after a retry that failed too.
 - **Tool rules** (*viewport*). `rules` is `vlf-channel-shift`'s Tool rules dialog over
   `DEEP_FIXTURE`, and its `-target` the same dialog adding a `start_subagent` rule, a target picked.
@@ -339,10 +339,10 @@ Over the tree `dataset tree load` leaves, it:
    cancels the job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address `docker
    compose port bunrei 8080` gives ([`test/live/support/stack.ts`](test/live/support/stack.ts)).
    The line under the name says that the reading was stopped, Processing and Ingested fail, and
-   Process again shows. Pressing it moves the line to `pending` or `running` with no problem shown,
+   Process again shows. Pressing it moves the item to `pending` or `running` with no problem shown,
    the steps restart, and Mikoshi resubmits the content under `mikoshi/<profile>/<sha256>/1`
-   ([Ingest](../docs/ingest.md#retry)): the job ends Ingested, the line says that all is read, and
-   the button hides. It skips as step 5 does.
+   ([Ingest](../docs/ingest.md#retry)): the job ends Ingested, the line says that Mikoshi has read
+   all of the file, and the button hides. It skips as step 5 does.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:
@@ -390,8 +390,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   the notices popover by `popovertarget`, and the entry navigates to the signal-flow view when
   Signals is pressed. Their `data-keys`, and the search field's, bind C, U, N, F, ?, S, and /
   through the foundation's `keys.js`. T, which no header button shows, is bound the same way and opens the
-  list of all chats, and Help's `sl-shortcuts` lists the eight keys, and I on an item. Each glyph is
-  the markup of web-icons' module for its icon, as no build fills a page the service renders.
+  list of all chats, and Help's `sl-shortcuts` lists the eight keys and, while an item
+  shows, I. Each glyph is the markup of web-icons' module for its icon, as no build fills a page the service renders.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
   `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,
@@ -469,8 +469,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   through the items service's `find` and its content through the service's `content`, and shows
   them in web-components' `sl-artifact-viewer`. Its details, `src/views/item-details.ts`,
   show what is known of the item, and the steps of its latest run in web-components'
-  `sl-stage-timeline`, told from the service's record and an `EventFeed` of the relay's item read;
-  the steps are pure logic in `src/domains/stages.ts`, which the unit tier tests. An
+  `sl-stage-timeline`. The steps come from the service's record of the run and an `EventFeed` of the
+  relay's item read, by pure logic in `src/domains/stages.ts`, which the unit tier tests. An
   analysis's view also shows its origin in `sl-analysis-origin`
   (`src/components/analysis-origin.ts`), a lit element that fetches nothing: it takes the origin,
   the labels for its ids, and how to link them. Its schema is a block with web-foundation's

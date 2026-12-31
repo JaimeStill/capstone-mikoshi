@@ -7,14 +7,17 @@
 // the content, opening leaves the focus where it is, and Escape closes them once nothing lies over
 // the view; over it, the dialog holds the focus and closes by itself. A focus that was inside goes
 // back to what opened them, or to their button in the bar. Metadata shows what is known of the
-// item, and nothing of what isn't. Events shows the five steps of its latest run
+// item, and nothing of what isn't; what is known late, a length and a picture's size, has its row
+// held, and the contexts' paths come last and show from the first on, so that nothing that shows
+// moves. Events shows the five steps of its latest run
 // (domains/stages.ts) under how the run stands and, where it ended early, why, in the service's
 // words or, where it gave none, in words that say so. From when a run goes on, what stands over the
 // steps has one height, in which a long reason scrolls, and the note of Processing three lines and
 // a half, for its replica's name, a longer one scrolling, so that no step moves as the run goes on
 // and ends. The reason of a run that had ended takes eight lines at most, and scrolls past that.
 // What scrolls takes the focus, so that the keyboard reads it whole. Events that are no longer
-// heard and a record that can't be read are said over all of it, with one way to try both again.
+// heard, a record that can't be read, and one whose first read takes long are said over all of it,
+// with one way to try them again, which says that it does until each has answered.
 // See ../../../docs/client.md
 
 import "@standards-lab/web-components/stage-timeline.js";
@@ -52,7 +55,7 @@ export const NAMED = 20;
 export const LACKS = "Some details are no longer kept.";
 
 /** What Events says once the item's events are no longer heard. */
-export const UNHEARD = "What happens to this file isn't heard any more.";
+export const UNHEARD = "Updates about this file no longer arrive.";
 
 /** What Events says, before why, when the record of the item's runs couldn't be read. */
 export const UNREAD = "What happened to this file couldn't be read.";
@@ -60,15 +63,17 @@ export const UNREAD = "What happened to this file couldn't be read.";
 /** What the button says that tries both again. */
 export const AGAIN = "Try again";
 
+/** What it says while it does. */
+export const TRYING = "Trying again…";
+
+/** What Events says until the record of the item's runs is read. */
+export const READING_STORY = "Reading what happened…";
+
 /** What Events says of a run that ended early, where the service gave no reason. */
-export const NO_REASON = {
-  incomplete: "The service gave no reason.",
-  failed: "The service gave no reason.",
-  cancelled: "It was stopped before its end, and the service gave no reason.",
-} as const;
+export const NO_REASON = "The service gave no reason.";
 
 /** What Events says of content that was read before the item was added. */
-export const OLDER = "This content had been read for another item before this one was added.";
+export const OLDER = "Mikoshi had read this content for another file before this one was added.";
 
 const TYPES: Readonly<Record<ItemType, string | undefined>> = {
   file: undefined,
@@ -106,11 +111,12 @@ export interface DetailsHost {
 }
 
 /** What keeps Events from telling how the item's runs went: `isUnheard`, whether its events are no
- * longer heard; `unread`, why their record couldn't be read; and `isTrying`, whether that is being
- * tried again. */
+ * longer heard; `unread`, why their record couldn't be read; `isSlow`, whether its first read takes
+ * long; and `isTrying`, whether any of it is being tried again. */
 export interface Trouble {
   isUnheard: boolean;
   unread?: string;
+  isSlow: boolean;
   isTrying: boolean;
 }
 
@@ -154,8 +160,7 @@ function added(at: string): HTMLElement {
 }
 
 function whyEnded({ outcome, reason }: RunEnd): string {
-  if (reason !== undefined) return reason;
-  return Object.hasOwn(NO_REASON, outcome) ? NO_REASON[outcome as keyof typeof NO_REASON] : "";
+  return reason ?? (outcome === "completed" ? "" : NO_REASON);
 }
 
 function howRun({ end, state }: ItemRun): string {
@@ -185,7 +190,7 @@ export class ItemDetails {
   readonly #ails = textLine("item-trouble-says");
   readonly #again = document.createElement("button");
   readonly #run = document.createElement("div");
-  readonly #how = textLine("item-run-how");
+  readonly #how = textLine("item-run-how", READING_STORY);
   readonly #why = textLine("item-run-why");
   readonly #lacks = textLine("text-quiet-s", LACKS);
   readonly #older = textLine("text-quiet-s", OLDER);
@@ -221,7 +226,6 @@ export class ItemDetails {
     this.#head.append(list, close, hint);
     this.#facts.className = "item-facts";
     this.#paths.className = "item-fact-paths list-bare";
-    this.#how.hidden = false;
     this.#panel("metadata").append(this.#facts);
     this.#trouble.className = "item-trouble";
     this.#trouble.tabIndex = -1;
@@ -230,7 +234,17 @@ export class ItemDetails {
     this.#ails.hidden = false;
     this.#again.type = "button";
     this.#again.className = "button";
-    this.#again.textContent = AGAIN;
+    const words = document.createElement("span");
+    words.className = "alternatives";
+    words.append(
+      ...[AGAIN, TRYING].map((word) => {
+        const held = document.createElement("span");
+        held.textContent = word;
+        return held;
+      }),
+    );
+    this.#again.append(words);
+    this.#tries(false);
     this.#again.addEventListener("click", () => {
       if (this.#again.ariaDisabled !== "true") host.again();
     });
@@ -325,6 +339,7 @@ export class ItemDetails {
     this.#paths.append(
       ...item.contexts.slice(0, NAMED).map(() => {
         const row = document.createElement("li");
+        row.className = "view-unplaced";
         row.append(document.createElement("sl-context-path"));
         return row;
       }),
@@ -332,6 +347,7 @@ export class ItemDetails {
     if (length > NAMED) {
       const more = document.createElement("li");
       more.textContent = `and ${(length - NAMED).toLocaleString("en")} more`;
+      more.className = "view-unplaced";
       this.#paths.append(more);
     }
     this.#tell();
@@ -343,6 +359,12 @@ export class ItemDetails {
     this.#isWithout = true;
     this.over.close();
     this.#draw();
+  }
+
+  /** Takes the item read again, for what its ingest found; its contexts stand as they are. */
+  renew(item: Item): void {
+    this.#item = { ...item, contexts: this.#item?.contexts ?? item.contexts };
+    this.#tell();
   }
 
   /** Takes the size of the item's picture, as the browser shows it. */
@@ -374,18 +396,29 @@ export class ItemDetails {
   }
 
   /** Takes what keeps Events from telling how the runs went. */
-  ail({ isUnheard, unread, isTrying }: Trouble): void {
+  ail({ isUnheard, unread, isSlow, isTrying }: Trouble): void {
     const says = [
       ...(isUnheard ? [UNHEARD] : []),
       ...(unread === undefined ? [] : [`${UNREAD} ${unread}`]),
+      ...(isSlow ? [READING_STORY] : []),
     ].join(" ");
-    this.#again.ariaDisabled = isTrying ? "true" : null;
+    this.#tries(isTrying);
+    if (this.#timeline.hidden) {
+      this.#how.textContent = unread === undefined && !isSlow ? READING_STORY : "";
+    }
     if (says === this.#ails.textContent) return;
     if (says === "" && this.#trouble.contains(document.activeElement)) {
       this.#panel("events").focus({ preventScroll: true });
     }
     this.#ails.textContent = says;
     this.#trouble.hidden = says === "";
+  }
+
+  #tries(isTrying: boolean): void {
+    this.#again.ariaDisabled = isTrying ? "true" : null;
+    const [again, trying] = this.#again.querySelectorAll(".alternatives > span");
+    again.ariaHidden = isTrying ? "true" : null;
+    trying.ariaHidden = isTrying ? null : "true";
   }
 
   #panel(tab: Tab): HTMLElement {
@@ -490,35 +523,37 @@ export class ItemDetails {
     const item = this.#item;
     if (!item) return;
     const { type, media_type, size, duration, created_at, contexts } = item;
-    const facts: [string, string, string | Node | undefined][] = [
+    const facts: [field: string, label: string, value?: string | Node, isAwaited?: boolean][] = [
       ["kind", "Kind", typeLabel(media_type) ?? media_type],
       ["type", "Type", TYPES[type]],
       ["size", "Size", formatBytes(size)],
+      ["added", "Added", added(created_at)],
+      ["status", "Status", this.#status && statusText(this.#status)],
       [
         "length",
         "Length",
         duration === null
           ? undefined
           : formatDuration(duration * 1000, undefined, { style: "narrow" }),
+        /^(audio|video)\//.test(media_type),
       ],
-      ["picture", "Picture size", this.#picture],
-      ["added", "Added", added(created_at)],
+      ["picture", "Picture size", this.#picture, media_type.startsWith("image/")],
       [
         "contexts",
         contexts.length === 1 ? "Context" : "Contexts",
         contexts.length === 0 ? undefined : this.#paths,
       ],
-      ["status", "Status", this.#status && statusText(this.#status)],
     ];
     this.#facts.replaceChildren(
-      ...facts.flatMap(([field, label, value]) => {
-        if (value === undefined) return [];
+      ...facts.flatMap(([field, label, value, isAwaited]) => {
+        if (value === undefined && !isAwaited) return [];
         const row = document.createElement("div");
+        row.classList.toggle("view-unplaced", value === undefined);
         row.dataset.field = field;
         const term = document.createElement("dt");
         term.textContent = label;
         const detail = document.createElement("dd");
-        detail.append(value);
+        detail.append(value ?? "");
         row.append(term, detail);
         return [row];
       }),
@@ -528,15 +563,20 @@ export class ItemDetails {
   #readPaths(): void {
     if (this.#hasPaths || !this.#item || !this.isOpen || kept.tab !== "metadata") return;
     this.#hasPaths = true;
+    void this.#namePaths(this.#item.contexts.slice(0, NAMED));
+  }
+
+  async #namePaths(contexts: readonly string[]): Promise<void> {
+    const reads = contexts.map((id) => contextsService().path(id, this.#signal));
     const paths = this.#paths.querySelectorAll("sl-context-path");
-    for (const [at, path] of paths.entries()) {
-      const id = this.#item.contexts[at];
-      void contextsService()
-        .path(id, this.#signal)
-        .then((result) => {
-          if (result.ok) path.names = pathNames(result.data);
-          else path.fallback = id;
-        });
+    for (const [at, read] of reads.entries()) {
+      const result = await read;
+      if (this.#signal.aborted) return;
+      if (result.ok) paths[at].names = pathNames(result.data);
+      else paths[at].fallback = contexts[at];
+      await paths[at].updateComplete;
+      paths[at].parentElement?.classList.remove("view-unplaced");
     }
+    this.#paths.lastElementChild?.classList.remove("view-unplaced");
   }
 }

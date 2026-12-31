@@ -17,7 +17,15 @@ import { after, before, describe, test } from "node:test";
 import { SETTLED, launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { CONTEXTS, ITEMS, LONG_FILE, PICTURE, WIDELY_PLACED } from "./support/api.ts";
+import {
+  CONTEXTS,
+  ITEMS,
+  LONG_FILE,
+  LONG_ITEM,
+  LONG_ITEM_FIXTURE,
+  PICTURE,
+  WIDELY_PLACED,
+} from "./support/api.ts";
 import type { Placed } from "./support/api.ts";
 import { click, clickAt, mounted, press, reload } from "./support/app.ts";
 import { openIn, resize, settled } from "./support/arranged.ts";
@@ -566,7 +574,7 @@ describe("Metadata holds what is known, and no row for the rest", () => {
   test("of a sound, its length", async (t) => {
     const { Added, ...rest } = await facts(await open(t, ITEMS.tape1));
     assert.match(Added, ADDED);
-    assert.deepEqual(Object.keys(rest), ["Kind", "Size", "Length", "Context", "Status"]);
+    assert.deepEqual(Object.keys(rest), ["Kind", "Size", "Status", "Length", "Context"]);
     assert.equal(rest.Kind, "Audio");
     assert.equal(rest.Length, "5m 12s");
     assert.equal(rest.Context, "share/psyops");
@@ -575,7 +583,7 @@ describe("Metadata holds what is known, and no row for the rest", () => {
 
   test("of a record and an analysis, their type", async (t) => {
     const record = await facts(await open(t, ITEMS.contact));
-    assert.deepEqual(Object.keys(record), ["Kind", "Type", "Size", "Added", "Context", "Status"]);
+    assert.deepEqual(Object.keys(record), ["Kind", "Type", "Size", "Added", "Status", "Context"]);
     assert.deepEqual([record.Kind, record.Type, record.Status], ["JSON", "Record", "Read in part"]);
     const analysis = await facts(await open(t, ITEMS.summary));
     assert.equal(analysis.Type, "Analysis");
@@ -596,6 +604,70 @@ describe("Metadata holds what is known, and no row for the rest", () => {
     );
     assert.deepEqual(lines.slice(20), ["and 4 more"]);
   });
+});
+
+test("what Metadata knows late, a picture's size and the contexts' paths, moves nothing that shows", async (t) => {
+  const placed = { ...PICTURE, contexts: LONG_ITEM.contexts };
+  const late = await serveBuild({ fixture: { ...LONG_ITEM_FIXTURE, items: [placed] } });
+  t.after(() => late.stop());
+  const [deep] = placed.contexts;
+  const script = `{
+    const read = window.fetch;
+    window.fetch = async (...request) => {
+      const url = String(request[0]?.url ?? request[0]);
+      if (url.includes("/items/") && url.endsWith("/content")) await window.painted;
+      if (url.includes("/contexts/${deep}/path") && window.opened) await window.known;
+      return read(...request);
+    };
+    window.painted = new Promise((resolve) => (window.paint = resolve));
+    window.known = new Promise((resolve) => (window.know = resolve));
+    window.tops = {};
+    const see = () => {
+      const panel = document.getElementById("item-panel-metadata");
+      const parts = panel?.checkVisibility() ? panel.querySelectorAll(".item-facts > div, li") : [];
+      for (const [at, part] of [...parts].entries()) {
+        if (!part.checkVisibility({ visibilityProperty: true }) || !part.innerText.trim() &&
+            !part.querySelector("sl-context-path")?.shadowRoot?.textContent.trim()) continue;
+        const name = part.dataset.field ?? "path " + at;
+        (window.tops[name] ??= new Set()).add(part.offsetTop);
+      }
+      requestAnimationFrame(see);
+    };
+    requestAnimationFrame(see);
+  }`;
+  const page = await openIn(
+    t,
+    browser,
+    late,
+    `contexts/${CONTEXTS.views.id}/items/${placed.item.id}`,
+    {
+      layout: "standard",
+      script,
+    },
+  );
+  await settled(page);
+  await until(page, `document.querySelector("main .item-rows") && !${BUTTON}.ariaDisabled`);
+  await page.evaluate("void (window.opened = true)");
+  await press(page, "i");
+  await stand(page, "beside");
+  await page.evaluate("new Promise((done) => setTimeout(done, 300))");
+  await page.evaluate("window.paint()");
+  await until(page, `document.querySelector('[data-field="picture"] dd').textContent === "3 × 2"`);
+  await page.evaluate("window.know()");
+  await until(
+    page,
+    `document.querySelector(".item-fact-paths > li:last-child")
+      .checkVisibility({ visibilityProperty: true })`,
+  );
+  await page.evaluate(SETTLED);
+  const tops: [string, number][] = await page.evaluate(
+    `Object.entries(window.tops).map(([name, tops]) => [name, tops.size])`,
+  );
+  assert.equal(tops.length, 27, tops.join(" "));
+  assert.deepEqual(
+    tops.filter(([, count]) => count > 1),
+    [],
+  );
 });
 
 for (const layout of ["standard", "places"] as const) {

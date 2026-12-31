@@ -1,7 +1,7 @@
 // The Events of an item's details over the fixture's record of its content and its event relay,
-// which plays an ingesting item's run as the item's read of its events opens. A running file's
-// five steps advance through the run: Uploaded and Queued complete, Processing in progress on the
-// first replica, then again at attempt 2 on the second, Batches committed counting each commit, and
+// which plays an ingesting item's run as the item's read of its events opens. A running file's five
+// steps advance through the run: Uploaded and Queued complete, Processing in progress on the first
+// replica, then again at attempt 2 on the second, Batches committed counting each commit, and
 // Ingested complete at the end, under a line that says how the run stands and then when the file
 // was processed and in how long. A run that fails says why once, over the steps, and no step
 // repeats it. A record and an analysis have the same steps, the first Added. A reload partway
@@ -10,9 +10,11 @@
 // again when the events run ahead of it, and no more once it has caught up. One that can't be read,
 // and events that are no longer heard, are said over the steps, with one button that tries both
 // again, and no step goes back for it. A run that ended early for no reason given says so. A run
-// that goes on has the room of its reason and of a long replica's name from the start, so that no
-// step moves as it ends; a longer name, and a long reason of a run that had ended, scroll in a room
-// of their own, by the keyboard too.
+// Until the record is read Events says that it is being read, and offers to try again after 10
+// seconds; an end that is heard meanwhile is believed. A sound's length shows as its run ends. A
+// run that goes on has the room of its reason and of a long replica's name from the start, so that
+// no step moves as it ends; a longer name, and a long reason of a run that had ended, scroll in a
+// room of their own, by the keyboard too.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -58,7 +60,7 @@ async function serve(t: Context, fixture: FixtureOptions = {}): Promise<Served> 
 
 const itemPath = (context: string, { item }: Placed) => `contexts/${context}/items/${item.id}`;
 
-async function open(app: Served, path: string, t: Context): Promise<Page> {
+async function open(app: Served, path: string, t: Context, script = ""): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
       width: 1280,
@@ -66,6 +68,7 @@ async function open(app: Served, path: string, t: Context): Promise<Page> {
       deviceScaleFactor: 1,
       mobile: false,
     });
+    await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source: script });
     await recordStages(page, { opens: true });
   });
   t.after(() => page.close());
@@ -236,7 +239,7 @@ test("what the record lacks is no longer kept, and content read before the item 
   assert.deepEqual(await linesOf(page), [
     "Processed on Oct 1, 2026",
     "Some details are no longer kept.",
-    "This content had been read for another item before this one was added.",
+    "Mikoshi had read this content for another file before this one was added.",
   ]);
 });
 
@@ -326,14 +329,31 @@ test("events that are no longer heard, and a record that can't be read, are said
   await until(page, `${TROUBLE}.checkVisibility() && ${SAYS}.includes("couldn't be read")`, 15000);
   assert.equal(
     await page.evaluate(SAYS),
-    "What happens to this file isn't heard any more. " +
+    "Updates about this file no longer arrive. " +
       "What happened to this file couldn't be read. Service Unavailable",
   );
   isDown = false;
   const from = (await stagesSeen(page)).length;
   await clickAt(page, AGAIN);
-  await until(page, `${SAYS} === "What happens to this file isn't heard any more."`, 15000);
+  const word = `[...${AGAIN}.querySelectorAll("span:not(.alternatives)")]
+    .find((word) => word.ariaHidden !== "true").textContent`;
+  assert.deepEqual(await page.evaluate(`[${word}, ${AGAIN}.ariaDisabled]`), [
+    "Trying again…",
+    "true",
+  ]);
+  await until(page, `${SAYS} === "Updates about this file no longer arrive."`, 15000);
+  assert.equal(await page.evaluate(word), "Trying again…", "until the relay has failed again too");
+  await until(page, `${AGAIN}.ariaDisabled !== "true"`, 15000);
+  assert.equal(await page.evaluate(word), "Try again");
   relay = new AbortController();
+  isDown = true;
+  await clickAt(page, AGAIN);
+  await until(
+    page,
+    `${SAYS} === "What happened to this file couldn't be read. Service Unavailable"`,
+  );
+  await until(page, `${AGAIN}.ariaDisabled !== "true"`, 3000);
+  isDown = false;
   await clickAt(page, AGAIN);
   await until(page, `!${TROUBLE}.checkVisibility()`);
   hold.resolve();
@@ -342,6 +362,94 @@ test("events that are no longer heard, and a record that can't be read, are said
     const { state, note } = stageIn(sample, STAGES.processing);
     if (state === "active") assert.equal(note, INGEST.replicas[1], "no step goes back");
   }
+});
+
+const LINE_STATE = `document.querySelector("main .item-reading").dataset.state`;
+const STATUS = `document.querySelector('.item-facts [data-field="status"] dd')?.textContent`;
+
+test("an end that is heard while the record can't be read is believed, and has it read again", async (t) => {
+  const hold = Promise.withResolvers<void>();
+  t.after(async () => hold.resolve());
+  let reads = 0;
+  const app = await serve(t, {
+    ingestHold: hold.promise,
+    telling: () => {
+      reads += 1;
+      return DOWN;
+    },
+  });
+  const page = await open(app, itemPath(SHARE, ITEMS.opord), t);
+  await until(page, `${PANEL} && ${TROUBLE}.checkVisibility()`);
+  assert.equal(await page.evaluate(LINE_STATE), "running");
+  const before = reads;
+  hold.resolve();
+  await until(page, `${LINE_STATE} === "completed" && ${STATUS} === "Ready"`, 10000);
+  await until(page, `${AGAIN}.ariaDisabled !== "true"`);
+  assert.equal(reads, before + 1);
+});
+
+test("a record whose read isn't answered is said to be read, and after 10 seconds can be tried again", async (t) => {
+  let isHeld = true;
+  const app = await serve(t, {
+    telling: () => (isHeld ? new Promise(() => {}) : undefined),
+  });
+  const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
+  await until(page, `${PANEL}?.checkVisibility()`);
+  const opened = Date.now();
+  assert.deepEqual(await linesOf(page), ["Reading what happened…"]);
+  assert.equal(await page.evaluate(`${TROUBLE}.checkVisibility()`), false);
+  await until(page, `${TROUBLE}.checkVisibility()`, 15000);
+  assert.ok(Date.now() - opened > 8000);
+  assert.equal(await page.evaluate(SAYS), "Reading what happened…");
+  assert.deepEqual(await linesOf(page), [], "said once");
+  isHeld = false;
+  await clickAt(page, AGAIN);
+  await until(page, `!${TROUBLE}.checkVisibility() && ${HOW}.startsWith("Couldn't be read on")`);
+});
+
+test("a sound opened while it is read has its length once the run ends, and isn't drawn anew", async (t) => {
+  const hold = Promise.withResolvers<void>();
+  t.after(async () => hold.resolve());
+  const app = await serve(t, { ingestHold: hold.promise });
+  const { id } = ITEMS.opord.item;
+  const sound = `{
+    const read = window.fetch;
+    window.contents = 0;
+    window.fetch = async (...request) => {
+      const { pathname } = new URL(request[0]?.url ?? request[0], location.href);
+      if (pathname.endsWith("/items/${id}/content")) window.contents += 1;
+      const answer = await read(...request);
+      if (!pathname.endsWith("/items/${id}")) return answer;
+      const item = await answer.json();
+      const duration = item.ingest === "completed" ? 312.4 : null;
+      return Response.json({ ...item, media_type: "audio/ogg", duration });
+    };
+  }`;
+  const page = await open(app, itemPath(SHARE, ITEMS.opord), t, sound);
+  const player = `document.querySelector("main .item-content").shadowRoot.querySelector("audio")`;
+  await until(page, player);
+  await page.evaluate(`{
+    window.player = ${player};
+    document.getElementById("item-tab-metadata").click();
+  }`);
+  const LENGTH = `document.querySelector('.item-facts [data-field="length"]')`;
+  const CONTEXTS_TOP = `document.querySelector('.item-facts [data-field="contexts"]').offsetTop`;
+  assert.equal(
+    await page.evaluate(`${LENGTH}.checkVisibility({ visibilityProperty: true })`),
+    false,
+  );
+  const top = await page.evaluate(CONTEXTS_TOP);
+  hold.resolve();
+  await until(page, `${LENGTH}.querySelector("dd").textContent === "5m 12s"`, 10000);
+  assert.equal(
+    await page.evaluate(`${LENGTH}.checkVisibility({ visibilityProperty: true })`),
+    true,
+  );
+  assert.equal(await page.evaluate(CONTEXTS_TOP), top);
+  assert.deepEqual(await page.evaluate(`[window.player === ${player}, window.contents]`), [
+    true,
+    1,
+  ]);
 });
 
 test("what the run's end adds, over the steps and to Processing, has its room from the start", async (t) => {
@@ -449,17 +557,13 @@ test("a run that ended early with no reason says that none was given", async (t)
     }),
   });
   for (const [ended, how, why] of [
-    [
-      "cancelled",
-      "Stopped on Nov 4, 2026",
-      "It was stopped before its end, and the service gave no reason.",
-    ],
+    ["cancelled", "Stopped on Nov 4, 2026", "The service gave no reason."],
     ["failed", "Couldn't be read on Nov 4, 2026", "The service gave no reason."],
     ["incomplete", "Read in part on Nov 4, 2026", "The service gave no reason."],
   ] as const) {
     outcome = ended;
     const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
-    await until(page, `${PANEL} && ${HOW} !== ""`);
+    await until(page, `${PANEL} && ${HOW}.includes(" on ")`);
     assert.deepEqual((await linesOf(page)).slice(0, 2), [how, why]);
   }
 });

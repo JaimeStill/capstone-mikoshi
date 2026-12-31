@@ -18,9 +18,9 @@ Settings.
   (U), Notices (N), Signals (F), Help (?), and Settings (S) buttons. Upload, Help, and Settings
   open their dialogs; Signals, a pulse glyph button, opens the signal-flow view
   ([The signal-flow view](#the-signal-flow-view)); and Help lists the eight keys, the
-  header's seven and T, which opens [the list of all chats](#the-list-of-all-chats) from any view,
-  and, while an item shows, a ninth, I, which shows and hides
-  [its details](#the-item-view). In a text field each of them is text.
+  header's seven and T, which opens [the list of all chats](#the-list-of-all-chats) from any view.
+  While an item shows, Help lists a ninth, I, which shows and hides [its details](#the-item-view).
+  In a text field each of them is text.
 - **The search field** is a `role="search"` form between the title and the actions
   ([`web/src/header-search.ts`](../web/src/header-search.ts)). At 48rem and wider it takes the
   width the title and the actions leave; below 48rem it takes a full-width row of its own under
@@ -90,11 +90,10 @@ its first control that edits or chooses, such as a field, the chosen radio, or a
 row, else on its heading, never on its Close button, whose hint would then show. The client has
 seventeen dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a
 session's Citations, Answers, Rename, and Delete, the list of all chats' Choose a context, a search's
-Filters, the signal-flow view's
-Events, an item's Delete, `item-delete`, and its details where they lie over it, which open on the
-tab last chosen. Filters opens on its first condition's field select,
-or on Add condition when it holds none, and Events and an item's and a session's Delete open on
-their heading.
+Filters, the signal-flow view's Events, an item's Delete, `item-delete`, and an item's details where
+there is no room beside its content. Filters opens on its first condition's field select, or on Add
+condition when it holds none; the details open on the tab last chosen; and the signal-flow view's
+Events and an item's and a session's Delete open on their heading.
 
 Settings begins with the row Layout, a radio for each layout, on the chosen one of which it opens.
 Under it is web-components' `sl-settings`: the theme's five rows, Color, Scheme, Space, Type,
@@ -425,73 +424,79 @@ The header's Upload button, or U, opens the Upload dialog
 
 An item's view ([`web/src/views/item.ts`](../web/src/views/item.ts)), under its context's path
 and tab row with no tab current, shows one item read through the items service from
-`GET /api/items/{id}` ([Items](items.md#reads-references-and-covered-items)): its name as the
-heading of a bar with Download, Details, and, apart, Delete; where its ingest stands; then its
-content. The content alone scrolls, in the height that is left. What stands over it takes half the
-view at most, and scrolls past that, the room of its scroll bar held from the start.
+`GET /api/items/{id}` ([Items](items.md#reads-references-and-covered-items)). Its name is the
+heading of a bar with Download, Details, and, apart, Delete. Under the bar a line says how far the
+item has been read, unless it has been read whole, and under that is the content. The content alone
+scrolls, in the height that is left. What stands over it takes half the view at most, and scrolls
+past that.
 
-- **Download.** The browser saves the content under the item's name, from the content's route.
-- **How far it is read.** An item whose first read finds it not wholly read says so under its name,
-  in a line that stays until the item is left and changes in place, each state announced once. The
-  state is that of the item's latest run, told by the service's record of it,
-  `GET /api/items/{id}/ingest` ([Ingest](ingest.md#what-happened-to-an-item)), and by the item's
-  events, read from the stream's start through the relay's item scope,
-  `GET /api/events?item=<id>` ([Events](events.md#an-items-read)); until the record is read, the
-  item's own read gives it. A run that ended early has two buttons there. See why opens the details'
-  Events with the focus on the reason. Process again calls `POST /api/items/{id}/ingest/retry`
-  ([Ingest](ingest.md#retry)), once at a time; the steps then begin anew, and the focus goes to the
-  line. After a refusal the record is read again, and the refusal shows under the line unless the
-  record says that the run goes on, as when another tab was first.
-- **Deleted elsewhere.** An item that its events, or a 404 to a read or a write of it, tell is gone
-  says "This file is gone: it was deleted." in its content's place, with the way to its context.
-  Nothing else read of it stays but its name, and its actions say why they can't be used. An address
-  where nothing is found as it is opened, and where this page never read an item, says "Nothing is
-  at this place. It may have been deleted." instead, with the same way.
-- **Delete.** The bar's last action, in red. It opens the `item-delete` dialog on its
-  heading, which asks to delete the item by its name, "Delete notes.md?", says how many contexts lose the item when it is placed
-  in any, and offers a red Delete. Delete calls `DELETE /api/items/{id}`
-  ([Items](items.md#deleting-an-item)), closes the dialog, and navigates to the view of the context
-  the item was seen from, replacing the item view's history entry, so Back doesn't reopen the
-  deleted item; the context's list reads again without it. A refusal shows its problem in the
-  dialog, which stays open. Delete binds no key, and an ingest in flight runs on.
-- **The content.** Below it, web-components' `sl-artifact-viewer` shows the item's bytes, read
+- **Download.** The browser saves the content under the item's name.
+- **How far it has been read.** The line is there when the item's first read finds it not wholly
+  read. It then stays until the person leaves the item, and its words change in place, each state
+  announced once. The state is that of the item's latest run. The service's record of the runs,
+  `GET /api/items/{id}/ingest` ([Ingest](ingest.md#what-happened-to-an-item)), gives it, together
+  with the item's events, read from the stream's start through the relay's item scope,
+  `GET /api/events?item=<id>` ([Events](events.md#an-items-read)). Until that record is read, the
+  item's own read gives it, but for an end that the events tell, which is believed and has the
+  record read again.
+- **A run that ended early** has two buttons beside the line. See why opens Events in the details,
+  with the focus on the reason. Process again calls `POST /api/items/{id}/ingest/retry`
+  ([Ingest](ingest.md#retry)), once at a time; the steps begin anew, and the focus goes to the line.
+  After a refusal the client reads the record again, and shows the refusal under the line unless the
+  record says that a run goes on, as when another tab was first.
+- **Delete** opens the `item-delete` dialog on its heading. The dialog asks to delete the item by its
+  name, "Delete notes.md?", says how many contexts lose the item when it is placed in any, and offers
+  a red Delete. That calls `DELETE /api/items/{id}` ([Items](items.md#deleting-an-item)), closes the
+  dialog, and navigates to the view of the context the item was seen from, replacing the item view's
+  history entry, so Back doesn't reopen the deleted item; the context's list reads again without it.
+  A refusal shows its problem in the dialog, which stays open. Delete binds no key, and an ingest in
+  flight runs on.
+- **Deleted elsewhere.** When the item's events, or a 404 to a request for it, say that the item was
+  deleted, "This file is gone: it was deleted." stands in its content's place, with a link to its
+  context. Of the item only the name stays, and its actions say why they can't be used. When nothing
+  is found at an address whose item this page never read, the view says "Nothing is at this place. It
+  may have been deleted." instead, with the same link.
+- **The content.** web-components' `sl-artifact-viewer` shows the item's bytes, read
   from `GET /api/items/{id}/content` as text or as a Blob, whichever the viewer's `viewOf` asks
   for the media type. Markdown renders, JSON is formatted, and other text shows as it is. Audio,
   video, an image, and a PDF show natively from the Blob. A type the viewer doesn't know, such as a
   Word document, shows as text when its bytes are text, and otherwise as a note with a link that
   downloads it.
-- **The states.** Until the item is read, only the path and the tab row show, and "Reading the
-  file…" stands in the content's place, so nothing moves as the item arrives; then the viewer says
-  so while the content is read. A refused or failed read of either shows the viewer's error state
-  with the problem.
-- **The details.** Details and `i` show and hide them
-  ([`web/src/views/item-details.ts`](../web/src/views/item-details.ts)); Close and Escape close
-  them. They are closed at first.
-  - *Where they stand.* Beside the content, 19em wide, where the view itself has 51em across and
-    24em down, so that 32em are left for the content. Elsewhere they lie over the view as a dialog:
-    a drawer at the inline end, or the whole of a window under 27em wide. When the room goes they
-    close, and they are back once it is; open ones over the content stay open beside it. The
-    content is never drawn anew for any of it, and a text keeps the line at its top.
-  - *How long they stay.* Beside the content, from item to item on the tab last chosen, until the
-    page is loaded again. Over it, until the item is left.
-  - *The focus.* Beside the content, opening leaves it where it was. Over it, it goes to the chosen
-    tab and stays inside. A focus that was inside returns to what opened them, or to Details.
-  - *Metadata* has the item's kind, its type where it isn't a file, its size, length, picture size,
-    when it was added, its contexts by their paths, 20 at most, and its status, each only where it
-    is known.
-  - *Events* has the five steps of the latest run in web-components' `sl-stage-timeline`
-    ([`web/src/domains/stages.ts`](../web/src/domains/stages.ts)): Uploaded, or Added for an item
-    that isn't a file, Queued, Processing, Batches committed, and Ingested. Over them stands how the
-    run goes, or when the content was processed and in how long, or that it ended early and why.
-    While a run goes on, the item's events move the steps, and the record is read again while they
-    are ahead of it; once it has ended, the record alone counts. What the record lacks is said to be
-    no longer kept, and content that was read before the item was added says so.
-    From when a run goes on, what stands over the steps keeps one height, in which a long reason
-    scrolls, and Processing's note keeps three lines and a half, in which a longer replica's name
-    scrolls, so that no step moves as it ends. The reason of a run that had ended takes about eight
-    lines, and scrolls past that. Tab reaches whatever scrolls so. Where the
-    item's events are no longer heard, or the record can't be read, Events says so over the steps,
-    and Try again does both again.
+- **The states.** Until the item is read, only the path and the tab row show, with "Reading the
+  file…" in the content's place, so nothing moves as the item arrives. The viewer then says that the
+  content is being read. A failed read of either, but for a 404 to the item's, shows the viewer's
+  error state with the problem.
+- **The details** ([`web/src/views/item-details.ts`](../web/src/views/item-details.ts)) are closed at
+  first. Details and I show and hide them, and Close and Escape close them. The browser's PDF viewer
+  keeps every key while it has the focus, so there only the buttons work.
+  - *Where they stand.* They stand beside the content, 19em wide, where the view itself is at least
+    51em wide and 24em high, which leaves the content 32em. Elsewhere they are a dialog over the
+    view: a drawer at the inline end, or the whole of a window under 27em wide. When the room beside
+    the content goes, they close until it is back; when it comes, an open dialog moves there. None of
+    this draws the content anew, and a text keeps the line at its top.
+  - *How long they stay.* Beside the content they stay open from item to item, on the tab last
+    chosen, until the page is loaded again. The dialog closes when the person leaves the item.
+  - *The focus.* Opening them beside the content leaves the focus where it was. The dialog takes it to
+    the chosen tab and keeps it inside. On closing, a focus that was inside returns to what opened
+    them, or to Details.
+  - *Metadata* lists what is known of the item: its kind, its type where it isn't a file, its size,
+    when it was added, its status, its length, its picture size, and the paths of its contexts, 20 at
+    most. What is known late has its room held or stands last, so nothing that shows moves. As a run
+    ends the client reads the item again, as only then the service knows a length.
+  - *Events* shows the five steps of the latest run
+    ([`web/src/domains/stages.ts`](../web/src/domains/stages.ts)) in web-components'
+    `sl-stage-timeline`: Uploaded, or Added for an item that isn't a file, Queued, Processing,
+    Batches committed, and Ingested. Over them it says how the run stands: that it goes on, when the
+    content was processed and in how long, or why the run ended early. It also says when the record
+    lacks a time, and when the content was read before the item was added.
+  - *What moves the steps.* While a run goes on, the item's events do, and the client reads the record
+    again when they are ahead of it. Once the run has ended, the record alone counts. Until the
+    record is first read, Events says that it is being read, and after 10 seconds offers Try again.
+    When the events are no longer heard, or the record can't be read, Events says so too, and Try
+    again, which says while it does, tries both.
+  - *What keeps the steps still.* From the time a run goes on, the text over the steps and
+    Processing's note each keep one height, so that no step moves as the run ends. A longer text
+    scrolls in its place, where Tab reaches it.
 - **The origin.** An analysis's view adds its origin ([Items](items.md#analyses)) in
   `sl-analysis-origin` ([`web/src/components/analysis-origin.ts`](../web/src/components/analysis-origin.ts)),
   an element that fetches nothing. The origin's kind is a saved answer, an extraction, or a bound
@@ -511,7 +516,7 @@ view at most, and scrolls past that, the room of its scroll bar held from the st
   Each cited or continued item links to its item view, labelled by its name once read, under the
   context the citations were resolved in: a bound analysis's target context, or any other
   analysis's context. A label whose read fails shows the id.
-- **The height.** An analysis shares the height with its origin equally, each scrolling by itself.
+- **The height.** An analysis and its origin share the height equally, and each scrolls by itself.
 
 ## The search view
 
