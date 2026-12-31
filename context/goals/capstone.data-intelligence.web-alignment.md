@@ -159,7 +159,7 @@ started one sub-agent outside its chat's context, and the answer ended
 - to tell at the checkpoint: with scroll bars that take room, a chat's view ends 15px before other views.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat, and an agent's name
   of 200 characters leaves the thread about 150px high.
-item-details: all 6 slices built and edited, in spec review, draft pull request 53, on `item-details` in
+item-details: built and reviewed at 8ddd36f, CI passes, draft pull request 53, on `item-details` in
 `.agent/worktrees/item-details/`; not merged until the architect has reviewed it
 - redirect, 2026-12-30: "continue pressing on with as much as you can accomplish … consolidate into a
   single checkpoint": checkpoint 2 is held with what follows it, once the architect says they are awake.
