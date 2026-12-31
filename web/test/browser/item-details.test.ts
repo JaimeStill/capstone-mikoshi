@@ -285,6 +285,7 @@ describe("how long they stay", () => {
     await press(page, "i");
     await click(page, "#item-tab-events");
     await goes(page, pathOf(ITEMS.plan));
+    await ready(page);
     await stand(page, "beside");
     assert.equal(await page.evaluate(TAB), "Events");
     await press(page, "Escape");
