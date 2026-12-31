@@ -3,57 +3,57 @@
 // context's view, its search, its chat sessions, a file's item view, and an analysis's, then the
 // list of all chats, session views, and the signal-flow view, each at 390px and at 1280px, text at
 // 100%, served by the browser tier's shell server, which renders NewClient's shell over dist/ and
-// answers /api/ from fixtures, with no service. The `search` page searches share/psyops for
-// "ghost" under a filter on the items' creation, its matches named and its filter summed up, and
-// adds viewport captures at each width of its Filters dialog open on that filter and whole-page
-// captures at each width of share's search for ghost, which the server's fixture answers lexical-
-// only. The `session` page is share/psyops's named session: its turns with their tool calls, the
-// answer's citations, and its answer to save. The `chats` page is the list of all chats, one named
-// by 200 characters and one in a context five deep among them, and the `chats-said` page the same
-// list narrowed to share and to "tapes", what was said beneath the names. The `session-unsent`
-// page is a session's view over which two messages stand that the service refused, the first a
-// long one, viewport captures at each width, whose copies leave the storage once they show, so no
-// later capture has them. The `session-agents` page is share/intelligence's session that waits on
+// answers /api/ from fixtures, with no service. The `search` page searches share/psyops for "ghost"
+// under a filter on the items' creation, its matches named and its filter summed up, and adds
+// viewport captures at each width of its Filters dialog open on that filter and whole-page captures
+// at each width of share's search for ghost, which the server's fixture answers lexical-only. The
+// `session` page is share/psyops's named session: its turns with their tool calls, the answer's
+// citations, and its answer to save. The `chats` page is the list of all chats, one named by 200
+// characters and one in a context five deep among them, and the `chats-said` page the same list
+// narrowed to share and to "tapes", what was said beneath the names. The `session-unsent` page is a
+// session's view over which two messages stand that the service refused, the first a long one,
+// viewport captures at each width, whose copies leave the storage once they show, so no later
+// capture has them. The `session-agents` page is share/intelligence's session that waits on
 // decisions: the agent select naming its paused sub-agents and its main agent's call to decide at
-// the end of the main thread; the `session-subagent-decisions` page is the same session showing
-// its held sub-agent's thread, that sub-agent's call to decide at its end; and the `notices` page
-// is the same session with the header's notices popover open, listing the decision waiting. The
+// the end of the main thread; the `session-subagent-decisions` page is the same session showing its
+// held sub-agent's thread, that sub-agent's call to decide at its end; and the `notices` page is
+// the same session with the header's notices popover open, listing the decision waiting. The
 // `session-results` page is share/intelligence's reported session: its main thread's result lines,
 // a finished sub-agent's and a failed one's, and a message redirected from the ended one. The
 // `session` page adds viewport captures at each width of its Citations dialog open, its Answers
 // dialog open, its Rename dialog open, and its Delete dialog open. The `rules` page is a deep
 // context's Tool rules dialog, its rules overflowing, and the same dialog adding a start_subagent
-// rule, its target's tree shown and a target picked, viewport captures at each width. The
-// `signals` page is the signal-flow view over the server's busy relay, viewport captures at each
-// width once its run is read: forty jobs in its select, the latest named past 120 characters and
-// retried many times, and the same view with its Events dialog open, holding over two hundred
-// events. The `stages` and `stages-failed` pages are a file's item view over the server's long
-// ingesting runs, viewport captures at each width once the run has ended, the details open on
-// Events: the Word document's completed on attempt 3, its replicas named past 80 characters, and
-// the Markdown notes' failed, its reason past 300 characters. The `retry` page is the item view of
-// a file in no context whose ingest failed, its name past 120 characters, with Process again
-// under it, and the `stages-retried` page the Markdown notes' item view once that was pressed after
-// its run failed and the retry run failed too, at attempt 3, its reason past 300 characters, the
-// button shown again, the details open on Events; viewport captures at each width. The `delete`
-// page is the same long-named file's item view, its name wrapping over its actions, and the same
-// view with its Delete dialog open, and the `delete-placed` page a file's Delete dialog open, the
-// file placed in five contexts; viewport captures at each width. The `layouts-*` pages are the
-// screens that a layout arranges, viewport captures in each layout at 390px, 768px, and 1280px: a
-// context five deep, a search, a file, the list of all chats, Settings, and a new chat and a chat
-// named by 200 characters, each with two long messages that weren't sent over a long draft; and
-// the calls that wait for a person, in a chat five deep named by 200 characters: three of them, a
-// long one that acts outside the chat's context first; the last of them, which sends the choices
-// on the others; two that share a call id; and those two once they were decided elsewhere, a new
-// one after them. Each capture waits for every context path in the side pane and the main pane to
-// show, but for those in an item's details, read as Metadata shows, for the side pane's context
-// tree to finish reading, expanded down to the selected context, for a context view's list of
-// items to finish reading its first page, for an item view's content to finish reading and its
-// origin's links to show their labels, for a search's matches to show, named, for a chat sessions
-// view's first page of sessions and a session view's turns to finish reading, its citations' links
-// to show their items' names, and its agent select to name each target. The facets are the
-// foundation's, palette, space, and type, at zen, regular, and mono by default; --all takes the
-// four palettes, compact space, and sans type. The bin's flags choose the profiles, pages,
-// schemes, and output.
+// rule, its target's tree shown and a target picked, viewport captures at each width. The `signals`
+// page is the signal-flow view over the server's busy relay, viewport captures at each width once
+// its run is read: forty jobs in its select, the latest named past 120 characters and retried many
+// times, and the same view with its Events dialog open, holding over two hundred events. The
+// `stages` and `stages-failed` pages are a file's item view over the server's long ingesting runs,
+// viewport captures at each width once the run has ended, the details open on Events: the Word
+// document's completed on attempt 3, its replicas named past 180 characters, and the Markdown
+// notes' failed, its reason past 300 characters. The `retry` page is the item view of a file in no
+// context whose ingest failed, its name past 120 characters, with Process again under it, and the
+// `stages-retried` page the Markdown notes' item view once that was pressed after its run failed
+// and the retry run failed too, at attempt 3, its reason past 300 characters, the button shown
+// again, the details open on Events; viewport captures at each width. The `delete` page is the same
+// long-named file's item view, its name wrapping over its actions, and the same view with its
+// Delete dialog open, and the `delete-placed` page a file's Delete dialog open, the file placed in
+// five contexts; viewport captures at each width. The `layouts-*` pages are the screens that a
+// layout arranges, viewport captures in each layout at 390px, 768px, and 1280px: a context five
+// deep, a search, a file, a file as long as each of its parts goes, closed and with its details
+// open on each tab, the list of all chats, Settings, and a new chat and a chat named by 200
+// characters, each with two long messages that weren't sent over a long draft; and the calls that
+// wait for a person, in a chat five deep named by 200 characters: three of them, a long one that
+// acts outside the chat's context first; the last of them, which sends the choices on the others;
+// two that share a call id; and those two once they were decided elsewhere, a new one after them.
+// Each capture waits for every context path in the side pane and the main pane to show, but for
+// those in an item's details, read as Metadata shows, for the side pane's context tree to finish
+// reading, expanded down to the selected context, for a context view's list of items to finish
+// reading its first page, for an item view's content to finish reading and its origin's links to
+// show their labels, for a search's matches to show, named, for a chat sessions view's first page
+// of sessions and a session view's turns to finish reading, its citations' links to show their
+// items' names, and its agent select to name each target. The facets are the foundation's, palette,
+// space, and type, at zen, regular, and mono by default; --all takes the four palettes, compact
+// space, and sans type. The bin's flags choose the profiles, pages, schemes, and output.
 // See README.md
 
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
@@ -67,6 +67,8 @@ import {
   DEEP_FIXTURE,
   ITEMS,
   LONG_CHAT,
+  LONG_ITEM,
+  LONG_ITEM_FIXTURE,
   LONG_NAMED,
   LONG_TEXT,
   WIDELY_PLACED,
@@ -330,9 +332,9 @@ const eventsOpen: Step = async (page) => {
   await page.evaluate(SETTLED);
 };
 
-const OPEN_EVENTS = `(() => {
+const OPEN_DETAILS = (tab: "metadata" | "events") => `(() => {
   document.querySelector('main .action-bar-actions > [data-action="details"]').click();
-  document.getElementById("item-tab-events").click();
+  document.getElementById("item-tab-${tab}").click();
 })()`;
 
 const stagesShown: Step = async (page) => {
@@ -344,10 +346,24 @@ const stagesShown: Step = async (page) => {
     ${timeline}.stages.at(-1).state !== "pending"`,
     15000,
   );
-  await page.evaluate(OPEN_EVENTS);
+  await page.evaluate(OPEN_DETAILS("events"));
   await page.evaluate(`${timeline}.updateComplete`);
   await page.evaluate(SETTLED);
 };
+
+const detailsShown =
+  (tab: "metadata" | "events"): Step =>
+  async (page) => {
+    await page.evaluate(OPEN_DETAILS(tab));
+    await until(
+      page,
+      tab === "metadata"
+        ? `[...document.querySelectorAll("main .item-details sl-context-path")].every((path) =>
+            path.matches(":state(named)"))`
+        : `document.querySelector("main .item-run-why").checkVisibility()`,
+    );
+    await page.evaluate(SETTLED);
+  };
 
 const RETRY = `document.querySelector("main .item-reading-actions > :last-child")`;
 const INGEST_STATE = `document.querySelector("main .item-reading")`;
@@ -369,7 +385,7 @@ const retriedShown: Step = async (page) => {
     `!${RETRY}.parentElement.hidden && ${processing}.attempt === 3 && ${processing}.state === "failed"`,
     15000,
   );
-  await page.evaluate(OPEN_EVENTS);
+  await page.evaluate(OPEN_DETAILS("events"));
   await page.evaluate(`${timeline}.updateComplete`);
   await page.evaluate(SETTLED);
 };
@@ -623,6 +639,7 @@ const QUIET = CHATS.quiet.session;
 const ASKING = CHATS.asking.session;
 const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
+const LONG_ITEM_PATH = `contexts/${DEEP_CONTEXTS.relays.id}/items/${LONG_ITEM.item.id}`;
 const ANALYSIS = ITEMS.brief.item.id;
 
 type Kind =
@@ -638,6 +655,8 @@ type Kind =
   | "delete"
   | "delete-placed"
   | "arranged"
+  | "arranged-metadata"
+  | "arranged-events"
   | "arranged-overflowing"
   | "arranged-calls"
   | "arranged-calls-last"
@@ -692,7 +711,7 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["analysis", "an analysis seen from a context", `contexts/${CONTEXT}/items/${ANALYSIS}`],
   [
     "stages",
-    "a file's Events once its ingest completed on attempt 3, its replicas named past 80 characters",
+    "a file's Events once its ingest completed on attempt 3, its replicas named past 180 characters",
     `contexts/${CONTEXTS.share.id}/items/${ITEMS.opord.item.id}`,
     "stages",
   ],
@@ -746,6 +765,24 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ],
   ["layouts-search", "a search", `contexts/${CONTEXT}/search?q=ghost`, "arranged"],
   ["layouts-item", "a file", `contexts/${CONTEXT}/items/${ITEM}`, "arranged"],
+  [
+    "layouts-item-failed",
+    "a file five deep whose ingest failed, its name 200 characters",
+    LONG_ITEM_PATH,
+    "arranged",
+  ],
+  [
+    "layouts-item-metadata",
+    "that file's details open on Metadata, its contexts 25",
+    LONG_ITEM_PATH,
+    "arranged-metadata",
+  ],
+  [
+    "layouts-item-events",
+    "that file's details open on Events, its reason 2,000 characters",
+    LONG_ITEM_PATH,
+    "arranged-events",
+  ],
   ["layouts-chats", "the list of all chats", "chats", "arranged"],
   [
     "layouts-new-chat",
@@ -788,6 +825,8 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
 
 const ARRANGED: Partial<Record<Kind, Step | undefined>> = {
   arranged: undefined,
+  "arranged-metadata": detailsShown("metadata"),
+  "arranged-events": detailsShown("events"),
   "arranged-overflowing": overflowing,
   "arranged-calls": callsShown,
   "arranged-calls-last": lastCall,
@@ -848,10 +887,11 @@ const description: Description = {
       fixture: {
         lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" },
         ...DEEP_FIXTURE,
+        ...LONG_ITEM_FIXTURE,
         busyRelay: true,
         longIngest: true,
         retryOutcome: "failed",
-        items: [LONG_NAMED, WIDELY_PLACED],
+        items: [LONG_NAMED, WIDELY_PLACED, LONG_ITEM],
         chats: [
           LONG_CHAT,
           ...Object.values(DEEP_WAITING),

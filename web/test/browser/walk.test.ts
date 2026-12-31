@@ -5,11 +5,15 @@
 // them; nothing shifts as it arrives; nothing goes past an edge or scrolls sideways, light or dark,
 // no text or control stands under anything, and the page itself doesn't scroll. Tab reaches the
 // same controls in the same order in either layout, but for those the table leaves out, each in
-// sight as it takes the focus, and the rows and the header's keys are the same. The eight keys that
-// Help shows do the same in either layout. By the keyboard alone, in each layout at each width,
-// calls that wait are read, allowed always, given a reason, chosen on, and sent, in two agents'
-// threads, and one decided elsewhere keeps its room and the focus; no choice moves anything, and
-// once all is sent the focus is on the thread. A screen joins the walk by a line in ADDRESSES.
+// sight as it takes the focus, and the rows and the header's keys are the same. A long item stands
+// so too with its details open, on either tab; where they lie over the view, only what is in them
+// is looked at for cover and reached by Tab. The eight keys that Help shows, and the ninth, I, on
+// an item, do the same in either layout. By the keyboard alone, in each layout at each width, why
+// an item of a long name failed is read whole, and what is known of it. By the keyboard alone, in
+// each layout at each width, calls that wait are read, allowed always, given a reason, chosen on,
+// and sent, in two agents' threads, and one decided elsewhere keeps its room and the focus; no
+// choice moves anything, and once all is sent the focus is on the thread. A screen joins the walk
+// by a line in ADDRESSES.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -28,12 +32,15 @@ import {
   DEEP_FIXTURE,
   ITEMS,
   LONG_CHAT,
+  LONG_ITEM,
+  LONG_ITEM_FIXTURE,
+  LONG_ITEM_REASON,
   LONG_TEXT,
   manyChats,
   problem,
 } from "./support/api.ts";
 import type { Chat, Resuming } from "./support/api.ts";
-import { mounted, press } from "./support/app.ts";
+import { click, mounted, press } from "./support/app.ts";
 import { boxes, openIn, reads, rowsOf, settled, stands, tiles } from "./support/arranged.ts";
 import type { Case } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
@@ -77,9 +84,33 @@ interface Address {
   path: string;
   tag: string;
   fill?: (page: Page) => Promise<void>;
-  shifting?: string[];
+  then?: (page: Page) => Promise<void>;
   settledOnce?: string;
 }
+
+const DETAILS = `[...document.querySelectorAll("main .item-details")]
+  .find((details) => details.checkVisibility())`;
+
+const PATHS_NAMED = `[...document.querySelectorAll(".item-details sl-context-path")]
+  .every((path) => path.matches(":state(named)"))`;
+
+const detailsOn =
+  (tab: "metadata" | "events") =>
+  async (page: Page): Promise<void> => {
+    await until(
+      page,
+      `!document.querySelector("main .action-bar [data-action=details]").ariaDisabled`,
+    );
+    await press(page, "i");
+    await until(page, DETAILS);
+    await click(page, `#item-tab-${tab}`);
+    await until(
+      page,
+      tab === "metadata" ? PATHS_NAMED : `document.querySelector(".item-run").tabIndex === 0`,
+    );
+  };
+
+const LONG_ITEM_PATH = `contexts/${DEEP}/items/${LONG_ITEM.item.id}`;
 
 const pathOf = ({ session: { id, context_id } }: Chat): string =>
   `contexts/${context_id}/chat/${id}`;
@@ -92,7 +123,19 @@ const ADDRESSES: Address[] = [
     name: "an item",
     path: `contexts/${DEEP}/items/${ITEMS.tape1.item.id}`,
     tag: "app-item",
-    shifting: ["item-room", "item-shown", "item-content", "item-origin"],
+  },
+  { name: "an item that failed, each of its parts long", path: LONG_ITEM_PATH, tag: "app-item" },
+  {
+    name: "a long item's details, on Metadata",
+    path: LONG_ITEM_PATH,
+    tag: "app-item",
+    then: detailsOn("metadata"),
+  },
+  {
+    name: "a long item's details, on Events",
+    path: LONG_ITEM_PATH,
+    tag: "app-item",
+    then: detailsOn("events"),
   },
   { name: "a new chat", path: `contexts/${DEEP}/chat`, tag: "app-chat", fill: writes },
   {
@@ -139,6 +182,7 @@ before(async () => {
   app = await serveBuild({
     fixture: {
       ...DEEP_FIXTURE,
+      ...LONG_ITEM_FIXTURE,
       chats: [
         LONG_CHAT,
         ...Object.values(DEEP_WAITING),
@@ -163,7 +207,7 @@ const quiet = (page: Page): Promise<unknown> =>
 
 async function open(
   t: Case,
-  { path, tag }: Pick<Address, "path" | "tag">,
+  { path, tag, then }: Pick<Address, "path" | "tag" | "then">,
   layout: Layout,
   width: number,
 ): Promise<Page> {
@@ -185,6 +229,7 @@ async function open(
   await mounted(page, tag);
   await settled(page);
   await until(page, `!document.querySelector("main [aria-busy=true]")`);
+  await then?.(page);
   await quiet(page);
   return page;
 }
@@ -272,7 +317,7 @@ const covered = (page: Page): Promise<string[]> =>
           return [...range.getClientRects()];
         });
     const found = new Set();
-    for (const it of deeply(document.body)) {
+    for (const it of deeply(document.querySelector("dialog:modal") ?? document.body)) {
       if (within(it, "svg, option, .visually-hidden, [popover]")) continue;
       if (getComputedStyle(it).pointerEvents === "none") continue;
       for (const rect of drawn(it)) {
@@ -318,9 +363,15 @@ interface Stop {
 }
 
 async function stops(page: Page, scope: string[]): Promise<Stop[]> {
-  await page.evaluate(`(document.activeElement?.blur(), getSelection().removeAllRanges(),
-    document.body.tabIndex = -1, document.body.focus(), document.body.removeAttribute("tabindex"),
-    void (window.met = new Set()))`);
+  await page.evaluate(`{
+    const start = document.querySelector("dialog:modal") ?? document.body;
+    document.activeElement?.blur();
+    getSelection().removeAllRanges();
+    start.tabIndex = -1;
+    start.focus();
+    start.removeAttribute("tabindex");
+    window.met = new Set();
+  }`);
   const found: Stop[] = [];
   for (let count = 0; count < 200; count += 1) {
     await press(page, "Tab");
@@ -356,7 +407,7 @@ for (const address of ADDRESSES) {
       test(`at ${width}px, stands as the table says, holds still, and is the same in either layout`, async (t) => {
         const scope = scopes(address.path, width);
         const steady = (text: string) => (address.settledOnce ? text.replace(/\s*\d.*/, "") : text);
-        const told: { rows: string[]; stops: string[]; keys: string[] }[] = [];
+        const told: { rows: string[]; stops: string[]; keys: string[]; isCovered: boolean }[] = [];
         for (const layout of LAYOUTS) {
           const cell: Arrangement = ARRANGEMENTS[layout][width < 768 ? "narrow" : "wide"];
           const page = await open(t, address, layout, width);
@@ -382,14 +433,13 @@ for (const address of ADDRESSES) {
             );
           };
           const shifted: string[] = await page.evaluate("shifts");
-          assert.deepEqual(
-            shifted.filter((part) => !address.shifting?.includes(part)),
-            [],
-            `${layout}: what shifted`,
-          );
+          assert.deepEqual(shifted, [], `${layout}: what shifted`);
           await hold("open");
           const hasStrip = cell.rows.flat().includes("strip");
-          assert.equal(await reads(page, "Areas"), hasStrip);
+          const isCovered: boolean = await page.evaluate(
+            `document.querySelector("dialog:modal") !== null`,
+          );
+          assert.equal(await reads(page, "Areas"), hasStrip && !isCovered);
           for (const [part, selector] of [
             ["tabs", "main .context-tabs nav"],
             ["allChats", "main .context-chats"],
@@ -417,70 +467,87 @@ for (const address of ADDRESSES) {
             [],
             `${layout}: Tab goes out of sight`,
           );
-          assert.equal(reached.filter(({ isStrip }) => isStrip).length, hasStrip ? 2 : 0);
+          assert.equal(
+            reached.filter(({ isStrip }) => isStrip).length,
+            hasStrip && !isCovered ? 2 : 0,
+          );
           told.push({
             rows: (await rows(page, scope)).map(steady),
             stops: reached.filter(({ isScoped }) => isScoped).map(({ name }) => steady(name)),
             keys: await page.evaluate(KEYS),
+            isCovered,
           });
           await address.fill?.(page);
           if (address.fill) await hold("filled");
         }
         const [first, ...others] = told;
-        assert.ok(first.stops.length > 7, first.stops.join(" | "));
+        assert.ok(first.stops.length > (first.isCovered ? 2 : 7), first.stops.join(" | "));
         for (const other of others) assert.deepEqual(other, first);
       });
     }
   });
 }
 
-test("the eight keys that Help shows do the same in either layout", async (t) => {
-  const isOpen = (id: string) =>
-    `document.querySelector("#${id}").matches(":modal, :popover-open")`;
-  for (const layout of LAYOUTS) {
-    for (const width of [390, 1280]) {
-      const page = await open(t, ADDRESSES[1], layout, width);
-      const at = `${layout}, ${width}px`;
-      await press(page, "?");
-      await until(page, isOpen("help"));
-      const shown = `[...document.querySelector("sl-shortcuts").shadowRoot
+const isDetailsOpen = `${DETAILS} !== undefined`;
+
+for (const [name, address, listed] of [
+  ["the eight keys that Help shows", ADDRESSES[1], "/?cfnstu"],
+  ["on an item the nine, I among them,", ADDRESSES[3], "/?cfinstu"],
+] as const) {
+  test(`${name} do the same in either layout`, async (t) => {
+    const isOpen = (id: string) =>
+      `document.querySelector("#${id}").matches(":modal, :popover-open")`;
+    for (const layout of LAYOUTS) {
+      for (const width of [390, 1280]) {
+        const page = await open(t, address, layout, width);
+        const at = `${layout}, ${width}px`;
+        await press(page, "?");
+        await until(page, isOpen("help"));
+        const shown = `[...document.querySelector("sl-shortcuts").shadowRoot
         .querySelectorAll("tbody tr kbd")].map((key) => key.textContent.trim())`;
-      await until(page, `${shown}.length > 0`);
-      const keys: string[] = await page.evaluate(shown);
-      assert.deepEqual(keys.map((key) => key.toLowerCase()).sort(), "/?cfnstu".split(""), at);
-      await press(page, "Escape");
-      await until(page, `!${isOpen("help")}`);
-      for (const [key, id] of [
-        ["u", "upload"],
-        ["n", "notices"],
-        ["s", "settings"],
-      ] as const) {
-        await press(page, key);
-        await until(page, isOpen(id));
+        await until(page, `${shown}.length > 0`);
+        const keys: string[] = await page.evaluate(shown);
+        assert.deepEqual(keys.map((key) => key.toLowerCase()).sort(), listed.split(""), at);
         await press(page, "Escape");
-        await until(page, `!${isOpen(id)}`);
-      }
-      await press(page, "c");
-      if (width === 390) {
-        await until(page, `document.querySelector("sl-drawer").open`);
-        await press(page, "Escape");
-        await until(page, `!document.querySelector("sl-drawer").open`);
-      } else {
-        await until(page, `document.body.classList.contains("side-collapsed")`);
+        await until(page, `!${isOpen("help")}`);
+        for (const [key, id] of [
+          ["u", "upload"],
+          ["n", "notices"],
+          ["s", "settings"],
+        ] as const) {
+          await press(page, key);
+          await until(page, isOpen(id));
+          await press(page, "Escape");
+          await until(page, `!${isOpen(id)}`);
+        }
+        if (listed.includes("i")) {
+          await press(page, "i");
+          await until(page, isDetailsOpen);
+          await press(page, "i");
+          await until(page, `!(${isDetailsOpen})`);
+        }
         await press(page, "c");
-        await until(page, `!document.body.classList.contains("side-collapsed")`);
+        if (width === 390) {
+          await until(page, `document.querySelector("sl-drawer").open`);
+          await press(page, "Escape");
+          await until(page, `!document.querySelector("sl-drawer").open`);
+        } else {
+          await until(page, `document.body.classList.contains("side-collapsed")`);
+          await press(page, "c");
+          await until(page, `!document.body.classList.contains("side-collapsed")`);
+        }
+        await press(page, "/");
+        await until(page, `document.activeElement.matches("body > header input")`);
+        await press(page, "Escape");
+        await until(page, `!document.activeElement.matches("input")`);
+        await press(page, "f");
+        await mounted(page, "app-signals");
+        await press(page, "t");
+        await mounted(page, "app-chats");
       }
-      await press(page, "/");
-      await until(page, `document.activeElement.matches("body > header input")`);
-      await press(page, "Escape");
-      await until(page, `!document.activeElement.matches("input")`);
-      await press(page, "f");
-      await mounted(page, "app-signals");
-      await press(page, "t");
-      await mounted(page, "app-chats");
     }
-  }
-});
+  });
+}
 
 const FRAME = `${VIEW}.querySelector("sl-chat-thread").shadowRoot.querySelector(".frame")`;
 
@@ -543,6 +610,47 @@ describe("by the keyboard alone", () => {
   for (const layout of LAYOUTS) {
     for (const width of [390, 768, 1280]) {
       const opening = { width, height: 720, layout };
+
+      test(`${layout}, ${width}px: why an item failed is read whole, and what is known of it`, async (t) => {
+        const page = await open(t, { path: LONG_ITEM_PATH, tag: "app-item" }, layout, width);
+        await fits(page, "closed");
+        const at = `document.activeElement`;
+        const to = async (what: string): Promise<void> => {
+          for (let count = 0; count < 60; count += 1) {
+            if (await page.evaluate(what)) return;
+            await press(page, "Tab");
+          }
+          throw new Error(`Tab doesn't reach ${what}`);
+        };
+        await to(`${at}.textContent === "See why"`);
+        await press(page, "Enter");
+        await until(page, `${at}.className === "item-run"`);
+        assert.ok(
+          await page.evaluate(`${at}.textContent.includes(${JSON.stringify(LONG_ITEM_REASON)})`),
+        );
+        await press(page, "End");
+        await until(page, `${at}.scrollTop + ${at}.clientHeight >= ${at}.scrollHeight - 1`);
+        await fits(page, "Events");
+        await press(page, "Escape");
+        await until(page, `!(${isDetailsOpen}) && ${at}.textContent === "See why"`);
+        await press(page, "i");
+        await until(page, isDetailsOpen);
+        await to(`${at}.id === "item-tab-events"`);
+        await press(page, "ArrowLeft");
+        await until(
+          page,
+          `document.querySelector(".item-fact-paths > li:last-child")?.textContent === "and 5 more"`,
+        );
+        await until(page, PATHS_NAMED);
+        await to(`${at}.id === "item-panel-metadata"`);
+        await press(page, "End");
+        const panel = `document.getElementById("item-panel-metadata")`;
+        await until(
+          page,
+          `${panel}.scrollTop + ${panel}.clientHeight >= ${panel}.scrollHeight - 1`,
+        );
+        await fits(page, "Metadata");
+      });
 
       test(`${layout}, ${width}px: calls are read, chosen on, and sent, in two agents' threads`, async (t) => {
         const chat = DEEP_WAITING.three;

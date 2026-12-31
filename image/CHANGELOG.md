@@ -38,6 +38,13 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - A call that waits on a decision has `agent`, the id of the sub-agent that asks or `null` for the main
   agent, in the session read's `pending`, `interaction_required`, and `subagent_paused`.
 - A decision can name its call by `id`; `call_id` still works.
+- An item's details, bound to `i` in its view: beside the content, over it where there is no room for
+  both, or the whole of a phone. Metadata has what is known of the item, with the paths of its contexts.
+  Events has the steps of its latest run, whenever it ran, with when it was processed and in how long, or
+  why it ended early.
+- Download, and a line under an item's name that says how far the item has been read, with See why and
+  Process again.
+- An item that is deleted elsewhere while it is open says so, with the way to its context.
 - The settings dialog's Code lines row, wrap or scroll, through web-components v0.17.0.
 
 ### Changed
@@ -62,6 +69,8 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   with U+FFFD in their place.
 - A counted page past the last, or an empty one, reports its `total`.
 - A chat code block wraps long lines by default, as do an item view's text, source, and JSON.
+- An item's content alone scrolls in its view, and keeps its place. The steps that were its Stages are in
+  Events, for records and analyses too, and Retry is Process again.
 - A context's items and a search's matches are rows with an icon and a line under each, in place of
   frames. An item's row names its type in a word, such as "Word", where it has one, and shows its
   date without the time.

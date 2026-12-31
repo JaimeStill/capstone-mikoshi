@@ -18,8 +18,9 @@ Settings.
   (U), Notices (N), Signals (F), Help (?), and Settings (S) buttons. Upload, Help, and Settings
   open their dialogs; Signals, a pulse glyph button, opens the signal-flow view
   ([The signal-flow view](#the-signal-flow-view)); and Help lists the eight keys, the
-  header's seven and T, which opens [the list of all chats](#the-list-of-all-chats) from any view.
-  In a text field each of them is text.
+  header's seven and T, which opens [the list of all chats](#the-list-of-all-chats) from any view,
+  and, while an item shows, a ninth, I, which shows and hides
+  [its details](#the-item-view). In a text field each of them is text.
 - **The search field** is a `role="search"` form between the title and the actions
   ([`web/src/header-search.ts`](../web/src/header-search.ts)). At 48rem and wider it takes the
   width the title and the actions leave; below 48rem it takes a full-width row of its own under
@@ -427,7 +428,7 @@ and tab row with no tab current, shows one item read through the items service f
 `GET /api/items/{id}` ([Items](items.md#reads-references-and-covered-items)): its name as the
 heading of a bar with Download, Details, and, apart, Delete; where its ingest stands; then its
 content. The content alone scrolls, in the height that is left. What stands over it takes half the
-view at most, and scrolls past that.
+view at most, and scrolls past that, the room of its scroll bar held from the start.
 
 - **Download.** The browser saves the content under the item's name, from the content's route.
 - **How far it is read.** An item whose first read finds it not wholly read says so under its name,
@@ -443,7 +444,9 @@ view at most, and scrolls past that.
   record says that the run goes on, as when another tab was first.
 - **Deleted elsewhere.** An item that its events, or a 404 to a read or a write of it, tell is gone
   says "This file is gone: it was deleted." in its content's place, with the way to its context.
-  Nothing else read of it stays but its name, and its actions say why they can't be used.
+  Nothing else read of it stays but its name, and its actions say why they can't be used. An address
+  where nothing is found as it is opened, and where this page never read an item, says "Nothing is
+  at this place. It may have been deleted." instead, with the same way.
 - **Delete.** The bar's last action, in red. It opens the `item-delete` dialog on its
   heading, which asks to delete the item by its name, "Delete notes.md?", says how many contexts lose the item when it is placed
   in any, and offers a red Delete. Delete calls `DELETE /api/items/{id}`
@@ -457,8 +460,10 @@ view at most, and scrolls past that.
   video, an image, and a PDF show natively from the Blob. A type the viewer doesn't know, such as a
   Word document, shows as text when its bytes are text, and otherwise as a note with a link that
   downloads it.
-- **The states.** The viewer says so while the item and its content are read. A refused or failed
-  read of either shows the viewer's error state with the problem.
+- **The states.** Until the item is read, only the path and the tab row show, and "Reading the
+  file…" stands in the content's place, so nothing moves as the item arrives; then the viewer says
+  so while the content is read. A refused or failed read of either shows the viewer's error state
+  with the problem.
 - **The details.** Details and `i` show and hide them
   ([`web/src/views/item-details.ts`](../web/src/views/item-details.ts)); Close and Escape close
   them. They are closed at first.
@@ -482,7 +487,9 @@ view at most, and scrolls past that.
     are ahead of it; once it has ended, the record alone counts. What the record lacks is said to be
     no longer kept, and content that was read before the item was added says so.
     From when a run goes on, what stands over the steps keeps one height, in which a long reason
-    scrolls, and Processing's note keeps three lines, so that no step moves as it ends. Where the
+    scrolls, and Processing's note keeps three lines and a half, in which a longer replica's name
+    scrolls, so that no step moves as it ends. The reason of a run that had ended takes about eight
+    lines, and scrolls past that. Tab reaches whatever scrolls so. Where the
     item's events are no longer heard, or the record can't be read, Events says so over the steps,
     and Try again does both again.
 - **The origin.** An analysis's view adds its origin ([Items](items.md#analyses)) in
