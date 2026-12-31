@@ -562,8 +562,8 @@ hold the whole text in their `title`. The view's logic is in
   query doesn't occur. The snippet is cut at word edges, with an ellipsis at each cut end. Opening a
   match opens its item's view under the context.
 - **Searched by words alone.** When the semantic ranking didn't run, the line at the foot names why,
-  in one plain phrase per reason code, such as "Searched by words alone: no embedding endpoint". It
-  is known only from the answer, and there it moves nothing.
+  in one plain phrase per reason code, such as "Searched by words alone: no endpoint". It is known
+  only from the answer, and there it moves nothing.
 - **Where nothing is found**, one step stands in the rows' place: Clear the filters, where there are
   any; else Search all contexts, with where was searched; at the root, a word of advice.
 - **Refusals.** A failed search shows its problem's detail, what was searched for and where, and Try

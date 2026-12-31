@@ -297,11 +297,11 @@ export function matchItem(id: string): string {
 /** What a lexical-only answer says, one short plain phrase per reason the semantic ranking didn't
  * run, each fitting one line at 390px. */
 export const LEXICAL_ONLY: Record<Reason, string> = {
-  no_endpoint: "Searched by words alone: no embedding endpoint",
-  no_active_space: "Searched by words alone: no active embedding space",
-  endpoint_unreachable: "Searched by words alone: endpoint unreachable",
+  no_endpoint: "Searched by words alone: no endpoint",
+  no_active_space: "Searched by words alone: no active space",
+  endpoint_unreachable: "Searched by words alone: endpoint offline",
   endpoint_error: "Searched by words alone: endpoint error",
-  dimension_mismatch: "Searched by words alone: embedding size mismatch",
+  dimension_mismatch: "Searched by words alone: size mismatch",
 };
 
 /** What `semantic` says: nothing when the ranking ran, else its reason's phrase, or a plain one
