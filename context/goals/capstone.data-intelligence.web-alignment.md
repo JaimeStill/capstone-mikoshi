@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.web-alignment
 
-- **State:** brief ready
-- **Task:** item-details, screens
-- **Branch:** none
+- **State:** building
+- **Task:** the retro's R1, R2, R5, R6
+- **Branch:** retro-web-alignment, retro-client-docs
 
 ## Tasks
 
@@ -11,8 +11,8 @@
 3. [x] chats
 4. [x] places
 5. [x] approvals
-6. [ ] item-details
-7. [ ] screens
+6. [x] item-details
+7. [x] screens
 
 ## Goal brief
 
@@ -147,6 +147,12 @@ Two-way: nothing is released or stored, and the service isn't changed.
 
 ## Progress
 
+- the architect, 2026-12-31, on checkpoints 2 and 3: pull requests 53 and 54 go in, and are merged; filters stay as
+  they are, to be drawn later; STANDARDS.md takes the three widths in both layouts and the unsent strip's half; of the
+  retro, R1, R2, R5, and R6. R3 and R4 were not chosen.
+- redirect, 2026-12-31: why is Layout a radio group apart from Settings' other rows, where the native client has it
+  among them; and the native client's picture of a sound (its D28) isn't here. Both need web-components and a release
+  of it, and the second changes "the browser's players stay": asked, not begun.
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
 places: merged (pull request 51); air is at 1.69.0
