@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import { SETTLED, launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { API, CONTEXTS, ITEMS } from "./support/api.ts";
@@ -94,6 +94,23 @@ async function isGone(page: Page, name: string, { says, why } = GONE): Promise<v
   });
 }
 
+const noting = `{
+  const read = window.fetch;
+  window.fetch = async (...request) => {
+    const response = await read(...request);
+    if (!String(request[0]?.url ?? request[0]).includes("/events?item=")) return response;
+    const [body, copy] = response.body.tee();
+    void (async () => {
+      let heard = "";
+      for await (const piece of copy.pipeThrough(new TextDecoderStream())) {
+        heard += piece;
+        window.isDeletionHeard = heard.includes("mikoshi.item.deleted");
+      }
+    })().catch(() => {});
+    return new Response(body, response);
+  };
+}`;
+
 describe("told by its events", () => {
   test("a sound stops, and the way leads to the context", async (t) => {
     const page = await open(t, PSYOPS, ITEMS.tape1);
@@ -112,7 +129,8 @@ describe("told by its events", () => {
     );
     await until(page, "window.sound.paused");
     await press(page, "i");
-    assert.equal(await page.evaluate(`document.querySelector("main dialog[open]")`), null);
+    await page.evaluate(SETTLED);
+    await isGone(page, ITEMS.tape1.item.name);
     await clickAt(page, `${NOTE}.querySelector("a")`);
     await mounted(page, "app-context");
     assert.equal(await page.evaluate(`location.pathname.endsWith("${PSYOPS}")`), true);
@@ -138,10 +156,10 @@ describe("told by its events", () => {
   });
 
   test("deleted from its own view, it isn't told as gone, though the event comes first", async (t) => {
-    const page = await open(t, INTELLIGENCE, ITEMS.plan);
-    page.on("Fetch.requestPaused", ({ requestId }: { requestId: string }) => {
-      setTimeout(() => void page.cdp("Fetch.continueRequest", { requestId }), 600);
-    });
+    const page = await open(t, INTELLIGENCE, ITEMS.plan, {}, { script: noting });
+    const answered = new Promise<{ requestId: string }>((resolve) =>
+      page.on("Fetch.requestPaused", resolve),
+    );
     await page.cdp("Fetch.enable", {
       patterns: [{ urlPattern: `*/items/${ITEMS.plan.item.id}`, requestStage: "Response" }],
     });
@@ -152,6 +170,10 @@ describe("told by its events", () => {
     }`);
     await click(page, action("delete"));
     await click(page, "dialog#item-delete button[type=submit]");
+    const { requestId } = await answered;
+    await until(page, "window.isDeletionHeard");
+    await page.evaluate(SETTLED);
+    await page.cdp("Fetch.continueRequest", { requestId });
     await mounted(page, "app-context");
     assert.equal(await page.evaluate("window.toldGone"), false);
   });

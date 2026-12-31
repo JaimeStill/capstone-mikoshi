@@ -263,10 +263,11 @@ test("the record is read again while the events are ahead of it, and then no mor
     `${PANEL}?.querySelector("sl-stage-timeline").stages[2]?.note === "2 attempts"`,
     10000,
   );
-  await page.evaluate("new Promise((resolve) => setTimeout(resolve, 2500))");
-  assert.equal(reads, 3);
-  await page.evaluate("new Promise((resolve) => setTimeout(resolve, 1500))");
-  assert.equal(reads, 3);
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  for (const end = Date.now() + 10_000; reads < 3 && Date.now() < end;) await pause(50);
+  assert.equal(reads, 3, "until it holds the end");
+  await pause(2500);
+  assert.equal(reads, 3, "and then no more");
 });
 
 const HOW = `${PANEL}.querySelector(".item-run-how").textContent`;

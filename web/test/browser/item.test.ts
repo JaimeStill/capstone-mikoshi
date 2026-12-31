@@ -9,7 +9,7 @@
 // its view under the context the citations were resolved in, and following one navigates there. A
 // file shows no origin. A long text alone scrolls, from anywhere over it; an analysis shares the
 // height with its origin; what stands over them takes half the view at most. Download has the
-// browser save the content under the item's name.
+// browser save the content under the item's name. The read of an item's events ends with its view.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -262,6 +262,36 @@ for (const [width, context, placed] of [
     assert.deepEqual(await page.evaluate("shifts"), []);
   });
 }
+
+test("the read of an item's events ends as the item is left", async (t) => {
+  const reads = new Map<string, string>();
+  const ended: string[] = [];
+  const page = await open(itemPath(PSYOPS, ITEMS.tape1), t, async (page) => {
+    page.on(
+      "Network.requestWillBeSent",
+      ({ requestId, request }: { requestId: string; request: { url: string } }) => {
+        const item = new URL(request.url).searchParams.get("item");
+        if (request.url.includes("/events?") && item) reads.set(requestId, item);
+      },
+    );
+    page.on("Network.loadingFailed", ({ requestId }: { requestId: string }) => {
+      const item = reads.get(requestId);
+      if (item) ended.push(item);
+    });
+    await page.cdp("Network.enable");
+  });
+  await viewed(page);
+  await page.evaluate(`navigation.navigate(
+    new URL("${itemPath(INTELLIGENCE, ITEMS.contact)}", document.baseURI).href)
+    .finished.then(() => undefined)`);
+  await until(page, `${VIEW}?.getAttribute("item") === "${ITEMS.contact.item.id}"`);
+  await viewed(page);
+  for (const end = Date.now() + 5000; ended.length === 0 && Date.now() < end;) {
+    await page.evaluate("new Promise((resolve) => setTimeout(resolve, 25))");
+  }
+  assert.deepEqual([...reads.values()], [ITEMS.tape1.item.id, ITEMS.contact.item.id]);
+  assert.deepEqual(ended, [ITEMS.tape1.item.id]);
+});
 
 test("a file shows no origin", async (t) => {
   const page = await open(itemPath(PSYOPS, ITEMS.tape1), t);

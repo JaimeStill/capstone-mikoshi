@@ -224,8 +224,13 @@ test("Delete deletes the item and opens the context's view in its place, the ite
   assert.equal(gone, 404);
 });
 
-async function answers(page: Page, status: number, title: string): Promise<() => number> {
+async function answers(
+  page: Page,
+  status: number,
+  title: string,
+): Promise<{ asked: () => number; answer: () => void }> {
   let asked = 0;
+  const held = Promise.withResolvers<void>();
   page.on(
     "Fetch.requestPaused",
     ({ requestId, request }: { requestId: string; request: { method: string } }) => {
@@ -235,24 +240,24 @@ async function answers(page: Page, status: number, title: string): Promise<() =>
       }
       asked += 1;
       const body = JSON.stringify({ type: "about:blank", title, status });
-      setTimeout(() => {
-        void page.cdp("Fetch.fulfillRequest", {
+      void held.promise.then(() =>
+        page.cdp("Fetch.fulfillRequest", {
           requestId,
           responseCode: status,
           responseHeaders: [{ name: "content-type", value: "application/problem+json" }],
           body: Buffer.from(body).toString("base64"),
-        });
-      }, 400);
+        }),
+      );
     },
   );
   await page.cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/items/*" }] });
-  return () => asked;
+  return { asked: () => asked, answer: () => held.resolve() };
 }
 
 test("a refusal shows its problem in the dialog, which stays open, and one press asks once", async (t) => {
   const app = await serve(t);
   const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
-  const asked = await answers(page, 503, "Service Unavailable");
+  const { asked, answer } = await answers(page, 503, "Service Unavailable");
   await openDialog(page);
   await click(page, "dialog#item-delete button[type=submit]");
   await until(page, `${DIALOG}.querySelector("button[type=submit]").disabled`);
@@ -263,6 +268,7 @@ test("a refusal shows its problem in the dialog, which stays open, and one press
     await page.evaluate(`${DIALOG}.querySelector("button[type=submit]").disabled`),
     "opened again while it is asked, it can't be pressed",
   );
+  answer();
   const problem = `${DIALOG}.querySelector(".context-problem")`;
   await until(page, `${problem}.textContent !== ""`);
   const shown: {

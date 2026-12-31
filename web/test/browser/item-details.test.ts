@@ -228,6 +228,10 @@ describe("how long they stay", () => {
     await goes(page, pathOf(ITEMS.plan));
     await stand(page, "beside");
     assert.equal(await page.evaluate(TAB), "Events");
+    await press(page, "Escape");
+    await stand(page, "closed");
+    await press(page, "i");
+    await stand(page, "beside");
     await reload(page);
     await ready(page);
     await stand(page, "closed");
