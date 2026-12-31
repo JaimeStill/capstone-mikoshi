@@ -1,5 +1,5 @@
 // The item view, an item seen from a context: the context's path and tab row, none of its links
-// current, as the item is none of the context's three views; the bar (action-bar.ts), the item's
+// current, as the item is neither of the context's two views; the bar (action-bar.ts), the item's
 // name as the view's heading with Download, Details, and Delete; how far the item has been read,
 // where it isn't wholly; then the item's content, and beside it or over it its details
 // (item-details.ts), which Details and the key I show and hide. What stands over the content takes
