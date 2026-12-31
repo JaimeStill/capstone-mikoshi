@@ -3,7 +3,9 @@
 // (uploads.ts), and in a chat (chats.ts), by turns. A walk that breaks a rule, throws, or outlasts
 // its time prints the rule, how it was broken, the steps, and the command that takes the same steps
 // again; what the server answers, and when, comes from the seed too, but in the order that the
-// page asks, so a fault of timing may need its walk taken a few times.
+// page asks, so a fault of timing may need its walk taken a few times. Thirty walks or more end with
+// the steps that none of them took: a few steps are rare, and one that a hundred walks never take
+// can no longer find what it presses.
 //
 //   node test/walks/run.ts [walks] [first seed]
 //
@@ -27,6 +29,7 @@ const KINDS: [string, (walk: Walk) => Promise<void>][] = [
 ];
 const LASTS_MS = 120_000;
 const CORES_A_WALK = 3;
+const WALKS = 30;
 
 const whole = (given: string | undefined, otherwise: number): number => {
   const number = given === undefined ? otherwise : Number(given);
@@ -34,12 +37,13 @@ const whole = (given: string | undefined, otherwise: number): number => {
   console.error("usage: mise run walks [walks] [first seed], each a whole number");
   process.exit(2);
 };
-const count = whole(process.argv[2], 30);
+const count = whole(process.argv[2], WALKS);
 const first = whole(process.argv[3], Math.floor(Math.random() * 1_000_000));
 const started = performance.now();
 let next = first;
 let broken = 0;
 let steps = 0;
+const taken = new Map<string, number>();
 
 const tooLong = async (signal: AbortSignal) => {
   await sleep(LASTS_MS, undefined, { signal });
@@ -71,6 +75,10 @@ async function takeWalks(): Promise<void> {
     } finally {
       ended.abort();
       steps += walk.steps.length;
+      for (const [step, times] of walk.taken) {
+        const name = `${kind}, "${step}"`;
+        taken.set(name, (taken.get(name) ?? 0) + times);
+      }
       await walk.end();
     }
   }
@@ -88,4 +96,6 @@ const seconds = Math.round((performance.now() - started) / 1000);
 console.log(
   `${String(count - broken)} held, ${String(broken)} broken, ${String(steps)} steps, in ${String(seconds)} s`,
 );
+const untaken = [...taken].filter(([, times]) => times === 0).map(([name]) => name);
+if (count >= WALKS && untaken.length > 0) console.log(`never taken: ${untaken.join("; ")}`);
 process.exit(broken > 0 ? 1 : 0);

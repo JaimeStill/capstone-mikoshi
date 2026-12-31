@@ -11,6 +11,8 @@
 // that change something are the ones pressed for. A delete may send none: its reads before it can
 // fail, or find it changed.
 
+import { until } from "@standards-lab/web-tooling/browser.js";
+
 import { CHATS, CONTEXTS, DEEP_CONTEXTS, ITEMS } from "../browser/support/api.ts";
 import type { Context, Placed, Session } from "../browser/support/api.ts";
 import { press, reload } from "../browser/support/app.ts";
@@ -18,7 +20,7 @@ import { openIn } from "../browser/support/arranged.ts";
 import { serveBuild } from "../browser/support/build.ts";
 import { FILE_ROWS, LISTED } from "../browser/support/files.ts";
 import type { Fault } from "./rules.ts";
-import { Broken, OWN, Walk, goTo, hit, rearrange, truth } from "./walk.ts";
+import { Broken, OWN, Walk, deleteElsewhere, goTo, hit, rearrange, truth } from "./walk.ts";
 
 const ROOT = CONTEXTS.root.id;
 const STEPS = 25;
@@ -50,11 +52,14 @@ interface Shown {
   offersAgain: boolean;
 }
 
+const ADDRESS = "location.pathname.slice(new URL(document.baseURI).pathname.length)";
+
 const SHOWN = `(() => {
+  if (!document.querySelector("#side-tree")) return null;
   const view = navigation.transition ? undefined : document.querySelector("main").firstElementChild;
-  const { pathname, searchParams } = new URL(location.href);
+  const { searchParams } = new URL(location.href);
   return {
-    address: pathname.slice(new URL(document.baseURI).pathname.length),
+    address: ${ADDRESS},
     query: searchParams.get("q") ?? "",
     tag: view?.localName,
     context: view?.getAttribute("context"),
@@ -157,7 +162,8 @@ export async function walkPlaces(walk: Walk): Promise<void> {
   };
 
   async function misplaced(): Promise<Fault | undefined> {
-    const shown: Shown = await page.evaluate(SHOWN);
+    const shown: Shown | null = await page.evaluate(SHOWN);
+    if (!shown) return { rule: "address", how: "the page stays blank" };
     const { address, tag } = shown;
     const wrong = (how: string): Fault => ({ rule: "address", how: `${how}, at /${address}` });
     const view = VIEWS.find(([at]) => at.test(address))?.[1];
@@ -175,8 +181,8 @@ export async function walkPlaces(walk: Walk): Promise<void> {
     if (!names) return undefined;
     if (shown.marked !== context) return wrong(`the tree marks ${shown.marked}`);
     const isUnread = refused.has(`GET contexts/${context}/path`) && shown.path === context;
-    if (shown.path !== null && shown.path !== names && !isUnread) {
-      return wrong(`the path says ${shown.path} for ${names}`);
+    if (shown.path !== names && !isUnread) {
+      return wrong(`the path says ${String(shown.path)} for ${names}`);
     }
     const reads = `GET contexts/${context}/items`;
     if (view === "app-context" && readSince.has(reads)) {
@@ -232,7 +238,7 @@ export async function walkPlaces(walk: Walk): Promise<void> {
   }
 
   async function acts(action: Action): Promise<boolean> {
-    const standsAt = (): Promise<string> => page.evaluate(`(${SHOWN}).address`);
+    const standsAt = (): Promise<string> => page.evaluate(ADDRESS);
     const address = await standsAt();
     const context = contextOf(address) ?? "";
     if (!(await presses(action))) return false;
@@ -287,28 +293,14 @@ export async function walkPlaces(walk: Walk): Promise<void> {
   }
 
   const enabled = (submit: string): Promise<boolean> =>
-    page.evaluate(`new Promise((resolve) => {
-      const until = performance.now() + ${String(ENABLED_MS)};
-      const look = () => {
-        if (!${submit}.disabled) resolve(true);
-        else if (performance.now() > until) resolve(false);
-        else setTimeout(look, 25);
-      };
-      look();
-    })`);
+    until(page, `!${submit}.disabled`, ENABLED_MS).then(
+      () => true,
+      () => false,
+    );
 
   async function deletesElsewhere(): Promise<boolean> {
     const context = person.pick(contexts.filter(({ id }) => id !== ROOT)).id;
-    const remove = (confirm: number) =>
-      fetch(`${app.origin}/api/contexts/${context}?confirm=${String(confirm)}`, {
-        method: "DELETE",
-        headers: { [OWN]: "yes" },
-      });
-    let answer = await remove(0);
-    if (answer.status === 409) {
-      answer = await remove(((await answer.json()) as { descendants: number }).descendants);
-    }
-    if (!answer.ok) return false;
+    if (!(await deleteElsewhere(app, context))) return false;
     readSince.clear();
     steps.push(`(someone deletes ${context})`);
     return true;
@@ -348,7 +340,7 @@ export async function walkPlaces(walk: Walk): Promise<void> {
     searches,
     back: () => page.evaluate("navigation.canGoBack && (history.back(), true)"),
     forward: () => page.evaluate("navigation.canGoForward && (history.forward(), true)"),
-    rearranges: async () => steps.push(await rearrange(walk, page)) > 0,
+    rearranges: () => rearrange(walk, page),
     reloads: async () => person.is(0.4) && (await reload(page), true),
     creates: () => acts("create"),
     renames: () => acts("rename"),

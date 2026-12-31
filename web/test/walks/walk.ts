@@ -9,6 +9,8 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { problem } from "../browser/support/api.ts";
 import type { SendTrouble } from "../browser/support/api.ts";
+import { pointer, pressPoint } from "../browser/support/app.ts";
+import type { Point } from "../browser/support/app.ts";
 import { resize } from "../browser/support/arranged.ts";
 import type { Served } from "../browser/support/build.ts";
 import type { Fault } from "./rules.ts";
@@ -71,6 +73,8 @@ export class Walk {
   readonly server: Chance;
   /** The steps taken, in words. */
   readonly steps: string[] = [];
+  /** How often each step that the walk can take was taken, by its name. */
+  readonly taken = new Map<string, number>();
   /** Whether the server gives no more trouble. */
   isCalm = false;
   readonly #ends: (() => Promise<void> | void)[] = [];
@@ -110,7 +114,7 @@ export class Walk {
 
   /** Takes `count` steps of those in `each`, by chance, the `often` ones as often again as they
    * stand there, a step that can't be taken where the person is passed over; `look` runs after
-   * each try. */
+   * each try. A step that tells no more of itself goes by its name. */
   async take(
     count: number,
     each: Readonly<Record<string, () => Promise<boolean>>>,
@@ -118,11 +122,14 @@ export class Walk {
     look: () => Promise<void>,
   ): Promise<void> {
     const names = [...Object.keys(each), ...often];
+    for (const name of names) this.taken.set(name, 0);
     let taken = 0;
     for (let tries = 0; taken < count && tries < TRIES * count; tries += 1) {
       const name = this.person.pick(names);
+      const told = this.steps.length;
       if (await each[name]()) {
-        this.steps.push(name);
+        if (this.steps.length === told) this.steps.push(name);
+        this.taken.set(name, (this.taken.get(name) ?? 0) + 1);
         taken += 1;
       }
       await look();
@@ -162,49 +169,43 @@ export const goTo = (page: Page, path: string): Promise<unknown> =>
 /** Presses what the page expression `element` gives, `times` over, as a mouse does, and says
  * whether a person could: it is in sight, or scrolls there, and nothing lies over it. */
 export async function hit(page: Page, element: string, times = 1): Promise<boolean> {
-  const at: { x: number; y: number } | null = await page.evaluate(`(() => {
+  const at: Point | null = await page.evaluate(`(() => {
     const it = ${element};
-    if (!it?.checkVisibility({ visibilityProperty: true })) return null;
-    if (it.disabled || it.ariaDisabled === "true") return null;
+    if (!it || it.ariaDisabled === "true") return null;
     it.scrollIntoView({ block: "nearest" });
-    const box = [...it.getClientRects()].find(({ width }) => width > 0);
-    if (!box) return null;
-    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-    let over = document.elementFromPoint(x, y);
-    while (over?.shadowRoot) {
-      const inner = over.shadowRoot.elementFromPoint(x, y);
-      if (!inner || inner === over) break;
-      over = inner;
-    }
-    for (let up = over; up; up = up.parentNode ?? up.host) if (up === it) return { x, y };
-    return null;
+    return ${pressPoint("it")};
   })()`);
-  if (!at) return false;
-  await pointer(page, at, times);
-  return true;
+  if (at) await pointer(page, at, times);
+  return at !== null;
 }
 
-/** Presses the mouse at a point of the window, `times` over. */
-export async function pointer(page: Page, at: { x: number; y: number }, times = 1): Promise<void> {
-  for (let clickCount = 1; clickCount <= times; clickCount += 1) {
-    for (const type of ["mousePressed", "mouseReleased"]) {
-      await page.cdp("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount });
-    }
-  }
+/** Deletes `context` and what is in it as someone else does, and says whether it was there. */
+export async function deleteElsewhere(served: Served, context: string): Promise<boolean> {
+  const remove = (confirm: number) =>
+    fetch(`${served.origin}/api/contexts/${context}?confirm=${String(confirm)}`, {
+      method: "DELETE",
+      headers: { [OWN]: "yes" },
+    });
+  const answer = await remove(0);
+  if (answer.status !== 409) return answer.ok;
+  return (await remove(((await answer.json()) as { descendants: number }).descendants)).ok;
 }
 
 /** Gives the window a new width, or the page its other layout, as Settings in another tab does. */
-export async function rearrange(walk: Walk, page: Page): Promise<string> {
+export async function rearrange(walk: Walk, page: Page): Promise<boolean> {
   if (walk.person.is(0.5)) {
     const width = walk.person.pick([390, 768, 1280]);
     await resize(page, width);
-    return `${String(width)}px`;
+    walk.steps.push(`${String(width)}px`);
+    return true;
   }
-  return page.evaluate(`(() => {
+  const layout: string = await page.evaluate(`(() => {
     const key = "mikoshi.layout";
     const newValue = localStorage.getItem(key) === "places" ? "standard" : "places";
     localStorage.setItem(key, newValue);
     dispatchEvent(new StorageEvent("storage", { key, newValue, storageArea: localStorage }));
     return newValue;
   })()`);
+  walk.steps.push(layout);
+  return true;
 }

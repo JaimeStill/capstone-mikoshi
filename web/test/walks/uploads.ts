@@ -14,13 +14,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { until } from "@standards-lab/web-tooling/browser.js";
+
 import { CONTEXTS } from "../browser/support/api.ts";
 import { press, reload } from "../browser/support/app.ts";
 import { openIn, settled } from "../browser/support/arranged.ts";
 import { CONFIG, serveBuild } from "../browser/support/build.ts";
 import { FAILED_ROWS, FILE_ROWS, LISTED, failedAct } from "../browser/support/files.ts";
 import type { Fault } from "./rules.ts";
-import { OWN, Walk, goTo, hit, truth } from "./walk.ts";
+import { OWN, Walk, deleteElsewhere, goTo, hit, truth } from "./walk.ts";
 
 const { tour, share, views, root } = CONTEXTS;
 const CHUNK = 1024;
@@ -137,12 +139,9 @@ export async function walkUploads(walk: Walk): Promise<void> {
   }
 
   async function deletesViews(): Promise<boolean> {
-    const answer = await fetch(`${app.origin}/api/contexts/${views.id}?confirm=1`, {
-      method: "DELETE",
-      headers: { [OWN]: "yes" },
-    });
-    if (answer.ok) kept.splice(kept.indexOf(views), 1);
-    return answer.ok;
+    const isDeleted = await deleteElsewhere(app, views.id);
+    if (isDeleted) kept.splice(kept.indexOf(views), 1);
+    return isDeleted;
   }
 
   const STEP: Record<string, () => Promise<boolean>> = {
@@ -193,10 +192,7 @@ export async function walkUploads(walk: Walk): Promise<void> {
   const failedIn = async (context: string): Promise<string[]> => {
     await goTo(page, pathOf(context));
     await settled(page);
-    await page.evaluate(`new Promise((resolve) => {
-      const look = () => (${LISTED} ? resolve() : setTimeout(look, 25));
-      look();
-    })`);
+    await until(page, LISTED);
     return failed();
   };
 

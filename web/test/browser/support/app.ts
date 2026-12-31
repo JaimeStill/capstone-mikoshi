@@ -31,37 +31,45 @@ export async function click(page: Page, selector: string): Promise<void> {
   await clickAt(page, `document.querySelector(${JSON.stringify(selector)})`);
 }
 
-const FIRST_BOX = `(it) =>
-  [...it.getClientRects()].find(({ width }) => width > 0) ?? it.getBoundingClientRect()`;
-
-/** Clicks the element the page expression `element` evaluates to, as a mouse does, at its center,
- * or at that of its first line when it is text that wraps, once a press there reaches it: an
- * element inside a shadow root, say. */
-export async function clickAt(page: Page, element: string): Promise<void> {
-  await until(
-    page,
-    `(() => {
-      const it = ${element};
-      if (!it?.checkVisibility({ visibilityProperty: true }) || it.disabled) return false;
-      const { x, y, width, height } = (${FIRST_BOX})(it);
-      const at = [x + width / 2, y + height / 2];
-      let hit = document.elementFromPoint(...at);
-      while (hit?.shadowRoot) {
-        const inner = hit.shadowRoot.elementFromPoint(...at);
-        if (!inner || inner === hit) break;
-        hit = inner;
-      }
-      for (let up = hit; up; up = up.parentNode ?? up.host) if (up === it) return true;
-      return false;
-    })()`,
-  );
-  const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
-    const box = (${FIRST_BOX})(${element});
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  })()`);
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await page.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+const PRESS_POINT = `(it) => {
+  if (!it?.checkVisibility({ visibilityProperty: true }) || it.disabled) return null;
+  const { x: left, y: top, width, height } =
+    [...it.getClientRects()].find(({ width }) => width > 0) ?? it.getBoundingClientRect();
+  const [x, y] = [left + width / 2, top + height / 2];
+  let hit = document.elementFromPoint(x, y);
+  while (hit?.shadowRoot) {
+    const inner = hit.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === hit) break;
+    hit = inner;
   }
+  for (let up = hit; up; up = up.parentNode ?? up.host) if (up === it) return { x, y };
+  return null;
+}`;
+
+/** A point of the window, in CSS pixels. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** Where a press reaches the element that the page expression `element` evaluates to, as a page
+ * expression: its center, or that of its first line when it is text that wraps; null while it is
+ * out of sight or disabled, or something lies over it. */
+export const pressPoint = (element: string): string => `(${PRESS_POINT})(${element})`;
+
+/** Presses the mouse at a point of the window, `times` over. */
+export async function pointer(page: Page, at: Point, times = 1): Promise<void> {
+  for (let clickCount = 1; clickCount <= times; clickCount += 1) {
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await page.cdp("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount });
+    }
+  }
+}
+
+/** Clicks the element the page expression `element` evaluates to, as a mouse does, once a press
+ * reaches it (`pressPoint`): an element inside a shadow root, say. */
+export async function clickAt(page: Page, element: string): Promise<void> {
+  await pointer(page, await until(page, pressPoint(element)));
 }
 
 const KEYS = {

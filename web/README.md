@@ -221,9 +221,10 @@ five rules that they hold the client to, and each walk's header says how it find
 A walk that breaks a rule, can't go on, or takes over two minutes prints the rule, how it was broken,
 its steps, and its replay, `mise run walks 1 <seed>`. A seed fixes the choices of the person and of
 the server, but not the browser's timing, so a rare fault may need a few replays. First tell a fault
-of the client from one of the walk. A hundred walks take about two and a half minutes on 22 cores.
-The check doesn't run them: run them after a change to how the client reads, sends, or decides, and
-turn each fault they find into a test of its own.
+of the client from one of the walk. Thirty walks or more also name the steps that none of them took:
+one that a hundred walks never take can no longer find what it presses. A hundred walks take about
+two and a half minutes on 22 cores. The check doesn't run them: run them after a change to how the
+client reads, sends, or decides, and turn each fault they find into a test of its own.
 
 ## Screenshots
 
