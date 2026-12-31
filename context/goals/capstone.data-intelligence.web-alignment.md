@@ -166,9 +166,8 @@ item-details: all 6 slices built and edited, in spec review, draft pull request 
   Until they have answered it, `item-details` and `screens` are built and reviewed, and not merged.
 - the architect, 2026-12-30: a file open here and deleted elsewhere is A: the person stays, and is told.
 - to tell at the checkpoint: I and Escape don't reach the app while the browser's PDF viewer has the focus.
-screens: slices 6/8, on `screens` in `.agent/worktrees/screens/`, stacked on `item-details`; 7 is being built
-on `screens-dialogs`.
-Its brief is `.agent/state/briefs/screens-draft.md`, with the builders' facts beside it
+screens: slices 7/8, on `screens` in `.agent/worktrees/screens/`, joined with `item-details` as of d1f125e, whose
+later commits come in by a second merge; 8 is being built. Its brief is `.agent/state/briefs/screens-draft.md`, with the builders' facts beside it
 - decided without the architect: a failed upload that arrives moves no row that is pointed at or focused; a
   double-click on "Leave it out" leaves out one; at 390px the header's search is a button.
 - to ask at the checkpoint: filters in plain words, "Added on or after" for `created_at ge …`? Recommended:
