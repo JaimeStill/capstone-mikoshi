@@ -1,25 +1,25 @@
-// The side pane's Tool rules action and its dialog, over a fixture API of each case's own. The
-// action, a glyph button named Tool rules with its hint and no key, follows Delete, disabled until
-// the selected context's path is read, and opens the dialog by the show-modal command, filling the
-// cap, its header and its form's body and actions row in place, on its Tool select. The dialog
-// names the selected context by its path and lists its own rules in the order added, each its
-// effect and tool, a keyed rule its argument and its targets' paths, and a Remove; then the
-// inherited rules under each ancestor's path, nearest first; and says so when there are none of
-// either. Each distinct target is read once, and one whose path can't be read shows as its id. A
-// rule an "always" approval writes shows the next time the dialog opens, as it reads the rules
-// afresh. Until the rules are read their place says so, and why they can't be, with a way to try
-// again. Remove deletes its rule with no confirm step and the dialog reads the rules again, focus
-// going to the Tool select; a refused remove shows its problem in the dialog's reserved alert,
-// moving nothing, and keeps the rule listed. The add form offers the served tools in a select whose
-// width they don't change, says the chosen tool's default, and takes an effect; a keyed tool shows
-// the target's tree, the picked target named by its path, and Add rule waits for one. Add rule
-// adds the rule, which the dialog lists as it reads the rules again, the chosen tool kept; a
-// refused add shows its problem in the alert, the form kept. A rule added from the dialog decides
-// the next chat call: an allow on the target lets the asking answer's start_subagent call run
-// unasked, and a deny on an ancestor, listed as inherited in the descendant's dialog, denies it. At
-// 390px and 1280px, a long rule list scrolls inside its frame while the header and actions stay,
-// nothing scrolls sideways, and a long target path breaks only after a "/"; with a keyed tool, the
-// rule list and the target's tree share the body, each a region of its own.
+// A context's Tool rules action and its dialog, over a fixture API of each case's own. The action
+// stands before Delete in the context's bar, in words, with no key, and opens the dialog filling
+// the cap, its header and its form's body and actions row in place, on its Tool select. The dialog
+// names the context by its path and lists its own rules in the order added, each its effect and
+// tool, a keyed rule its argument and its targets' paths, and a Remove; then the inherited rules
+// under each ancestor's path, nearest first; and says so when there are none of either. Each
+// distinct target is read once, and one whose path can't be read shows as its id. A rule an
+// "always" approval writes shows the next time the dialog opens, as it reads the rules afresh.
+// Until the rules are read their place says so, and why they can't be, with a way to try again.
+// Remove deletes its rule with no confirm step and the dialog reads the rules again, focus going to
+// the Tool select, and a double click removes one rule alone; a refused remove shows its problem in
+// the dialog's reserved alert, moving nothing, and keeps the rule listed. The add form offers the
+// served tools in a select whose width they don't change, says the chosen tool's default, and takes
+// an effect; a keyed tool shows the target's tree, the picked target named by its path, and Add
+// rule waits for one. Add rule adds the rule, which the dialog lists as it reads the rules again,
+// the chosen tool kept; a refused add shows its problem in the alert, the form kept. A rule added
+// from the dialog decides the next chat call: an allow on the target lets the asking answer's
+// start_subagent call run unasked, and a deny on an ancestor, listed as inherited in the
+// descendant's dialog, denies it. At 390px and 1280px, a long rule list scrolls inside its frame
+// while the header and actions stay, nothing scrolls sideways, and a long target path breaks only
+// after a "/"; with a keyed tool, the rule list and the target's tree share the body, each a region
+// of its own.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -566,6 +566,40 @@ test("Remove deletes the rule at once and the dialog reads the rules again, the 
     (await shown(page)).own.some(({ id }) => id === own[1].id),
     false,
     "the rule stays removed",
+  );
+});
+
+test("a double click on Remove removes one rule, and not the one that takes its place", async (t) => {
+  const { page } = await open(`contexts/${DEEP_CONTEXTS.shift.id}`, t, { fixture: DEEP_FIXTURE });
+  await openRules(page);
+  const ids = (await shown(page)).own.map(({ id }) => id);
+  const [first, second] = ids.slice(8);
+  await page.evaluate(`${removeOf(first)}.scrollIntoView({ block: "center" })`);
+  const at: { x: number; y: number } = await page.evaluate(`(() => {
+    const { left, top, width, height } = ${removeOf(first)}.getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2 };
+  })()`);
+  const click = async (clickCount: number) => {
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await page.cdp("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount });
+    }
+  };
+  await click(1);
+  await until(page, `!${removeOf(first)} && !${removeOf(second)}.disabled`);
+  assert.equal(
+    await page.evaluate(
+      `document.elementFromPoint(${at.x}, ${at.y}).closest("button") === ${removeOf(second)}`,
+    ),
+    true,
+    "the next rule's Remove is under the pointer",
+  );
+  await click(2);
+  assert.equal(await page.evaluate(`${removeOf(second)}.disabled`), false, "nothing is asked");
+  await closeRules(page);
+  await openRules(page);
+  assert.deepEqual(
+    (await shown(page)).own.map(({ id }) => id),
+    ids.filter((id) => id !== first),
   );
 });
 

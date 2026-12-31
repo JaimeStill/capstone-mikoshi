@@ -52,11 +52,12 @@ const EFFECTS: Readonly<Record<Effect, { word: string; look: string }>> = {
  * beneath, a value of a rule keyed by its tool's permission key, as `tools` declares it, shown as
  * the path `targets` names for it, else as the context's id; then a Remove glyph button, named by
  * the rule's words, which fires a bubbling, composed `remove` CustomEvent whose detail, a
- * RemoveDetail, names the rule. While `busy`, no rule can be removed. With none, it says NO_RULES.
- * Then the inherited rules, `groups`, each under its ancestor's path, or the ancestor's id when the
- * group has no names, its entries as the own rules' but without Remove; with none, it says
- * NO_INHERITED. A path breaks only after a "/", unless one name alone is longer than the line. No
- * row opens anything, so each Remove is a stop of Tab.
+ * RemoveDetail, names the rule. Only the first click of several at one place counts, as the row it
+ * acts on goes and leaves its place to the next. While `busy`, no rule can be removed. With none,
+ * it says NO_RULES. Then the inherited rules, `groups`, each under its ancestor's path, or the
+ * ancestor's id when the group has no names, its entries as the own rules' but without Remove; with
+ * none, it says NO_INHERITED. A path breaks only after a "/", unless one name alone is longer than
+ * the line. No row opens anything, so each Remove is a stop of Tab.
  */
 export class ToolRules extends LitElement {
   static properties = {
@@ -102,6 +103,10 @@ export class ToolRules extends LitElement {
     return names.length === 0 ? ROOT_LABEL : names.join("/");
   };
 
+  #remove(event: MouseEvent, { id }: Rule): void {
+    if (event.detail < 2) emit<RemoveDetail>(this, "remove", { rule: id });
+  }
+
   #rule(rule: Rule, own: boolean): TemplateResult {
     const isPath = isTargeted(rule, this.tools);
     const { word, look } = EFFECTS[rule.effect];
@@ -136,7 +141,7 @@ export class ToolRules extends LitElement {
                 aria-description=""
                 interestfor=${hint}
                 ?disabled=${this.busy}
-                @click=${() => emit<RemoveDetail>(this, "remove", { rule: rule.id })}
+                @click=${(event: MouseEvent) => this.#remove(event, rule)}
               >
                 ${unsafeHTML(trash)}
               </button>
