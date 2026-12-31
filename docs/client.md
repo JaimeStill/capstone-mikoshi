@@ -689,7 +689,8 @@ The status bar sits directly under the thread's frame, `--space-3xs` from the ro
 and is one line of the small type tall in every state. Until the session is read, only "Reading the
 chat…" shows there, since a long name may move the bar as it comes. At its inline start, the status
 line says "Answering…", "The answer stopped before it ended.", "The answer waits for your
-decisions.", or nothing; it cuts its text to the line with an ellipsis, and the polite region
+decisions.", "Your message is queued until you decide.", "The calls no longer wait for you.", or
+nothing; it cuts its text to the line with an ellipsis, and the polite region
 announces the whole text. At its inline end, `.session-usage` is the slot that the `chat-usage` task
 fills with the context's usage; it stays empty until then. The alert and the ended agent's note take
 room only while they have something to say; the note sits with the composer it disables.
@@ -777,25 +778,42 @@ view's parts:
   some seconds, until a read shows those messages, which the service has back once it has let the
   answer go. The view passes over a read that comes before that, so the messages stay in the strip.
 - **Decisions.** When the answer ends with `interaction_required`, or the read's `pending` lists
-  calls with no `decision`, `sl-call-decisions`
-  ([`web/src/components/call-decisions.ts`](../web/src/components/call-decisions.ts)) asks for a
-  decision on each call at the end of its agent's thread, in the thread's `after` slot:
-  the main agent's calls in the main thread, and, for a call id `call-1/call-2`, the sub-agent
-  `call-1` started in that sub-agent's thread. Each shows the call's tool, its arguments, indented,
-  their long lines following Code lines, and whose call it is, the sub-agent named from the stream's
-  `subagent_started` or the read's `children`. Each call is approved or denied, a denial with an
-  optional note, and an approval may "always allow": sub-agents on that target for `start_subagent`,
-  else the whole tool. Choices made in any thread go into the session's one draft, which the page
-  holds ([`web/src/answers.ts`](../web/src/answers.ts)), so switching agents, or views, keeps it.
-  Until every call is chosen, the decisions say how many are ("1 of 2 chosen") and link to an agent
-  whose calls still wait ("Tape survey still waits for your choices"); the link sets the `agent`
-  query parameter, and the view follows it. Send decisions, enabled once every call is chosen, sends
-  them all in one request (`POST /api/contexts/{id}/sessions/{session}/decisions`), and the page's
-  stream service streams the resumed answer, starting it only once its stream opens. A refusal, a
-  409 included, shows its problem in the alert, and the choices stay. While the answer streams, a
-  sub-agent paused at a call (`subagent_paused`) shows that call in its thread as waiting,
-  "Decidable once the answer stops.", since the service takes its decision only once the answer ends
-  with `interaction_required` ([Chat](chat.md#the-decisions)).
+  calls with no `decision`, `sl-waiting-calls`
+  ([`web/src/components/waiting-calls.ts`](../web/src/components/waiting-calls.ts)) asks for a
+  decision on each call at the end of its agent's thread, in the thread's `after` slot. A call is
+  its `agent`'s; one that names no agent the chat lists says "It can't be told which agent asks" and
+  stands in the main agent's thread. Each shows its tool, who asks, where it acts, and its
+  arguments, indented, their long lines following Code lines, in a box of ten lines that scrolls.
+  - **Where it acts.** In the context it targets, in that of the sub-agent it names, or else in that
+    of the agent that asks. Outside the chat's context and all beneath it, the call has a red frame,
+    a tag, "Acts outside", with the chat's path, and the place's path. While that path is being read,
+    or when it can't be, the tag says "May act outside".
+  - **Choosing.** "Always allow", which says the rule it adds and the context it adds it to, and
+    "Add a reason", which goes with a denial, come before Approve and Deny. The box can't be ticked
+    while its rule isn't known. A lone call is decided by one press. With several, in any agent's
+    thread, a press is kept and can be changed, and on the last call without a choice the buttons say
+    "Approve and send all" and "Deny and send all", under a line that counts what they send, the
+    approved that act outside, and those out of view. A footer counts the calls decided and links to
+    each other agent whose calls wait. The choices are the page's
+    ([`web/src/answers.ts`](../web/src/answers.ts)), so switching agents, views, or layouts keeps
+    them.
+  - **The half second.** Approve, Deny, and "Always allow" look disabled, and take no press, until
+    they have stood whole in view and uncovered for half a second. It starts anew when anything but
+    the person moves them, and when what a press would do changes. A press counts when it begins and
+    ends on one button that takes it; a held key does nothing.
+  - **Sending.** The decisions go by each call's `id`, in one request (`POST
+    /api/contexts/{id}/sessions/{session}/decisions`), and the resumed answer streams once the
+    service opens it. Refused, with no answer, or when the answer stops before it keeps them, the
+    chat is read again. The choices stay on the calls that still wait, but the call pressed last is
+    open again and says why, and each approved call that may have run says so. Nothing is sent again
+    without a press.
+  - **Decided elsewhere.** The session and the places are read again as the page comes back into
+    sight. A call that another tab decided keeps its room, and says "This call no longer waits."
+  - **Two calls with one `call_id`** in one turn of an agent have Deny alone, and say why
+    ([Chat](chat.md#the-decisions)).
+  - **Meanwhile.** A message sent while calls wait is queued, and the status line says so. While the
+    answer streams, a sub-agent paused at a call (`subagent_paused`) shows that call in its thread as
+    waiting, "Decidable once the answer stops."
 - **The decision notice.** A session whose calls wait on decisions has a notice among the page's
   notices ([The layout](#the-layout)), keyed by the session. The notice names the calls and quotes
   the session's first message, cut at 60 characters. For one call, it names the tool and whose call
@@ -1031,7 +1049,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context from the header's search field, on Enter, each query and each Apply a history entry; one match per hit and item; the filters edited in the Filters dialog ([The search view](#the-search-view)). `lineage` adds a match's walk to the source bytes | `sl-search-results`, `sl-filter-editor`. New: the lineage walk | Three, two for `mikoshi-web-graduation` ([Gaps in the search view](#gaps-in-the-search-view)) |
 | All chats, `/chats`, in `places` also in the side pane | `chats`, then `places` | Every context's sessions, the latest active first, found by name, by context, and by what was said ([The list of all chats](#the-list-of-all-chats)) | New: the list of chats, `sl-chat-list` | |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client`, then `chats` | The context's own sessions, the latest active first, a page at a time; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer`, `sl-chat-list` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |
-| A chat session, `/contexts/{context}/chat/{session}` | `chat-client` and `chats`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; renaming and deleting the session; the messages that weren't sent ([Messages that weren't sent](#messages-that-werent-sent)); saving its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the decisions, `sl-call-decisions`; the answer saves, `sl-answer-saves`; the messages that weren't sent, `sl-unsent-messages`; the lineage walk | Nine, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
+| A chat session, `/contexts/{context}/chat/{session}` | `chat-client` and `chats`, then `lineage` | The session's turns, its answer streaming after them; citations linked to their items; interrupt, queue, and stop; decisions on the calls an answer waits on; one agent's thread at a time, switched between the main agent and each sub-agent; renaming and deleting the session; the messages that weren't sent ([Messages that weren't sent](#messages-that-werent-sent)); saving its main agent's answers as analyses ([A session's view](#a-sessions-view)). `lineage` adds a citation's walk | `sl-chat-thread`, `sl-composer`. New: the citations, `sl-citations`; the calls that wait, `sl-waiting-calls`; the answer saves, `sl-answer-saves`; the messages that weren't sent, `sl-unsent-messages`; the lineage walk | Nine, for `mikoshi-web-graduation`, web-app-sdk, and the session read ([Gaps in the chat views](#gaps-in-the-chat-views)) |
 | The tool-rules dialog, opened from the selected context | `rules-client` | The context's own rules from `/api/contexts/{id}/rules`, each removable; its inherited rules, read-only, nearest first; a new rule by tool and effect, with a keyed tool's one target (`start_subagent`'s) picked in the dialog's own context tree ([The Tool rules dialog](#the-tool-rules-dialog)). An "always allow" decided in `chat-client` shows as a rule | The context-tree browser. New: the tool rules, `sl-tool-rules` | |
 | The signal-flow view, `/signals` | `signal-flow`, over `event-relay`'s stream | One job's latency waterfall across seven lanes, chosen in the Job select; the queue's and the retries' pressure; every event read, in the Events dialog ([The signal-flow view](#the-signal-flow-view)) | `sl-event-log`. New: the latency waterfall, `sl-waterfall` | |
 | The admin overlay, opened from the header | `admin-overlay` | Bunrei's prompt overrides per profile and stage; Mikoshi's agent prompt override (`agent-prompt`), each with its default and active override; the embedding spaces' status, activation, and rollback (`space-switch`) | Opened as `sl-settings` is, in the Settings and Help pattern | |

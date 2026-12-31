@@ -18,7 +18,7 @@ no other home. The goal's limits and checkpoints are in its goal brief, under `#
 | Failure | Guarded by | Not guarded yet |
 |---|---|---|
 | A message a person wrote is lost, or sent twice | `web/test/unit/unsent-messages.test.ts` and `web/test/browser/unsent.test.ts`; `web/test/unit/session-streams.test.ts`; `web/test/browser/typed-texts.test.ts` and `layout-change.test.ts`; "messages sent while an answer streams show as queued…" and "a read that comes before the stopped answer gave its messages back…" in `web/test/browser/chat.test.ts` | The service takes a repeated message as a new one, so no client may resend by itself, and a message that may have arrived can go twice when a person sends it again |
-| A call is approved that nobody meant to approve | "each agent's calls wait at the end of its thread…" and "a stored session asks only its undecided calls…" in `web/test/browser/chat.test.ts`. The first ends in "Send decisions sends them all", which one press replaces: the task on approvals writes its successor before that test goes | A press just after a button appears or moves. A call that waits names its target by id and doesn't say when it lies outside the chat's context. The service lists a sub-agent's call as its start call's id, a `/`, and its own id, but a model's own id may hold a `/` too: go by the turn that holds the call, and where none does, say that it isn't known. |
+| A call is approved that nobody meant to approve | In `web/test/browser/`, `waiting-calls.test.ts`, `still-buttons.test.ts`, `meanwhile.test.ts`, and `shared-calls.test.ts`, and "each agent's calls wait at the end of its thread…" and "a stored session asks only its undecided calls…" in `chat.test.ts`; in `web/test/unit/`, `standing.test.ts`, `call-places.test.ts`, `kept-choices.test.ts`, and `pending-calls.test.ts`; for the service, `domain/chat/test/interactions_test.go` and `integration/decisions_test.go` | A context renamed or moved elsewhere while the page stays in sight shows its old path until the page is looked at anew or the chat is opened again. After no answer, or one cut off, the client can say only that a call may have run |
 | Something is deleted that wasn't asked for and shown | In `web/test/browser/`, `item-delete.test.ts`, `actions.test.ts` for a context, and `chat-head.test.ts` for a chat; in `web/test/unit/`, `context-deletion.test.ts` and `chat-deletion.test.ts` | What changes between the last read and the delete, in a chat or a context, goes unsaid: the service checks only the number of contexts beneath a context |
 | A secret is shown or committed | `scripts/check/secrets.sh` | It reads the fnox files and looks for age keys, so a gateway key pasted into any other file passes. Captures: use the fixtures' made-up data alone |
 
@@ -51,7 +51,8 @@ marathon's profiles hold. Beyond them:
   test/unit/<name>.test.ts`; a browser test also needs `mise run build` and `BROWSER_EXECUTABLE=$(mise which
   chrome-headless-shell)`.
 - **See every screen:** `mise -C web run screenshots`, or some by `-- --page chat --page session`. The
-  `layouts-*` pages show both layouts. Approvals are on `session-agents` and `session-subagent-decisions`.
+  `layouts-*` pages show both layouts. Approvals are on
+  `session-agents`, `session-subagent-decisions`, and the four `layouts-calls*`.
 - **Before a check in the root:** its `gofmt -l .` also reads the worktrees under `.agent/worktrees/`, so
   another task's unformatted file fails it. Check the default branch in a worktree of its own.
 - **A build for the architect:** in the checkpoint's worktree, `mise run client:build`, then `go build -o

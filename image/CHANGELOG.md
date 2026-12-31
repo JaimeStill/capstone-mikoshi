@@ -48,6 +48,10 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - A decision whose `call_id` two waiting calls share is refused with a 400 that says to decide by
   `id`, where it decided both. A waiting call whose `call_id` another call in the same turn of its agent
   has, waiting or already run, can't be approved, only denied.
+- One press on Approve or Deny decides a call that waits, once the button has stood still for half a
+  second. With several, each press is kept, and the last sends them all; "Send decisions" is gone.
+- A call that acts outside the chat's context, or may, has a red frame and a tag that says so, and
+  "Always allow" names the rule it adds and where.
 - The key `c` shows and hides the contexts, in place of `t`.
 - A context's Chat tab lists its own chats by when they were last active, marks those where a decision
   waits, and has its message field under them.
