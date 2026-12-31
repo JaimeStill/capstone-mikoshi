@@ -263,8 +263,6 @@ interface Paused {
   request: { url: string };
 }
 
-/** Holds each search of `page` until the returned function lets the one for `query` go on, or
- * answers it with `status`, waiting for it to be asked. */
 async function hold(page: Page): Promise<(query: string, status?: number) => Promise<void>> {
   const held: Paused[] = [];
   let came = () => {};
@@ -285,7 +283,6 @@ async function hold(page: Page): Promise<(query: string, status?: number) => Pro
   };
 }
 
-/** Makes the page's searches go on when they are abandoned, noting each query answered. */
 const UNABORTED = `window.answered = [];
   const ask = window.fetch;
   window.fetch = async (input, init) => {

@@ -51,7 +51,6 @@ interface Paused {
   request: { url: string };
 }
 
-/** Holds each request that matches `pattern`, and answers its waiting one, or the next. */
 async function hold(page: Page, pattern: string): Promise<(path: string, status?: number) => void> {
   const held: Paused[] = [];
   const answers = new Map<string, number | undefined>();

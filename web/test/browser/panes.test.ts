@@ -7,16 +7,16 @@
 // the viewport. At either width the main pane, the router's outlet, holds the view's head across
 // its whole width inside its own padding, not the 80ch reading column, and Help and Settings still
 // open on ? and S. The page itself never scrolls, and the side pane's tree scrolls in its own
-// region under the header, which stays in place. Docked, the
-// Contexts button and C collapse the side pane, the main pane taking its width, and show it again,
-// and T does so no longer; the choice holds across a reload, and with a storage that throws the
-// button still works for the page's life. The button's aria-expanded says whether the side pane
-// shows. The side pane holds the context tree alone, and a view's head names its context only where
-// no open tree does; there a long path breaks only after a "/", never inside a name, and the head,
-// the actions in it, reaches past no edge. The headings Items and Search are unseen, and take the
-// focus on arrival, unless the tree has it. The root context's view at the base shows
-// the path "root", read from the fixture API, a tab row linking the root's context and chat views
-// with the context link current, then its heading and list, and no upload section.
+// region under the header, which stays in place. Docked, the Contexts button and C collapse the
+// side pane, the main pane taking its width, and show it again, and T does so no longer; the choice
+// holds across a reload, and with a storage that throws the button still works for the page's life.
+// The button's aria-expanded says whether the side pane shows. The side pane holds the context tree
+// alone, and a view's head names its context only where no open tree does; there a long path breaks
+// only after a "/", never inside a name, and the head, the actions in it, reaches past no edge. The
+// headings Items and Search are unseen, and take the focus on arrival, unless the tree has it. The
+// root context's view at the base shows the path "root", read from the fixture API, a tab row
+// linking the root's context and chat views with the context link current, then its heading and
+// list, and no upload section.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";

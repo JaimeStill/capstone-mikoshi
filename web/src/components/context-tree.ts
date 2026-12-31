@@ -75,8 +75,8 @@ const KEYS = new Set([
  * `more`, each a bubbling, composed `CustomEvent` whose detail, a `TreeEventDetail`, names the
  * node, and the host answers by setting `nodes` and `selected`. Focus stays on a row the host
  * redraws, and moves from a "more" row to the first child it read, or, once the row is gone and
- * nothing came, to the last child. The custom
- * state `loading` is set while any row shown is loading.
+ * nothing came, to the last child. The custom state `loading` is set while any row shown is
+ * loading.
  *
  * In a dialog that marks nothing `autofocus`, it focuses a row as the dialog opens: the selected
  * node's when it shows, else the first; while the focus stays on that row, untouched, it moves to
