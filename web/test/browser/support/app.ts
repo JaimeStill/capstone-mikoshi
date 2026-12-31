@@ -31,15 +31,19 @@ export async function click(page: Page, selector: string): Promise<void> {
   await clickAt(page, `document.querySelector(${JSON.stringify(selector)})`);
 }
 
+const FIRST_BOX = `(it) =>
+  [...it.getClientRects()].find(({ width }) => width > 0) ?? it.getBoundingClientRect()`;
+
 /** Clicks the element the page expression `element` evaluates to, as a mouse does, at its center,
- * once a press there reaches it: an element inside a shadow root, say. */
+ * or at that of its first line when it is text that wraps, once a press there reaches it: an
+ * element inside a shadow root, say. */
 export async function clickAt(page: Page, element: string): Promise<void> {
   await until(
     page,
     `(() => {
       const it = ${element};
       if (!it?.checkVisibility({ visibilityProperty: true }) || it.disabled) return false;
-      const { x, y, width, height } = it.getBoundingClientRect();
+      const { x, y, width, height } = (${FIRST_BOX})(it);
       const at = [x + width / 2, y + height / 2];
       let hit = document.elementFromPoint(...at);
       while (hit?.shadowRoot) {
@@ -52,7 +56,7 @@ export async function clickAt(page: Page, element: string): Promise<void> {
     })()`,
   );
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
-    const box = (${element}).getBoundingClientRect();
+    const box = (${FIRST_BOX})(${element});
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   })()`);
   for (const type of ["mousePressed", "mouseReleased"]) {

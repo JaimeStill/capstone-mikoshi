@@ -1,14 +1,15 @@
 // What a person does to a context, and the dialog each action opens, as the page draws them
 // (page.ts): New context creates an explicit or a query context under an explicit one, a query
 // context's filter written in the filter editor; Rename renames the context; Move moves it under a
-// parent picked in a tree browser of its own; and Delete names it, says how many contexts are
-// beneath it and how many chats are in all of them, and deletes it only once all of that is read,
-// asking again when any of it has changed (context-deletion.ts). A view's bar opens them
-// (views/context-head.ts), each on the context whose view held the button when it was pressed, and
-// a dialog acts on that one alone, whichever is open by the time its form is sent. As it opens it
-// reads the context's path again, so it names the context as it is now, and says so when it is
-// gone. Each dialog's form calls the contexts service, shows the problem of a refusal, the
-// conditions a refused filter names among it, and, on success, closes and tells what changed
+// parent picked in a tree browser of its own, which opens down to the context's place and offers
+// neither the context, with what is beneath it, nor a query context; and Delete names it, says how
+// many contexts are beneath it and how many chats are in all of them, and deletes it only once all
+// of that is read, asking again when any of it has changed (context-deletion.ts). A view's bar
+// opens them (views/context-head.ts), each on the context whose view held the button when it was
+// pressed, and a dialog acts on that one alone, whichever is open by the time its form is sent. As
+// it opens it reads the context's path again, so it names the context as it is now, and says so
+// when it is gone. Each dialog's form calls the contexts service, shows the problem of a refusal,
+// the conditions a refused filter names among it, and, on success, closes and tells what changed
 // (context-changes.ts).
 // See ../../docs/contexts.md
 
@@ -217,16 +218,19 @@ export class ContextActions {
     const target = find<ContextPath>(parts.form, ".context-target sl-context-path");
     let model: ContextTreeModel | undefined;
     let parent: string | undefined;
+    let moving: Opening | undefined;
     tree.addEventListener("expand", (event) => void model?.expand(event.detail.id));
     tree.addEventListener("collapse", (event) => model?.collapse(event.detail.id));
     tree.addEventListener("more", (event) => void model?.more(event.detail.id));
     tree.addEventListener("select", (event) => {
+      if (moving?.busy) return;
       const { id } = (event as CustomEvent<TreeEventDetail>).detail;
       parent = id;
       tree.selected = id;
+      target.names = contextPaths.names(id);
       parts.submit.disabled = false;
       void this.#service.path(id).then((result) => {
-        if (parent === id) target.names = result.ok ? pathNames(result.data) : undefined;
+        if (parent === id && result.ok) target.names = pathNames(result.data);
       });
     });
     this.#submitting(
@@ -235,14 +239,21 @@ export class ContextActions {
       (context) => tellContext({ change: "changed", context }),
     );
     return this.#opening(parts, (opening) => {
+      const steps = contextPaths.steps(opening.id) ?? [];
+      moving = opening;
       parent = undefined;
       tree.selected = undefined;
+      tree.start = steps.at(-2)?.id;
       target.names = undefined;
       parts.submit.disabled = true;
-      model = new ContextTreeModel(this.#service, (nodes) => {
-        tree.nodes = nodes;
-      });
-      void model.expand(ROOT);
+      model = new ContextTreeModel(
+        this.#service,
+        (nodes) => {
+          tree.nodes = nodes;
+        },
+        ({ id, kind }) => kind === "explicit" && id !== opening.id,
+      );
+      void model.reveal(steps);
       this.#renew(parts, opening);
     });
   }

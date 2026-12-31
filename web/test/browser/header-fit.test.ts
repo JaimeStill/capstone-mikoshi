@@ -265,18 +265,17 @@ describe("the keys", () => {
         await press(page, key);
         await until(page, isOpen);
         if (id === "help") {
-          const rows = `[...document.querySelector("sl-shortcuts").shadowRoot
-            .querySelectorAll("tbody tr")].map((row) => [...row.cells]
-              .map((cell) => cell.textContent.trim()).join(" ")).sort()`;
+          const rows = `[...document.querySelectorAll("#help .help-app tr")].map((row) => [...row.cells]
+              .map((cell) => cell.textContent.trim()).join(" "))`;
           assert.deepEqual(await page.evaluate(rows), [
-            "/ Search",
-            "? Help",
             "C Contexts",
-            "F Signals",
+            "/ Search",
+            "U Upload",
             "N Notices",
+            "F Signals",
+            "? Help",
             "S Settings",
             "T All chats",
-            "U Upload",
           ]);
         }
         await press(page, "Escape");

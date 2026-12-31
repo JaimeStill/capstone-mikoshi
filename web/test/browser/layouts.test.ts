@@ -282,7 +282,7 @@ describe("Settings' row Layout", () => {
       await press(page, "Escape");
       await until(page, `!${OPEN}`);
       await press(page, "?");
-      const rows = `document.querySelector("sl-shortcuts").shadowRoot.querySelectorAll("tbody tr")`;
+      const rows = `document.querySelectorAll("#help .help-app tr")`;
       await until(page, `document.querySelector("#help").open && ${rows}.length > 0`);
       keys.push(await page.evaluate(`[...${rows}].map((row) => row.textContent.trim())`));
       await press(page, "Escape");

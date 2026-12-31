@@ -1,13 +1,13 @@
-// The side pane's context tree, as the app holds it: each context the tree has read, with the
-// children read so far a page at a time through the contexts service's children route, and which
-// are expanded and loading, handed to the tree browser (components/context-tree.ts) as its nodes
-// after each change. The tree starts at the root context. Expanding a context reads its first
-// page of children, once; reading more reads the next page from the last page's cursor; revealing
-// a context's path expands each of its ancestors, reading pages until the next one down shows.
-// A context created, renamed, or moved takes its place by name among its parent's children read so
-// far, unless it sorts past them while more are unread, where a later page reads it; a context
-// deleted leaves the tree with its subtree.
-// See ../../docs/client.md
+// A context tree, the side pane's or a dialog's, as the app holds it: each context the tree has
+// read, with the children read so far a page at a time through the contexts service's children
+// route, and which are expanded and loading, handed to the tree browser
+// (components/context-tree.ts) as its nodes after each change. The tree starts at the root
+// context. Expanding a context reads its first page of children, once; reading more reads the next
+// page from the last page's cursor; revealing a context's path expands each of its ancestors,
+// reading pages until the next one down shows. A context created, renamed, or moved takes its
+// place by name among its parent's children read so far, unless it sorts past them while more are
+// unread, where a later page reads it; a context deleted leaves the tree with its subtree. See
+// ../../docs/client.md
 
 import type { TreeNode } from "./components/tree-rows.ts";
 import type { Context, contexts } from "./domains/contexts.ts";
@@ -28,15 +28,25 @@ interface Entry {
   reading?: Promise<boolean>;
 }
 
-/** The context tree's state over `reader`, which calls `show` with the nodes after each change. */
+/** Whether a tree offers a context. */
+export type Offers = (context: Pick<Context, "id" | "kind">) => boolean;
+
+/** The context tree's state over `reader`, which calls `show` with the nodes after each change. A
+ * context that `offers` refuses is left out, with what is beneath it; the root never is. */
 export class ContextTreeModel {
   #reader: ChildrenReader;
   #show: (nodes: TreeNode[]) => void;
+  #offers: Offers;
   #entries = new Map<string, Entry>();
 
-  constructor(reader: ChildrenReader, show: (nodes: TreeNode[]) => void) {
+  constructor(
+    reader: ChildrenReader,
+    show: (nodes: TreeNode[]) => void,
+    offers: Offers = () => true,
+  ) {
     this.#reader = reader;
     this.#show = show;
+    this.#offers = offers;
     this.#entries.set(ROOT, {
       id: ROOT,
       name: "root",
@@ -49,7 +59,7 @@ export class ContextTreeModel {
   /** The tree's nodes: the root context's, with each expanded context's children read so far. */
   nodes(): TreeNode[] {
     const node = (entry: Entry): TreeNode => {
-      const read = entry.children?.map((id) => this.#entries.get(id) as Entry);
+      const read = entry.children?.map((id) => this.#entries.get(id) as Entry).filter(this.#offers);
       const expandable = entry.kind === "explicit" && !(read?.length === 0 && !entry.more);
       return {
         id: entry.id,
@@ -161,37 +171,34 @@ export class ContextTreeModel {
   }
 
   #read(entry: Entry): Promise<boolean> {
-    entry.reading ??= this.#reader.children(entry.id, entry.next).then((result) => {
+    entry.reading ??= this.#pages(entry).then((isRead) => {
       entry.reading = undefined;
-      if (result.ok) {
-        const page = result.data;
-        for (const { id, name, kind } of page.items) {
-          if (!this.#entries.has(id)) {
-            this.#entries.set(id, {
-              id,
-              parent: entry.id,
-              name,
-              kind,
-              expanded: false,
-              more: false,
-            });
-          }
-        }
-        const read = entry.children ?? [];
-        entry.children = [
-          ...read,
-          ...page.items.map(({ id }) => id).filter((id) => !read.includes(id)),
-        ];
-        entry.more = page.more;
-        entry.next = page.next;
-      } else if (entry.children === undefined) {
-        entry.expanded = false;
-      }
       this.#changed();
-      return result.ok;
+      return isRead;
     });
     this.#changed();
     return entry.reading;
+  }
+
+  async #pages(entry: Entry): Promise<boolean> {
+    for (;;) {
+      const result = await this.#reader.children(entry.id, entry.next);
+      if (!result.ok) {
+        if (entry.children === undefined) entry.expanded = false;
+        return false;
+      }
+      const page = result.data;
+      for (const { id, name, kind } of page.items) {
+        if (this.#entries.has(id)) continue;
+        this.#entries.set(id, { id, parent: entry.id, name, kind, expanded: false, more: false });
+      }
+      const read = entry.children ?? [];
+      const ids = page.items.map(({ id }) => id);
+      entry.children = [...read, ...ids.filter((id) => !read.includes(id))];
+      entry.more = page.more;
+      entry.next = page.next;
+      if (!page.more || page.items.some(this.#offers)) return true;
+    }
   }
 
   #changed(): void {

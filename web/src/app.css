@@ -235,12 +235,17 @@
  *                   muted text color
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
  *                   wrapping anywhere.
- *   .upload-dialog  the Upload dialog: its body's rows stacked --space-s apart, the target's path,
- *                   .upload-target, wrapping after a "/", its room held until it shows a path; the
- *                   target's tree, .upload-tree, a framed .scroll-frame at least six lines tall,
- *                   so the body scrolls before the tree shrinks past them; the status line under
- *                   the dropzone, .upload-status; and why the dropzone takes no files,
- *                   .upload-note, in the muted text color.
+ *   .upload-dialog  the Upload dialog: its body's rows stacked --space-s apart: the dropzone; the
+ *                   status line under it, .upload-status; the target's path, .upload-target,
+ *                   wrapping after a "/", its room held until it shows a path; why the dropzone
+ *                   takes no files, .upload-note, in the muted text color; and the target's tree,
+ *                   .upload-tree, a framed .scroll-frame at least six lines tall, so the body
+ *                   scrolls before the tree shrinks past them.
+ *   .help-keys      Help's table of keys, the keys of a row on one line, a row turned off by the
+ *                   reader's setting, .help-off, in the muted text color; and the note under it,
+ *                   .help-note, which wraps within the table's width.
+ *   .filter-dialog  the dialog of a query context's filter: its lines stacked --space-s apart, a
+ *                   path or a value too long for the line wrapping.
  *   .context-dialog an action's dialog, the item view's Delete dialog, and a chat's Rename and
  *                   Delete: its body's fields stacked --space-s apart, its strong subject wrapping
  *                   anywhere, the refusal it shows, .context-problem, in the danger hook,
@@ -1797,6 +1802,35 @@
 
     & .upload-note {
       color: var(--fg-2);
+    }
+  }
+
+  .help-keys {
+    & td:first-child {
+      white-space: nowrap;
+    }
+
+    & .help-off :is(td:first-child, kbd) {
+      --kbd-color: var(--fg-2);
+
+      color: var(--fg-2);
+    }
+  }
+
+  .help-note {
+    margin-block: var(--space-s) 0;
+    contain: inline-size;
+    contain-intrinsic-inline-size: calc(var(--space-2xl) * 4);
+  }
+
+  .filter-dialog .dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-s);
+    overflow-wrap: anywhere;
+
+    & > * {
+      margin-block: 0;
     }
   }
 
