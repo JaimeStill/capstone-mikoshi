@@ -36,8 +36,8 @@
 // the focus keeps it, while the drawer's gives it to the view's heading. What is done to a context
 // in a dialog (context-changes.ts) shows here: a context created takes its place in the tree and
 // its view opens, unless the person has gone elsewhere meanwhile; one renamed or moved takes its
-// new place; and once one is deleted, its parent's view opens, unless the selected context is
-// outside it. A context found to be gone (page-contexts.ts), here or in another tab, leaves the
+// new place; and once one is deleted, its parent's view opens, unless the person has gone
+// elsewhere. A context found to be gone (page-contexts.ts), here or in another tab, leaves the
 // tree with its subtree, and its view says so and stays. The header's Signals button navigates to
 // the signal-flow view. T, which no button in the header shows, opens the list of all chats, the
 // view at chats, as the list stands; its rows are web-components' row.css. The one list is told
@@ -191,9 +191,10 @@ contextChanges.addEventListener("change", (event) => {
     void name();
   } else {
     chats.goneContext(detail.deleted);
-    if (contextPaths.isWithin(selection.context, detail.deleted)) {
-      go(contextHref(detail.parent, "context"));
-    }
+    const isUnder = contextPaths.isWithin(selection.context, detail.deleted);
+    if (!isUnder) return;
+    if (location.pathname === detail.from) go(contextHref(detail.parent, "context"));
+    else if (addressed() === undefined) selection.select(detail.parent);
   }
 });
 contextPaths.addEventListener("gone", (event) => {

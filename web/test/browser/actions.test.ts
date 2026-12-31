@@ -878,3 +878,29 @@ test("Delete sends nothing once its dialog is closed", async (t) => {
   assert.equal(deletes, 0);
   assert.equal(await exists(page, CONTEXTS.share.id), true);
 });
+
+test("a delete answered after the person has gone to Signals leaves them there", async (t) => {
+  const held = Promise.withResolvers<undefined>();
+  let deletes = 0;
+  const { page, app } = await open(`contexts/${CONTEXTS.psyops.id}`, t, (route) => {
+    if (route !== "delete") return undefined;
+    deletes += 1;
+    return held.promise;
+  });
+  await until(page, NAMED);
+  await openDialog(page, "delete");
+  await deletable(page);
+  await submit(page, "delete");
+  while (deletes === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  await press(page, "Escape");
+  await closed(page, "delete");
+  await press(page, "f");
+  await mounted(page, "app-signals");
+  held.resolve(undefined);
+  await until(page, `${row(TREE, "psyops")} === undefined`);
+  await quietly(page);
+  await mounted(page, "app-signals");
+  assert.equal(await page.evaluate("location.pathname"), `${app.base}signals`);
+  const field = `document.querySelector('body > header input[type="search"]')`;
+  await until(page, `${field}.placeholder === "Search share"`);
+});

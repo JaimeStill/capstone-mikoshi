@@ -596,6 +596,29 @@ describe("Delete", () => {
     assert.equal(await nameShown(page), NAMED.name);
   });
 
+  test("answered after the person has gone to Signals leaves them there", async (t) => {
+    const world = await serve(t);
+    const page = await open(t, world, pathOf(NAMED));
+    const held = Promise.withResolvers<undefined>();
+    world.meet = (route) => (route === "delete" ? held.promise : undefined);
+    await openDialog(page, "delete");
+    await askedAbout(page);
+    await clickAt(page, submit("delete"));
+    while (deletes(world).length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    await press(page, "Escape");
+    await until(page, `!${dialog("delete")}.open`);
+    await press(page, "f");
+    await mounted(page, "app-signals");
+    const answered = `performance.getEntriesByType("resource")
+      .filter(({ name }) => name.endsWith("/sessions/${NAMED.id}")).length`;
+    const before: number = await page.evaluate(answered);
+    held.resolve(undefined);
+    await until(page, `${answered} > ${before}`);
+    await page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))");
+    await mounted(page, "app-signals");
+    assert.equal(await page.evaluate("location.pathname"), `${world.app.base}signals`);
+  });
+
   test("can't be pressed while the chat can't be read, and Try again reads it", async (t) => {
     const world = await serve(t);
     const page = await open(t, world, pathOf(NAMED));

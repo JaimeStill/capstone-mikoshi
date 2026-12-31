@@ -4,11 +4,11 @@
 // the context's search with the query alone, Enter on the search view changes the query and keeps
 // the filters, each a new history entry, so Back returns to the previous query and then to the
 // Context view; a blank query does nothing. The field shows the search view's query, read again
-// after Back, and nothing elsewhere. At 390px a button stands for the field, which takes the
-// header's row, by the button or by /, until it is left: by Escape or its Close, which lead back to
-// the button, by Tab, which goes on from there, or by a press elsewhere, and nothing under the
-// header moves meanwhile. The words stay in it, and it keeps the focus as the row gets room for it
-// or loses it.
+// after Back, and nothing elsewhere, but words typed and not sent stay in it. At 390px a button
+// stands for the field, which takes the header's row, by the button or by /, until it is left: by
+// Escape or its Close, which lead back to the button, by Tab, which goes on from there, or by a
+// press elsewhere, and nothing under the header moves meanwhile. The words stay in it, and it keeps
+// the focus as the row gets room for it or loses it.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -43,6 +43,7 @@ async function open(
   path: string,
   tag: string,
   t: { after(fn: () => Promise<void>): void },
+  served = app,
 ): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -54,7 +55,7 @@ async function open(
     await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
   });
   t.after(() => page.close());
-  await page.goto(`${app.origin}${app.base}${path}`);
+  await page.goto(`${served.origin}${served.base}${path}`);
   await mounted(page, tag);
   await until(page, `${FIELD}.hasAttribute("aria-keyshortcuts")`);
   return page;
@@ -170,6 +171,33 @@ for (const width of [390, 1280]) {
     });
   });
 }
+
+test("words typed while a slow view is coming stay as it arrives, and go once they are sent", async (t) => {
+  const held = Promise.withResolvers<void>();
+  const served = await serveBuild({
+    fixture: {
+      filing: (_, path, { id }) =>
+        path === "contexts/:id/path" && id === CONTEXT ? { hold: held.promise } : undefined,
+    },
+  });
+  t.after(() => served.stop());
+  const page = await open(1280, "", "app-context", t, served);
+  await page.evaluate(`void navigation.navigate("${served.base}contexts/${CONTEXT}")`);
+  await until(page, `document.querySelector("main .context-reading") !== null`);
+  await press(page, "/");
+  await until(page, `document.activeElement === ${FIELD}`);
+  await page.cdp("Input.insertText", { text: "ghost tape" });
+  held.resolve();
+  await mounted(page, "app-context");
+  await until(page, `${FIELD}.placeholder === "Search share/psyops"`);
+  assert.equal(await value(page), "ghost tape");
+  await page.evaluate(`${FIELD}.focus()`);
+  await press(page, "Enter");
+  await mounted(page, "app-search");
+  await page.evaluate("history.back()");
+  await mounted(page, "app-context");
+  await until(page, `${FIELD}.value === ""`);
+});
 
 const OPENER = `document.querySelector("body > header .header-search-open")`;
 

@@ -69,6 +69,16 @@ test("putting a stored id replaces it in its place, as a completed upload record
   ]);
 });
 
+test("an upload that the server hasn't made has no location, and a failed one says why", () => {
+  const storage = memory();
+  const queue = new UploadQueue(() => storage);
+  const unmade = { id: "upload-1", name: "a.ogg", size: 1, context: CONTEXT, why: "Unavailable" };
+  const refused = upload(2, { why: "Not a file we take.", isRefused: true });
+  queue.put(unmade);
+  queue.put(refused);
+  assert.deepEqual(queue.list(), [unmade, refused]);
+});
+
 test("removing forgets an upload, and the key once none is left", () => {
   const storage = memory();
   const queue = new UploadQueue(() => storage);
@@ -130,6 +140,8 @@ test("an entry that isn't an upload, or repeats an id, is skipped", () => {
       { ...upload(3), size: 1.5 },
       { ...upload(4), location: 4 },
       { ...upload(5), item: null },
+      { ...upload(5), why: 503 },
+      { ...upload(5), isRefused: "yes" },
       null,
       "upload-6",
       upload(7),

@@ -62,7 +62,7 @@ import {
 } from "../domains/search.ts";
 import type { SearchFilter } from "../domains/search.ts";
 import { go } from "../navigate.ts";
-import { DELETED, contextPaths, contextsService, goneText } from "../page-contexts.ts";
+import { DELETED, contextPaths, goneText } from "../page-contexts.ts";
 import { setQuery } from "../route-query.ts";
 import { ROOT } from "../selection.ts";
 import type { ActionBar } from "./action-bar.ts";
@@ -311,7 +311,7 @@ class AppSearch extends HTMLElement {
     filters: readonly SearchFilter[],
     signal: AbortSignal,
   ): Promise<void> {
-    if (problem.status === NOT_FOUND) await contextsService().path(this.#id, signal);
+    if (problem.status === NOT_FOUND) contextPaths.gone(this.#id);
     if (signal.aborted) return;
     this.#refused = refusedFilters(problem, filters);
     const results = this.#results;

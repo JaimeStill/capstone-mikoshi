@@ -368,3 +368,26 @@ test("a query context that selects nothing says that no file fits its filter, an
     },
   );
 });
+
+test("a list answered with a 404 says at once that the context is gone, though its path's read never answers", async (t) => {
+  const { id } = CONTEXTS.tour;
+  let isGone = false;
+  const page = await troubled(t, (method, path, params) => {
+    if (method !== "GET" || params.id !== id || !isGone) return undefined;
+    if (path === LISTING) return { refused: problem(404, "context not found") };
+    return path === "contexts/:id/path" ? { hold: new Promise(() => undefined) } : undefined;
+  });
+  await until(page, `document.querySelector("sl-drawer sl-context-tree")?.nodes?.length > 0`);
+  await shownFiles(page);
+  await page.evaluate(`void navigation.navigate("${app.base}contexts/${id}")`);
+  await shownFiles(page);
+  await page.evaluate(`void navigation.navigate("${app.base}")`);
+  await until(page, `document.querySelector("main .file-row") !== null`);
+  isGone = true;
+  await page.evaluate(`void navigation.navigate("${app.base}contexts/${id}")`);
+  await until(
+    page,
+    `document.querySelector("main .list-empty")?.innerText.startsWith("This context is gone")`,
+    5000,
+  );
+});

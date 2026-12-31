@@ -1,15 +1,15 @@
-// The context view: the context's head (context-head.ts), then the files the context covers, in
-// the client's own rows (file-rows.ts), a page at a time in sl-pagination, each mapped from the
-// API's item (domains/items.ts), an item covered from below with its place beneath this context,
-// each placement's path read once a view. The view is a column of fixed rows around one region,
-// the list, which takes the height the rows leave it and scrolls inside, the pager's summary and
-// controls in view. The first page is read at the service's default size; a page or page size
-// asked for is read in its place, the old rows staying until it is, abandoning a read still
-// running. A read that fails says why in the rows' place, and is tried again there. Once the
-// context is known to be deleted, that place says so, with the way to the root, and the person
-// stays. Opening an item navigates to its item view under the context. With no files there is no
-// pager: the list says why, and an explicit context offers Upload, which opens on it, and a query
-// context its filter (filter-dialog.ts).
+// The context view: the context's head (context-head.ts), then the files the context covers, in the
+// client's own rows (file-rows.ts), a page at a time in sl-pagination, each mapped from the API's
+// item (domains/items.ts), an item covered from below with its place beneath this context, each
+// placement's path read once a view. The view is a column of fixed rows around one region, the
+// list, which takes the height the rows leave it and scrolls inside, the pager's summary and
+// controls in view. The first page is read at the service's default size; a page or page size asked
+// for is read in its place, the old rows staying until it is, abandoning a read still running. A
+// read that fails says why in the rows' place, and is tried again there. Once the context is known
+// to be deleted, as the 404 of a read tells too, that place says so, with the way to the root,
+// under the uploads that failed there, and the person stays. Opening an item navigates to its item
+// view under the context. With no files there is no pager: the list says why, and an explicit
+// context offers Upload, which opens on it, and a query context its filter (filter-dialog.ts).
 //
 // Files are uploaded from the header's Upload dialog (upload-dialog.ts); on mounting, the view
 // attaches the context's stored uploads (uploads.ts), so one completed before a reload is placed,
@@ -177,7 +177,7 @@ class AppContext extends HTMLElement {
     this.#read?.abort();
     this.#isReading = false;
     this.#listing = { state: "gone" };
-    this.#failed = [];
+    this.#failed = uploads().failures(this.#id);
     this.#draw();
   }
 
@@ -215,7 +215,7 @@ class AppContext extends HTMLElement {
     const id = this.#id;
     const result = await items(api()).covered(id, query, signal);
     if (!result.ok) {
-      if (result.problem.status === NOT_FOUND) await contextsService().path(id);
+      if (result.problem.status === NOT_FOUND) contextPaths.gone(id);
       return { state: "failed", problem: result.problem };
     }
     const { items: page, page: number, size, total, more } = result.data;
@@ -260,7 +260,7 @@ class AppContext extends HTMLElement {
   }
 
   #takeFailed(): void {
-    if (this.#listing.state === "reading" || this.#listing.state === "gone") return;
+    if (this.#listing.state === "reading") return;
     const now = new Map(
       uploads()
         .failures(this.#id)

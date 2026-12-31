@@ -451,8 +451,16 @@ for (const width of [390, 1280]) {
       assert.equal(names[3], slow);
     });
 
-    test("a context deleted meanwhile says so, and its filters can't be used", async (t) => {
-      const own = await serveBuild();
+    test("a context deleted meanwhile says so, though its path's read never answers, and its filters can't be used", async (t) => {
+      let isGone = false;
+      const own = await serveBuild({
+        fixture: {
+          filing: (_, path) =>
+            isGone && path === "contexts/:id/path"
+              ? { hold: new Promise(() => undefined) }
+              : undefined,
+        },
+      });
       t.after(() => own.stop());
       const { page } = await open(width, `${SEARCH}?q=ghost`, t, own);
       await until(page, `${READY} && ${RESULTS}.items.length === 4`);
@@ -460,6 +468,7 @@ for (const width of [390, 1280]) {
         method: "DELETE",
       }).then(({ status }) => status)`);
       assert.equal(status, 204);
+      isGone = true;
       await goes(page, own, `${SEARCH}?q=tapes`);
       await until(page, NEXT_WORDS);
       assert.match(await page.evaluate(NEXT_WORDS), /^This context is gone: it was deleted\./);

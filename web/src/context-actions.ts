@@ -332,11 +332,12 @@ export class ContextActions {
       const deleted = deleting;
       if (!current || deleted === undefined || parts.submit.disabled) return;
       const parent = contextPaths.steps(deleted)?.at(-2)?.id ?? ROOT;
+      const from = location.pathname;
       title.focus();
       void current.delete().then((isDeleted) => {
         if (!isDeleted) return;
         if (deletion === current) parts.dialog.close();
-        tellContext({ change: "deleted", deleted, parent });
+        tellContext({ change: "deleted", deleted, parent, from });
       });
     });
     return this.#opening(parts, ({ id }) => {

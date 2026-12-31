@@ -35,7 +35,7 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { QUEUE_KEY } from "../../src/sdk/upload-queue.ts";
 import type { PendingUpload } from "../../src/sdk/upload-queue.ts";
-import { ASKS, CUT_OFF, DISCONNECTED, otherFile } from "../../src/uploads.ts";
+import { ASKS, CUT_OFF, DISCONNECTED, TARGET_GONE, otherFile } from "../../src/uploads.ts";
 import { CONTEXTS, DIGEST_MISMATCH, ITEMS, problem } from "./support/api.ts";
 import type { Filing, Placed } from "./support/api.ts";
 import { openIn, settled } from "./support/arranged.ts";
@@ -156,7 +156,9 @@ const rowText = (page: Page, index = 0): Promise<string> =>
     `${DROPZONE}.updateComplete.then(() => ${DROPZONE}.shadowRoot.querySelectorAll("li.upload")[${index}]?.textContent.replace(/\\s+/g, " ").trim() ?? "")`,
   );
 
-const stored = (page: Page): Promise<PendingUpload[]> =>
+type StoredUpload = PendingUpload & Required<Pick<PendingUpload, "location">>;
+
+const stored = (page: Page): Promise<StoredUpload[]> =>
   page.evaluate(`JSON.parse(sessionStorage.getItem(${JSON.stringify(QUEUE_KEY)}) ?? "[]")`);
 
 const listed = async (page: Page): Promise<string[]> =>
@@ -554,7 +556,10 @@ test("after a reload a different file of the same name and size fails with the s
   const [failed] = await rows(page);
   assert.equal(failed.message, `Bad Request: ${DIGEST_MISMATCH}`);
   assert.match(await rowText(page), new RegExp(`tape\\.txt.*Failed.*${DIGEST_MISMATCH}`));
-  assert.deepEqual(await stored(page), []);
+  assert.deepEqual(
+    (await stored(page)).map(({ why, isRefused }) => [why, isRefused]),
+    [[failed.message, true]],
+  );
   await until(page, LISTED);
   assert.deepEqual(await listed(page), []);
 });
@@ -1170,3 +1175,101 @@ for (const width of [390, 768, 1280]) {
     assert.equal(await page.evaluate("document.activeElement.localName"), "h2");
   });
 }
+
+for (const { how, at, trouble, why } of [
+  {
+    how: "that the server couldn't make",
+    at: "POST uploads",
+    trouble: { refused: problem(503, "the store doesn't answer") },
+    why: "Service Unavailable: the store doesn't answer",
+  },
+  { how: "that never reached the server", at: "POST uploads", trouble: LOST, why: DISCONNECTED },
+  {
+    how: "that is still being made",
+    at: "POST uploads",
+    trouble: { hold: new Promise(() => undefined) },
+    why: CUT_OFF,
+  },
+  {
+    how: "refused part of the way",
+    at: "PATCH uploads/:id",
+    trouble: { refused: problem(400, "not a file we take") },
+    why: "Bad Request: not a file we take",
+  },
+]) {
+  test(`after a reload an upload ${how} stands with why, asks for its file, and is listed once; left out, it stays out`, async (t) => {
+    let isDown = true;
+    const app = await serveBuild({
+      config: { ...CONFIG, uploadChunkSize: CHUNK },
+      fixture: {
+        filing: (method, path) =>
+          isDown && `${method} ${path}` === at ? (trouble as ReturnType<Filing>) : undefined,
+      },
+    });
+    t.after(() => app.stop());
+    const page = await open(app, `contexts/${TOUR}`, t);
+    const [again, out] = [
+      await file("again.txt", 2 * CHUNK, "again "),
+      await file("out.txt", 2 * CHUNK, "out "),
+    ];
+    await openUpload(page, "tour");
+    await pick(page, again, out);
+    if (why === CUT_OFF) await until(page, `${DROPZONE}.uploads.length === 2`);
+    else await fails(page, 2);
+    await reload(page);
+    await until(page, `${FAILED_ROWS}.length === 2 && ${LISTED}`);
+    for (const { quiet } of await shownFailed(page)) {
+      assert.deepEqual(quiet, ["0 bytes of 2 kB sent", why, ASKS]);
+    }
+    assert.doesNotMatch(
+      await page.evaluate("JSON.stringify({ ...sessionStorage })"),
+      /again again|out out/,
+      "the file's content isn't stored",
+    );
+    isDown = false;
+    await clickAt(page, failedAct("out.txt", "leave"));
+    await fails(page, 1);
+    await page.cdp("Page.enable");
+    await page.cdp("Page.setInterceptFileChooserDialog", { enabled: true });
+    const asked = chooser(page);
+    await clickAt(page, failedAct("again.txt", "again"));
+    await answers(page, asked, again);
+    await listShows(page, "again.txt");
+    await reload(page);
+    await listShows(page, "again.txt");
+    assert.deepEqual([await listed(page), await shownFailed(page)], [["again.txt"], []]);
+    assert.deepEqual(await placedIn(app, TOUR, "again.txt"), [TOUR]);
+  });
+}
+
+test("an upload whose context was deleted meanwhile says so, and Try again asks for no file", async (t) => {
+  const { app, page, trouble } = await troubled(t, `contexts/${TOUR}`);
+  trouble.appends = "ok";
+  const path = await file("late.txt", 2 * CHUNK, "late ");
+  await openUpload(page, "tour");
+  await fetch(`${app.origin}/api/contexts/${TOUR}?confirm=0`, { method: "DELETE" });
+  await pick(page, path);
+  await fails(page);
+  const [{ name, quiet }] = await shownFailed(page);
+  assert.deepEqual([name, quiet.slice(1)], ["late.txt", [TARGET_GONE]]);
+  assert.match(await rowText(page), /late\.txt.*The context it was meant for is gone\./);
+  await press(page, "Escape");
+  await until(page, `!${DIALOG}.open`);
+  assert.match(
+    await page.evaluate(`document.querySelector("main .list-empty").innerText`),
+    /^This context is gone: it was deleted\./,
+  );
+  let isAsked = false;
+  void chooser(page).then(() => (isAsked = true));
+  const places = trouble.places;
+  await clickAt(page, failedAct("late.txt", "again"));
+  for (let tries = 0; trouble.places === places && tries < 200; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await fails(page);
+  assert.deepEqual((await shownFailed(page))[0].quiet.slice(1), [TARGET_GONE]);
+  assert.deepEqual([isAsked, trouble.creates], [false, 1]);
+  await clickAt(page, failedAct("late.txt", "leave"));
+  await fails(page, 0);
+  assert.deepEqual(await stored(page), []);
+});

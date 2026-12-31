@@ -348,3 +348,31 @@ for (const width of [390, 1280]) {
     assert.ok(fits.inside, "the dialog inside the viewport");
   });
 }
+
+test("a delete answered after the person has gone to Signals leaves them there", async (t) => {
+  const held = Promise.withResolvers<void>();
+  let deletes = 0;
+  const app = await serve(t, {
+    filing: (method) => {
+      if (method !== "DELETE") return undefined;
+      deletes += 1;
+      return { hold: held.promise };
+    },
+  });
+  const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
+  await openDialog(page);
+  await click(page, "dialog#item-delete button[type=submit]");
+  while (deletes === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  await press(page, "Escape");
+  await until(page, `!${DIALOG}.open`);
+  await press(page, "f");
+  await mounted(page, "app-signals");
+  const answered = `performance.getEntriesByType("resource")
+    .filter(({ name }) => name.endsWith("/items/${ITEMS.plan.item.id}")).length`;
+  const before: number = await page.evaluate(answered);
+  held.resolve();
+  await until(page, `${answered} > ${before}`);
+  await page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))");
+  await mounted(page, "app-signals");
+  assert.equal(await page.evaluate("location.pathname"), `${app.base}signals`);
+});

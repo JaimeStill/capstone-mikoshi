@@ -2,8 +2,9 @@
 // own: tried again it goes on under its own id, from where the server is, or from its start once
 // refused or gone, sending nothing while it runs or without its file, and taking no file of another
 // name or size; one whose item was made is placed and never sent; left out it deletes the upload at
-// its own location alone, and nothing once its file has arrived; and a stored one is listed after a
-// reload with what the server has of it.
+// its own location alone, and nothing once its file has arrived; a stored one is listed after a
+// reload with what the server has of it and why it failed, made by the server or not; and one whose
+// context is gone says so and asks for no file.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -13,7 +14,15 @@ import type { Upload, Uploader } from "@standards-lab/web-app-sdk/upload.js";
 
 import { UploadQueue } from "../../src/sdk/upload-queue.ts";
 import type { PendingUpload } from "../../src/sdk/upload-queue.ts";
-import { CUT_OFF, DISCONNECTED, UNREADABLE, Uploads, otherFile } from "../../src/uploads.ts";
+import {
+  CUT_OFF,
+  DISCONNECTED,
+  TARGET_GONE,
+  UNREADABLE,
+  Uploads,
+  WAITING,
+  otherFile,
+} from "../../src/uploads.ts";
 
 const HERE = "here";
 
@@ -28,7 +37,11 @@ const NAMES = ["tape.ogg", "plan.pdf"] as const;
 const tape = (name: string = NAMES[0], text = "ghost tape") =>
   new File([text], name, { type: "audio/ogg" });
 
-function world({ stored = [] as PendingUpload[] } = {}) {
+function world({
+  stored = [] as PendingUpload[],
+  items = new Map<string, string>(),
+  creating = undefined as Promise<void> | undefined,
+} = {}) {
   const did: string[] = [];
   const answers: { create?: Problem; open?: Problem; send?: Problem; place?: Problem } = {};
   let made = 0;
@@ -53,8 +66,9 @@ function world({ stored = [] as PendingUpload[] } = {}) {
       refused ? { ok: false, problem: refused } : { ok: true, data: upload(location()) },
     );
   const uploader: Uploader = {
-    create: () => {
+    create: async () => {
       did.push("create");
+      await creating;
       return answer(answers.create, () => `/u/${++made}`);
     },
     open: (location) => {
@@ -62,7 +76,6 @@ function world({ stored = [] as PendingUpload[] } = {}) {
       return answer(answers.open, () => location);
     },
   };
-  const items = new Map<string, string>();
   const storage = {
     getItem: (key: string) => items.get(key) ?? null,
     setItem: (key: string, value: string) => void items.set(key, value),
@@ -71,6 +84,8 @@ function world({ stored = [] as PendingUpload[] } = {}) {
   const queue = new UploadQueue(() => storage);
   for (const it of stored) queue.put(it);
   const placed = new Set<string>();
+  const deleted = new Set<string>();
+  const known = new Set<string>();
   const uploads = new Uploads(
     uploader,
     queue,
@@ -93,12 +108,20 @@ function world({ stored = [] as PendingUpload[] } = {}) {
         return Promise.resolve();
       },
     },
+    {
+      isGone: (context) => known.has(context),
+      look: (context) => {
+        did.push(`look ${context}`);
+        if (deleted.has(context)) known.add(context);
+        return Promise.resolve();
+      },
+    },
   );
   const settled = async (): Promise<void> => {
     do await new Promise((resolve) => setTimeout(resolve, 0));
     while (uploads.rows(HERE).some(({ state }) => state === "uploading"));
   };
-  return { did, answers, queue, uploads, settled };
+  return { did, answers, items, deleted, queue, uploads, settled };
 }
 
 test("an upload that lost its connection says so, and tried again twice goes on once, under its id", async () => {
@@ -268,4 +291,114 @@ test("an upload whose file can't be read says so, and asks for it", async () => 
   await settled();
   const [{ why, asks }] = uploads.failures(HERE);
   assert.deepEqual([why, asks], [UNREADABLE, true]);
+});
+
+for (const { how, answers, location } of [
+  { how: "that the server failed to make", answers: { create: problem(503) } },
+  { how: "that the server never heard of", answers: { create: LOST } },
+  { how: "that the server refused to make", answers: { create: problem(422) } },
+  { how: "refused part of the way", answers: { send: problem(422) }, location: "/u/1" },
+  { how: "that failed part of the way", answers: { send: problem(503) }, location: "/u/1" },
+]) {
+  test(`after a reload an upload ${how} stands with why, begins with its file alone, and is made once`, async () => {
+    const before = world();
+    Object.assign(before.answers, answers);
+    before.uploads.add(HERE, [tape()]);
+    await before.settled();
+    const [{ id, why, sent }] = before.uploads.failures(HERE);
+    assert.notEqual(why, CUT_OFF);
+
+    const { did, queue, uploads, settled } = world({ items: before.items });
+    await uploads.attach(HERE);
+    const type = "audio/ogg";
+    assert.deepEqual(uploads.failures(HERE), [
+      { id, name: "tape.ogg", size: 10, type, sent, why, asks: true },
+    ]);
+    assert.equal(uploads.rows(HERE)[0].message, `${why} ${WAITING}`);
+    assert.deepEqual(uploads.failures("elsewhere"), []);
+    uploads.retry(id);
+    assert.deepEqual(did, [], "nothing goes without the file");
+    uploads.add(HERE, [tape()]);
+    uploads.retry(id, tape());
+    await settled();
+    const isResumed = location !== undefined && !("send" in answers && answers.send.status === 422);
+    assert.deepEqual(did, [
+      isResumed ? `open ${location}` : "create",
+      "send /u/1",
+      "place item of /u/1",
+    ]);
+    assert.deepEqual([uploads.failures(HERE), queue.list()], [[], []]);
+  });
+
+  test(`left out after a reload, an upload ${how} doesn't come back`, async () => {
+    const before = world();
+    Object.assign(before.answers, answers);
+    before.uploads.add(HERE, [tape()]);
+    await before.settled();
+
+    const { did, items, uploads } = world({ items: before.items });
+    await uploads.attach(HERE);
+    uploads.leave(uploads.failures(HERE)[0].id);
+    assert.deepEqual(did, location === undefined ? [] : [`remove ${location}`]);
+    const after = world({ items });
+    await after.uploads.attach(HERE);
+    assert.deepEqual(after.uploads.failures(HERE), []);
+  });
+}
+
+test("an upload is stored as its file is given, by what names it alone, and not once cancelled", async () => {
+  const creating = Promise.withResolvers<void>();
+  const { did, queue, uploads, items, settled } = world({ creating: creating.promise });
+  uploads.add(HERE, [tape(), tape(NAMES[1])]);
+  const [first, second] = uploads.rows(HERE);
+  assert.deepEqual(queue.list(), [
+    { id: first.id, name: "tape.ogg", size: 10, context: HERE, type: "audio/ogg" },
+    { id: second.id, name: "plan.pdf", size: 10, context: HERE, type: "audio/ogg" },
+  ]);
+  uploads.cancel(second.id);
+  const reloaded = world({ items: new Map(items) });
+  await reloaded.uploads.attach(HERE);
+  assert.deepEqual(
+    reloaded.uploads.failures(HERE).map(({ name, why, sent, asks }) => [name, why, sent, asks]),
+    [["tape.ogg", CUT_OFF, 0, true]],
+  );
+  creating.resolve();
+  await settled();
+  assert.deepEqual(queue.list(), []);
+  assert.ok(did.includes("cancel /u/2") || did.includes("cancel /u/1"), "nothing is left there");
+  assert.equal(did.filter((it) => it.startsWith("place")).length, 1);
+});
+
+test("an upload whose context was deleted says so, asks for no file, and only looks for it again", async () => {
+  const { did, answers, deleted, items, uploads, settled } = world();
+  deleted.add(HERE);
+  answers.place = problem(404);
+  uploads.add(HERE, [tape()]);
+  await settled();
+  const [failed] = uploads.failures(HERE);
+  assert.deepEqual([failed.why, failed.asks], [TARGET_GONE, false]);
+  assert.equal(uploads.rows(HERE)[0].message, TARGET_GONE);
+  uploads.leave(failed.id);
+
+  answers.send = LOST;
+  uploads.add(HERE, [tape(NAMES[1])]);
+  await settled();
+  const reloaded = world({ items });
+  await reloaded.uploads.attach(HERE);
+  assert.equal(reloaded.uploads.failures(HERE)[0].asks, true, "not known to be gone yet");
+  did.length = 0;
+  const [{ id, why, asks }] = uploads.failures(HERE);
+  assert.deepEqual([why, asks], [TARGET_GONE, false]);
+  uploads.retry(id);
+  await settled();
+  assert.deepEqual(did, [`look ${HERE}`], "no file is sent to a context that is gone");
+  assert.equal(uploads.failures(HERE)[0].why, TARGET_GONE);
+});
+
+test("an upload whose place is refused with a 404 while its context stands says the service's reason", async () => {
+  const { answers, uploads, settled } = world();
+  answers.place = problem(404);
+  uploads.add(HERE, [tape()]);
+  await settled();
+  assert.equal(uploads.failures(HERE)[0].why, "Problem 404");
 });

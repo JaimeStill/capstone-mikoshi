@@ -1,13 +1,14 @@
-// The app's uploads: each file dropped or picked is created and sent through web-app-sdk's
-// uploader under the API's uploads route, then, once the completing response names its file item,
-// the one it created or the existing one of the same content and name, placed in its context
-// through the items service, unless the reference's read finds the item placed there already: that
-// upload is done, and its note says so. The page has one Uploads (page-uploads.ts), which lives as
-// long as the page, so an upload goes on while another view shows. Each unfinished upload is kept
-// in the stored queue (sdk/upload-queue.ts) over sessionStorage from its creation until it is
-// placed: its location, its file's name, size, and type, its context, and, once completed, its
-// item. `attach` lists a context's stored uploads after a reload, each as waiting for its file,
-// and places each completed one.
+// The app's uploads: each file dropped or picked is created and sent through web-app-sdk's uploader
+// under the API's uploads route, then, once the completing response names its file item, the one it
+// created or the existing one of the same content and name, placed in its context through the items
+// service, unless the reference's read finds the item placed there already: that upload is done,
+// and its note says so. The page has one Uploads (page-uploads.ts), which lives as long as the
+// page, so an upload goes on while another view shows. Each unfinished upload is kept in the stored
+// queue (sdk/upload-queue.ts) over sessionStorage from the moment its file is given until it is
+// placed, left out, or cancelled: its file's name, size, and type, its context, its location once
+// the server has made it, once completed, its item, and, once failed, why. `attach` lists a
+// context's stored uploads after a reload, each as waiting for its file, with why it failed, and
+// places each completed one.
 //
 // An upload that fails says why, and how much of it the server has. It is tried again under the id
 // it has, from the server's offset with the uploader's `open`, or from its start when the server
@@ -15,13 +16,13 @@
 // the page lives it holds the file; after a reload the file is asked for, and one of another name
 // or size isn't taken; the server fails the completion of a different file with its problem. The
 // same file given again in the dialog tries it again too. A file sent a second time is one item
-// still, since the service has one item for a content and a name, and a context holds an item
-// once. A failed upload left out is forgotten and deleted on the server, unless its item was made,
-// which stays. A cancel does the same to a running one. A refusal drops the upload from the queue;
-// a failure with no response or a 5xx keeps it. The uploader's chunk size is the config's
-// uploadChunkSize. Each upload started or resumed in this page is remembered with when it started
-// and, once it completes, its item and content, so the signal-flow view can time the upload ahead
-// of its item's creation.
+// still, since the service has one item for a content and a name, and a context holds an item once.
+// A failed upload left out is forgotten and deleted on the server, unless its item was made, which
+// stays. A cancel does the same to a running one. An upload whose context is gone says so, and asks
+// for no file: to try it again only looks for the context. The uploader's chunk size is the
+// config's uploadChunkSize. Each upload started or resumed in this page is remembered with when it
+// started and, once it completes, its item and content, so the signal-flow view can time the upload
+// ahead of its item's creation.
 // See ../../docs/items.md
 
 import type { ClientProblemType, Problem } from "@standards-lab/web-app-sdk/api.js";
@@ -32,7 +33,7 @@ import type { items, Item } from "./domains/items.ts";
 import type { UploadStart } from "./domains/signals.ts";
 import type { UnfinishedUploads } from "./domains/uploads.ts";
 import { problemText } from "./problem-text.ts";
-import type { UploadQueue } from "./sdk/upload-queue.ts";
+import type { PendingUpload, UploadQueue } from "./sdk/upload-queue.ts";
 
 /** What an upload waiting for its file says, its state failed, as the dropzone has no waiting
  * state. */
@@ -46,6 +47,9 @@ export const DISCONNECTED = "The connection was lost.";
 
 /** Why an upload failed whose file the browser can't read. */
 export const UNREADABLE = "The file can't be read any more: it was moved, changed or deleted.";
+
+/** Why an upload failed whose context was deleted. */
+export const TARGET_GONE = "The context it was meant for is gone.";
 
 /** What a failed upload says when to try it again takes its file from the person anew. */
 export const ASKS = "Try again asks for the file";
@@ -80,6 +84,13 @@ export interface FailedUpload {
   sent: number | undefined;
   why: string;
   asks: boolean;
+}
+
+/** What is known of the contexts that uploads go into: `isGone`, whether a context is known to be
+ * deleted; and `look`, which reads a context so that `isGone` tells of it. */
+export interface Targets {
+  isGone(context: string): boolean;
+  look(context: string): Promise<unknown>;
 }
 
 /** What places an uploaded file's item: the items service's reads and writes of a reference. */
@@ -119,18 +130,19 @@ async function isReadable(file: File): Promise<boolean> {
 const isSame = (row: Pick<UploadItem, "name" | "size">, file: File): boolean =>
   row.name === file.name && row.size === file.size;
 
-/** The page's uploads over `uploader`, kept in `queue`, placed through `placing`, and read and
- * deleted after a reload through `unfinished`: `rows`, a context's uploads as the dropzone lists
- * them; `notes`, what its uploads say beside the dropzone; `failures`, its failed ones; `add`,
- * files given for a context; `retry` and `leave`, a failed upload by its id, tried again or left
- * out; `cancel`, a running one by its id; and `attach`, a context's stored uploads, on its view
- * mounting. Dispatches `change` each time a row changes and `placed`, a CustomEvent of
- * PlacedDetail, each time an item is placed in its context. */
+/** The page's uploads over `uploader`, kept in `queue`, placed through `placing` in the contexts
+ * that `targets` knows, and read and deleted after a reload through `unfinished`: `rows`, a
+ * context's uploads as the dropzone lists them; `notes`, what its uploads say beside the dropzone;
+ * `failures`, its failed ones; `add`, files given for a context; `retry` and `leave`, a failed
+ * upload by its id, tried again or left out; `cancel`, a running one by its id; and `attach`, a
+ * context's stored uploads, on its view mounting. Dispatches `change` each time a row changes and
+ * `placed`, a CustomEvent of PlacedDetail, each time an item is placed in its context. */
 export class Uploads extends EventTarget {
   readonly #uploader: Uploader;
   readonly #queue: UploadQueue;
   readonly #placing: Placing;
   readonly #unfinished: UnfinishedUploads;
+  readonly #targets: Targets;
   readonly #runs = new Map<string, Run>();
 
   constructor(
@@ -138,12 +150,14 @@ export class Uploads extends EventTarget {
     queue: UploadQueue,
     placing: Placing,
     unfinished: UnfinishedUploads,
+    targets: Targets,
   ) {
     super();
     this.#uploader = uploader;
     this.#queue = queue;
     this.#placing = placing;
     this.#unfinished = unfinished;
+    this.#targets = targets;
   }
 
   /** Each upload started or resumed in this page, in the order each was first listed: when it
@@ -158,7 +172,10 @@ export class Uploads extends EventTarget {
 
   /** Context `context`'s uploads, in the order each was first listed. */
   rows(context: string): UploadItem[] {
-    return this.#of(context).map(({ row }) => row);
+    const isGone = this.#targets.isGone(context);
+    return this.#of(context).map(({ row }) =>
+      isGone && row.state === "failed" ? { ...row, message: TARGET_GONE } : row,
+    );
   }
 
   /** The notes of context `context`'s uploads, in the order each upload was first listed: one for
@@ -169,6 +186,7 @@ export class Uploads extends EventTarget {
 
   /** The failed uploads into context `context`, in the order each was first listed. */
   failures(context: string): FailedUpload[] {
+    const isGone = this.#targets.isGone(context);
     return this.#of(context)
       .filter(({ row }) => row.state === "failed")
       .map(({ row: { id, name, size, message }, type, sent, why, file, arrived }) => ({
@@ -177,14 +195,14 @@ export class Uploads extends EventTarget {
         size,
         type,
         sent,
-        why: why ?? message ?? "",
-        asks: file === undefined && arrived === undefined,
+        why: isGone ? TARGET_GONE : (why ?? message ?? ""),
+        asks: !isGone && file === undefined && arrived === undefined,
       }));
   }
 
   /** Lists each upload stored for context `context` that isn't listed yet: as waiting for its file,
-   * with what the server has of it, or, completed, as being placed, as is a completed one whose
-   * placing failed. Resolves once each is listed. */
+   * with what the server has of it and why it failed, or, completed, as being placed, as is a
+   * completed one whose placing failed. Resolves once each is listed. */
   async attach(context: string): Promise<void> {
     const stored = this.#queue.list().filter((it) => it.context === context);
     for (const { id, name, size, type = "", item } of stored) {
@@ -203,16 +221,19 @@ export class Uploads extends EventTarget {
     }
     this.#changed();
     const waiting = stored.filter(({ id, item }) => item === undefined && !this.#runs.has(id));
-    const sent = await Promise.all(waiting.map((it) => this.#unfinished.sent(it.location)));
-    for (const [at, { id, name, size, type = "", location }] of waiting.entries()) {
+    const sent = await Promise.all(waiting.map(({ location }) => this.#sent(location)));
+    for (const [at, it] of waiting.entries()) {
+      const { id, name, size, type = "", location, why, isRefused } = it;
       if (this.#runs.has(id) || !this.#queue.get(id)) continue;
+      const message = why === undefined ? WAITING : `${why} ${WAITING}`;
       this.#runs.set(id, {
         context,
         type,
         location,
         sent: sent[at],
-        why: CUT_OFF,
-        row: { id, name, size, sent: sent[at] ?? 0, state: "failed", message: WAITING },
+        why: why ?? CUT_OFF,
+        isRefused,
+        row: { id, name, size, sent: sent[at] ?? 0, state: "failed", message },
       });
     }
     if (waiting.length > 0) this.#changed();
@@ -235,15 +256,15 @@ export class Uploads extends EventTarget {
             !this.#runs.has(stored.id),
         );
       if (failed) this.retry(failed.row.id, file);
-      else if (waiting) void this.#resume(waiting.id, context, waiting.location, file);
+      else if (waiting) this.#again(waiting, context, file);
       else void this.#start(crypto.randomUUID(), context, file);
     }
   }
 
   /** Tries the failed upload with id `id` again: places the item it made, or else sends the rest
    * of its file, `file` when it is given, which must have the name and size of the one it had,
-   * and else the one the page holds. Does nothing to an upload that hasn't failed, or without
-   * its file. */
+   * and else the one the page holds. Of an upload whose context is gone it only looks for the
+   * context. Does nothing to an upload that hasn't failed, or without its file. */
   retry(id: string, file?: File): void {
     const run = this.#runs.get(id);
     if (run?.row.state !== "failed") return;
@@ -253,6 +274,10 @@ export class Uploads extends EventTarget {
       void this.#place(run, run.arrived);
       return;
     }
+    if (this.#targets.isGone(run.context)) {
+      void this.#seek(run);
+      return;
+    }
     if (file && !isSame(run.row, file)) {
       run.why = otherFile(file.name);
       this.#set(run, { message: `${run.why} ${WAITING}` });
@@ -260,9 +285,7 @@ export class Uploads extends EventTarget {
     }
     const sending = file ?? run.file;
     if (!sending) return;
-    const { context, location, isRefused } = run;
-    if (location === undefined || isRefused) void this.#start(id, context, sending);
-    else void this.#resume(id, context, location, sending);
+    this.#again({ id, location: run.location, isRefused: run.isRefused }, run.context, sending);
   }
 
   /** Leaves out the failed upload with id `id`: forgets it, and deletes what was sent of it on the
@@ -294,6 +317,41 @@ export class Uploads extends EventTarget {
     return [...this.#runs.values()].filter((run) => run.context === context);
   }
 
+  #again(
+    { id, location, isRefused }: Pick<PendingUpload, "id" | "location" | "isRefused">,
+    context: string,
+    file: File,
+  ): void {
+    if (location === undefined || isRefused) void this.#start(id, context, file);
+    else void this.#resume(id, context, location, file);
+  }
+
+  async #seek(run: Run): Promise<void> {
+    const { signal } = (run.abort = new AbortController());
+    this.#set(run, { state: "uploading", message: undefined });
+    await this.#targets.look(run.context);
+    if (!signal.aborted) this.#set(run, { state: "failed", message: run.why });
+  }
+
+  #sent(location: string | undefined): Promise<number | undefined> {
+    return location === undefined ? Promise.resolve(0) : this.#unfinished.sent(location);
+  }
+
+  #keep({ row, context, type, location, arrived, why, isRefused }: Run): void {
+    const { id, name, size } = row;
+    this.#queue.put({
+      id,
+      name,
+      size,
+      context,
+      ...(type && { type }),
+      ...(location !== undefined && { location }),
+      ...(arrived !== undefined && { item: arrived }),
+      ...(why !== undefined && { why }),
+      ...(isRefused && { isRefused }),
+    });
+  }
+
   #begin(id: string, context: string, file: File, location?: string): Run {
     const run: Run = {
       context,
@@ -305,6 +363,7 @@ export class Uploads extends EventTarget {
       row: { id, name: file.name, size: file.size, sent: 0, state: "uploading" },
     };
     this.#runs.set(id, run);
+    this.#keep(run);
     this.#changed();
     return run;
   }
@@ -331,20 +390,16 @@ export class Uploads extends EventTarget {
     if (signal?.aborted) return;
     if (opened.ok) return this.#send(run, opened.data);
     if (opened.problem.status !== NOT_FOUND) return this.#fail(run, opened.problem);
-    this.#queue.remove(id);
     run.location = undefined;
+    this.#keep(run);
     await this.#create(run, file);
   }
 
   async #send(run: Run, upload: Upload): Promise<void> {
     const signal = run.abort?.signal;
-    const { context, type } = run;
-    const { id, name, size } = run.row;
-    const { location } = upload;
     run.upload = upload;
-    run.location = location;
-    const stored = { id, location, name, size, context, ...(type && { type }) };
-    this.#queue.put(stored);
+    run.location = upload.location;
+    this.#keep(run);
     const sent = await upload.send<Item>({
       signal,
       progress: (bytes) => this.#set(run, { sent: bytes }),
@@ -353,7 +408,7 @@ export class Uploads extends EventTarget {
     if (!sent.ok) return this.#fail(run, sent.problem);
     run.item = sent.data;
     run.arrived = sent.data.id;
-    this.#queue.put({ ...stored, item: sent.data.id });
+    this.#keep(run);
     await this.#place(run, sent.data.id);
   }
 
@@ -365,7 +420,11 @@ export class Uploads extends EventTarget {
     if (!already.ok) {
       const placed = await this.#placing.place(context, item, signal);
       if (signal?.aborted) return;
-      if (!placed.ok) return this.#fail(run, placed.problem);
+      if (!placed.ok) {
+        if (placed.problem.status === NOT_FOUND) await this.#targets.look(context);
+        if (signal?.aborted) return;
+        return this.#fail(run, placed.problem);
+      }
     }
     this.#queue.remove(run.row.id);
     run.file = undefined;
@@ -376,16 +435,18 @@ export class Uploads extends EventTarget {
   }
 
   async #fail(run: Run, problem: Problem): Promise<void> {
-    run.isRefused = refused(problem);
-    if (run.isRefused) this.#queue.remove(run.row.id);
     const isDisconnected = problem.type === NETWORK;
+    run.isRefused = refused(problem);
+    run.why = isDisconnected ? DISCONNECTED : problemText(problem);
+    this.#keep(run);
     const isLost = isDisconnected && run.file !== undefined && !(await isReadable(run.file));
-    const { arrived, location } = run;
-    if (arrived !== undefined) run.sent = run.row.size;
-    else run.sent = location === undefined ? 0 : await this.#unfinished.sent(location);
+    run.sent = run.arrived === undefined ? await this.#sent(run.location) : run.row.size;
     if (run.abort?.signal.aborted) return;
-    if (isLost) run.file = undefined;
-    run.why = isLost ? UNREADABLE : isDisconnected ? DISCONNECTED : problemText(problem);
+    if (isLost) {
+      run.file = undefined;
+      run.why = UNREADABLE;
+      this.#keep(run);
+    }
     this.#set(run, { state: "failed", message: run.why });
   }
 

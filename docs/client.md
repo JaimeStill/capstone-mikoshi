@@ -201,7 +201,7 @@ context or chat than the one shown ([`web/src/main.ts`](../web/src/main.ts)):
 
 - **As a navigation commits**, the view before it goes, and what it listens for with it. The
   selection takes the new address's context, and the header's search field shows the new address's
-  words.
+  words, unless words typed there and not sent stand in it.
 - **When the next view can be drawn at once**, it is, with no empty frame between: where the page
   knows the context's path.
 - **While the path is read**, the pane is empty, and says "Reading the context…" after 300 ms. Back
@@ -307,7 +307,7 @@ dialog, which stays open.
   or moved since, nothing is deleted, and the dialog asks with what it is now, its button still for
   half a second. The service checks the contexts' number alone, so a chat begun between the second
   count and the delete goes unsaid. Once the context is deleted, the parent's view opens, unless the
-  selected context is outside it.
+  person has gone elsewhere since the press.
 
 A sibling's name shows the server's 409. After each change, the tree's model places a context
 created, renamed, or moved by name among its parent's children read so far, or leaves it to a later
@@ -386,7 +386,8 @@ up with the view's heading.
 - **Failed uploads** stand first, on the first page: how much was sent, why it failed, Try again,
   and Leave it out. Try again goes on from what the service has. After a reload the page no longer
   has the file, so it asks for it, and takes none of another name or size. Leave it out forgets the
-  upload and deletes it on the service, but never an item that it made.
+  upload and deletes it on the service, but never an item that it made. Once the context is gone, a
+  failed upload says "The context it was meant for is gone.", and Try again asks for no file.
 - **A failed upload that arrives** moves no row that a person points at, that has the focus, or that
   a scrolled list shows. While one is out of sight, a button at the end of the pager's summary leads
   to it. When a row goes, the focus goes to the nearest failed upload's row, never to its buttons,
@@ -423,15 +424,16 @@ The header's Upload button, or U, opens the Upload dialog
 - **Waiting for a file.** The dropzone has no such state, a gap for `mikoshi-web-graduation`, so an
   upload that waits for its file shows there as failed, with a message that says so.
 - **Resuming.** The stored queue ([`web/src/sdk/upload-queue.ts`](../web/src/sdk/upload-queue.ts))
-  keeps each unfinished upload in `sessionStorage`: its location, its file's name and size, its
-  context, and, once completed, its item, never the file's bytes. Every read and write is guarded,
-  so a storage that throws leaves uploads working, though not resumable. When a context's view
-  opens, or it becomes the dialog's target, its stored uploads that completed are placed, and the
-  others are listed as waiting for their file. A file given again with a waiting upload's name and
-  size, in the dialog or by [Try again](#the-context-view), resumes it with the uploader's `open`,
-  from the server's offset. The server checks the whole file against the creation's `Repr-Digest`,
-  so a different file fails with the server's problem. A 4xx refusal drops the upload from the
-  queue; a failure with no response or a 5xx keeps it, to resume.
+  keeps each unfinished upload in `sessionStorage` from the moment its file is given: its file's
+  name, size, and type, its context, its location once the service has made it, once completed, its
+  item, and, once failed, why, never the file's bytes. Every read and write is guarded, so a storage
+  that throws leaves uploads working, though not resumable. When a context's view opens, or it
+  becomes the dialog's target, its stored uploads that completed are placed, and the others are
+  listed as waiting for their file, with why they failed. A file given again with a waiting upload's
+  name and size, in the dialog or by [Try again](#the-context-view), resumes it with the uploader's
+  `open`, from the server's offset. The server checks the whole file against the creation's
+  `Repr-Digest`, so a different file fails with the server's problem. An upload that the service
+  refused with a 4xx, or never made, begins anew.
 
 ## The item view
 
