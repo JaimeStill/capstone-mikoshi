@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.web-alignment
 
-- **State:** building
-- **Task:** settings-row, sound
-- **Branch:** settings-row-and-sound; in web-components, sound
+- **State:** brief ready
+- **Task:** release, once the last checkpoint is accepted
+- **Branch:** none
 
 ## Tasks
 
@@ -13,8 +13,8 @@
 5. [x] approvals
 6. [x] item-details
 7. [x] screens
-8. [ ] settings-row
-9. [ ] sound
+8. [x] settings-row
+9. [x] sound
 10. [ ] release
 
 ## Goal brief
@@ -168,6 +168,8 @@ Two-way: nothing is released or stored, and the service isn't changed.
   no field naming a barred call; `context-activity`.
 - the upgrade from v0.2.0 was rehearsed on 2026-12-31: all kept, and going back from a dump works. The
   steps are in `.agent/state/briefs/upgrade-0.3.0.md`.
+- `settings-row` and `sound` are merged (pull requests 57 and 58), and web-components v0.18.0 is released.
+  Accepted by both reviewers; the live tier passed 9 of 9 on `.agent/state/builds/checkpoint-last`, from 8de6e7b.
 - to tell at the checkpoint: the native client doesn't draw sound yet: its part A is merged, its wave (pull request
   430) was closed unmerged as the experiment ended. The lead had said that it does.
 - settings-row: reviewed at f3adba9 on `settings-row` of web-components, in its `.agent/worktrees/`; Mikoshi's side
