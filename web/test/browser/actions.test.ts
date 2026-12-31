@@ -6,17 +6,18 @@
 // and kind every operator and duration every one but like, each value typed with nothing to pick
 // from, and a refused filter shows the server's problem and marks the failing condition by its
 // index. Every action stands, and one that can't be used says why. A context another tab has
-// deleted is said to be gone in the dialog and then in its view, the person staying, and a dialog
-// acts on its context whatever the width and the layout become. Rename and Move show the server's
-// 409 for a sibling's name. Move's own tree opens down to the context's place, offers neither the
-// context, with what is beneath it, nor a query context, and the move goes under the row that
-// showed as chosen, whatever is pressed after; once one lands, the node shows in its new place and
-// the view's path updates. Delete says the contexts beneath and the chats in all of them, both
-// read before it can be pressed, its dialog keeping its size as they arrive at either width; a
-// count held, refused, or incomplete leaves nothing to delete and says why, with Count again; a
-// number, a name, or a place that changed before the delete deletes nothing and is asked with
-// anew, its button still for half a second; a dialog closed before its delete is sent sends none;
-// and once the context and its subtree are gone the parent's view opens.
+// deleted is said to be gone in the dialog and then in its view, the person staying; one renamed
+// or deleted while the page is out of sight is so once the page returns; and a dialog acts on its
+// context whatever the width and the layout become. Rename and Move show the server's 409 for a
+// sibling's name. Move's own tree opens down to the context's place, offers neither the context,
+// with what is beneath it, nor a query context, and the move goes under the row that showed as
+// chosen, whatever is pressed after; once one lands, the node shows in its new place and the
+// view's path updates. Delete says the contexts beneath and the chats in all of them, both read
+// before it can be pressed, its dialog keeping its size as they arrive at either width; a count
+// held, refused, or incomplete leaves nothing to delete and says why, with Count again; a number,
+// a name, or a place that changed before the delete deletes nothing and is asked with anew, its
+// button still for half a second; a dialog closed before its delete is sent sends none; and once
+// the context and its subtree are gone the parent's view opens.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -38,6 +39,7 @@ import {
   shownPath,
 } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
+import { sight } from "./support/waiting.ts";
 import type { Served } from "./support/build.ts";
 
 let browser: Browser;
@@ -754,6 +756,30 @@ test("a context renamed in another tab is named so by the dialog opened on it, a
   await until(
     page,
     `document.querySelector(${JSON.stringify(VIEW_PATH)}).text === "share/renamed-there"`,
+  );
+});
+
+test("a context renamed or deleted elsewhere while the page is out of sight is read again as it returns", async (t) => {
+  const { page, app } = await open(`contexts/${CONTEXTS.psyops.id}`, t);
+  await until(page, NAMED);
+  const context = `${app.origin}${API}contexts/${CONTEXTS.psyops.id}`;
+  await sight(page, "hidden");
+  const renamed = await fetch(context, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "renamed-elsewhere" }),
+  });
+  assert.equal(renamed.status, 200);
+  await sight(page, "visible");
+  await until(page, `${row(TREE, "renamed-elsewhere")} !== undefined`);
+  assert.equal(await shownPath(page, VIEW_PATH), "share/renamed-elsewhere");
+
+  await sight(page, "hidden");
+  assert.equal((await fetch(context, { method: "DELETE" })).ok, true);
+  await sight(page, "visible");
+  await until(
+    page,
+    `document.querySelector("main .list-empty")?.innerText.startsWith("This context is gone: it was deleted.")`,
   );
 });
 
