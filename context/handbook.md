@@ -34,12 +34,13 @@ marathon's profiles hold. Beyond them:
 - **A builder of a screen** tries it by use before handing back: in both layouts, 390, 768, and 1280 wide, light
   and dark, the keyboard alone, a long name, many rows, and an empty list. They add a new screen to `ADDRESSES`
   in `web/test/browser/walk.test.ts`, with the longest content it must hold, and a part that only one layout
-  shows to the table in `web/src/arrangement.ts`; a view never asks for the layout.
+  shows to the table in `web/src/arrangement.ts`; a view never asks for the layout. What the task lets a person
+  do in a place, an upload, or a chat becomes a step of the random walks (`web/test/walks/`).
 - **The lead** starts no two tasks at once that change the same view, since `web/src/views/chat.ts` holds most
   of the chat. Shared pages, such as `docs/client.md` and the fixture API, are merged by hand.
 - **The spec-reviewer** opens the built page in the pinned `chrome-headless-shell`. A read of the diff isn't
-  enough for a screen. They run `mise -C web run walks 100` and add to its walks what the task brings
-  ([web/README.md, "The random walks"](../web/README.md#the-random-walks)), rather than write their own.
+  enough for a screen. They run `mise -C web run walks 100` ([web/README.md, "The random
+  walks"](../web/README.md#the-random-walks)) rather than write walks of their own.
 
 ## How to work here
 
