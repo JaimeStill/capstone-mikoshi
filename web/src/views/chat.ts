@@ -181,7 +181,7 @@ import { chatReads, notSentAt, readChat, unsent } from "../unsent.ts";
 import type { ChatReadDetail } from "../unsent.ts";
 import { ChatHead } from "./chat-head.ts";
 import type { Refusals } from "./chat-head.ts";
-import { allChats, contextHref, contextTabs, itemHref, sessionHref } from "./context-tabs.ts";
+import { contextHref, contextTabs, itemHref, sessionHref, wayToChats } from "./context-tabs.ts";
 import { glyphButton } from "./glyph-button.ts";
 
 const MAC = /mac|iphone|ipad/i.test(
@@ -480,7 +480,7 @@ class AppChat extends HTMLElement {
     );
     on("more", () => void finder.more());
     on("again", () => finder.again());
-    const [over] = rowsOver(contextTabs(id, "chat"), heading, head, region, allChats(), list);
+    const [over] = rowsOver(contextTabs(id, "chat"), heading, head, region, wayToChats(), list);
     this.classList.add("fixed-rows", "chat-view");
     this.replaceChildren(over, notSent, composer);
     finder.look({ words: "", within: id });

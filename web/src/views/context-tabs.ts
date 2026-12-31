@@ -121,7 +121,7 @@ function showPath(element: ContextPath, id: string): void {
 }
 
 /** The way to the list of all chats, `.context-chats`: its link, then its key. */
-export function allChats(): HTMLElement {
+export function wayToChats(): HTMLElement {
   const way = document.createElement("p");
   way.className = "context-chats";
   const link = document.createElement("a");
