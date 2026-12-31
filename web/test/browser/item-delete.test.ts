@@ -1,13 +1,13 @@
-// Delete in an item view's heading row, over the fixture API's item DELETE. A trash glyph button,
-// named and hinted Delete and binding no key, ends the heading row, disabled until the item's read
-// gives the item, and opens the item-delete dialog on its heading: it asks to delete the item by
+// Delete in an item's bar, over the fixture API's item DELETE. A button with a trash glyph, named
+// Delete and binding no key, ends the bar, unusable until the item's read gives the item, and
+// opens the item-delete dialog on its heading: it asks to delete the item by
 // its name and says how many contexts lose it, nothing for an item in none, the singular for one,
 // over a red Delete. Delete deletes the item and replaces the item view with the view of the
 // context it was seen from, whose list reads its page again, the item gone from it. A refusal shows
 // its problem in the dialog as an alert, the dialog staying open. Escape closes the dialog and
-// focus returns to the glyph. At 390px and at 1280px a name past 120 characters wraps beside the
-// glyph, which sits at the row's top end where it sits beside a short name, never moving as the
-// view fills, nothing scrolling sideways, and the open dialog holds the name inside its box.
+// focus returns to Delete. At 390px and at 1280px a name past 120 characters wraps over the bar's
+// actions, which never move as the view fills, nothing scrolling sideways, and the open dialog
+// holds the name inside its box.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -49,15 +49,15 @@ const HEAD_RECORDER = `(() => {
     return [rect.top, rect.bottom, rect.left, rect.right];
   };
   const frame = () => {
-    const button = document.querySelector("main .item-head .item-delete");
-    if (button) {
+    const button = document.querySelector("main .action-bar-actions > [data-action=delete]");
+    if (button?.checkVisibility({ visibilityProperty: true })) {
       const main = document.querySelector("main");
-      const region = document.querySelector("main .view-region");
+      const region = document.querySelector("main .item-over");
       const sample = {
-        name: document.querySelector("main .item-name").textContent,
-        heading: edges(document.querySelector("main .item-name")),
+        name: document.querySelector("main .action-bar-name").textContent,
+        heading: edges(document.querySelector("main .action-bar-name")),
         button: edges(button),
-        disabled: button.disabled,
+        disabled: button.ariaDisabled === "true",
         sideways: [
           document.documentElement.scrollWidth - innerWidth,
           main.scrollWidth - main.clientWidth,
@@ -97,12 +97,12 @@ async function open(app: Served, path: string, t: Context, width = 1280): Promis
   t.after(() => page.close());
   await page.goto(`${app.origin}${app.base}${path}`);
   await mounted(page, "app-item");
-  await until(page, `!document.querySelector("main .item-delete").disabled`);
+  await until(page, `!document.querySelector("main [data-action=delete]").ariaDisabled`);
   return page;
 }
 
 const DIALOG = `document.querySelector("dialog#item-delete")`;
-const GLYPH = "main .item-delete";
+const GLYPH = "main .action-bar-actions > [data-action=delete]";
 
 async function openDialog(page: Page): Promise<void> {
   await click(page, GLYPH);
@@ -139,7 +139,7 @@ const asked = (page: Page): Promise<Asked> =>
 const SHARE = CONTEXTS.share.id;
 const INTELLIGENCE = CONTEXTS.intelligence.id;
 
-test("the trash glyph ends the heading row, named Delete, binding no key, and opens item-delete on its heading", async (t) => {
+test("Delete ends the bar, named Delete, binding no key, and opens item-delete on its heading", async (t) => {
   const app = await serve(t);
   const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
   const glyph: {
@@ -150,7 +150,7 @@ test("the trash glyph ends the heading row, named Delete, binding no key, and op
     svg: boolean;
   } = await page.evaluate(`(() => {
     const button = document.querySelector("${GLYPH}");
-    const head = button.closest(".item-head");
+    const head = button.closest(".action-bar-actions");
     return {
       label: button.getAttribute("aria-label"),
       hint: document.getElementById(button.getAttribute("interestfor")).textContent,
@@ -223,12 +223,51 @@ test("Delete deletes the item and opens the context's view in its place, the ite
   assert.equal(gone, 404);
 });
 
-test("a refusal shows its problem in the dialog, which stays open", async (t) => {
+async function answers(
+  page: Page,
+  status: number,
+  title: string,
+): Promise<{ asked: () => number; answer: () => void }> {
+  let asked = 0;
+  const held = Promise.withResolvers<void>();
+  page.on(
+    "Fetch.requestPaused",
+    ({ requestId, request }: { requestId: string; request: { method: string } }) => {
+      if (request.method !== "DELETE") {
+        void page.cdp("Fetch.continueRequest", { requestId });
+        return;
+      }
+      asked += 1;
+      const body = JSON.stringify({ type: "about:blank", title, status });
+      void held.promise.then(() =>
+        page.cdp("Fetch.fulfillRequest", {
+          requestId,
+          responseCode: status,
+          responseHeaders: [{ name: "content-type", value: "application/problem+json" }],
+          body: Buffer.from(body).toString("base64"),
+        }),
+      );
+    },
+  );
+  await page.cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/items/*" }] });
+  return { asked: () => asked, answer: () => held.resolve() };
+}
+
+test("a refusal shows its problem in the dialog, which stays open, and one press asks once", async (t) => {
   const app = await serve(t);
   const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
-  await page.evaluate(`fetch("${API}items/${ITEMS.plan.item.id}", { method: "DELETE" })`);
+  const { asked, answer } = await answers(page, 503, "Service Unavailable");
   await openDialog(page);
   await click(page, "dialog#item-delete button[type=submit]");
+  await until(page, `${DIALOG}.querySelector("button[type=submit]").disabled`);
+  await press(page, "Escape");
+  await until(page, `!${DIALOG}.open`);
+  await openDialog(page);
+  assert.ok(
+    await page.evaluate(`${DIALOG}.querySelector("button[type=submit]").disabled`),
+    "opened again while it is asked, it can't be pressed",
+  );
+  answer();
   const problem = `${DIALOG}.querySelector(".context-problem")`;
   await until(page, `${problem}.textContent !== ""`);
   const shown: {
@@ -245,12 +284,13 @@ test("a refusal shows its problem in the dialog, which stays open", async (t) =>
       tag: document.querySelector("main").firstElementChild.localName,
     })`);
   assert.deepEqual(shown, {
-    text: "Not Found: the item does not exist",
+    text: "Service Unavailable",
     role: "alert",
     open: true,
     disabled: false,
     tag: "app-item",
   });
+  assert.equal(asked(), 1);
 });
 
 test("Escape closes the dialog and focus returns to the glyph", async (t) => {
@@ -270,24 +310,20 @@ test("Escape closes the dialog and focus returns to the glyph", async (t) => {
 });
 
 for (const width of [390, 1280]) {
-  test(`at ${width}px a name past 120 characters wraps beside the glyph, which never moves, and fits the open dialog`, async (t) => {
+  test(`at ${width}px a name past 120 characters wraps over Delete, which never moves, and fits the open dialog`, async (t) => {
     const app = await serve(t, { items: [LONG_NAMED] });
     const page = await open(app, itemPath(SHARE, LONG_NAMED), t, width);
     await until(page, `window.headSeen.at(-1)?.name === ${JSON.stringify(LONG_NAMED.item.name)}`);
     const seen: HeadSample[] = await page.evaluate("window.headSeen");
-    const short = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t, width);
-    const [shortSample]: HeadSample[] = await short.evaluate("window.headSeen");
-    assert.deepEqual(seen[0].button, shortSample.button, "the glyph's place whatever the name");
     for (const sample of seen) {
       assert.deepEqual(sample.button, seen[0].button, "the glyph never moves");
-      assert.ok(sample.heading[3] <= sample.button[2], "the heading ends before the glyph");
+      assert.ok(sample.heading[1] <= sample.button[0], "the name over the action");
       assert.ok(
         sample.sideways.every((by) => by <= 0),
         `nothing sideways: ${sample.sideways}`,
       );
     }
     const last = seen.at(-1)!;
-    assert.ok(Math.abs(last.button[0] - last.heading[0]) < 1, "the glyph at the row's top");
     assert.ok(
       last.heading[1] - last.heading[0] > (last.button[1] - last.button[0]) * 2,
       "the name wraps",

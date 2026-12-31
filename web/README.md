@@ -163,7 +163,7 @@ adds the routes and fixtures its views read.
   and the Markdown notes' fails. The item's reads then show its ingest's state as the run moves
   it. A server's `busyRelay` option appends thirty-eight more jobs after the scripted run, the
   last named past 120 characters and retried six times, so the log holds over two hundred events;
-  its `longIngest` option gives the ingesting runs replicas named past 80 characters, three
+  its `longIngest` option gives the ingesting runs replicas named past 180 characters, three
   attempts, and a failure's reason past 300 characters.
 - **Retry and delete.** The ingest retry, `POST /api/items/{id}/ingest/retry`, answers 202 with the
   retry's data for an item whose ingest is `failed`, `cancelled`, or `incomplete`, and the relay
@@ -172,14 +172,16 @@ adds the routes and fixtures its views read.
   state as the run moves it. With the `retryFollows` option, the run follows the item's job again
   instead, playing no `queued` or `started`. It refuses any other state with a 409 that carries the
   service's detail but no `state` member, and an unknown item with 404. A server's `retryHold`
-  option, a promise, holds each retry before it answers, so a case can see Retry disabled in flight,
-  and its `retryConflict` option names items whose retry the route refuses with the 409 whatever
+  option, a promise, holds each retry before it answers, so a case can see Process again unusable
+  in flight, and its `retryConflict` option names items whose retry the route refuses with the 409 whatever
   their state, as though their ingest had moved on. The item DELETE, `DELETE /api/items/{id}`,
   removes the item and its references and answers 204, or 404 for an item the server doesn't hold,
-  so a case makes a delete refuse by deleting the item first. A server's `items` option adds items
+  so a case deletes the item elsewhere by that route. Its `hearing` option gives each events read
+  the signal that ends it and then refuses more, so a case can take the relay away. A server's `items` option adds items
   to the fixture's: `LONG_NAMED`, a file in no context named past 120 characters whose ingest
   failed, and `WIDELY_PLACED`, a file placed in each of the tree's five explicit contexts below the
-  root, its ingest completed.
+  root, its ingest completed. `LONG_ITEM_FIXTURE` adds a file as long as each of its parts goes:
+  named by 200 characters, in 25 contexts, one five deep, and failed for a reason of 2,000.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text
@@ -226,21 +228,23 @@ beyond `root` and `context` are:
   `share/intelligence`'s reported session: a finished sub-agent's result with its analysis, a failed
   one's with its error, and a message redirected from the ended one.
 - **The layouts** (*viewport*), each page in `standard` and in `places`, at 390, 768, and 1280px:
-  `layouts-context`, a context five deep; `layouts-search`; `layouts-item`; `layouts-chats`, the list
-  of all chats; `layouts-settings`; and, with two long messages that weren't sent over a long draft,
+  `layouts-context`, a context five deep; `layouts-search`; `layouts-item`; `layouts-item-failed`,
+  a file whose ingest failed, `LONG_ITEM`, named by 200 characters, and `layouts-item-metadata` and
+  `layouts-item-events`, its details open on each tab; `layouts-chats`, the list of all chats;
+  `layouts-settings`; and, with two long messages that weren't sent over a long draft,
   `layouts-new-chat` and `layouts-chat`, a chat named by 200 characters. Four pages show waiting
   calls, in a chat five deep whose name is as long: `layouts-calls`, three calls, the first a long
   one that acts outside; `layouts-calls-last`, the last call, whose press sends all the choices;
-  `layouts-calls-pair`, two calls that share a `call_id`; and `layouts-calls-gone`, those two decided
-  elsewhere.
+  `layouts-calls-pair`, two calls that share a `call_id`; and `layouts-calls-gone`, those two
+  decided elsewhere.
 - **Items.** `item` is an audio file's item view in `share/psyops`, and `analysis` a bound analysis's
-  there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping beside the Delete
-  glyph, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
+  there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping over its
+  actions, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
   Delete dialog, saying five contexts lose it.
-- **Stages** (*viewport*), the Stages open. `stages` is the Word document in `share`, completed on
-  attempt 3, its replicas named past 80 characters. `stages-failed` is the Markdown notes in
+- **Stages** (*viewport*), the details open on Events. `stages` is the Word document in `share`, completed on
+  attempt 3, its replicas named past 180 characters. `stages-failed` is the Markdown notes in
   `share/intelligence`, failed, the reason past 300 characters. `retry` is `LONG_NAMED`'s item view,
-  Retry shown. `stages-retried` is the Markdown notes after a retry that failed too.
+  Process again shown. `stages-retried` is the Markdown notes after a retry that failed too.
 - **Tool rules** (*viewport*). `rules` is `vlf-channel-shift`'s Tool rules dialog over
   `DEEP_FIXTURE`, and its `-target` the same dialog adding a `start_subagent` rule, a target picked.
 - **Signals** (*viewport*). `signals` is the signal-flow view over the busy relay: forty jobs in its
@@ -248,7 +252,7 @@ beyond `root` and `context` are:
   dialog open, holding over two hundred events.
 
 The screenshot server turns on the fixture options these need: `busyRelay`, `longIngest`,
-`retryOutcome`, `items`, `chats`, `sending`, `lexicalIn`, and `DEEP_FIXTURE`.
+`retryOutcome`, `items`, `chats`, `sending`, `lexicalIn`, `DEEP_FIXTURE`, and `LONG_ITEM_FIXTURE`.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -311,33 +315,34 @@ Over the tree `dataset tree load` leaves, it:
    saves the last answer turn from the Answers dialog as the analysis `live-answer.md`, follows the
    link to its item view, and checks its origin: a saved answer, its context, session, and turn.
 4. Deletes an item from its item view. The Upload dialog on `mikoshi-live`'s view uploads a Markdown
-   file the walk writes, named for the run. Its item view's trash glyph opens the `item-delete`
+   file the walk writes, named for the run. Its item view's Delete opens the `item-delete`
    dialog, which names the file and says a context loses it, and its red Delete lands on
    `mikoshi-live`'s view, whose list no longer holds the item. `mikoshi-live` no longer covers it,
    and its read answers 404.
 5. Kills Bunrei mid-job and watches the ingest recover. On `mikoshi-live`'s view, F opens the
    signal-flow view, and the header's Upload dialog uploads a Markdown file the walk writes, its
    text new on each run so its ingest submits a job of its own, long enough that the job still runs
-   when the kill lands. A second page opens the file's item view; once its Stages show Processing
-   active at attempt 1, the walk runs `docker compose kill bunrei`, then
-   `docker compose start bunrei`, with the service's `compose.yml`, which names the compose project
-   ([`test/live/support/stack.ts`](test/live/support/stack.ts)). Bunrei redelivers the job after its
-   `ack_wait`, so Processing re-enters at attempt 2 and the ingest ends Ingested. The signal-flow
-   view, open throughout, then lists `attempt 2 of <file> on <replica>` among the retries, and the
-   job's waterfall has a bar in its upload, queue, batch commit, and relay to browser lanes, and in
-   docproc or docinfer. The step needs docker on this host and the service's development stack,
-   `mise run stack:up`, its Bunrei running. It skips when Mikoshi's `/readyz` lists no `ingest
-   submitter` (ingest is off), when docker compose can't be reached, or when the stack's Bunrei
-   isn't running.
+   when the kill lands. A second page opens the file's item view and, by I, its Events; once they
+   show Processing active at attempt 1, the walk runs `docker compose kill bunrei`, then `docker
+   compose start bunrei`, with the service's `compose.yml`, which names the compose project
+   ([`test/live/support/stack.ts`](test/live/support/stack.ts)). Bunrei redelivers the job after
+   its `ack_wait`, so Processing re-enters at attempt 2 and the ingest ends Ingested. The
+   signal-flow view, open throughout, then lists `attempt 2 of <file> on <replica>` among the
+   retries, and the job's waterfall has a bar in its upload, queue, batch commit, and relay to
+   browser lanes, and in docproc or docinfer. The step needs docker on this host and the service's
+   development stack, `mise run stack:up`, its Bunrei running. It skips when Mikoshi's `/readyz`
+   lists no `ingest submitter` (ingest is off), when docker compose can't be reached, or when the
+   stack's Bunrei isn't running.
 6. Cancels a job and retries its ingest. From the signal-flow view, as in step 5, the Upload dialog
    uploads another long Markdown file the walk writes, and the view's Job select names its job by
-   the file. The item view opens, and once its Stages show Processing active, the walk cancels the
-   job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address `docker compose port
-   bunrei 8080` gives ([`test/live/support/stack.ts`](test/live/support/stack.ts)). The Ingest field
-   shows `cancelled`, Processing and Ingested fail, and Retry shows. Pressing Retry moves the field
-   to `pending` or `running` with no problem shown, the Stages restart, and Mikoshi resubmits the
-   content under `mikoshi/<profile>/<sha256>/1` ([Ingest](../docs/ingest.md#retry)): the job ends
-   Ingested, the field `completed`, and Retry hides. It skips as step 5 does.
+   the file. The item view opens, and I its Events; once they show Processing active, the walk
+   cancels the job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address `docker
+   compose port bunrei 8080` gives ([`test/live/support/stack.ts`](test/live/support/stack.ts)).
+   The line under the name says that the reading was stopped, Processing and Ingested fail, and
+   Process again shows. Pressing it moves the line to `pending` or `running` with no problem shown,
+   the steps restart, and Mikoshi resubmits the content under `mikoshi/<profile>/<sha256>/1`
+   ([Ingest](../docs/ingest.md#retry)): the job ends Ingested, the line says that all is read, and
+   the button hides. It skips as step 5 does.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:
@@ -385,7 +390,7 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   the notices popover by `popovertarget`, and the entry navigates to the signal-flow view when
   Signals is pressed. Their `data-keys`, and the search field's, bind C, U, N, F, ?, S, and /
   through the foundation's `keys.js`. T, which no header button shows, is bound the same way and opens the
-  list of all chats, and Help's `sl-shortcuts` lists the eight keys. Each glyph is
+  list of all chats, and Help's `sl-shortcuts` lists the eight keys, and I on an item. Each glyph is
   the markup of web-icons' module for its icon, as no build fills a page the service renders.
 - The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
   `{key, text, href}` that announces each notice newly set, which the unit tier tests.
@@ -462,9 +467,10 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/local-time.ts`, which the unit tier tests.
 - An item's view ([Client](../docs/client.md#the-item-view)), `src/views/item.ts`, reads the item
   through the items service's `find` and its content through the service's `content`, and shows
-  them in web-components' `sl-artifact-viewer`. A file's view shows its ingest stages in a Stages
-  disclosure holding web-components' `sl-stage-timeline`, over an `EventFeed` of the relay's item
-  read; the stages are pure logic in `src/domains/stages.ts`, which the unit tier tests. An
+  them in web-components' `sl-artifact-viewer`. Its details, `src/views/item-details.ts`,
+  show what is known of the item, and the steps of its latest run in web-components'
+  `sl-stage-timeline`, told from the service's record and an `EventFeed` of the relay's item read;
+  the steps are pure logic in `src/domains/stages.ts`, which the unit tier tests. An
   analysis's view also shows its origin in `sl-analysis-origin`
   (`src/components/analysis-origin.ts`), a lit element that fetches nothing: it takes the origin,
   the labels for its ids, and how to link them. Its schema is a block with web-foundation's

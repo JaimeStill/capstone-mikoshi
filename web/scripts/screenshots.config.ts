@@ -28,31 +28,32 @@
 // its run is read: forty jobs in its select, the latest named past 120 characters and retried many
 // times, and the same view with its Events dialog open, holding over two hundred events. The
 // `stages` and `stages-failed` pages are a file's item view over the server's long ingesting runs,
-// viewport captures at each width once the run has ended, the Stages opened and scrolled to the
-// top: the Word document's completed on attempt 3, its replicas named past 80 characters, and the
-// Markdown notes' failed, its reason past 300 characters. The `retry` page is the item view of a
-// file in no context whose ingest failed, its name past 120 characters, Retry shown after its
-// state, and the `stages-retried` page the Markdown notes' item view once Retry was pressed after
-// its run failed and the retry run failed too, at attempt 3, its reason past 300 characters, Retry
-// shown again, the Stages opened and the metadata scrolled to the top; viewport captures at each
-// width. The `delete` page is the same long-named file's item view, its name wrapping beside the
-// Delete glyph, and the same view with its Delete dialog open, and the `delete-placed` page a
-// file's Delete dialog open, the file placed in five contexts; viewport captures at each width. The
-// `layouts-*` pages are the screens that a layout arranges, viewport captures in each layout at
-// 390px, 768px, and 1280px: a context five deep, a search, a file, the list of all chats, Settings,
-// and a new chat and a chat named by 200 characters, each with two long messages that weren't sent
-// over a long draft; and the calls that wait for a person, in a chat five deep named by 200
-// characters: three of them, a long one that acts outside the chat's context first; the last of
-// them, which sends the choices on the others; two that share a call id; and those two once they
-// were decided elsewhere, a new one after them. Each capture waits for every context path in the
-// side pane and the main pane to show, for the side pane's context tree to finish reading, expanded
-// down to the selected context, for a context view's list of items to finish reading its first
-// page, for an item view's content to finish reading and its origin's links to show their labels,
-// for a search's matches to show, named, for a chat sessions view's first page of sessions and a
-// session view's turns to finish reading, its citations' links to show their items' names, and its
-// agent select to name each target. The facets are the foundation's, palette, space, and type, at
-// zen, regular, and mono by default; --all takes the four palettes, compact space, and sans type.
-// The bin's flags choose the profiles, pages, schemes, and output.
+// viewport captures at each width once the run has ended, the details open on Events: the Word
+// document's completed on attempt 3, its replicas named past 180 characters, and the Markdown
+// notes' failed, its reason past 300 characters. The `retry` page is the item view of a file in no
+// context whose ingest failed, its name past 120 characters, with Process again under it, and the
+// `stages-retried` page the Markdown notes' item view once that was pressed after its run failed
+// and the retry run failed too, at attempt 3, its reason past 300 characters, the button shown
+// again, the details open on Events; viewport captures at each width. The `delete` page is the same
+// long-named file's item view, its name wrapping over its actions, and the same view with its
+// Delete dialog open, and the `delete-placed` page a file's Delete dialog open, the file placed in
+// five contexts; viewport captures at each width. The `layouts-*` pages are the screens that a
+// layout arranges, viewport captures in each layout at 390px, 768px, and 1280px: a context five
+// deep, a search, a file, a file as long as each of its parts goes, closed and with its details
+// open on each tab, the list of all chats, Settings, and a new chat and a chat named by 200
+// characters, each with two long messages that weren't sent over a long draft; and the calls that
+// wait for a person, in a chat five deep named by 200 characters: three of them, a long one that
+// acts outside the chat's context first; the last of them, which sends the choices on the others;
+// two that share a call id; and those two once they were decided elsewhere, a new one after them.
+// Each capture waits for every context path in the side pane and the main pane to show, but for
+// those in an item's details, read as Metadata shows, for the side pane's context tree to finish
+// reading, expanded down to the selected context, for a context view's list of items to finish
+// reading its first page, for an item view's content to finish reading and its origin's links to
+// show their labels, for a search's matches to show, named, for a chat sessions view's first page
+// of sessions and a session view's turns to finish reading, its citations' links to show their
+// items' names, and its agent select to name each target. The facets are the foundation's, palette,
+// space, and type, at zen, regular, and mono by default; --all takes the four palettes, compact
+// space, and sans type. The bin's flags choose the profiles, pages, schemes, and output.
 // See README.md
 
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
@@ -66,6 +67,8 @@ import {
   DEEP_FIXTURE,
   ITEMS,
   LONG_CHAT,
+  LONG_ITEM,
+  LONG_ITEM_FIXTURE,
   LONG_NAMED,
   LONG_TEXT,
   WIDELY_PLACED,
@@ -97,7 +100,7 @@ const REGISTERED_PROFILES = `(() => {
   return { palette: store.color ?? [], space: store.space ?? [], type: store.type ?? [] };
 })()`;
 
-const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-context-path")].every((path) =>
+const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-context-path:not(.item-details *)")].every((path) =>
   path.matches(":state(named)"),
 ) && [...document.querySelectorAll("sl-drawer .side-tree")].every((tree) =>
   tree.shadowRoot?.querySelector('[aria-selected="true"]') && !tree.matches(":state(loading)"),
@@ -326,31 +329,45 @@ const eventsOpen: Step = async (page) => {
   await page.evaluate(SETTLED);
 };
 
+const OPEN_DETAILS = (tab: "metadata" | "events") => `(() => {
+  document.querySelector('main .action-bar-actions > [data-action="details"]').click();
+  document.getElementById("item-tab-${tab}").click();
+})()`;
+
 const stagesShown: Step = async (page) => {
   await shown(page);
-  const disclosure = `document.querySelector("main .item-stages")`;
-  const timeline = `${disclosure}?.querySelector("sl-stage-timeline")`;
+  const timeline = `document.querySelector("main .item-details sl-stage-timeline")`;
   await until(
     page,
     `${timeline}?.stages.at(-1)?.state !== undefined &&
     ${timeline}.stages.at(-1).state !== "pending"`,
     15000,
   );
-  await page.evaluate(`(() => {
-    const disclosure = ${disclosure};
-    disclosure.open = true;
-    disclosure.scrollIntoView({ block: "start" });
-  })()`);
+  await page.evaluate(OPEN_DETAILS("events"));
   await page.evaluate(`${timeline}.updateComplete`);
   await page.evaluate(SETTLED);
 };
 
-const RETRY = `document.querySelector("main .item-retry")`;
-const INGEST_STATE = `document.querySelector("main .item-ingest-state")`;
+const detailsShown =
+  (tab: "metadata" | "events"): Step =>
+  async (page) => {
+    await page.evaluate(OPEN_DETAILS(tab));
+    await until(
+      page,
+      tab === "metadata"
+        ? `[...document.querySelectorAll("main .item-details sl-context-path")].every((path) =>
+            path.matches(":state(named)"))`
+        : `document.querySelector("main .item-run-why").checkVisibility()`,
+    );
+    await page.evaluate(SETTLED);
+  };
+
+const RETRY = `document.querySelector("main .item-reading-actions > :last-child")`;
+const INGEST_STATE = `document.querySelector("main .item-reading")`;
 
 const retryShown: Step = async (page) => {
   await shown(page);
-  await until(page, `${RETRY} && !${RETRY}.hidden`, 15000);
+  await until(page, `${RETRY} && !${RETRY}.parentElement.hidden`, 15000);
   await page.evaluate(SETTLED);
 };
 
@@ -358,26 +375,23 @@ const retriedShown: Step = async (page) => {
   await retryShown(page);
   await page.evaluate(`${RETRY}.click()`);
   await until(page, `${INGEST_STATE}.dataset.state === "pending"`);
-  const timeline = `document.querySelector("main .item-stages sl-stage-timeline")`;
+  const timeline = `document.querySelector("main .item-details sl-stage-timeline")`;
   const processing = `${timeline}.stages.find((stage) => stage.name === "Processing")`;
   await until(
     page,
-    `!${RETRY}.hidden && ${processing}.attempt === 3 && ${processing}.state === "failed"`,
+    `!${RETRY}.parentElement.hidden && ${processing}.attempt === 3 && ${processing}.state === "failed"`,
     15000,
   );
-  await page.evaluate(`(() => {
-    document.querySelector("main .item-stages").open = true;
-    document.querySelector("main .item-meta").scrollIntoView({ block: "start" });
-  })()`);
+  await page.evaluate(OPEN_DETAILS("events"));
   await page.evaluate(`${timeline}.updateComplete`);
   await page.evaluate(SETTLED);
 };
 
-const DELETE = `document.querySelector("main .item-delete")`;
+const DELETE = `document.querySelector('main .action-bar-actions > [data-action="delete"]')`;
 
 const deleteShown: Step = async (page) => {
   await shown(page);
-  await until(page, `${DELETE} && !${DELETE}.disabled`);
+  await until(page, `${DELETE} && !${DELETE}.ariaDisabled`);
   await page.evaluate(SETTLED);
 };
 
@@ -622,6 +636,7 @@ const QUIET = CHATS.quiet.session;
 const ASKING = CHATS.asking.session;
 const REPORTED = CHATS.reported.session;
 const ITEM = ITEMS.tape1.item.id;
+const LONG_ITEM_PATH = `contexts/${DEEP_CONTEXTS.relays.id}/items/${LONG_ITEM.item.id}`;
 const ANALYSIS = ITEMS.brief.item.id;
 
 type Kind =
@@ -637,6 +652,8 @@ type Kind =
   | "delete"
   | "delete-placed"
   | "arranged"
+  | "arranged-metadata"
+  | "arranged-events"
   | "arranged-overflowing"
   | "arranged-calls"
   | "arranged-calls-last"
@@ -691,31 +708,31 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ["analysis", "an analysis seen from a context", `contexts/${CONTEXT}/items/${ANALYSIS}`],
   [
     "stages",
-    "a file's Stages once its ingest completed on attempt 3, its replicas named past 80 characters",
+    "a file's Events once its ingest completed on attempt 3, its replicas named past 180 characters",
     `contexts/${CONTEXTS.share.id}/items/${ITEMS.opord.item.id}`,
     "stages",
   ],
   [
     "stages-failed",
-    "a file's Stages once its ingest failed, its reason past 300 characters",
+    "a file's Events once its ingest failed, its reason past 300 characters",
     `contexts/${CONTEXTS.intelligence.id}/items/${ITEMS.notes.item.id}`,
     "stages",
   ],
   [
     "retry",
-    "a file's item view, its name past 120 characters, its ingest failed, Retry shown",
+    "a file's item view, its name past 120 characters, its ingest failed, Process again shown",
     `contexts/${CONTEXTS.share.id}/items/${LONG_NAMED.item.id}`,
     "retry",
   ],
   [
     "stages-retried",
-    "a file's Stages once its retried ingest failed at attempt 3, its reason past 300 characters",
+    "a file's Events once its retried ingest failed at attempt 3, its reason past 300 characters",
     `contexts/${CONTEXTS.intelligence.id}/items/${ITEMS.notes.item.id}`,
     "retried",
   ],
   [
     "delete",
-    "a file's item view, its name past 120 characters beside Delete",
+    "a file's item view, its name past 120 characters over its actions",
     `contexts/${CONTEXTS.share.id}/items/${LONG_NAMED.item.id}`,
     "delete",
   ],
@@ -745,6 +762,24 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ],
   ["layouts-search", "a search", `contexts/${CONTEXT}/search?q=ghost`, "arranged"],
   ["layouts-item", "a file", `contexts/${CONTEXT}/items/${ITEM}`, "arranged"],
+  [
+    "layouts-item-failed",
+    "a file five deep whose ingest failed, its name 200 characters",
+    LONG_ITEM_PATH,
+    "arranged",
+  ],
+  [
+    "layouts-item-metadata",
+    "that file's details open on Metadata, its contexts 25",
+    LONG_ITEM_PATH,
+    "arranged-metadata",
+  ],
+  [
+    "layouts-item-events",
+    "that file's details open on Events, its reason 2,000 characters",
+    LONG_ITEM_PATH,
+    "arranged-events",
+  ],
   ["layouts-chats", "the list of all chats", "chats", "arranged"],
   [
     "layouts-new-chat",
@@ -787,6 +822,8 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
 
 const ARRANGED: Partial<Record<Kind, Step | undefined>> = {
   arranged: undefined,
+  "arranged-metadata": detailsShown("metadata"),
+  "arranged-events": detailsShown("events"),
   "arranged-overflowing": overflowing,
   "arranged-calls": callsShown,
   "arranged-calls-last": lastCall,
@@ -847,10 +884,11 @@ const description: Description = {
       fixture: {
         lexicalIn: { [CONTEXTS.share.id]: "no_endpoint" },
         ...DEEP_FIXTURE,
+        ...LONG_ITEM_FIXTURE,
         busyRelay: true,
         longIngest: true,
         retryOutcome: "failed",
-        items: [LONG_NAMED, WIDELY_PLACED],
+        items: [LONG_NAMED, WIDELY_PLACED, LONG_ITEM],
         chats: [
           LONG_CHAT,
           ...Object.values(DEEP_WAITING),

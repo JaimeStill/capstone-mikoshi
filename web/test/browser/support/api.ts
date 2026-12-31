@@ -710,6 +710,47 @@ export const LONG_SCHEMA = item(
   },
 );
 
+/** A text of a hundred short sections in share/intelligence, longer than any view, its ingest
+ * completed, which the fixture's `items` option adds. */
+export const LONG_FILE = item(
+  26,
+  {
+    type: "file",
+    name: "night-watch-log.md",
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "completed",
+  },
+  [CONTEXTS.intelligence],
+  Array.from(
+    { length: 100 },
+    (_, at) =>
+      `## Watch ${at + 1}\n\nThe relay on the ridge answered each call of this watch at the first try, and the mast held through the wind that came up before the morning.\n`,
+  ).join("\n"),
+);
+
+/** A picture of 3 by 2 pixels in share/intelligence, its ingest completed, which the fixture's
+ * `items` option adds. */
+export const PICTURE = item(
+  27,
+  {
+    type: "file",
+    name: "relay-mast.png",
+    media_type: "image/png",
+    route: "vision",
+    kind: "png",
+    duration: null,
+    ingest: "completed",
+  },
+  [CONTEXTS.intelligence],
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGNwSGiAIAY4CwBCFAbBvL/3SAAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+);
+
 /** When the relay's items, those its runs created, read as created. */
 const RELAY_CREATED = "2026-12-02T09:00:00Z";
 
@@ -1743,6 +1784,50 @@ export const LONG_CHAT: Chat = {
   },
 };
 
+const STATIONS = Array.from({ length: 24 }, (_, at) =>
+  explicit(
+    `9b1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c${String(at + 10)}`,
+    CONTEXTS.views.id,
+    `relay-station-${String(at + 1)}`,
+  ),
+);
+
+/** A file as long as each of its parts goes: named by 200 characters, placed five deep in
+ * DEEP_CONTEXTS.relays and in 24 contexts more, its ingest failed for a reason of 2,000
+ * characters. A server's fixture has it by LONG_ITEM_FIXTURE. */
+export const LONG_ITEM = item(
+  25,
+  {
+    type: "file",
+    name: `${"northern-relay-stations-overnight-watch-".repeat(5).slice(0, 197)}.md`,
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "failed",
+  },
+  [DEEP_CONTEXTS.relays, ...STATIONS],
+  LONG_FILE.content,
+);
+
+/** Why the ingest of LONG_ITEM failed. */
+export const LONG_ITEM_REASON =
+  "docproc: the document's cross-reference table points past the end of the file. "
+    .repeat(26)
+    .slice(0, 2000);
+
+/** The fixture's options that add DEEP_CONTEXTS and LONG_ITEM with all its contexts. */
+export const LONG_ITEM_FIXTURE = {
+  contexts: [...Object.values(DEEP_CONTEXTS), ...STATIONS],
+  items: [LONG_ITEM],
+  telling: (id) => {
+    if (id !== LONG_ITEM.item.id) return undefined;
+    const story = storyOf(LONG_ITEM.item, LONG_ITEM.item.ingest, "", []);
+    const runs = story.runs.map((run) => ({ ...run, error: LONG_ITEM_REASON }));
+    return { status: 200, body: { ...story, runs } };
+  },
+} satisfies FixtureOptions;
+
 /** A message as long as a composer shows, with a word wider than any field. */
 export const LONG_TEXT = `${"A long thought about the ghost tapes. ".repeat(20)}\n${"x".repeat(300)}`;
 
@@ -2148,7 +2233,9 @@ export type Resuming = () => "fails" | "hangs" | readonly Pending[] | undefined;
  * ids of items whose retry the route refuses with the service's 409 whatever their state, as
  * though their ingest had moved on, none by default; `telling`, which answers the read of what
  * happened to an item's content in the fixture's place, by the item's id, unless it gives nothing,
- * so a case can hold or refuse one, or tell a record with gaps; `items`, items added to ITEMS,
+ * so a case can hold or refuse one, or tell a record with gaps; `hearing`, asked by each events
+ * read, which ends as the signal it gives aborts and is refused once it has, none by default;
+ * `items`, items added to ITEMS,
  * none by default; `chats`, chats added to CHATS, none by default; `listing`, which answers a read
  * of every context's sessions in the fixture's place, by its query, unless it gives nothing, so a
  * case can hold or refuse one; `saying`, the same for a search of what was said; `counting`, asked
@@ -2181,6 +2268,7 @@ export interface FixtureOptions {
   retryFollows?: boolean;
   retryConflict?: readonly string[];
   telling?: (item: string) => Promise<Answer | undefined> | Answer | undefined;
+  hearing?: () => AbortSignal;
   items?: readonly Placed[];
   counting?: Counting;
   meeting?: Meeting;
@@ -2255,6 +2343,21 @@ const openingOf = (text: string): string => {
     .trimEnd()}…`;
 };
 
+async function* cutBy(
+  signal: AbortSignal,
+  events: AsyncIterable<Streamed>,
+): AsyncGenerator<Streamed> {
+  const cut = new Promise<undefined>((resolve) =>
+    signal.addEventListener("abort", () => resolve(undefined)),
+  );
+  const from = events[Symbol.asyncIterator]();
+  for (;;) {
+    const next = await Promise.race([from.next(), cut]);
+    if (!next || next.done) return;
+    yield next.value;
+  }
+}
+
 const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
 /** The items whose ingest a read of their events plays, by id, and how each run ends: the running
@@ -2282,6 +2385,7 @@ export function fixtureRoutes({
   retryFollows = false,
   retryConflict = [],
   telling,
+  hearing,
   items: added = [],
   sending,
   resuming,
@@ -2947,7 +3051,10 @@ export function fixtureRoutes({
           from = relay.size;
           relay.run();
         }
-        return { status: 200, events: relay.read(from, request, item, query.getAll("type")) };
+        const events = relay.read(from, request, item, query.getAll("type"));
+        const heard = hearing?.();
+        if (heard?.aborted) return problem(503, "the relay is down");
+        return { status: 200, events: heard ? cutBy(heard, events) : events };
       },
     },
     {

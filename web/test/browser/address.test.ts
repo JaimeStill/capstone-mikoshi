@@ -390,14 +390,14 @@ test("a context made after the person has gone elsewhere doesn't take them to it
 
 test("an item's Delete closes as its view goes, so it never deletes another", async (t) => {
   const { page } = await open(t, `contexts/${CONTEXTS.share.id}/items/${ITEMS.plan.item.id}`);
-  const button = `document.querySelector("main .item-delete")`;
-  await until(page, `${button} && !${button}.disabled`);
+  const button = `document.querySelector("main .action-bar-actions > [data-action=delete]")`;
+  await until(page, `${button} && !${button}.ariaDisabled`);
   await goes(page, `contexts/${CONTEXTS.share.id}/items/${ITEMS.tape1.item.id}`);
   await until(
     page,
     `document.querySelector("main h2")?.textContent === "${ITEMS.tape1.item.name}"`,
   );
-  await until(page, `${button} && !${button}.disabled`);
+  await until(page, `${button} && !${button}.ariaDisabled`);
   await clickAt(page, button);
   const dialog = `document.querySelector("dialog#item-delete")`;
   await until(page, `${dialog}.open`);

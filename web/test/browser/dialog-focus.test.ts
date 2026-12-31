@@ -165,11 +165,14 @@ describe("each dialog opens on its first control that edits or chooses, or else 
       "app-item",
       t,
     );
-    await until(page, `!document.querySelector("main .item-delete").disabled`);
+    await until(
+      page,
+      `!document.querySelector("main .action-bar-actions > [data-action=delete]").ariaDisabled`,
+    );
     await lands(
       page,
       "item-delete",
-      () => click(page, "main .item-delete"),
+      () => click(page, "main .action-bar-actions > [data-action=delete]"),
       "heading #item-delete-title, held",
     );
   });

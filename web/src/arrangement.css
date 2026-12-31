@@ -156,7 +156,7 @@
         order: -1;
       }
 
-      &:has(> .action-bar.session-unplaced) > .context-tabs {
+      &:has(> .action-bar.view-unplaced) > .context-tabs {
         visibility: hidden;
       }
 

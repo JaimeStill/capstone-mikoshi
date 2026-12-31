@@ -178,13 +178,7 @@ const routes: {
     tag: "app-item",
     attributes: { context: CONTEXT, item: ITEM },
     current: null,
-    says: [
-      "the item view's versions and lineage, a placeholder",
-      "standing-analyses task fills it",
-      "the analysis's versions",
-      "lineage task adds to it",
-      `the lineage walk, ${NEW}`,
-    ],
+    says: [],
   },
 ];
 

@@ -429,6 +429,26 @@ test("content read before the item was added says so, until it is retried", () =
   assert.equal(runOf(story([ended()]), [], "file").older, false);
 });
 
+test("a retry taken from here waits, begun by nothing before it, until it is told of", () => {
+  const events = [bunrei("queued", 1), started(1, 2), committed(4, 20), bunrei("failed", 30)];
+  const recorded = story([ended({ ...failure, batches: 1 })]);
+  assert.equal(runOf(recorded, events, "file").state, "failed");
+  const asked = runOf(recorded, events, "file", 1);
+  assert.equal(asked.state, "pending");
+  assert.equal(asked.end, undefined);
+  assert.equal(asked.behind, true);
+  assert.deepEqual(
+    asked.stages.map(({ state }) => state),
+    ["complete", "pending", "pending", "pending", "pending"],
+  );
+  const heard = [...events, retried(1, 100), bunrei("queued", 101, {}, NEXT_JOB)];
+  const begun = [...heard, started(1, 102, NEXT_JOB)];
+  assert.deepEqual(runOf(recorded, begun, "file", 1), runOf(recorded, begun, "file"));
+  assert.equal(runOf(recorded, begun, "file", 1).state, "running");
+  const told = story([ended(failure), run({ retry: 1, job_id: NEXT_JOB, queued_at: iso(100) })]);
+  assert.deepEqual(runOf(told, events, "file", 1), runOf(told, events, "file"));
+});
+
 test("an item is deleted when its own deletion is told, and no other's", () => {
   const deleted = (id: string) => event("mikoshi.item.deleted", 5, id, { id });
   assert.equal(isDeleted([deleted(REQUEST)], ITEM), false);

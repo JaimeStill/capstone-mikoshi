@@ -2096,7 +2096,7 @@ test("each answer the main agent commits saves as an analysis, by name or by def
   assert.equal(origin.turn, "2");
   assert.ok(origin.messages.includes(message), "the person's message the answer answered");
   assert.ok(origin.citations.includes("h3") && origin.citations.includes("h4"));
-  assert.equal(await text(page, "main > app-item .item-name"), "answer-2.md");
+  assert.equal(await text(page, "main > app-item .action-bar-name"), "answer-2.md");
 });
 
 test("a stored session's answers to save come from its read, a turn with no answer text left out", async (t) => {

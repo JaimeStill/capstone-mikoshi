@@ -110,6 +110,7 @@ export class ActionBar<Id extends string> {
     this.#forms = formsOf(actions);
     this.#lead = lead;
     this.element.className = "action-bar";
+    this.element.dataset.form = "glyphs";
     this.#name.className = "action-bar-name";
     this.#name.tabIndex = -1;
     this.#actions.className = "action-bar-actions";
