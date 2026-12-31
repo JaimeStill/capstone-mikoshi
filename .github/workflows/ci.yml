@@ -10,6 +10,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+env:
+  # Only `mise run fonts` uses the font, which no job runs, and its download can be refused here.
+  MISE_DISABLE_TOOLS: http:dejavu-fonts
+
 jobs:
   check:
     runs-on: ubuntu-latest
