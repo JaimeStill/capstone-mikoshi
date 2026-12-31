@@ -193,9 +193,13 @@ async function changed(page: Page, id: string, change: string): Promise<boolean>
   })()`);
 }
 
-test("a button is shown disabled and takes no click until it has stood for half a second", async (t) => {
-  const page = await open(t);
-  const stood: number = await page.evaluate(`(async () => {
+for (const motion of ["no-preference", "reduce"]) {
+  test(`a button is shown disabled and takes no click until it has stood for half a second, motion ${motion}`, async (t) => {
+    const page = await open(t);
+    await page.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: motion }],
+    });
+    const stood: number = await page.evaluate(`(async () => {
     const button = ${BUTTON("approve")};
     card.still.hold(button, "anew");
     const start = performance.now();
@@ -204,11 +208,12 @@ test("a button is shown disabled and takes no click until it has stood for half 
     while (!card.still.isReady(button) && performance.now() - start < 9000) await drawn(1);
     return performance.now() - start;
   })()`);
-  assert.ok(stood >= 500 && stood < 9000, `it stood for ${stood} ms`);
-  assert.deepEqual(await heard(page), []);
-  await clickAt(page, BUTTON("approve"));
-  assert.deepEqual(await heard(page), ["approve"]);
-});
+    assert.ok(stood >= 500 && stood < 9000, `it stood for ${stood} ms`);
+    assert.deepEqual(await heard(page), []);
+    await clickAt(page, BUTTON("approve"));
+    assert.deepEqual(await heard(page), ["approve"]);
+  });
+}
 
 test("a stalled page is no head start", async (t) => {
   const page = await open(t);

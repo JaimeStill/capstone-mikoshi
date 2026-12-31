@@ -100,6 +100,11 @@ export interface OtherAgent {
 
 type Word = "Approve" | "Deny";
 
+interface Room {
+  count: number;
+  isAnyOutside: boolean;
+}
+
 const UNCHOSEN: Choice = { note: "", always: false };
 
 const NO_IDS: ReadonlySet<string> = new Set();
@@ -450,6 +455,9 @@ export class WaitingCalls extends LitElement {
   #now: ReadonlyMap<string, Choice> = new Map();
   #opened = new Set<string>();
   #warned = new Set<string>();
+  #barred = new Set<string>();
+  #asked = new Map<string, string>();
+  #rooms = new Map<string, Room>();
   #focused: string | undefined;
   #inView = new Set<string>();
   #cut = new Set<string>();
@@ -492,6 +500,17 @@ export class WaitingCalls extends LitElement {
     const shown = [...this.calls, ...this.waiting];
     for (const { id } of [...this.all, ...shown])
       if (this.#reach(id).stands !== "inside") this.#warned.add(id);
+    const count = this.all.length + this.gone.size;
+    const isAnyOutside = this.all.some(({ id }) => this.#warned.has(id));
+    for (const { id } of this.#open()) {
+      this.#rooms.set(id, { count, isAnyOutside });
+      const again = againText(id, this.again);
+      if (again === undefined) this.#asked.delete(id);
+      else this.#asked.set(id, again);
+      if (this.denied.has(id)) this.#barred.add(id);
+      else this.#barred.delete(id);
+      if (this.#choice(id).note !== "") this.#opened.add(id);
+    }
     for (const id of this.#inView)
       if (!shown.some((call) => call.id === id)) this.#inView.delete(id);
   }
@@ -689,8 +708,8 @@ export class WaitingCalls extends LitElement {
   #lines(id: string): TemplateResult {
     const reach = this.#reach(id);
     const isWarned = this.#warned.has(id);
-    const isAnyOutside = this.all.some((call) => this.#warned.has(call.id));
-    const texts = linesOver(this.#many(), isAnyOutside);
+    const { count, isAnyOutside } = this.#room(id);
+    const texts = linesOver(count, isAnyOutside);
     const longest = texts.toSorted((a, b) => b.length - a.length)[0];
     const outside = { ...reach, stands: "outside" as const };
     const rooms = [outside, { ...outside, place: reach.here }].map((room) => this.#where(room));
@@ -703,8 +722,8 @@ export class WaitingCalls extends LitElement {
     </p>`;
   }
 
-  #many(): number {
-    return this.all.length + this.gone.size;
+  #room(id: string): Room {
+    return this.#rooms.get(id) ?? { count: 1, isAnyOutside: false };
   }
 
   #button(id: string, word: Word): TemplateResult {
@@ -712,7 +731,7 @@ export class WaitingCalls extends LitElement {
     const { decision } = this.#choice(id);
     const isChosen = decision === (isApproval ? "approve" : "deny");
     const isOfSeveral = this.all.length > 1;
-    const rooms = this.#many() > 1 ? [`${word} and send all`] : [];
+    const rooms = this.#room(id).count > 1 ? [`${word} and send all`] : [];
     return html`<button
       type="button"
       class="decides ${isApproval ? "approve" : "deny"}"
@@ -733,10 +752,10 @@ export class WaitingCalls extends LitElement {
   #choose({ id }: PendingCall, reach: Reach): TemplateResult {
     const { decision, note, always } = this.#choice(id);
     const isDenied = decision === "deny";
-    const isBarred = this.denied.has(id);
+    const isBarred = this.#barred.has(id);
     const isRefused = reach.always.refused !== undefined || isDenied || isBarred;
-    const again = againText(id, this.again);
-    const hasReason = note !== "" || this.#opened.has(id);
+    const again = this.#asked.get(id);
+    const hasReason = this.#opened.has(id);
     return html`<div class="choice">
       <div class="options">
         ${this.#adds(reach, isDenied || isBarred)}
@@ -791,7 +810,7 @@ export class WaitingCalls extends LitElement {
       }
       ${isBarred ? html`<p id="only-${id}" class="only text-quiet-s">${DENY_ONLY}</p>` : nothing}
       ${this.#lines(id)}
-      <div class="buttons ${this.#many() > 1 ? "of-several" : ""}">
+      <div class="buttons ${this.#room(id).count > 1 ? "of-several" : ""}">
         ${isBarred ? nothing : this.#button(id, "Approve")}${this.#button(id, "Deny")}
       </div>
     </div>`;
@@ -853,7 +872,7 @@ export class WaitingCalls extends LitElement {
         : nothing
     }
     ${
-      total > 0 && (this.#many() > 1 || this.others.length > 0)
+      total > 0 && (total + this.gone.size > 1 || this.others.length > 0)
         ? html`<footer class="text-quiet-s">
             <p class="progress">${decidedText(chosenCount(this.all, this.#now), total)}</p>
             ${this.others.map((other) => this.#other(other))}

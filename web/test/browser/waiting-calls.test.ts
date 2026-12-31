@@ -29,6 +29,7 @@ import type { Pending } from "./support/api.ts";
 import { clickAt, press as key } from "./support/app.ts";
 import {
   CARD,
+  LONG_NAME,
   VIEW,
   control,
   entry,
@@ -346,6 +347,43 @@ test("a press as the call arrives is not taken, nor is a second click's on anoth
   assert.deepEqual(await sent(page), []);
 });
 
+test("another layout, width, or agent shown holds each press for half a second anew", async (t) => {
+  const calls = [reads("a.csv"), reads("b.csv", NEAR.id)];
+  const [call, other] = calls;
+  const page = await openChat(browser, t, waitingChat(intelligence, calls, [NEAR]));
+  const changes: Record<string, () => Promise<unknown>> = {
+    layout: () =>
+      page.evaluate(`document.querySelector('.layout-choice input[value="places"]').click()`),
+    width: () =>
+      page.cdp("Emulation.setDeviceMetricsOverride", {
+        width: 900,
+        height: 800,
+        deviceScaleFactor: 1,
+        mobile: false,
+      }),
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    await ready(page, call.id, "approve");
+    await page.evaluate(`(() => {
+      window.isHeld = false;
+      new MutationObserver((_, watching) => {
+        if (${takes(call.id, "approve")}) return;
+        window.isHeld = true;
+        watching.disconnect();
+      }).observe(${control(call.id, "approve")}, { attributeFilter: ["aria-disabled"] });
+    })()`);
+    await change();
+    await until(page, "window.isHeld").catch(() => assert.fail(`${name} holds nothing`));
+  }
+  await ready(page, call.id, "approve");
+  await pick(page, NEAR.id);
+  await waits(page, [other.id]);
+  await page.evaluate(`${control(other.id, "approve")}.click()`);
+  assert.equal((await shown(page, other.id)).chosen, null);
+  await press(page, other.id, "approve");
+  assert.equal((await shown(page, other.id)).chosen, "approve");
+});
+
 test("a script's submit or click gets past nothing: there is no form, and no press uncounted", async (t) => {
   const call = reads();
   const page = await openChat(browser, t, waitingChat(intelligence, [call]));
@@ -371,7 +409,7 @@ test("opening the reason holds every press for half a second, and the reason goe
   ]);
 });
 
-test("the keyboard alone ticks, gives a reason, and decides, and a key held decides nothing", async (t) => {
+test("the keyboard reaches each control in turn and decides, and a key held decides nothing", async (t) => {
   const calls = [reads("a.csv"), reads("b.csv")];
   const [first, second] = calls;
   const page = await openChat(browser, t, waitingChat(intelligence, calls), { height: 1400 });
@@ -572,10 +610,6 @@ test("what a model wrote shows as text, and passes for none of the card's own wo
   assert.ok(Number.isFinite(top));
   assert.ok(tag < 160 && place < 320, `the tag ends ${tag}px down, the place ${place}px`);
 });
-
-const LONG_NAME = "Which of the carriers may still deliver to the northern quay? "
-  .repeat(4)
-  .slice(0, 200);
 
 for (const width of [390, 768, 1280]) {
   for (const layout of ["standard", "places"]) {

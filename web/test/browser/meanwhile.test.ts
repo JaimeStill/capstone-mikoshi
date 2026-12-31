@@ -268,6 +268,43 @@ test("a press on calls that another tab decided runs nothing, and they keep thei
   assert.equal(await here.evaluate(`document.activeElement === ${CARD}`), true, "focus stays");
 });
 
+test("a call decided elsewhere keeps the room of its reason and of why it was asked again", async (t) => {
+  const call = reads("a.csv");
+  const chat = waitingChat(share, [call]);
+  const goings: ReturnType<Resuming>[] = [[reads("b.csv")]];
+  const page = await openChat(browser, t, chat, {
+    width: 390,
+    fixture: {
+      ...troubled({ refused: problem(409, "an answer holds the session") }),
+      resuming: () => goings.shift(),
+    },
+  });
+  await waits(page, [call.id]);
+  await reason(page, call.id, "Not that one.");
+  await press(page, call.id, "deny");
+  await says(page, call.id, `${NOT_TAKEN} Conflict: an answer holds the session.`);
+  const href: string = await page.evaluate("location.href");
+  await goes(page, href.slice(0, href.lastIndexOf("/")));
+  await until(page, `${VIEW} === null`);
+  await goes(page, href);
+  await says(page, call.id, `${NOT_TAKEN} Conflict: an answer holds the session.`);
+  const field = `${entry(call.id)}.querySelector("textarea")`;
+  assert.equal(await page.evaluate(`${field}.value`), "Not that one.");
+  const tall = `${entry(call.id)}.getBoundingClientRect().height`;
+  const before: number = await page.evaluate(tall);
+  await sight(page, "hidden");
+  await requests(
+    page,
+    `contexts/${chat.session.context_id}/sessions/${chat.session.id}/decisions`,
+    "POST",
+    { decisions: [{ id: call.id, decision: "deny" }] },
+  );
+  await settle(page, 300);
+  await sight(page, "visible");
+  await isGone(page, call.id);
+  assert.equal(await page.evaluate(tall), before);
+});
+
 test("as the page comes back into sight it shows what another tab decided, and a new call takes no old choice", async (t) => {
   const calls = [reads("a.csv"), reads("b.csv")];
   const [first] = calls;

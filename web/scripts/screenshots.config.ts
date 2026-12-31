@@ -41,15 +41,18 @@
 // `layouts-*` pages are the screens that a layout arranges, viewport captures in each layout at
 // 390px, 768px, and 1280px: a context five deep, a search, a file, the list of all chats, Settings,
 // and a new chat and a chat named by 200 characters, each with two long messages that weren't sent
-// over a long draft. Each capture waits for every context path in the side pane and the main pane
-// to show, for the side pane's context tree to finish reading, expanded down to the selected
-// context, for a context view's list of items to finish reading its first page, for an item view's
-// content to finish reading and its origin's links to show their labels, for a search's matches to
-// show, named, for a chat sessions view's first page of sessions and a session view's turns to
-// finish reading, its citations' links to show their items' names, and its agent select to name
-// each target. The facets are the foundation's, palette, space, and type, at zen, regular, and mono
-// by default; --all takes the four palettes, compact space, and sans type. The bin's flags choose
-// the profiles, pages, schemes, and output.
+// over a long draft; and the calls that wait for a person, in a chat five deep named by 200
+// characters: three of them, a long one that acts outside the chat's context first; the last of
+// them, which sends the choices on the others; two that share a call id; and those two once they
+// were decided elsewhere, a new one after them. Each capture waits for every context path in the
+// side pane and the main pane to show, for the side pane's context tree to finish reading, expanded
+// down to the selected context, for a context view's list of items to finish reading its first
+// page, for an item view's content to finish reading and its origin's links to show their labels,
+// for a search's matches to show, named, for a chat sessions view's first page of sessions and a
+// session view's turns to finish reading, its citations' links to show their items' names, and its
+// agent select to name each target. The facets are the foundation's, palette, space, and type, at
+// zen, regular, and mono by default; --all takes the four palettes, compact space, and sans type.
+// The bin's flags choose the profiles, pages, schemes, and output.
 // See README.md
 
 import { SETTLED, until } from "@standards-lab/web-tooling/browser.js";
@@ -69,11 +72,24 @@ import {
   manyChats,
   problem,
 } from "../test/browser/support/api.ts";
+import type { Chat } from "../test/browser/support/api.ts";
 import { serveBuild } from "../test/browser/support/build.ts";
 import { LAYOUTS } from "../src/arrangement.ts";
 import type { Layout } from "../src/arrangement.ts";
 import { COPY_KEY } from "../src/sdk/unsent-messages.ts";
 import { BUSY, BUSY_LENGTH, RUN_LENGTH } from "../test/browser/support/relay.ts";
+import {
+  CARD,
+  DEEP_WAITING,
+  entry,
+  pick,
+  press,
+  ready,
+  sight,
+  takes,
+  waitingCall,
+  waits,
+} from "../test/browser/support/waiting.ts";
 
 const REGISTERED_PROFILES = `(() => {
   const store = globalThis[Symbol.for("web-foundation.registry")] ?? {};
@@ -216,6 +232,52 @@ const overflowing: Step = async (page) => {
   await unsentOver(page, [LONG_TEXT, LONG_TEXT]);
   await until(page, `!${COMPOSER}.disabled`);
   await page.evaluate(writes(LONG_TEXT));
+};
+
+const [OUTSIDE, UNKNOWN, INSIDE, OTHER] = DEEP_WAITING.three.pending ?? [];
+const PAIR = DEEP_WAITING.pair.pending ?? [];
+const NEXT = waitingCall("read", { item: "berths.csv" });
+
+const callsShown: Step = async (page) => {
+  await until(
+    page,
+    `(() => {
+      const calls = [...(${CARD}?.shadowRoot?.querySelectorAll("li") ?? [])];
+      return calls.length > 0 && calls.every((call) =>
+        !call.querySelector(".place > span")?.textContent.includes("being read"));
+    })()`,
+  );
+  await page.evaluate("new Promise((resolve) => setTimeout(resolve, 700))");
+};
+
+const lastCall: Step = async (page) => {
+  await callsShown(page);
+  await pick(page, OTHER.agent ?? "");
+  await waits(page, [OTHER.id]);
+  await press(page, OTHER.id, "approve");
+  await pick(page, "");
+  await waits(page, [OUTSIDE.id, UNKNOWN.id, INSIDE.id]);
+  await press(page, OUTSIDE.id, "approve");
+  await press(page, UNKNOWN.id, "deny");
+  await ready(page, INSIDE.id, "approve");
+  await until(page, takes(INSIDE.id, "deny"));
+};
+
+const decidedElsewhere: Step = async (page) => {
+  await callsShown(page);
+  await page.evaluate(`(() => {
+    const { fetch } = window;
+    window.fetch = async (...request) => {
+      const answer = await fetch(...request);
+      const { method, url } = new Request(...request);
+      if (method !== "GET" || !url.endsWith("/${DEEP_WAITING.pair.session.id}")) return answer;
+      return Response.json({ ...(await answer.json()), pending: [${JSON.stringify(NEXT)}] });
+    };
+  })()`);
+  await sight(page, "visible");
+  await until(page, `${entry(PAIR[1].id)}?.matches("[data-gone]")`);
+  await page.evaluate(`${entry(PAIR[1].id)}.scrollIntoView({ block: "start" })`);
+  await callsShown(page);
 };
 
 const settingsOpen: Step = async (page) => {
@@ -554,6 +616,9 @@ const layoutStates = (name: string, caption: string): DescribedState[] => [
   },
 ];
 
+const pathOf = ({ session: { id, context_id } }: Chat): string =>
+  `contexts/${context_id}/chat/${id}`;
+
 const CONTEXT = CONTEXTS.psyops.id;
 const SESSION = CHATS.psyops.session.id;
 const QUIET = CHATS.quiet.session;
@@ -576,6 +641,9 @@ type Kind =
   | "delete-placed"
   | "arranged"
   | "arranged-overflowing"
+  | "arranged-calls"
+  | "arranged-calls-last"
+  | "arranged-calls-gone"
   | "arranged-settings";
 
 const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
@@ -693,12 +761,39 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
     `contexts/${LONG_CHAT.session.context_id}/chat/${LONG_CHAT.session.id}`,
     "arranged-overflowing",
   ],
+  [
+    "layouts-calls",
+    "a chat whose three calls wait, a long one that acts outside its context first",
+    pathOf(DEEP_WAITING.three),
+    "arranged-calls",
+  ],
+  [
+    "layouts-calls-last",
+    "the last of a chat's calls, which sends the choices on the others",
+    pathOf(DEEP_WAITING.three),
+    "arranged-calls-last",
+  ],
+  [
+    "layouts-calls-pair",
+    "a chat whose two calls share a call id, so they can only be denied",
+    pathOf(DEEP_WAITING.pair),
+    "arranged-calls",
+  ],
+  [
+    "layouts-calls-gone",
+    "a chat whose calls were decided elsewhere, a new one after them",
+    pathOf(DEEP_WAITING.pair),
+    "arranged-calls-gone",
+  ],
   ["layouts-settings", "Settings, its row Layout first", ".", "arranged-settings"],
 ];
 
 const ARRANGED: Partial<Record<Kind, Step | undefined>> = {
   arranged: undefined,
   "arranged-overflowing": overflowing,
+  "arranged-calls": callsShown,
+  "arranged-calls-last": lastCall,
+  "arranged-calls-gone": decidedElsewhere,
   "arranged-settings": settingsOpen,
 };
 
@@ -759,7 +854,11 @@ const description: Description = {
         longIngest: true,
         retryOutcome: "failed",
         items: [LONG_NAMED, WIDELY_PLACED],
-        chats: [LONG_CHAT, ...(manyChats(DEEP_CONTEXTS.findings).chats?.slice(0, 2) ?? [])],
+        chats: [
+          LONG_CHAT,
+          ...Object.values(DEEP_WAITING),
+          ...(manyChats(DEEP_CONTEXTS.findings).chats?.slice(0, 2) ?? []),
+        ],
         sending: (request, text) => ({
           refused:
             UNSENT.get(text) ?? (request === "create" || text === LONG_TEXT ? TOO_LONG : undefined),

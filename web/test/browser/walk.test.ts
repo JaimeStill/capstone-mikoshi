@@ -6,7 +6,10 @@
 // no text or control stands under anything, and the page itself doesn't scroll. Tab reaches the
 // same controls in the same order in either layout, but for those the table leaves out, each in
 // sight as it takes the focus, and the rows and the header's keys are the same. The eight keys that
-// Help shows do the same in either layout. A screen joins the walk by a line in ADDRESSES.
+// Help shows do the same in either layout. By the keyboard alone, in each layout at each width,
+// calls that wait are read, allowed always, given a reason, chosen on, and sent, in two agents'
+// threads, and one decided elsewhere keeps its room and the focus; no choice moves anything, and
+// once all is sent the focus is on the thread. A screen joins the walk by a line in ADDRESSES.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -18,6 +21,7 @@ import { ARRANGEMENTS, LAYOUTS } from "../../src/arrangement.ts";
 import type { Arrangement, Layout } from "../../src/arrangement.ts";
 import { areaOf } from "../../src/areas.ts";
 import {
+  API,
   CHATS,
   CONTEXTS,
   DEEP_CONTEXTS,
@@ -28,12 +32,28 @@ import {
   manyChats,
   problem,
 } from "./support/api.ts";
+import type { Chat, Resuming } from "./support/api.ts";
 import { mounted, press } from "./support/app.ts";
 import { boxes, openIn, reads, rowsOf, settled, stands, tiles } from "./support/arranged.ts";
 import type { Case } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import { RUN_LENGTH } from "./support/relay.ts";
 import type { Served } from "./support/build.ts";
+import {
+  CARD,
+  DEEP_WAITING,
+  VIEW,
+  control,
+  entry,
+  openChat,
+  sentAll,
+  shown,
+  sight,
+  takes,
+  waitingCall,
+  waits,
+} from "./support/waiting.ts";
+import type { Control } from "./support/waiting.ts";
 
 const DEEP = DEEP_CONTEXTS.relays.id;
 
@@ -61,6 +81,9 @@ interface Address {
   settledOnce?: string;
 }
 
+const pathOf = ({ session: { id, context_id } }: Chat): string =>
+  `contexts/${context_id}/chat/${id}`;
+
 const ADDRESSES: Address[] = [
   { name: "the root context", path: "", tag: "app-context" },
   { name: "a context", path: `contexts/${DEEP}`, tag: "app-context" },
@@ -81,6 +104,16 @@ const ADDRESSES: Address[] = [
   {
     name: "a chat that waits for decisions",
     path: `contexts/${CHATS.asking.session.context_id}/chat/${CHATS.asking.session.id}`,
+    tag: "app-session",
+  },
+  {
+    name: "a chat whose calls act outside its context, or may",
+    path: pathOf(DEEP_WAITING.three),
+    tag: "app-session",
+  },
+  {
+    name: "a chat whose calls share a call id",
+    path: pathOf(DEEP_WAITING.pair),
     tag: "app-session",
   },
   { name: "the list of all chats", path: "chats", tag: "app-chats" },
@@ -106,7 +139,11 @@ before(async () => {
   app = await serveBuild({
     fixture: {
       ...DEEP_FIXTURE,
-      chats: [LONG_CHAT, ...(manyChats(DEEP_CONTEXTS.relays).chats ?? [])],
+      chats: [
+        LONG_CHAT,
+        ...Object.values(DEEP_WAITING),
+        ...(manyChats(DEEP_CONTEXTS.relays).chats ?? []),
+      ],
       sending: () => ({ refused: problem(400, "the message is too long") }),
     },
   });
@@ -441,6 +478,165 @@ test("the eight keys that Help shows do the same in either layout", async (t) =>
       await mounted(page, "app-signals");
       await press(page, "t");
       await mounted(page, "app-chats");
+    }
+  }
+});
+
+const FRAME = `${VIEW}.querySelector("sl-chat-thread").shadowRoot.querySelector(".frame")`;
+
+const FOCUSED = `${CARD}?.shadowRoot.activeElement`;
+
+type Part = Control | "arguments" | "elsewhere";
+
+async function tabTo(page: Page, name: Part, id?: string): Promise<string[]> {
+  const reached: string[] = [];
+  for (let count = 0; count < 120; count += 1) {
+    await press(page, "Tab");
+    const at: { part: string; call?: string } | null = await page.evaluate(`(() => {
+      const it = ${FOCUSED};
+      if (!it) return null;
+      const part = ["allows", "add-reason", "approve", "deny", "arguments", "elsewhere"]
+        .find((name) => it.classList.contains(name)) ?? it.localName;
+      return { part, call: it.closest("li")?.dataset.call };
+    })()`);
+    if (at === null) continue;
+    reached.push(at.part);
+    if (at.part !== name || at.call !== id) continue;
+    if (name === "arguments") return reached;
+    const [above, beneath]: number[] = await page.evaluate(`(() => {
+      const [box, room] = [${FOCUSED}, ${FRAME}].map((it) => it.getBoundingClientRect());
+      return [room.top - box.top, box.bottom - room.bottom];
+    })()`);
+    assert.ok(above < 1 && beneath < 1, `${name} in sight: ${above}px above, ${beneath}px beneath`);
+    return reached;
+  }
+  throw new Error(`Tab doesn't reach ${name}: ${reached.join(" ")}`);
+}
+
+const PLACES = `[...${CARD}.shadowRoot.querySelectorAll("li, li > *, .options > *, .line, button")]
+  .filter((it) => it.checkVisibility({ visibilityProperty: true }))
+  .map((it) => {
+    const from = ${CARD}.getBoundingClientRect();
+    const { left, top, width, height } = it.getBoundingClientRect();
+    return [it.localName, left - from.left, top - from.top, width, height].join(" ");
+  })`;
+
+async function chooses(page: Page, id: string, name: "approve" | "deny"): Promise<void> {
+  await until(page, takes(id, name));
+  const before = await page.evaluate(PLACES);
+  await press(page, "Enter");
+  await until(page, `${control(id, name)}.ariaPressed === "true"`);
+  await quiet(page);
+  assert.deepEqual(await page.evaluate(PLACES), before, "a choice moves nothing");
+  assert.equal(await page.evaluate(`${FOCUSED} === ${control(id, name)}`), true, "focus stays");
+}
+
+async function fits(page: Page, when: string): Promise<void> {
+  for (const value of ["light", "dark"] as const) {
+    await scheme(page, value);
+    assert.deepEqual(await past(page), [], `${when}, ${value}: past an edge`);
+  }
+  assert.deepEqual(await covered(page), [], `${when}: covered`);
+}
+
+describe("by the keyboard alone", () => {
+  for (const layout of LAYOUTS) {
+    for (const width of [390, 768, 1280]) {
+      const opening = { width, height: 720, layout };
+
+      test(`${layout}, ${width}px: calls are read, chosen on, and sent, in two agents' threads`, async (t) => {
+        const chat = DEEP_WAITING.three;
+        const [outside, unknown, inside, other] = chat.pending ?? [];
+        const page = await openChat(browser, t, chat, { ...opening, fixture: DEEP_FIXTURE });
+        await waits(page, [outside.id, unknown.id, inside.id]);
+        await until(page, `${entry(outside.id)}.textContent.includes("Acts outside")`);
+
+        await tabTo(page, "arguments", outside.id);
+        await press(page, "End");
+        await until(page, `${FOCUSED}.scrollTop > 0`);
+        await tabTo(page, "allows", outside.id);
+        await until(page, takes(outside.id, "allows"));
+        await press(page, " ");
+        await until(page, `${control(outside.id, "allows")}.checked`);
+        await tabTo(page, "approve", outside.id);
+        await chooses(page, outside.id, "approve");
+
+        await tabTo(page, "allows", unknown.id);
+        await quiet(page);
+        await quiet(page);
+        await press(page, " ");
+        assert.equal((await shown(page, unknown.id)).isAlways, false, "its rule isn't known");
+        await tabTo(page, "add-reason", unknown.id);
+        await press(page, "Enter");
+        await until(page, `${FOCUSED}?.localName === "textarea"`);
+        await page.cdp("Input.insertText", { text: "Ask Rosa first." });
+        await tabTo(page, "deny", unknown.id);
+        await chooses(page, unknown.id, "deny");
+        await fits(page, "a reason given");
+
+        await tabTo(page, "approve", inside.id);
+        await chooses(page, inside.id, "approve");
+        await tabTo(page, "elsewhere");
+        await press(page, "Enter");
+        await waits(page, [other.id]);
+        await fits(page, "the sub-agent's thread");
+        await tabTo(page, "approve", other.id);
+        await until(page, takes(other.id, "approve"));
+        const { line, approve } = await shown(page, other.id);
+        assert.match(
+          line,
+          /This sends all 4: 1 approved, 1 allowed always, 1 denied, and this one/,
+        );
+        assert.equal(approve, "Approve and send all");
+        await press(page, "Enter");
+        assert.deepEqual(await sentAll(page, 1), [
+          [
+            { id: outside.id, decision: "approve", always: true },
+            { id: unknown.id, decision: "deny", note: "Ask Rosa first." },
+            { id: inside.id, decision: "approve" },
+            { id: other.id, decision: "approve" },
+          ],
+        ]);
+        await until(page, `document.activeElement === ${VIEW}.querySelector("sl-chat-thread")`);
+      });
+
+      test(`${layout}, ${width}px: two calls that share a call id are denied, and one decided elsewhere keeps its room and the focus`, async (t) => {
+        const chat = DEEP_WAITING.pair;
+        const [first, second] = chat.pending ?? [];
+        const next = waitingCall("read", { item: "berths.csv" });
+        const goings: ReturnType<Resuming>[] = [[next]];
+        const page = await openChat(browser, t, chat, {
+          ...opening,
+          fixture: { ...DEEP_FIXTURE, resuming: () => goings.shift() },
+        });
+        await waits(page, [first.id, second.id]);
+        await until(page, `${entry(first.id)}.textContent.includes("Acts outside")`);
+        assert.deepEqual(await tabTo(page, "deny", first.id), ["allows", "add-reason", "deny"]);
+        await chooses(page, first.id, "deny");
+
+        const { context_id, id } = chat.session;
+        const tall = `[${entry(first.id)}, ${entry(second.id)}].map((it) => it.offsetHeight)`;
+        const before = await page.evaluate(tall);
+        await sight(page, "hidden");
+        const decisions = [first, second].map((call) => ({ id: call.id, decision: "deny" }));
+        await page.evaluate(`fetch("${API}contexts/${context_id}/sessions/${id}/decisions", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: ${JSON.stringify(JSON.stringify({ decisions }))},
+        }).then((answer) => answer.text()).then(() => void window.sent.splice(0))`);
+        await sight(page, "visible");
+        await waits(page, [first.id, second.id, next.id]);
+        assert.equal((await shown(page, first.id)).isGone, true);
+        assert.deepEqual(await page.evaluate(tall), before, "each keeps its room");
+        assert.equal(await page.evaluate(`${FOCUSED} === ${entry(first.id)}`), true);
+        await fits(page, "decided elsewhere");
+
+        await tabTo(page, "deny", next.id);
+        await until(page, takes(next.id, "deny"));
+        await press(page, "Enter");
+        assert.deepEqual(await sentAll(page, 1), [[{ id: next.id, decision: "deny" }]]);
+        await until(page, `document.activeElement === ${VIEW}.querySelector("sl-chat-thread")`);
+      });
     }
   }
 });

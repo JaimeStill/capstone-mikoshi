@@ -7,6 +7,7 @@ import { until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Decision } from "../../../src/components/pending-calls.ts";
+import { CONTEXTS, DEEP_CONTEXTS, UNKNOWN_TARGET } from "./api.ts";
 import type { Chat, Context, FixtureOptions, Pending } from "./api.ts";
 import { clickAt, mounted, openWith } from "./app.ts";
 import { serveBuild } from "./build.ts";
@@ -222,6 +223,46 @@ export const waitingChat = (
   })),
   transcripts: Object.fromEntries(agents.map(({ id }) => [id, []])),
 });
+
+/** A name as long as one may be, 200 characters. */
+export const LONG_NAME = "Which of the carriers may still deliver to the northern quay? "
+  .repeat(4)
+  .slice(0, 200);
+
+const HARVESTER: Agent = {
+  id: "e3000000-0000-4000-8000-000000000003",
+  name: LONG_NAME,
+  target: DEEP_CONTEXTS.shift.id,
+};
+
+const startsIn = (target: string, instruction: string): Pending =>
+  waitingCall("start_subagent", { target, name: "Berth planner", instruction });
+
+const twin = startsIn(CONTEXTS.psyops.id, "Note the new berth times there.");
+
+/** Chats five deep, named by 200 characters, for a server's `chats` option beside DEEP_FIXTURE:
+ * `three`, whose main agent waits on three calls, a long one that acts outside the chat's context,
+ * one that may, its target being unknown, and one inside, and whose sub-agent, named by 200
+ * characters too, waits on one of its own; and `pair`, two calls that share a `call_id`. */
+export const DEEP_WAITING = {
+  three: waitingChat(
+    DEEP_CONTEXTS.relays,
+    [
+      startsIn(CONTEXTS.psyops.id, `${"Read each report. ".repeat(60)}${"x".repeat(400)}`),
+      startsIn(UNKNOWN_TARGET, "Note the new berth times there."),
+      waitingCall("read", { item: "winter-rota.csv" }),
+      waitingCall("read", { item: "berths.csv" }, HARVESTER.id),
+    ],
+    [HARVESTER],
+    LONG_NAME,
+  ),
+  pair: waitingChat(
+    DEEP_CONTEXTS.relays,
+    [twin, { ...startsIn(CONTEXTS.share.id, "Note them there too."), call_id: twin.call_id }],
+    [],
+    LONG_NAME,
+  ),
+};
 
 const WATCH = `(() => {
   window.sent = [];
