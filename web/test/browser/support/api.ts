@@ -109,8 +109,11 @@
 // plays its retry run (relay.ts), ending as the routes' retryOutcome says, or following the item's
 // job again with retryFollows, the item's reads showing its state as the run moves it; it refuses
 // any other state, and an item retryConflict names, with the service's 409, and an unknown item
-// with 404. An item's DELETE removes it and its references, 204, refusing with 404 an item the
-// routes don't hold, such as one already deleted. The read of every context's sessions answers
+// with 404. The read of what happened to an item's content answers the record story.ts makes of the
+// state its ingest had at first and the relay's events, unless the routes' telling answers in its
+// place, and refuses an unknown item with 404. An item's DELETE removes it and its references, 204,
+// its deletion told on the relay, refusing with 404 an item the routes don't hold, such as one
+// already deleted. The read of every context's sessions answers
 // CHATS, the latest active first, ALL_SESSIONS_PAGE a page, with their total, or those its
 // `context`, with all beneath it, and `q` leave, each with its name, its path, and whether a
 // decision waits; the search of what was said answers the turns whose messages hold each word of
@@ -122,6 +125,7 @@
 // fixtures its views read.
 // See ../../../../docs/contexts.md
 // See ../../../../docs/items.md
+// See ../../../../docs/ingest.md
 // See ../../../../docs/chat.md
 // See ../../../../docs/search.md
 
@@ -132,6 +136,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Citation, Origin } from "../../../src/components/origin-fields.ts";
 import { Relay } from "./relay.ts";
 import type { IngestOutcome } from "./relay.ts";
+import { storyOf } from "./story.ts";
 
 /** The base the fixture API answers under unless a case names its own: the config's apiBase. */
 export const API = "/api/";
@@ -703,6 +708,47 @@ export const LONG_SCHEMA = item(
     },
     citations: [],
   },
+);
+
+/** A text of a hundred short sections in share/intelligence, longer than any view, its ingest
+ * completed, which the fixture's `items` option adds. */
+export const LONG_FILE = item(
+  26,
+  {
+    type: "file",
+    name: "night-watch-log.md",
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "completed",
+  },
+  [CONTEXTS.intelligence],
+  Array.from(
+    { length: 100 },
+    (_, at) =>
+      `## Watch ${at + 1}\n\nThe relay on the ridge answered each call of this watch at the first try, and the mast held through the wind that came up before the morning.\n`,
+  ).join("\n"),
+);
+
+/** A picture of 3 by 2 pixels in share/intelligence, its ingest completed, which the fixture's
+ * `items` option adds. */
+export const PICTURE = item(
+  27,
+  {
+    type: "file",
+    name: "relay-mast.png",
+    media_type: "image/png",
+    route: "vision",
+    kind: "png",
+    duration: null,
+    ingest: "completed",
+  },
+  [CONTEXTS.intelligence],
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGNwSGiAIAY4CwBCFAbBvL/3SAAAAABJRU5ErkJggg==",
+    "base64",
+  ),
 );
 
 /** When the relay's items, those its runs created, read as created. */
@@ -1738,6 +1784,50 @@ export const LONG_CHAT: Chat = {
   },
 };
 
+const STATIONS = Array.from({ length: 24 }, (_, at) =>
+  explicit(
+    `9b1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c${String(at + 10)}`,
+    CONTEXTS.views.id,
+    `relay-station-${String(at + 1)}`,
+  ),
+);
+
+/** A file as long as each of its parts goes: named by 200 characters, placed five deep in
+ * DEEP_CONTEXTS.relays and in 24 contexts more, its ingest failed for a reason of 2,000
+ * characters. A server's fixture has it by LONG_ITEM_FIXTURE. */
+export const LONG_ITEM = item(
+  25,
+  {
+    type: "file",
+    name: `${"northern-relay-stations-overnight-watch-".repeat(5).slice(0, 197)}.md`,
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "failed",
+  },
+  [DEEP_CONTEXTS.relays, ...STATIONS],
+  LONG_FILE.content,
+);
+
+/** Why the ingest of LONG_ITEM failed. */
+export const LONG_ITEM_REASON =
+  "docproc: the document's cross-reference table points past the end of the file. "
+    .repeat(26)
+    .slice(0, 2000);
+
+/** The fixture's options that add DEEP_CONTEXTS and LONG_ITEM with all its contexts. */
+export const LONG_ITEM_FIXTURE = {
+  contexts: [...Object.values(DEEP_CONTEXTS), ...STATIONS],
+  items: [LONG_ITEM],
+  telling: (id) => {
+    if (id !== LONG_ITEM.item.id) return undefined;
+    const story = storyOf(LONG_ITEM.item, LONG_ITEM.item.ingest, "", []);
+    const runs = story.runs.map((run) => ({ ...run, error: LONG_ITEM_REASON }));
+    return { status: 200, body: { ...story, runs } };
+  },
+} satisfies FixtureOptions;
+
 /** A message as long as a composer shows, with a word wider than any field. */
 export const LONG_TEXT = `${"A long thought about the ghost tapes. ".repeat(20)}\n${"x".repeat(300)}`;
 
@@ -2128,28 +2218,32 @@ export type Resuming = () => "fails" | "hangs" | readonly Pending[] | undefined;
 /** How the fixture routes behave beyond their data: `appendDelay`, the milliseconds an append
  * waits after its content arrives before it commits, 0 by default; `answerHold`, which the
  * scripted answer waits on after its opening text, none by default; `resultHold`, which the
- * DELEGATING answer waits on after its sub-agent finishes, none by default; and `lexicalOnly`,
- * the reason every search answers that its semantic ranking didn't run, none by default, when
- * each search's semantic ranking ran; and `lexicalIn`, by context id, the reason a search of that
+ * DELEGATING answer waits on after its sub-agent finishes, none by default; and `lexicalOnly`, the
+ * reason every search answers that its semantic ranking didn't run, none by default, when each
+ * search's semantic ranking ran; and `lexicalIn`, by context id, the reason a search of that
  * context answers in place of `lexicalOnly`'s; `contexts`, contexts added to the tree, none by
  * default; `rules`, by context id, the rules each context starts with, none by default; and
- * `busyRelay`, whether the event relay's scripted run goes on with BUSY's jobs (relay.ts), false by
- * default; `longIngest`, whether the ingesting items' runs take INGEST.long's replicas,
- * attempts, and reason (relay.ts), false by default; `ingestHold`, which each ingesting item's
- * run waits on once its last attempt has started, none by default; `retryHold`, which each ingest
+ * `busyRelay`, whether the event relay's scripted run goes on with BUSY's jobs (relay.ts), false
+ * by default; `longIngest`, whether the ingesting items' runs take INGEST.long's replicas,
+ * attempts, and reason (relay.ts), false by default; `ingestHold`, which each ingesting item's run
+ * waits on once its last attempt has started, none by default; `retryHold`, which each ingest
  * retry waits on before it answers, none by default; `retryOutcome`, how each retry run ends,
- * completed by default; `retryFollows`, whether each retry run follows the item's job again,
- * with no queueing or start, as a retry of a running job does, false by default;
- * `retryConflict`, the ids of items whose retry the route refuses with the service's 409 whatever
- * their state, as though their ingest had moved on, none by default; `items`, items added to ITEMS,
+ * completed by default; `retryFollows`, whether each retry run follows the item's job again, with
+ * no queueing or start, as a retry of a running job does, false by default; `retryConflict`, the
+ * ids of items whose retry the route refuses with the service's 409 whatever their state, as
+ * though their ingest had moved on, none by default; `telling`, which answers the read of what
+ * happened to an item's content in the fixture's place, by the item's id, unless it gives nothing,
+ * so a case can hold or refuse one, or tell a record with gaps; `hearing`, asked by each events
+ * read, which ends as the signal it gives aborts and is refused once it has, none by default;
+ * `items`, items added to ITEMS,
  * none by default; `chats`, chats added to CHATS, none by default; `listing`, which answers a read
  * of every context's sessions in the fixture's place, by its query, unless it gives nothing, so a
  * case can hold or refuse one; `saying`, the same for a search of what was said; `counting`, asked
  * before the routes a context's delete counts and deletes by, none by default; `meeting`, asked
- * before the read, the rename, and the delete of a session, none by default; `sending`, what
- * goes wrong with each request that sends a message, nothing by default; `resuming`, how each
- * resumed answer goes other than to its end, none by default; and `deciding`, what goes wrong with
- * each request that decides, nothing by default, one dropped `after` being taken up, and its answer
+ * before the read, the rename, and the delete of a session, none by default; `sending`, what goes
+ * wrong with each request that sends a message, nothing by default; `resuming`, how each resumed
+ * answer goes other than to its end, none by default; and `deciding`, what goes wrong with each
+ * request that decides, nothing by default, one dropped `after` being taken up, and its answer
  * going to its end with no client. */
 export interface FixtureOptions {
   sending?: Sending;
@@ -2172,6 +2266,8 @@ export interface FixtureOptions {
   retryOutcome?: IngestOutcome;
   retryFollows?: boolean;
   retryConflict?: readonly string[];
+  telling?: (item: string) => Promise<Answer | undefined> | Answer | undefined;
+  hearing?: () => AbortSignal;
   items?: readonly Placed[];
   counting?: Counting;
   meeting?: Meeting;
@@ -2237,6 +2333,21 @@ const openingOf = (text: string): string => {
     .trimEnd()}…`;
 };
 
+async function* cutBy(
+  signal: AbortSignal,
+  events: AsyncIterable<Streamed>,
+): AsyncGenerator<Streamed> {
+  const cut = new Promise<undefined>((resolve) =>
+    signal.addEventListener("abort", () => resolve(undefined)),
+  );
+  const from = events[Symbol.asyncIterator]();
+  for (;;) {
+    const next = await Promise.race([from.next(), cut]);
+    if (!next || next.done) return;
+    yield next.value;
+  }
+}
+
 const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
 /** The items whose ingest a read of their events plays, by id, and how each run ends: the running
@@ -2263,6 +2374,8 @@ export function fixtureRoutes({
   retryOutcome = "completed",
   retryFollows = false,
   retryConflict = [],
+  telling,
+  hearing,
   items: added = [],
   sending,
   resuming,
@@ -2309,6 +2422,7 @@ export function fixtureRoutes({
   );
 
   const retries = new Map<string, number>();
+  const first = new Map(placed.map(({ item }) => [item.id, item.ingest]));
 
   const uploads = new Map<string, Upload>();
 
@@ -2926,7 +3040,10 @@ export function fixtureRoutes({
           from = relay.size;
           relay.run();
         }
-        return { status: 200, events: relay.read(from, request, item, query.getAll("type")) };
+        const events = relay.read(from, request, item, query.getAll("type"));
+        const heard = hearing?.();
+        if (heard?.aborted) return problem(503, "the relay is down");
+        return { status: 200, events: heard ? cutBy(heard, events) : events };
       },
     },
     {
@@ -3202,7 +3319,20 @@ export function fixtureRoutes({
         const at = placed.findIndex((entry) => entry.item.id === id);
         if (at === -1) return problem(404, "the item does not exist");
         placed.splice(at, 1);
+        relay.deleted(id);
         return { status: 204 };
+      },
+    },
+    {
+      method: "GET",
+      path: "items/:id/ingest",
+      answer: async ({ id }) => {
+        const told = await telling?.(id);
+        if (told) return told;
+        const item = placed.find((entry) => entry.item.id === id)?.item;
+        if (!item) return problem(404, "the item does not exist");
+        const began = first.get(id) ?? "pending";
+        return { status: 200, body: storyOf(item, began, relay.opened, relay.over(item.sha256)) };
       },
     },
     {

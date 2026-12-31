@@ -200,7 +200,7 @@ for (const layout of LAYOUTS) {
       await type(page, "For a new chat");
       await goes(page, CHAT);
       await type(page, TEXT);
-      const remove = `document.querySelector('main .chat-actions > [data-action="delete"]')`;
+      const remove = `document.querySelector('main .action-bar-actions > [data-action="delete"]')`;
       await until(page, `${remove} && !${remove}.ariaDisabled`);
       await clickAt(page, remove);
       await clickAt(page, `document.querySelector("#chat-delete [type=submit]")`);

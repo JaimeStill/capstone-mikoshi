@@ -34,8 +34,10 @@
 // its first attempt and fails each of INGEST.attempts with INGEST.reason, then fails the job and
 // ends the ingest `failed`. A retry that follows the item's job again plays, under that job, its
 // next part, an inference, a committed batch, its completion, and the ingest, with no queueing and
-// no start. A long relay's runs take INGEST.long's replicas, named past 80 characters, its
-// attempts, three, and its reason, past 300 characters.
+// no start. An item's delete appends its `mikoshi.item.deleted`, which its open reads carry. The
+// job that first read an item's content has an id made from the item's. A long relay's runs take
+// INGEST.long's replicas, named past 180 characters, its attempts, three, and its reason, past 300
+// characters.
 // See ../../../../docs/events.md
 // See ../../../../docs/ingest.md
 
@@ -90,7 +92,7 @@ export const BUSY = {
 /** The milliseconds between two of an ingesting item's run's events. */
 export const ITEM_STEP = 100;
 
-const LONG_REPLICA = "bunrei-ingest-workers-europe-west4-preemptible-pool-7f9c4d8b6a-";
+const LONG_REPLICA = "bunrei-ingest-workers-europe-west4-preemptible-pool-7f9c4d8b6a-".repeat(3);
 
 /** An ingesting item's run: the replicas its attempts run on, in turn, how many attempts a run
  * that completes makes, and the reason a run that fails fails with; a long relay's in `long`. */
@@ -120,6 +122,9 @@ export interface CreatedItem {
   kind: string | null;
   duration: number | null;
 }
+
+/** The id of the job that first read the content of the item with id `item`. */
+export const jobOver = (item: string): string => `019adf01${item.slice(8)}`;
 
 type Draft = Record<string, unknown> & { type: string; source: string };
 
@@ -338,6 +343,8 @@ export class Relay {
   readonly #long: boolean;
   readonly #hold: Promise<unknown> | undefined;
   readonly #ingesting = new Set<string>();
+  /** When the relay was made, which is when a running item's job started. */
+  readonly opened = new Date().toISOString();
   #running = false;
 
   constructor(
@@ -385,6 +392,16 @@ export class Relay {
     return this.#created.filter((item) => item.sha256 === sha256);
   }
 
+  /** Appends the deletion of the item with id `id` now. */
+  deleted(id: string): void {
+    this.#append(mikoshi("mikoshi.item.deleted", id, { id }));
+  }
+
+  /** The events the log holds over the content whose SHA-256 is `sha256`, the oldest first. */
+  over(sha256: string): RelayEvent[] {
+    return this.#log.filter((event) => this.#ofItem(event, "", sha256));
+  }
+
   /** Appends `item`'s creation now, then its job's run. */
   uploaded(item: CreatedItem): void {
     this.#created.push(item);
@@ -406,12 +423,12 @@ export class Relay {
     const { created_at, ...created } = item;
     this.#created.push(created);
     const { replicas, attempts, reason } = this.#long ? INGEST.long : INGEST;
-    const content: Content = { job: randomUUID(), name: item.name, sha256: item.sha256 };
+    const content: Content = { job: jobOver(item.id), name: item.name, sha256: item.sha256 };
     const at = Date.parse(created_at);
     this.#append(itemCreated(created), new Date(at).toISOString());
     this.#append(queued(content, item.media_type), new Date(at + 1000).toISOString());
     const first = started(content, 1, replicas[0]);
-    if (running) this.#append(first);
+    if (running) this.#append(first, this.opened);
     const rest: Draft[] =
       outcome === "completed"
         ? [
@@ -465,7 +482,11 @@ export class Relay {
     const { replicas, attempts, reason } = this.#long ? INGEST.long : INGEST;
     if (follows) {
       const job = [...this.#jobs].findLast(([, sha256]) => sha256 === item.sha256)?.[0];
-      const content: Content = { job: job ?? randomUUID(), name: item.name, sha256: item.sha256 };
+      const content: Content = {
+        job: job ?? jobOver(item.id),
+        name: item.name,
+        sha256: item.sha256,
+      };
       void (async () => {
         await this.#play([part(content, 1)], ITEM_STEP);
         changed("running");
@@ -571,6 +592,7 @@ export class Relay {
       wake();
     };
     request.socket.once("close", close);
+    const sha256 = item === undefined ? undefined : this.contentOf(item);
     try {
       let at = from;
       while (!gone) {
@@ -578,7 +600,7 @@ export class Relay {
           const event = this.#log[at];
           at += 1;
           if (types.length > 0 && !types.includes(event.type)) continue;
-          if (item !== undefined && !this.#ofItem(event, item, this.contentOf(item))) continue;
+          if (item !== undefined && !this.#ofItem(event, item, sha256)) continue;
           yield { id: String(at), data: event };
         }
         if (gone) return;

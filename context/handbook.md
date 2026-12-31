@@ -68,10 +68,10 @@ marathon's profiles hold. Beyond them:
   vision, audio) at `https://<host>/<alias>/v1`, the alias as its model and the host of `agent.base_url` in
   `config.local.json`, with `AI_GATEWAY_TOKEN` from fnox, and read the headers with `curl -D -`. Don't start if
   any has `x-gateway-overflow: azure`.
-- **The live tier** opens a context's Chat tab and reads an item's Stages. A task that moves either
+- **The live tier** opens a context's Chat tab and reads the steps in an item's Events. A task that moves either
   changes `web/test/live/demo.test.ts` with it, and runs it before the checkpoint. It walks a small dataset of
-  its own, reset and loaded by its path before each run (`web/README.md`). A reset without the path deletes
-  the demo.
+  its own, reset and loaded by its path before each run (`web/README.md`). A reset without the path deletes the
+  demo.
 - **The drawings** that the architect chose from say how a changed screen looks and behaves. The goal
   record's Decisions link them and give the choices.
 - **What takes long:** the whole check, `integration`, and `live`. CI runs the first on each pull request and
@@ -88,8 +88,6 @@ The reasons are where each links.
 - One press on Approve or Deny decides, once its button has stood still for half a second, and with several
   calls waiting the last press sends them all ([A28][q], [D23][p]). `docs/client.md`, "A session's view", says
   how, under "Decisions".
-- An item's details open beside its content and are closed until asked for, with two tabs, Metadata and Events;
-  a drawer where there is no room, the whole screen on a phone ([D20][p]).
 - A question of design is drawn, so that it can be tried, before it is built ([Leading][l]).
 - Chats stay until a person deletes them ([A50][q]).
 - `places` is a choice beside `standard`, the default ([D15, D32][p]). The chat's page look (D21) isn't wanted

@@ -521,7 +521,7 @@ describe("the focus", () => {
     [
       "New chat's heading, in standard",
       NEW,
-      `document.querySelector("main .chat-name")`,
+      `document.querySelector("main .action-bar-name")`,
       { layout: "places" },
       (page: Page) => elsewhere(page, "standard"),
       "Chat",

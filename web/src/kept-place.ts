@@ -3,7 +3,8 @@
 // from its end, keeps the line at its top there, however the lines above it now break. The place is
 // noted as the region is scrolled and as its content changes, and set before the next paint. A
 // change taken back gives the first place back, for a place set here is no new one. The thread of a
-// chat (views/chat.ts) and the list of all chats (all-chats.ts) stand on it.
+// chat (views/chat.ts), the list of all chats (all-chats.ts), and a text (views/item.ts) stand on
+// it.
 // See ../../docs/client.md
 
 const NEAR = 2;
