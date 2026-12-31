@@ -163,7 +163,7 @@ Two-way: nothing is released or stored, and the service isn't changed.
   v0.2.0 is tried on a throwaway stack with data. The architect changes the cluster themselves (`~/lab-platform`,
   whose CLAUDE.md says so, `dev/capstones/mikoshi.yaml`, today at 0.2.0): they get the change and its steps.
 - the capstones close after this goal's sync (the architect's plan, 2026-12-31). README.md says what isn't
-  built and what is known: a repeated request can send a message or a decision twice; deleting a context
+  built and what is known: a repeated request can send a message twice (a repeated decision is refused); deleting a context
   doesn't say how many chats go with it; the service's refusals say "session"; no reading newest first;
   no field naming a barred call; `context-activity`.
 - the upgrade from v0.2.0 was rehearsed on 2026-12-31: all kept, and going back from a dump works. The
