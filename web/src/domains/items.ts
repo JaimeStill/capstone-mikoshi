@@ -1,13 +1,14 @@
-// The items domain's service over the API's items reads, content, references, ingest retry, and
-// delete, as web-app-sdk's domain-service pattern writes one: each route a method returning the
-// call's Result, holding no state. It also maps an item to the document list's item: the app reads
-// the API's shape and hands the component its own, renaming nothing in the API. Its media type
-// shows in a word or two where the client has them. An item covered from below the context a list
-// shows is marked with its placement's path, which the list's item carries as a detail, on the
-// entry's quiet line. An analysis's origin is in the shape the analysis origin element takes, which
-// is the API's. A set of items is read each once, one whose read fails left out. Which ingest
-// states a retry takes is the service's rule, kept here.
+// The items domain's service over the API's items reads, content, references, ingest record and
+// retry, and delete, as web-app-sdk's domain-service pattern writes one: each route a method
+// returning the call's Result, holding no state. It also maps an item to the document list's item:
+// the app reads the API's shape and hands the component its own, renaming nothing in the API. Its
+// media type shows in a word or two where the client has them. An item covered from below the
+// context a list shows is marked with its placement's path, which the list's item carries as a
+// detail, on the entry's quiet line. An analysis's origin is in the shape the analysis origin
+// element takes, which is the API's. A set of items is read each once, one whose read fails left
+// out. Which ingest states a retry takes is the service's rule, kept here.
 // See ../../../docs/items.md
+// See ../../../docs/ingest.md
 
 import type { Client, Page, Result } from "@standards-lab/web-app-sdk/api.js";
 import type { Service } from "@standards-lab/web-app-sdk/service.js";
@@ -74,6 +75,41 @@ export interface Retried {
   retries: number;
 }
 
+/** One run of a content's ingest: the first submission, whose `retry` is 0, or a retry. A member is
+ * null until its stage comes, and where the service has none, as in a run from before the runs were
+ * kept. `job_id` is the job, null before one is queued and where the submission was refused;
+ * `queued_at` when it was submitted or retried; `started_at` the job's first start, and `attempt`
+ * its latest attempt; `processed_at` the job's end; `ended_at` the ingest's end, with its `outcome`
+ * and, where the service gives one, the reason in `error`; and `batches` and `chunks` what was
+ * committed for the job. `started_at` and `processed_at` are by the job's clock, and the other
+ * times by the service's. */
+export interface IngestRun {
+  retry: number;
+  job_id: string | null;
+  queued_at: string | null;
+  started_at: string | null;
+  attempt: number | null;
+  processed_at: string | null;
+  ended_at: string | null;
+  outcome: IngestState | null;
+  error: string | null;
+  batches: number;
+  chunks: number;
+}
+
+/** The service's record of what happened to an item's content, kept as long as the content:
+ * `added_at`, when the item itself was made, the ingest's `state`, null when the content was never
+ * submitted, its `retries`, and its `runs`, the first first. The runs are the content's, which
+ * items share, so they may be older than the item. */
+export interface IngestStory {
+  sha256: string;
+  profile: string;
+  added_at: string;
+  state: IngestState | null;
+  retries: number;
+  runs: IngestRun[];
+}
+
 const RETRYABLE = new Set<string>(["failed", "cancelled", "incomplete"]);
 
 /** Whether an ingest in `state` may be retried: failed, cancelled, or incomplete. */
@@ -88,15 +124,16 @@ export interface PageQuery {
 
 /** The items service over `client`: `find`, the item with id `id`, an analysis with its origin;
  * `content`, its content's bytes, as text when `as` is `text` and as a Blob when it is `blob`, as
- * the artifact viewer's `viewOf` asks for the item's media type; `ofContent`, one page of the items
- * over the content whose SHA-256 is `sha256`, in creation order; `covered`, one page of the items
- * the context with id `id` covers, in creation order; `placed`, the read of the reference of item
- * `item` in the context with id `id`, which answers no content when the item is placed there and
- * a 404 when it is not; `place`, the reference that places item `item` in the explicit context
- * with id `id`, which a query context refuses with a 409; and `retry`, the retry of the ingest of
- * item `id`'s content, which answers 202 with the ingest state it leaves and refuses with a 409 an
- * ingest that is pending, running, or completed; and `remove`, the delete of item `id` and its
- * references, which answers no content. */
+ * the artifact viewer's `viewOf` asks for the item's media type; `ofContent`, one page of the
+ * items over the content whose SHA-256 is `sha256`, in creation order; `covered`, one page of the
+ * items the context with id `id` covers, in creation order; `placed`, the read of the reference of
+ * item `item` in the context with id `id`, which answers no content when the item is placed there
+ * and a 404 when it is not; `story`, the record of what happened to item `id`'s content; `place`,
+ * the reference that places item `item` in the explicit context with id `id`, which a query
+ * context refuses with a 409; and `retry`, the retry of the ingest of item `id`'s content, which
+ * answers 202 with the ingest state it leaves and refuses with a 409 an ingest that is pending,
+ * running, or completed; and `remove`, the delete of item `id` and its references, which answers
+ * no content. */
 export const items = (client: Client) =>
   ({
     find: (id: string, signal?: AbortSignal) =>
@@ -129,6 +166,8 @@ export const items = (client: Client) =>
         undefined,
         { signal },
       ),
+    story: (id: string, signal?: AbortSignal) =>
+      client.get<IngestStory>(`items/${encodeURIComponent(id)}/ingest`, { signal }),
     retry: (id: string, signal?: AbortSignal) =>
       client.post<Retried>(`items/${encodeURIComponent(id)}/ingest/retry`, undefined, { signal }),
     remove: (id: string, signal?: AbortSignal) =>
