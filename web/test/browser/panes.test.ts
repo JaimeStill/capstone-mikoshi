@@ -353,7 +353,7 @@ describe("at 1280px", () => {
     await docked(page, false);
     await press(page, "c");
     await docked(page, true);
-    assert.equal(await stored(page), null);
+    assert.equal(await stored(page), "false");
     await press(page, "c");
     await docked(page, false);
     await click(page, `body > header [commandfor="contexts"]`);

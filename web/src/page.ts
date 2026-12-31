@@ -61,7 +61,7 @@ import { chatsPlace, holdStoredLayout, layoutRow } from "./layout.ts";
 import { BESIDE_CLASS, COLLAPSED_CLASS, NARROW, sideCollapsed } from "./side-pane.ts";
 
 const title = "Mikoshi";
-const collapsed = sideCollapsed.get();
+const collapsed = sideCollapsed.get() === "true";
 const expanded = !collapsed && !matchMedia(NARROW).matches;
 const layout = holdStoredLayout();
 const area = areaOf(location.pathname.slice(new URL(document.baseURI).pathname.length));

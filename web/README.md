@@ -399,8 +399,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   docked at 48rem and wider and a modal drawer below; docked, it meets the viewport's edge, the
   header, and the main pane with no gap, and `frameless` takes its frame and visible heading away,
   the label still naming it for assistive technology. `src/side-pane.ts` answers the Contexts
-  button's custom invoker command `--toggle`. The collapsed state is a stored flag over
-  `localStorage` (`src/sdk/stored-flag.ts`), which the page module applies before first paint. The
+  button's custom invoker command `--toggle`. The collapsed state is a stored choice over
+  `localStorage` (`src/sdk/stored-choice.ts`), which the page module applies before first paint. The
   drawer's module loads with the entry, so `src/app.css` hides the drawer until it is defined. The
   main pane is `<main>`, where the router mounts each view. It spans the whole width inside its own
   padding, the page's gutter, not the 80ch reading column.
@@ -594,16 +594,15 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/` holds elements bound for web-components, among them the context tree, the filter
   editor, the chat's elements, and the latency waterfall, `sl-waterfall`, and imports only itself,
   lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
-  web-app-sdk, among them the stored queue of unfinished uploads, the side pane's stored collapse
-  flag, the stored choice of a layout, the page's chat answers, the texts typed and not sent, the
-  unsent messages and their locks, the finder of chats, the page's notices, and the views' event
-  feeds (`event-feed.ts`), and imports only itself. The app, the rest of `src/`, among it the
-  domains in `src/domains/`, from `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`,
-  imports itself, both layers, and the dependencies `package.json` declares. A view never asks which
-  layout it is in: of the app, only the page module and the entry import `arrangement.ts`,
-  `arrangement.css`, and `layout.ts`. The `layers` table and the `layouts` list in
-  `eslint.config.js` define the rules, and `test/unit/layers.test.ts` proves them by linting a tree
-  of allowed and forbidden imports.
+  web-app-sdk, among them the stored queue of unfinished uploads, the stored choice, of a layout and
+  of the side pane's collapse, the page's chat answers, the texts typed and not sent, the unsent
+  messages and their locks, the finder of chats, the page's notices, and the views' event feeds
+  (`event-feed.ts`), and imports only itself. The app, the rest of `src/`, among it the domains in
+  `src/domains/`, from `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`, imports itself,
+  both layers, and the dependencies `package.json` declares. A view never asks which layout it is
+  in: of the app, only the page module and the entry import `arrangement.ts`, `arrangement.css`, and
+  `layout.ts`. The `layers` table and the `layouts` list in `eslint.config.js` define the rules, and
+  `test/unit/layers.test.ts` proves them by linting a tree of allowed and forbidden imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's
   sha256 and size from its download by hand. mise caches downloads by checksum, so a bump that
   keeps the old sha256 installs the old build; the browser tier refuses a binary whose version

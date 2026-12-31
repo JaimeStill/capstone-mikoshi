@@ -60,9 +60,9 @@ Settings.
   [`web/src/side-pane.ts`](../web/src/side-pane.ts) answers. When the side pane is docked, the
   command collapses it, and the main pane takes its width, or shows it again; below 48rem, the
   command opens the drawer. The collapsed state persists per browser in `localStorage` through a
-  stored flag ([`web/src/sdk/stored-flag.ts`](../web/src/sdk/stored-flag.ts)), which guards every
-  access: a storage that throws leaves the button working, though the choice isn't kept. The page
-  module applies the stored state before first paint. The button's `aria-expanded` says whether
+  stored choice ([`web/src/sdk/stored-choice.ts`](../web/src/sdk/stored-choice.ts)), which guards
+  every access: a storage that throws leaves the button working, though the choice isn't kept. The
+  page module applies the stored state before first paint. The button's `aria-expanded` says whether
   the side pane shows, docked or as the open drawer. Only below 48rem does the button carry
   `aria-haspopup="dialog"`. While the docked side pane holds the list of all chats, the button leads
   to the tree instead, where the person last was among the contexts, and shows a collapsed side pane
