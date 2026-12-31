@@ -142,7 +142,7 @@
  *   .item-room      the height left under .item-over, a row: the content, .item-shown, then the
  *                   details where they stand beside it.
  *   .item-content   an item view's sl-artifact-viewer, as tall as its content up to the room's
- *                   height, a PDF's the whole of it, scrolling inside.
+ *                   height, a PDF's and a sound's the whole of it, scrolling inside.
  *   .item-waiting   the line in the content's place that says the item is being read, in the muted
  *                   text color.
  *   .item-lost      the line under an item's bar that says its context was deleted, and beside it,
@@ -1143,7 +1143,7 @@
     flex: 0 1 auto;
     min-block-size: 0;
 
-    &[data-view="pdf"] {
+    &:is([data-view="pdf"], [data-view="audio"]) {
       flex-grow: 1;
     }
   }

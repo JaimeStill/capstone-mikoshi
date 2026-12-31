@@ -35,6 +35,9 @@ In the client:
 - An item's details, which Details and the key `i` show and hide, beside the content or over it.
   Metadata has what is known of the item, with the paths of its contexts. Events has the steps of its
   latest run, however old, with when it was processed and in how long, or why the run ended early.
+- A sound shows itself as it plays: a picture in one of five looks, over a slider whose track has the
+  shape of the whole recording. The look is chosen beside the slider or by the key `v`, and is stored
+  per browser. A sound in a format that the client can't read the shape of plays under a flat line.
 - An item view's Download, and a line under the item's name that says how far it has been read, with
   See why and Process again when the run ended early.
 - A failed upload stands over its context's files, with how much was sent and why it failed, Try

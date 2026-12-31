@@ -74,6 +74,7 @@ export async function clickAt(page: Page, element: string): Promise<void> {
 
 const KEYS = {
   i: { key: "i", code: "KeyI", windowsVirtualKeyCode: 73, text: "i" },
+  v: { key: "v", code: "KeyV", windowsVirtualKeyCode: 86, text: "v" },
   c: { key: "c", code: "KeyC", windowsVirtualKeyCode: 67, text: "c" },
   f: { key: "f", code: "KeyF", windowsVirtualKeyCode: 70, text: "f" },
   t: { key: "t", code: "KeyT", windowsVirtualKeyCode: 84, text: "t" },

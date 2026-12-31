@@ -1,7 +1,7 @@
 // The walk over the places: a person goes from context to file to chat to search, by links, the
-// tree, the rows, Back, and a reload, in either layout at any width; creates, renames, moves, and
-// deletes what they stand on, pressing once, twice, or Escape; and now and then someone else
-// deletes a context. Reads are late or refused.
+// tree, the rows, Back, and a reload, in either layout at any width; goes to a sound's next
+// look; creates, renames, moves, and deletes what they stand on, pressing once, twice, or
+// Escape; and now and then someone else deletes a context. Reads are late or refused.
 //
 // `address`: once the screen has had time, its view, the marked context, the path, the name, the
 // files, and the search field are those of the address, as the service has them now. A list whose
@@ -331,6 +331,13 @@ export async function walkPlaces(walk: Walk): Promise<void> {
     await press(page, "Enter");
     return true;
   };
+  const looksOn = async (): Promise<boolean> => {
+    if (!(await page.evaluate(`!!document.querySelector('main [data-view="audio"]')`)))
+      return false;
+    await page.evaluate("document.activeElement?.blur()");
+    await press(page, "v");
+    return true;
+  };
   const STEP: Record<string, () => Promise<boolean>> = {
     "goes elsewhere": goes,
     "a context in the tree": treeRow,
@@ -342,6 +349,7 @@ export async function walkPlaces(walk: Walk): Promise<void> {
     forward: () => page.evaluate("navigation.canGoForward && (history.forward(), true)"),
     rearranges: () => rearrange(walk, page),
     reloads: async () => person.is(0.4) && (await reload(page), true),
+    "a sound's next look": () => looksOn(),
     creates: () => acts("create"),
     renames: () => acts("rename"),
     moves: () => acts("move"),

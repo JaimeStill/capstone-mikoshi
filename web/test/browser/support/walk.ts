@@ -26,8 +26,9 @@ export const WIDTHS = [390, 768, 1280];
 
 /** A place the walk goes to: its path under the base and the tag of its view; `then`, what is done
  * there before anything is held; `fill`, what is done before it is all held again; `settledOnce`,
- * a page expression, true once a view that goes on changing holds what it is compared by; and
- * `script`, run before the page's own on each load. */
+ * a page expression, true once a view that goes on changing holds what it is compared by;
+ * `script`, run before the page's own on each load; and `folds`, a stop of Tab that a part leaves
+ * out where its own room is narrow, which one layout can make it and the other not. */
 export interface Address {
   name: string;
   path: string;
@@ -36,6 +37,7 @@ export interface Address {
   then?: (page: Page) => Promise<void>;
   settledOnce?: string;
   script?: string;
+  folds?: string;
 }
 
 /** Has the page of `page` take the scheme `value`. */
@@ -240,7 +242,7 @@ export async function stops(page: Page, scope: string[]): Promise<Stop[]> {
         name: it.localName + " " + (it.ariaLabel || it.title || words(it)),
         isInSight: right > 0 && bottom > 0 && left < innerWidth && top < innerHeight &&
           it.checkVisibility({ visibilityProperty: true }),
-        isStrip: within(it, ".strip"),
+        isStrip: within(it, "body > .strip"),
         isScoped: isControl && within(it, ${JSON.stringify(scope.join(","))}) &&
           !within(it, ${JSON.stringify(LEFT_OUT)}),
       };
@@ -342,7 +344,9 @@ export function walks(
             );
             told.push({
               rows: (await rows(page, scope)).map(steady),
-              stops: reached.filter(({ isScoped }) => isScoped).map(({ name }) => steady(name)),
+              stops: reached
+                .filter(({ isScoped, name }) => isScoped && name !== address.folds)
+                .map(({ name }) => steady(name)),
               keys: await page.evaluate(KEYS),
               isCovered,
             });

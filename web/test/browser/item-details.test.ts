@@ -366,14 +366,17 @@ describe("the content", () => {
       [ITEMS.tape1, "audio"],
     ] as const) {
       const page = await open(t, placed);
+      await until(page, `${VIEWER}.shadowRoot.querySelector("${part}")`);
       await page.evaluate(`{
         window.part = ${VIEWER}.shadowRoot.querySelector("${part}");
         window.lost = 0;
         for (const type of ["load", "loadstart", "emptied", "pause"]) {
           part.addEventListener(type, () => (window.lost += 1));
         }
-        new MutationObserver(() => (window.lost += 1))
-          .observe(${VIEWER}.shadowRoot, { childList: true, subtree: true });
+        new MutationObserver((changes) => {
+          if (changes.some(({ removedNodes }) => [...removedNodes].some((it) => it.contains(part))))
+            window.lost += 1;
+        }).observe(${VIEWER}.shadowRoot, { childList: true, subtree: true });
         new MutationObserver(() => (window.lost += 1))
           .observe(document.querySelector("main .item-shown"), { childList: true });
       }`);
@@ -512,9 +515,12 @@ describe("the keys", () => {
     await stand(page, "beside");
   });
 
-  test("both work while a player has the focus", async (t) => {
+  test("both work while a sound's player has the focus", async (t) => {
     const page = await open(t, ITEMS.tape1);
-    await page.evaluate(`${VIEWER}.shadowRoot.querySelector("audio").focus()`);
+    const play = `${VIEWER}.shadowRoot.querySelector("button.play")`;
+    await until(page, play);
+    await page.evaluate(`${play}.focus()`);
+    assert.ok(await page.evaluate(`${VIEWER}.shadowRoot.activeElement === ${play}`));
     await press(page, "i");
     await stand(page, "beside");
     await press(page, "Escape");

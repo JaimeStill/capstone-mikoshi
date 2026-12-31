@@ -416,8 +416,11 @@ test("a sound opened while it is read has its length once the run ends, and isn'
     const read = window.fetch;
     window.contents = 0;
     window.fetch = async (...request) => {
-      const { pathname } = new URL(request[0]?.url ?? request[0], location.href);
-      if (pathname.endsWith("/items/${id}/content")) window.contents += 1;
+      const { href, pathname } = new URL(request[0]?.url ?? request[0], location.href);
+      if (pathname.endsWith("/items/${id}/content")) {
+        window.contents += 1;
+        return read(href.replace("${id}", "${ITEMS.tape1.item.id}"));
+      }
       const answer = await read(...request);
       if (!pathname.endsWith("/items/${id}")) return answer;
       const item = await answer.json();

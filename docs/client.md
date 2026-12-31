@@ -51,7 +51,7 @@ What is kept, and for how long:
 
 | Kept | Where | Until |
 |------|-------|-------|
-| Theme, layout, and whether the side pane is collapsed | `localStorage` | The person changes it |
+| Theme, layout, the look of a sound, and whether the side pane is collapsed | `localStorage` | The person changes it |
 | A message that the service isn't known to have | `localStorage` | The service has it, or the person discards it |
 | An unfinished upload, without its bytes | `sessionStorage` | It is placed, left out, or cancelled, or the tab closes |
 | Typed text, chosen decisions, running answers, and where the person last was | Memory | The page is reloaded |
@@ -200,6 +200,14 @@ Leaving out a failed upload deletes what was sent. It never deletes a file that 
 The view ([`web/src/views/item.ts`](../web/src/views/item.ts)) shows a file's content in
 web-components' `sl-artifact-viewer`. A type that the viewer doesn't know shows as text when its
 bytes are text, and otherwise as a download link.
+
+**A sound** shows as a picture over its controls, and a person chooses the look of the picture. The
+viewer keeps no choice, so the client does ([`web/src/sound-look.ts`](../web/src/sound-look.ts)): every
+sound opens in the look chosen last, in the browser's other tabs too. The viewer takes the key V only
+while it holds the focus, so the client binds V for the rest of the page. For a sound that has no
+look to choose, Help still lists V, which then does nothing, because the viewer doesn't tell the page.
+While the player's slider has the focus, the app's keys do nothing, since web-foundation takes every
+input for a field that is typed in. Only V works there. Escape leaves the slider, and then all do.
 
 **How far a file has been read** comes from two sources: the service's record of its [ingest
 runs](ingest.md#what-happened-to-an-item), and the [file's events](events.md#an-items-read)

@@ -512,18 +512,18 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/local-time.ts`, which the unit tier tests.
 - An item's view ([Client](../docs/client.md#the-item-view)), `src/views/item.ts`, reads the item
   through the items service's `find` and its content through the service's `content`, and shows
-  them in web-components' `sl-artifact-viewer`. Its details, `src/views/item-details.ts`,
-  show what is known of the item, and the steps of its latest run in web-components'
-  `sl-stage-timeline`. The steps come from the service's record of the run and an `EventFeed` of the
-  relay's item read, by pure logic in `src/domains/stages.ts`, which the unit tier tests. An
-  analysis's view also shows its origin in `sl-analysis-origin`
+  them in web-components' `sl-artifact-viewer`. `src/sound-look.ts` stores the look a sound shows
+  in. Its details, `src/views/item-details.ts`, show what is known of the item, and the steps of its
+  latest run in web-components' `sl-stage-timeline`. The steps come from the service's record of the
+  run and an `EventFeed` of the relay's item read, by pure logic in `src/domains/stages.ts`, which
+  the unit tier tests. An analysis's view also shows its origin in `sl-analysis-origin`
   (`src/components/analysis-origin.ts`), a lit element that fetches nothing: it takes the origin,
   the labels for its ids, and how to link them. Its schema is a block with web-foundation's
-  `.code-lines` class, which reads the Settings dialog's Code lines choice from `:host`: the
-  element mirrors the root's `data-code-lines` onto itself while connected, through the
-  `CodeLines` controller in `src/components/code-lines.ts`, a copy of web-components' own, which
-  Mikoshi drops once these components move to web-components. The origin's kind, inferred from the
-  fields only that kind keeps, and the words a chunk key and a span show as are pure logic in
+  `.code-lines` class, which reads the Settings dialog's Code lines choice from `:host`: the element
+  mirrors the root's `data-code-lines` onto itself while connected, through the `CodeLines`
+  controller in `src/components/code-lines.ts`, a copy of web-components' own, which Mikoshi drops
+  once these components move to web-components. The origin's kind, inferred from the fields only
+  that kind keeps, and the words a chunk key and a span show as are pure logic in
   `src/components/origin-fields.ts`, which the unit tier tests.
 - The chat views ([Client](../docs/client.md#the-chat-views)), `src/views/chat.ts`, read a
   context's sessions and a session's turns through the chat service, `src/domains/chat.ts`, and

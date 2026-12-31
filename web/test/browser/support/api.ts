@@ -751,6 +751,42 @@ export const PICTURE = item(
   ),
 );
 
+const aLaw = (seconds: number): Buffer => {
+  const rate = 8000;
+  const samples = Buffer.alloc(seconds * rate, Buffer.from([0x55, 0xd5, 0x2a, 0xaa]));
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + samples.length, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(6, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate, 28);
+  head.writeUInt16LE(1, 32);
+  head.writeUInt16LE(8, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(samples.length, 40);
+  return Buffer.concat([head, samples]);
+};
+
+/** A WAV in share/psyops in a coding, A-law, that the browser plays and the viewer finds no shape
+ * in, so that it has no look to choose, which the fixture's `items` option adds. */
+export const SHAPELESS = item(
+  31,
+  {
+    type: "file",
+    name: "field-telephone.wav",
+    media_type: "audio/wav",
+    route: "audio",
+    kind: "wav",
+    duration: 5,
+    ingest: "completed",
+  },
+  [CONTEXTS.psyops],
+  aLaw(5),
+);
+
 /** When the relay's items, those its runs created, read as created. */
 const RELAY_CREATED = "2026-12-02T09:00:00Z";
 
