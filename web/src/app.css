@@ -89,6 +89,9 @@
  *                   and the list's rows by --row-inset, so the rows' lines cross the pane and what
  *                   they hold lines up with the view's heading. The rows are no scroll anchors,
  *                   since the view keeps their place itself.
+ *                   This list and a search's results keep ten lines, the pager's among them, and
+ *                   the list of all chats keeps four of its rows' lines: where a long path or a low
+ *                   window leaves less, the view scrolls.
  *   .context-items-note
  *                   what the list says at the end of the pager's summary line, laid over it, so it
  *                   comes and goes moving nothing: that a page is read, that files are uploaded, or
@@ -870,6 +873,24 @@
     }
   }
 
+  main > .fixed-rows:has(> :is(.context-items, .search-results, sl-chat-list)) {
+    overflow-y: auto;
+    margin-block-start: calc(-1 * var(--focus-reach));
+    padding-block-start: var(--focus-reach);
+
+    & > :is(.context-items, .search-results:not([hidden])) {
+      min-block-size: 10lh;
+    }
+
+    & > sl-chat-list {
+      min-block-size: min-content;
+
+      & > .chat-list-region {
+        min-block-size: 4lh;
+      }
+    }
+  }
+
   :is(.search-results, .search-next)[hidden] {
     display: none;
   }
@@ -947,6 +968,7 @@
 
     & > p {
       flex: 1 0 100%;
+      min-inline-size: 0;
       margin: 0;
     }
   }
