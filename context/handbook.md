@@ -50,6 +50,9 @@ marathon's profiles hold. Beyond them:
 - **Run a part of the tests:** in `web/`, one step by `mise run check:<step>`, or one file by `node --test
   test/unit/<name>.test.ts`; a browser test also needs `BROWSER_EXECUTABLE=$(mise which
   chrome-headless-shell)` and `mise run build`, and stops at once on a stale build.
+- **Before a push that changes what a person sees:** `mise -C web run fonts`, the browser tests in DejaVu and
+  in Liberation, about four minutes. The check doesn't run it, and remote checks have failed on text that
+  wrapped in another machine's fonts.
 - **See every screen:** `mise -C web run screenshots`, or some by `-- --page chat --page session`. The
   `layouts-*` pages show both layouts. Approvals are on `session-agents`, `session-subagent-decisions`,
   and the four `layouts-calls*`.
@@ -74,8 +77,8 @@ marathon's profiles hold. Beyond them:
   demo.
 - **The drawings** that the architect chose from say how a changed screen looks and behaves. The goal
   record's Decisions link them and give the choices.
-- **What takes long:** the whole check, `integration`, and `live`. CI runs the first on each pull request and
-  the second on `main` alone, at every push, the goal record's included.
+- **What takes long:** the whole check, `fonts`, `integration`, and `live`. CI runs the check on each pull
+  request and `integration` on `main` alone, at every push, the goal record's included.
 - **Not to be touched:** the service, its migrations, and `sdk/`, unless the goal brief says so; the code of
   web-foundation, whose pin may move, and of web-components outside `library`; any Mikoshi other than the
   one the team started.

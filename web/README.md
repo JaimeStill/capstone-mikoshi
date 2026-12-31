@@ -12,6 +12,7 @@ mise install       # the pinned tools; reads the network
 mise run install   # the pins and node_modules, from pnpm-lock.yaml; reads the network
 mise run check     # lint, types, the unit tier, the build, its size, and the browser tier
 mise run build     # build the app into dist/, which the service embeds
+mise run fonts     # the browser tier in DejaVu and in Liberation; before a push that changes a screen
 mise run screenshots  # capture each route's page into screenshots/, after the build
 mise run live      # the demo walk against a running Mikoshi at MIKOSHI_URL; skips when it is unset
 mise run currency  # report every tool, package, and layer pin behind its latest; reads the network
@@ -29,6 +30,13 @@ No browser test runs on a stale build. The build writes a digest of its sources'
 every browser test loads, holds it to the sources as they are. A file run alone with `node --test`
 stops at once too, naming `mise run client:build`, the service's task that builds the client. The
 tasks that run browser tests build first.
+
+Text wraps elsewhere in another machine's fonts, and a layout that holds here can fail there. Run
+`mise run fonts` before a push that changes what a person sees. It runs the browser tier in DejaVu
+and in Liberation side by side ([`scripts/fonts.ts`](scripts/fonts.ts)), names the set each failure
+is in, and stops before any test when a set isn't installed. `mise run install` installs DejaVu at
+its pin, and Liberation is this system's own. It takes about four minutes on 22 cores, so the check
+doesn't run it. `mise run fonts -- test/browser/<name>.test.ts` runs one file.
 
 The fixture API, `test/browser/support/api.ts`, fakes the routes the views read and
 write, over a small context tree in the dataset's names. Each answer has the
