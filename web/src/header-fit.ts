@@ -2,9 +2,9 @@
 // caps of its keys; without them; with the search as a button, whose field takes the row until it
 // is left; and with actions in a menu, two at least, Signals, Help, Settings, and Upload in that
 // order, until all four are in it, when the title is cut as well, and at the last what lies between
-// the parts gives way. The first form whose parts end inside the row is the one drawn, by what the page measures, so it holds in any font and at any
-// text size, and the same room always gives the same form. It is measured anew as the header or its
-// title changes size.
+// the parts gives way. The first form whose parts end inside the row is the one drawn, by what the
+// page measures, so it holds in any font and at any text size, and the same room always gives the
+// same form. It is measured anew as the header or its title changes size.
 //
 // The focus never goes with a part that goes: it moves to what stands in that part's place, the
 // menu's button for an action that went into the menu, the action for its menu item, and the field

@@ -122,8 +122,8 @@ const failedItem = (upload: FailedUpload, again: Press, leave: Press): TemplateR
   </li>`;
 };
 
-/** The list of the uploads `failed`, each with a button that tries it `again` and one that leaves it
- * out. */
+/** The list of the uploads `failed`, each with a button that tries it `again` and one that leaves
+ * it out. */
 export const failedList = (
   failed: readonly FailedUpload[],
   again: Press,
