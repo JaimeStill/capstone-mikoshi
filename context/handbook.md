@@ -92,8 +92,6 @@ The reasons are where each links.
 - Chats stay until a person deletes them ([A50][q]).
 - `places` is a choice beside `standard`, the default ([D15, D32][p]). The chat's page look (D21) isn't wanted
   now.
-- Where `docs/client.md` rules out a pane beside the view, it is older: what the drawings settle replaces it, and
-  its tests.
 - **Refused:** a guard against double clicks on every button ([Leading][l]); messages that float and leave by a
   timer ([D24][p]).
 

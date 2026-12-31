@@ -32,7 +32,8 @@ adds the routes and fixtures its views read.
 - **Contexts.** The children read pages two contexts at a time, so the root's three children take
   two pages. A context's delete takes its sessions and those beneath it. A server's `counting` option
   comes before the reads that a delete counts by and the delete itself, to hold it, refuse it, or
-  change the tree first.
+  change the tree first. Its `filing` option comes before every route, to hold, refuse, or drop a
+  request.
 - **Items.** The covered-items read pages a handful of items, three a page by default: files of a
   few media types, a record, and analyses, in every ingest state. Each item has small content of
   its own, which sets its size and SHA-256: a short Opus recording for the audio
@@ -229,14 +230,18 @@ beyond `root` and `context` are:
   one's with its error, and a message redirected from the ended one.
 - **The layouts** (*viewport*), each page in `standard` and in `places`, at 390, 768, and 1280px:
   `layouts-context`, a context five deep; `layouts-search`; `layouts-item`; `layouts-item-failed`,
-  the view of `LONG_ITEM`, and `layouts-item-metadata` and `layouts-item-events`, its details open on
-  each tab; `layouts-chats`, the list of all chats;
-  `layouts-settings`; and, with two long messages that weren't sent over a long draft,
-  `layouts-new-chat` and `layouts-chat`, a chat named by 200 characters. Four pages show waiting
-  calls, in a chat five deep whose name is as long: `layouts-calls`, three calls, the first a long
-  one that acts outside; `layouts-calls-last`, the last call, whose press sends all the choices;
-  `layouts-calls-pair`, two calls that share a `call_id`; and `layouts-calls-gone`, those two
-  decided elsewhere.
+  the view of `LONG_ITEM`, and `layouts-item-metadata` and `layouts-item-events`, its details open
+  on each tab; `layouts-chats`, the list of all chats; `layouts-settings`; and, with two long
+  messages that weren't sent over a long draft, `layouts-new-chat` and `layouts-chat`, a chat named
+  by 200 characters. Four pages show waiting calls, in a chat five deep whose name is as long:
+  `layouts-calls`, three calls, the first a long one that acts outside; `layouts-calls-last`, the
+  last call, whose press sends all the choices; `layouts-calls-pair`, two calls that share a
+  `call_id`; and `layouts-calls-gone`, those two decided elsewhere. `layouts-upload` and
+  `layouts-help` have that dialog open. The rest are the places of `test/browser/support/places.ts`:
+  `layouts-long`, a context six deep named by 200 characters, with a hundred files and an upload
+  that waits for its file; `layouts-empty`; `layouts-unfit`, a query context that nothing fits;
+  `layouts-unread`, whose files can't be read; `layouts-missing`, a context that isn't there; and
+  `layouts-unfound`, a search that finds nothing.
 - **Items.** `item` is an audio file's item view in `share/psyops`, and `analysis` a bound analysis's
   there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping over its
   actions, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
@@ -252,7 +257,8 @@ beyond `root` and `context` are:
   dialog open, holding over two hundred events.
 
 The screenshot server turns on the fixture options these need: `busyRelay`, `longIngest`,
-`retryOutcome`, `items`, `chats`, `sending`, `lexicalIn`, `DEEP_FIXTURE`, and `LONG_ITEM_FIXTURE`.
+`retryOutcome`, `items`, `chats`, `sending`, `lexicalIn`, `contexts`, `rules`, `filing`,
+`DEEP_FIXTURE`, `LONG_ITEM_FIXTURE`, and `PLACES_FIXTURE`.
 
 Arguments after `--` pass to the bin, so a review runs one set of settings at a time:
 
@@ -291,9 +297,10 @@ capstone-data-intelligence's dataset tool, which loads and resets it:
 
 Over the tree `dataset tree load` leaves, it:
 
-1. Performs the definition's live steps in the side pane's dialogs, each opened by its action's
-   accessible name: creates `mikoshi-live/signals/channel-shift`, renames `mikoshi-live/reports` to
-   `bulletins`, and moves `mikoshi-live/planning/harbor-exercise` under `mikoshi-live`.
+1. Performs the definition's live steps in the dialogs of a context's view, each opened by its
+   action's accessible name: creates `mikoshi-live/signals/channel-shift`, renames
+   `mikoshi-live/reports` to `bulletins`, and moves `mikoshi-live/planning/harbor-exercise` under
+   `mikoshi-live`.
 2. Uploads each live file from the header's Upload dialog, opened on the view of its context, at the
    path the context has after the steps, so the harbor order goes to `mikoshi-live/harbor-exercise`,
    and checks the context covers an item with the file's SHA-256 and name: a new one, or the one an
@@ -389,13 +396,14 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   Help, and Settings open their dialogs, and Contexts shows and hides the side pane. Notices opens
   the notices popover by `popovertarget`, and the entry navigates to the signal-flow view when
   Signals is pressed. Their `data-keys`, and the search field's, bind C, U, N, F, ?, S, and /
-  through the foundation's `keys.js`. T, which no header button shows, is bound the same way and opens the
-  list of all chats, and Help's `sl-shortcuts` lists the eight keys and, while an item
-  shows, I. Each glyph is the markup of web-icons' module for its icon, as no build fills a page the service renders.
-- The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of
-  `{key, text, href}` that announces each notice newly set, which the unit tier tests.
-  `src/notices.ts` keeps one for the page and binds it to the header's Notices button, its count,
-  the popover's list of links, and the page's one polite live region, which says each new notice.
+  through the foundation's `keys.js`. T, which no header button shows, is bound the same way and
+  opens the list of all chats. `src/header-fit.ts` gives the header the form its row has room for,
+  by what the page measures, and `src/help.ts` lists the keys in Help. Each glyph is the markup of
+  web-icons' module for its icon, as no build fills a page the service renders.
+- The page's notices are a `Notices` service (`src/sdk/notices.ts`), a keyed set of `{key, text,
+  href}` that announces each notice newly set, which the unit tier tests. `src/notices.ts` keeps one
+  for the page and binds it to the header's Notices button, its count, the popover's rows, and the
+  page's one polite live region, which says each new notice.
 - The page is the header, a strip of links to the two areas, the side pane, and the main pane, held
   to the viewport ([Client](../docs/client.md#the-layout) says how they scroll and collapse).
   `src/arrangement.ts` is the table of where each stands in each layout, `src/arrangement.css`
@@ -409,15 +417,20 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   drawer's module loads with the entry, so `src/app.css` hides the drawer until it is defined. The
   main pane is `<main>`, where the router mounts each view. It spans the whole width inside its own
   padding, the page's gutter, not the 80ch reading column.
-- A context's views open with its path of names, such as `share/psyops`, and a tab row linking its
-  context and chat views (`src/views/context-tabs.ts`); the side pane shows the selected context's
-  path too. The paths come from `GET /api/contexts/{id}/path` through the contexts service,
-  `src/domains/contexts.ts`, over web-app-sdk's client, which `src/api.ts` makes from the config's
-  `apiBase`. The page's one instance is in `src/page-contexts.ts`, with the paths the page has met.
-  The path shows in `sl-context-path`, a lit element in `src/components`: "root" for the root
+- A context's views open with one head, `src/views/context-head.ts`: its path of names, such as
+  `share/psyops`, a tab row linking its context and chat views (`src/views/context-tabs.ts`), and
+  the view's actions in the bar that chats and items have (`src/views/action-bar.ts`). The paths
+  come from `GET /api/contexts/{id}/path` through the contexts service, `src/domains/contexts.ts`,
+  over web-app-sdk's client, which `src/api.ts` makes from the config's `apiBase`. The page's one
+  instance is in `src/page-contexts.ts`, with the paths the page has met, and which contexts are
+  gone. The path shows in `sl-context-path`, a lit element in `src/components`: "root" for the root
   context, and the id for a context whose path can't be read. Each name is an inline block, so a
   line breaks the path after a `/`, and a name only when it alone outgrows the line, after a hyphen
   if it can.
+- The rows of every list are web-components' row, whose sheet the page links, and the keys of those
+  that open something are `RowKeys` (`src/components/row-keys.ts`), given the element or the open
+  shadow root that holds them. What stands in place of rows has one set of classes, `.list-*`, in
+  `src/app.css`.
 - Each placeholder, `src/placeholder.ts`, names its view or pane, the later client task that
   fills it, and the elements that task uses.
 - The side pane's context tree ([Client](../docs/client.md#the-context-tree)) is
@@ -429,34 +442,36 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   a time through the contexts service's `children`. The entry starts the tree with the root
   expanded, navigates to a context's view on `select`, and on each selection expands the tree
   down to the selected context and marks it.
-- The side pane's actions ([Client](../docs/client.md#the-context-actions)),
-  `src/context-actions.ts`, are glyph buttons in the side pane's head. They act on the selected
-  context through the contexts service's create, rename, move, and delete, each in a native dialog
-  that `src/page.ts` draws. What Delete counts, and whether a press deletes, is `ContextDeletion` in
-  `src/context-deletion.ts`, which the unit tier tests. New context writes a query context's filter
-  in `sl-filter-editor` (`src/components/filter-editor.ts`), whose fields, each field's operators
-  and values, and the conditions it refuses before sending are pure logic in
-  `src/components/filter-conditions.ts`. Move picks the new parent in a second `sl-context-tree`
-  over a `ContextTreeModel` of its own.
-- The side pane's Tool rules action opens the Tool rules dialog
-  ([Client](../docs/client.md#the-tool-rules-dialog)), `src/rules-dialog.ts`. Each time it opens
-  and after each Remove, the dialog reads the tools and the selected context's rules through the
-  rules service, `src/domains/rules.ts`, and the paths of the contexts the rules' keys name
-  through the contexts service. Remove deletes its rule through the rules service. The dialog
-  lists the rules in `sl-tool-rules` (`src/components/tool-rules.ts`), a lit element that fetches
-  nothing; the inherited rules' grouping by ancestor, the contexts the rules name, and a rule's
-  words are pure logic in `src/components/rule-lists.ts`, which the unit tier tests.
-- A context's view ([Client](../docs/client.md#the-context-view)) reads its items through the
-  items service, `src/domains/items.ts`. The service's `documentItem`, a pure function the unit
-  tier tests, maps each item to `sl-document-list`'s `DocumentItem`.
+- The actions on a context ([Client](../docs/client.md#the-context-actions)),
+  `src/context-actions.ts`, act on the context whose view holds the button through the contexts
+  service's create, rename, move, and delete, each in a dialog that `src/page.ts` draws; what
+  changed is told through `src/context-changes.ts`. What Delete counts, and whether a press deletes,
+  is `ContextDeletion` in `src/context-deletion.ts`, which the unit tier tests. New context writes a
+  query context's filter in `sl-filter-editor` (`src/components/filter-editor.ts`), whose fields,
+  each field's operators and values, and the conditions it refuses before sending are pure logic in
+  `src/components/filter-conditions.ts`; `src/filter-dialog.ts` shows it once it is made. Move picks
+  the new parent in a second `sl-context-tree`, over a `ContextTreeModel` that leaves out what can't
+  be chosen.
+- Tool rules opens the Tool rules dialog ([Client](../docs/client.md#the-tool-rules-dialog)),
+  `src/rules-dialog.ts`. Each time it opens and after each Remove, the dialog reads the tools and
+  the context's rules through the rules service, `src/domains/rules.ts`, and the paths of the
+  contexts the rules' keys name through the contexts service. Remove deletes its rule through the
+  rules service. The dialog lists the rules in `sl-tool-rules` (`src/components/tool-rules.ts`), a
+  lit element that fetches nothing; the inherited rules' grouping by ancestor, the contexts the
+  rules name, and a rule's words are pure logic in `src/components/rule-lists.ts`, which the unit
+  tier tests.
+- A context's view ([Client](../docs/client.md#the-context-view)) reads its items through the items
+  service, `src/domains/items.ts`, whose words for a row, its type, place, and mark, are pure
+  functions the unit tier tests. It draws the rows itself (`src/views/file-rows.ts`), the failed
+  uploads' over the files', in web-components' `sl-pagination`.
 - The Upload dialog ([Client](../docs/client.md#the-upload-dialog)), `src/upload-dialog.ts`, picks
-  its target context in an `sl-context-tree` of its own. Its `sl-upload-dropzone` hands each file
-  to the page's uploads, `src/uploads.ts`, which send it with web-app-sdk's `./upload.js` uploader
-  and place the file item it creates through the items service's `place`. `UploadQueue`
-  (`src/sdk/upload-queue.ts`) keeps each unfinished upload in `sessionStorage`. The dropzone has
-  no waiting state, so an upload waiting for its file shows in the dropzone's failed state with a
-  message. A file whose item is already placed in the target shows as done, and the dialog's
-  status line says so.
+  its target context in an `sl-context-tree` of its own. Its `sl-upload-dropzone` hands each file to
+  the page's one `Uploads` (`src/uploads.ts`, made in `src/page-uploads.ts`), which sends it with
+  web-app-sdk's `./upload.js` uploader and places the file item it creates through the items
+  service's `place`. `UploadQueue` (`src/sdk/upload-queue.ts`) keeps each unfinished upload in
+  `sessionStorage`. The dropzone has no waiting state, so an upload waiting for its file shows in
+  the dropzone's failed state with a message. A file whose item is already placed in the target
+  shows as done, and the dialog's status line says so.
 - The header's search field (`src/header-search.ts`) hands each query to the entry, which
   searches the selected context in the search view
   ([Client](../docs/client.md#the-search-view)), `src/views/search.ts`. The view reads the
@@ -486,13 +501,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/`, are lit elements that fetch nothing; the view reads and sends for them.
   - **The lists.** The page's one list of all chats (`src/all-chats.ts`), which stands in the side
     pane or in its view (`src/views/chats.ts`), and a context's Chat tab show their sessions in
-    `sl-chat-list` (`src/components/chat-list.ts`). It draws into the page's own tree, so
-    web-components' `row.css`, which `src/main.ts` links, styles its rows. The rows' keys are
-    `RowKeys` (`src/components/row-keys.ts`), for any list whose rows open something, given the
-    element or the open shadow root that holds them. The sessions are read through the sessions
-    service, `src/domains/sessions.ts`, by a `ChatFinder`, and what was said beside them by a
-    `ChatSearch` (`src/sdk/chat-finder.ts`). When each looks, and which answer shows, is logic the
-    unit tier tests with a clock and a service of its own.
+    `sl-chat-list` (`src/components/chat-list.ts`). It draws into the page's own tree, so the row's
+    sheet styles its rows. The sessions are read through the sessions service,
+    `src/domains/sessions.ts`, by a `ChatFinder`, and what was said beside them by a `ChatSearch`
+    (`src/sdk/chat-finder.ts`). When each looks, and which answer shows, is logic the unit tier
+    tests with a clock and a service of its own.
   - **Layout and keys.** A chat view is a `.fixed-rows` column the main pane's height (`.chat-view`
     in `src/app.css`): its rows in a frame (`.chat-over`), the messages that weren't sent, and the
     composer. A session's rows (`.session-work`) are the heading (`src/views/action-bar.ts`), the

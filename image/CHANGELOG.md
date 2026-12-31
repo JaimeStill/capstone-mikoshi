@@ -44,7 +44,13 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   why the run ended early.
 - An item view's Download, and a line under the item's name that says how far it has been read, with See
   why and Process again when the run ended early.
-- An item that is deleted elsewhere while it is open says so, with a link to its context.
+- An item that is deleted elsewhere while it is open says so, with a link to its context. So does a
+  context, with a link to the root, and an address under a context that isn't there says that
+  nothing is at it.
+- A failed upload stands over its context's files, with how much was sent and why it failed, Try
+  again, and Leave it out.
+- A query context that no file fits shows its filter.
+- Where a search finds nothing, one press clears its filters or searches all contexts.
 - The settings dialog's Code lines row, wrap or scroll, through web-components v0.17.0.
 
 ### Changed
@@ -71,9 +77,18 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - A chat code block wraps long lines by default, as do an item view's text, source, and JSON.
 - In an item's view the content alone scrolls. Its Stages are now the steps in Events, for records and
   analyses too, and Retry is now Process again.
-- A context's items and a search's matches are rows with an icon and a line under each, in place of
-  frames. An item's row names its type in a word, such as "Word", where it has one, and shows its
-  date without the time.
+- A context's items, a search's matches, citations, answers, tool rules, and notices are rows with a
+  line under each, in place of frames. The arrow keys go through a list whose rows open something,
+  and Tab stops at it once. An item's row names its type in a word, such as "Word", where it has
+  one, shows its date without the time, and marks only an item that isn't wholly read.
+- The header is one row at every width. As room goes, the search becomes a button and the other
+  buttons go into a menu; their keys go on working. The app's name leads to the root context.
+- New context, Rename, Move, Tool rules, and Delete stand in the context's view, and the side pane
+  has the context tree alone, which marks only query contexts.
+- A search's Filters stands beside the view's tabs.
+- Upload has the place for files first, and is meant for the context of the view it is opened from.
+  Upload and Move offer only the contexts that can be chosen.
+- Help lists the keys of the lists, trees, menus, and dialogs too.
 - Runs against pgvector 1.0.0; the migrator updates the `vector` extension at start. Search still
   sets `hnsw.iterative_scan` to `relaxed_order` in each search transaction.
 - The image builds the web client on Node.js 26.15.1 and pnpm 12.31.0, and takes go-database
