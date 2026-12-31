@@ -48,8 +48,8 @@ marathon's profiles hold. Beyond them:
 - **Run it:** `mise run stack:up`, then `mise run serve`, on 8080. The stack's ports are one per machine:
   worktrees share one stack, and `MIKOSHI_SERVER_PORT` gives each service a port of its own.
 - **Run a part of the tests:** in `web/`, one step by `mise run check:<step>`, or one file by `node --test
-  test/unit/<name>.test.ts`; a browser test also needs `mise run build` and `BROWSER_EXECUTABLE=$(mise which
-  chrome-headless-shell)`.
+  test/unit/<name>.test.ts`; a browser test also needs `BROWSER_EXECUTABLE=$(mise which
+  chrome-headless-shell)` and `mise run build`, and stops at once on a stale build.
 - **See every screen:** `mise -C web run screenshots`, or some by `-- --page chat --page session`. The
   `layouts-*` pages show both layouts. Approvals are on `session-agents`, `session-subagent-decisions`,
   and the four `layouts-calls*`.

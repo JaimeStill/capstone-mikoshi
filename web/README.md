@@ -24,6 +24,12 @@ report, with no budget. The check needs no Go: its browser tier serves the build
 `NewClient` renders, and answers `/api/` from fixtures. An agent (`MISE_ENV=agent`) also has a
 `check:<step>` task for each step script in `scripts/check/`.
 
+No browser test runs on a stale build. The build writes a digest of its sources' contents into
+`dist/.vite/built-from.txt` (`scripts/built-from.ts`), and `test/browser/support/build.ts`, which
+every browser test loads, holds it to the sources as they are. A file run alone with `node --test`
+stops at once too, naming `mise run client:build`, the service's task that builds the client. The
+tasks that run browser tests build first.
+
 The fixture API, `test/browser/support/api.ts`, fakes the routes the views read and
 write, over a small context tree in the dataset's names. Each answer has the
 service's JSON shape, and each refusal is the service's problem document. A view that reads another
