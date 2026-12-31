@@ -46,8 +46,10 @@
  *                   accent hook over the glyph's corner, taking no room, so it shows and hides
  *                   moving nothing, and short of the button beside it.
  *   .notices-menu   the notices popover, under the Notices button at its inline end, flipped above
- *                   where the viewport's foot would cut it, framed on the page's background: its
- *                   small heading over its list of links, or what it says while there are none.
+ *                   where the viewport's foot would cut it, framed on the page's background, no
+ *                   taller than the room there and scrolling past it: its small heading over its
+ *                   list of links, .notices-list, rows from edge to edge, or what it says while
+ *                   there are none, .notices-empty.
  *   .side-collapsed the body's class while the docked side pane is collapsed (side-pane.ts).
  *   .side-pane      the side pane's content, a .fixed-rows column as tall as the drawer's body:
  *                   its head over the context tree.
@@ -214,7 +216,8 @@
  *   .chat-unsent    a chat view's sl-unsent-messages, a .scroll-frame directly over its composer:
  *                   as tall as its messages, at most half the view, and less, down to the first
  *                   lines of one, where the rows over it need the height, taking no room while
- *                   there is none.
+ *                   there is none, and .session-unplaced until a chat's first read, whose rows
+ *                   take their height then.
  *   .context-reading  the line in the empty main pane that says the context is being read, in the
  *                   muted text color
  *   .placeholder    a placeholder's paragraphs and list of elements, in the muted text color,
@@ -243,11 +246,22 @@
  *                   and a line, while it is empty, and the Effect radios, .rules-effect, a row
  *                   after their legend, unframed; the target's tree, .rules-tree, framed as the
  *                   rules are, at least four lines tall and sharing the body's height with them,
- *                   taking no room while hidden; the target's path, .rules-target; and one row,
- *                   .rules-notice, an .alternatives cell holding its status line, .rules-status,
- *                   and the refusal it shows, .rules-problem, in the danger hook,
- *                   var(--color-danger, var(--red)), never shown together, a line tall while both
- *                   are empty, so a refusal of a line arriving moves nothing.
+ *                   taking no room while hidden; the target's path, .rules-target; and the refusal
+ *                   it shows, .rules-problem, in the danger hook, var(--color-danger, var(--red)),
+ *                   a line tall while it is empty, so a refusal of a line arriving moves nothing.
+ *   .tool-rules-*   the parts of sl-tool-rules, which has no sheet of its own: its headings, small,
+ *                   and an ancestor's path over its rules, muted; a rule's row, .tool-rules-rule,
+ *                   its Remove at its end at any width; what it says in place of rules,
+ *                   .tool-rules-line, a dot before it, .tool-rules-dot, while they are read; and
+ *                   why they couldn't be, .tool-rules-failure.
+ *   .citations-*    the parts of sl-citations, which has no sheet of its own, a .scroll-frame at
+ *                   least four lines tall, so its dialog holds its height as rows come: its rows,
+ *                   and the line that stands for those whose items' names are being read,
+ *                   .citations-reading, and its dot, .citations-dot.
+ *   .answer-*       the parts of sl-answer-saves, which has no sheet of its own: in an answer's row
+ *                   its text, .answer-text, small and cut to two lines, and under it one cell,
+ *                   .answer-save, that holds the form and, once it is saved, in the form's room,
+ *                   the link to the analysis, .answer-saved.
  */
 
 @layer app {
@@ -400,26 +414,30 @@
     min-inline-size: min(20rem, calc(100vi - 2 * var(--page-gutter)));
     max-inline-size: calc(100vi - 2 * var(--page-gutter));
     margin: var(--space-3xs) 0 0;
-    padding: var(--space-xs) var(--space-s);
+    padding: 0;
     border: var(--line-s) solid var(--border);
     border-radius: var(--radius-sm);
     background-color: var(--bg);
     color: var(--fg);
+    max-block-size: calc(100% - var(--space-3xs));
 
     & > h2 {
-      margin-block: 0 var(--space-2xs);
+      margin: 0;
+      padding: var(--space-xs) var(--space-xs) var(--space-3xs);
       font-size: var(--text-m);
     }
 
-    & > .notices-list:not([hidden]) {
-      display: grid;
-      gap: var(--space-2xs);
+    & > .notices-list {
       margin: 0;
-      overflow-wrap: anywhere;
+
+      & > :last-child {
+        border-block-end: 0;
+      }
     }
 
     & > .notices-empty {
       margin: 0;
+      padding: 0 var(--space-xs) var(--space-xs);
       color: var(--fg-2);
     }
   }
@@ -1295,6 +1313,77 @@
     }
   }
 
+  .session-dialog > .dialog-body > :is(sl-citations, sl-answer-saves) {
+    margin-inline: calc(-1 * var(--focus-reach));
+
+    & > .list-bare {
+      margin: 0;
+    }
+  }
+
+  .session-dialog > .dialog-body > sl-answer-saves {
+    display: block;
+  }
+
+  .session-dialog > .dialog-body > sl-citations {
+    min-block-size: 4lh;
+  }
+
+  .citations-reading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    margin: 0;
+    padding: var(--space-xs) var(--row-inset, var(--space-xs));
+    color: var(--fg-2);
+  }
+
+  :is(.citations-dot, .tool-rules-dot) {
+    flex: none;
+    inline-size: var(--space-2xs);
+    block-size: var(--space-2xs);
+    border-radius: var(--radius-full);
+    background-color: var(--color-accent);
+  }
+
+  .answer-text {
+    display: -webkit-box;
+    margin-block-start: var(--space-3xs);
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: var(--text-s);
+  }
+
+  .answer-save {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: end;
+
+    & > form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2xs) var(--space-s);
+      align-items: end;
+    }
+
+    & label {
+      display: grid;
+      gap: var(--space-3xs);
+      max-inline-size: 100%;
+    }
+
+    & input {
+      inline-size: 100%;
+    }
+  }
+
+  .answer-saved {
+    align-self: start;
+    margin: 0;
+  }
+
   .session-queued {
     max-block-size: 25%;
     overflow-y: auto;
@@ -1497,7 +1586,7 @@
       min-block-size: 4lh;
       border: var(--line-s) solid var(--border);
       border-radius: var(--radius-sm);
-      padding: var(--space-2xs);
+      padding-block: var(--space-2xs);
     }
 
     & .rules-choice {
@@ -1552,14 +1641,55 @@
       display: none;
     }
 
-    & .rules-notice > * {
-      margin: 0;
-    }
-
     & .rules-problem {
       min-block-size: 1lh;
       color: var(--color-danger, var(--red));
       overflow-wrap: anywhere;
+    }
+  }
+
+  sl-tool-rules {
+    & :is(h3, h4) {
+      margin: 0;
+      padding: var(--space-xs) var(--row-inset, var(--space-xs)) var(--space-3xs);
+      font-size: var(--text-m);
+    }
+
+    & h4 {
+      color: var(--fg-2);
+      font-size: var(--text-s);
+      font-weight: normal;
+      overflow-wrap: anywhere;
+    }
+
+    & .list-bare {
+      margin: 0;
+    }
+  }
+
+  .tool-rules-rule > .row-main {
+    flex-basis: 0;
+  }
+
+  .tool-rules-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    margin: 0;
+    padding: var(--space-2xs) var(--row-inset, var(--space-xs));
+    color: var(--fg-2);
+  }
+
+  .tool-rules-failure {
+    padding: var(--space-xs) var(--row-inset, var(--space-xs));
+    overflow-wrap: anywhere;
+
+    & > p {
+      margin: 0 0 var(--space-xs);
+    }
+
+    & strong {
+      color: var(--color-danger, var(--red));
     }
   }
 }

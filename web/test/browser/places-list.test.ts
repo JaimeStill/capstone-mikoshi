@@ -682,6 +682,7 @@ for (const width of [390, 768, 1280]) {
       if (width < 768) return;
       const { bottom } = await page.evaluate(`${REGION}.getBoundingClientRect().toJSON()`);
       assert.ok(Math.abs(bottom - 720) < 1, "the list reaches the pane's foot");
+      await page.evaluate(`${ROWS}[1].scrollIntoView({ block: "nearest" })`);
       await clickAt(page, `${ROWS}[1]`);
       await until(page, `${MARKED}.length === 1`);
       await settled(page);

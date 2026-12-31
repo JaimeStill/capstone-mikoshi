@@ -30,9 +30,9 @@
 // Tool rules dialog, a form the entry answers, the selected context's path over its rules,
 // sl-tool-rules, a frame of its own, the add form's Tool select, which it opens on, the tool's
 // default, the Effect radios, the target's tree, a frame of its own shown for a tool with a
-// permission key, and the target's path, then a status line and a refusal, over an actions row of
-// its Add rule button; the notices popover, its heading, its list of notices, and what it says
-// while there are none; and the page's one polite live region, which says each new notice. Each
+// permission key, and the target's path, then a refusal, over an actions row of its Add rule
+// button; the notices popover, its heading, its list of notices, and what it says while there are
+// none; and the page's one polite live region, which says each new notice. Each
 // dialog is the foundation's dialog column, its header and any actions fixed around a body that
 // scrolls. Each opens on its first control that edits or chooses, a field, the checked radio, a
 // select, or a tree's current row, or else on its heading, never on its Close button. The body
@@ -428,10 +428,7 @@ document.body.innerHTML = `
         </div>
         <sl-context-tree class="rules-tree scroll-frame" label="Target context" hidden></sl-context-tree>
         <p class="rules-target" hidden>Target: <strong><sl-context-path fallback="none chosen"></sl-context-path></strong></p>
-        <div class="rules-notice alternatives">
-          <p class="rules-status status-line" role="status"></p>
-          <p class="rules-problem" role="alert"></p>
-        </div>
+        <p class="rules-problem" role="alert"></p>
       </div>
       <footer class="dialog-actions">
         <button type="submit" class="button button-blue" disabled>Add rule</button>

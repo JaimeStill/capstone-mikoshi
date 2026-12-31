@@ -463,9 +463,9 @@ function walk(url: string): void {
 
     async function cited(context: string): Promise<void> {
       const occurrences: { item: string; href: string | null }[] = await page.evaluate(
-        `[...(${CITATIONS}?.shadowRoot?.querySelectorAll("li.occurrence") ?? [])].map((occurrence) => ({
-          item: occurrence.dataset.item,
-          href: occurrence.querySelector("a")?.getAttribute("href") ?? null,
+        `[...(${CITATIONS}?.querySelectorAll("li.row") ?? [])].map((row) => ({
+          item: row.dataset.item,
+          href: row.querySelector("a")?.getAttribute("href") ?? null,
         }))`,
       );
       if (occurrences.length === 0) return;
@@ -502,24 +502,24 @@ function walk(url: string): void {
       await clickAt(page, answers);
       await until(page, `${SESSION_VIEW}.querySelector("dialog#session-answers").open`);
       const seqs: number[] = await page.evaluate(`${SAVES}.updateComplete.then(() =>
-        [...${SAVES}.shadowRoot.querySelectorAll("li[data-seq]")].map((entry) => Number(entry.dataset.seq)))`);
+        [...${SAVES}.querySelectorAll("li[data-seq]")].map((entry) => Number(entry.dataset.seq)))`);
       assert.ok(seqs.length > 0, "at least one answer turn can be saved");
       await cited(context);
 
       const seq = Math.max(...seqs);
-      const entry = `${SAVES}.shadowRoot.querySelector('li[data-seq="${seq}"]')`;
-      await page.evaluate(`${entry}.querySelector("input.name").focus()`);
+      const entry = `${SAVES}.querySelector('li[data-seq="${seq}"]')`;
+      await page.evaluate(`${entry}.querySelector(".answer-name").focus()`);
       await page.cdp("Input.insertText", { text: "live-answer.md" });
-      await until(page, `${entry}.querySelector("input.name").value === "live-answer.md"`);
-      await clickAt(page, `${entry}.querySelector("button.save")`);
+      await until(page, `${entry}.querySelector(".answer-name").value === "live-answer.md"`);
+      await clickAt(page, `${entry}.querySelector("button[type=submit]")`);
       await until(
         page,
-        `${entry}?.querySelector(".saved a") || ${SESSION_VIEW}.querySelector(".session-dialog-problem").textContent !== ""`,
+        `${entry}?.querySelector(".answer-saved a") || ${SESSION_VIEW}.querySelector(".session-dialog-problem").textContent !== ""`,
         30_000,
       );
       assert.equal(await text(`${SESSION_VIEW}.querySelector(".session-dialog-problem")`), "");
-      assert.equal(await text(`${entry}.querySelector(".saved a")`), "live-answer.md");
-      await clickAt(page, `${entry}.querySelector(".saved a")`);
+      assert.equal(await text(`${entry}.querySelector(".answer-saved a")`), "live-answer.md");
+      await clickAt(page, `${entry}.querySelector(".answer-saved a")`);
 
       await mounted(page, "app-item");
       assert.match(

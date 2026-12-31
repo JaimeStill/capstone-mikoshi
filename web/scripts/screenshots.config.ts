@@ -110,9 +110,7 @@ const PATHS_SHOWN = `[...document.querySelectorAll(":is(sl-drawer, main) sl-cont
 ) && [...document.querySelectorAll("main sl-chat-list")].every((list) =>
   list.state === "ready" && list.saidState !== "reading",
 ) && [...document.querySelectorAll("main sl-citations")].every((citations) =>
-  citations.shadowRoot && [...citations.shadowRoot.querySelectorAll("a")].every((link) =>
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(link.textContent),
-  ),
+  !citations.querySelector(".citations-reading"),
 ) && [...document.querySelectorAll("main select.session-agents option")].every((option) =>
   !/ · [0-9a-f]{8}-[0-9a-f]{4}-/.test(option.textContent),
 ) && [...document.querySelectorAll("main sl-analysis-origin")].every((origin) =>

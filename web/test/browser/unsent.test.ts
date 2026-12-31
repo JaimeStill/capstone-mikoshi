@@ -8,17 +8,30 @@
 // before the answer began looks for the message, and one after shows it as waiting. A page whose
 // storage is refused keeps the message and says that it doesn't last. A discarded message is put
 // back until the person leaves, by keyboard alone. At 390px and 1280px, light and dark, with long
-// messages nothing is out of reach or past the pane sideways.
+// messages nothing is out of reach or past the pane sideways. In a window 480px tall, in either
+// layout, what stands over the field comes into sight with the chat and doesn't move after, in half
+// the view at most; where the chat can't be read it stands all the same.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import { SETTLED, launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { ANSWER, API, CHATS, CONTEXTS, problem } from "./support/api.ts";
-import type { SendTrouble } from "./support/api.ts";
+import { LAYOUTS } from "../../src/arrangement.ts";
+import {
+  ANSWER,
+  API,
+  CHATS,
+  CONTEXTS,
+  DEEP_FIXTURE,
+  LONG_CHAT,
+  LONG_TEXT,
+  problem,
+} from "./support/api.ts";
+import type { Answer, SendTrouble } from "./support/api.ts";
 import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
+import { openIn } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -436,4 +449,74 @@ for (const [width, scheme] of [
       `${seen.share}`,
     );
   });
+}
+
+const PLACES = `window.places = new Set();
+  (function look() {
+    const strip = document.querySelector("main sl-unsent-messages");
+    if (strip?.checkVisibility({ visibilityProperty: true })) {
+      const { top, height } = strip.getBoundingClientRect();
+      places.add(top + " " + height);
+    }
+    requestAnimationFrame(look);
+  })();`;
+
+for (const layout of LAYOUTS) {
+  for (const width of [390, 768, 1280]) {
+    test(`in ${layout}, at ${width}px and 480px tall, what wasn't sent holds its place as the chat arrives`, async (t) => {
+      const asking = structuredClone(CHATS.asking);
+      asking.session.name = LONG_CHAT.session.name;
+      for (const [chat, text, read] of [
+        [CHATS.quiet, TEXT, undefined],
+        [LONG_CHAT, LONG_TEXT, undefined],
+        [asking, TEXT, undefined],
+        [LONG_CHAT, TEXT, problem(503, "the store is away")],
+      ] as const) {
+        const store: { away?: Promise<Answer | undefined> } = {};
+        const app = await serveBuild({
+          fixture: {
+            ...DEEP_FIXTURE,
+            chats: [LONG_CHAT, asking],
+            sending: () => REFUSED,
+            meeting: () => store.away,
+          },
+        });
+        t.after(() => app.stop());
+        const { context_id, id } = chat.session;
+        const page = await openIn(t, browser, app, `contexts/${context_id}/chat/${id}`, {
+          layout,
+          width,
+          height: 480,
+          script: PLACES,
+        });
+        await mounted(page, "app-session");
+        await send(page, text);
+        await stands(page, "Your message wasn't sent.");
+
+        const { promise, resolve } = Promise.withResolvers<Answer | undefined>();
+        store.away = promise;
+        await reload(page);
+        await until(
+          page,
+          `document.querySelector(".session-reading")?.textContent === "Reading the chat…"`,
+        );
+        await until(page, `${ENTRY} != null`);
+        await page.evaluate(SETTLED);
+        resolve(read);
+        await until(
+          page,
+          read
+            ? `document.querySelector(".session-problem").textContent !== ""`
+            : `!${COMPOSER}.disabled`,
+        );
+        await until(page, `${STRIP}.checkVisibility({ visibilityProperty: true })`);
+        await page.evaluate(SETTLED);
+        const at = `${chat.session.name ?? "a chat without a name"}${read ? ", which can't be read" : ""}`;
+        assert.equal(await page.evaluate("places.size"), 1, at);
+        const share: number = await page.evaluate(`${STRIP}.offsetHeight /
+          document.querySelector("main").firstElementChild.offsetHeight`);
+        assert.ok(share <= 0.5, `${at}: ${share} of the view`);
+      }
+    });
+  }
 }
