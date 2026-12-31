@@ -302,7 +302,7 @@ dialog, which stays open.
 - **Delete** counts first ([`web/src/context-deletion.ts`](../web/src/context-deletion.ts)): the
   contexts beneath, by the children read of each one down the tree, and the chats in all of them, by
   the total of `GET /api/sessions?context=`. The dialog says both, and Delete can't be pressed
-  without them: a count that fails says why, over Count again. A press counts the chats again, then
+  without them: a count that fails says why, over Try again. A press counts the chats again, then
   sends the contexts' number as `confirm`. If either number has changed, or the context was renamed
   or moved since, nothing is deleted, and the dialog asks with what it is now, its button still for
   half a second. The service checks the contexts' number alone, so a chat begun between the second
@@ -559,9 +559,9 @@ hold the whole text in their `title`. The view's logic is in
   around the query's first occurrence, found case-insensitively, or from the text's start when the
   query doesn't occur. The snippet is cut at word edges, with an ellipsis at each cut end. Opening a
   match opens its item's view under the context.
-- **Lexical only.** When the semantic ranking didn't run, the line at the foot names why, in one
-  plain phrase per reason code, such as "Lexical only: no embedding endpoint". It is known only from
-  the answer, and there it moves nothing.
+- **Searched by words alone.** When the semantic ranking didn't run, the line at the foot names why,
+  in one plain phrase per reason code, such as "Searched by words alone: no embedding endpoint". It
+  is known only from the answer, and there it moves nothing.
 - **Where nothing is found**, one step stands in the rows' place: Clear the filters, where there are
   any; else Search all contexts, with where was searched; at the root, a word of advice.
 - **Refusals.** A failed search shows its problem's detail, what was searched for and where, and Try
@@ -842,7 +842,7 @@ view's parts:
     already run, has Deny alone and says why ([Chat](chat.md#the-decisions)).
   - **While calls wait or an answer streams.** A message sent while calls wait is queued. While the
     answer streams, a sub-agent paused at a call (`subagent_paused`) shows that call in its thread,
-    with "Decidable once the answer stops." in place of the buttons.
+    with "You can decide once the answer stops." in place of the buttons.
 - **The decision notice.** A session whose calls wait on decisions has a notice among the page's
   notices ([The layout](#the-layout)), whichever view shows. It names the calls and who asks, and
   quotes the session's first message, cut at 60 characters: "start_subagent (main agent) waits for a
@@ -865,7 +865,7 @@ view's parts:
   analysis (`POST /api/contexts/{id}/sessions/{session}/analyses`) under the name given or, left
   blank, the service's default, `answer-<seq>.md`, which the field shows. Once saved, the turn links
   to the analysis's item view, which shows its origin. A refused save shows its problem in the
-  dialog's alert and keeps the name given.
+  dialog's alert, or, where the service answers 404, "This chat is gone.", and keeps the name given.
 
 ### Text that is typed and not sent
 

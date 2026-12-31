@@ -571,7 +571,7 @@ test("an item that can't be read has nothing to press, and says why", async (t) 
     `[...${VIEW}.querySelectorAll(".action-bar-actions > [data-action]")]
       .map((button) => [button.ariaDisabled, button.getAttribute("aria-description")])`,
   );
-  assert.deepEqual(actions, Array(3).fill(["true", "The item couldn't be read."]));
+  assert.deepEqual(actions, Array(3).fill(["true", "The file couldn't be read."]));
   assert.equal(await page.evaluate(`${VIEW}.querySelector(".item-waiting")`), null);
   await press(page, "i");
   assert.equal(

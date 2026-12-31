@@ -169,7 +169,7 @@ test("Delete ends the bar, named Delete, binding no key, and opens item-delete o
   await openDialog(page);
   await until(page, `document.activeElement === ${DIALOG}.querySelector("h2")`);
   const shown = await asked(page);
-  assert.equal(shown.heading, "Delete item");
+  assert.equal(shown.heading, "Delete file");
   assert.equal(shown.focused, "-1", "focus on the heading, held out of the Tab order");
   assert.equal(shown.question, `Delete ${ITEMS.plan.item.name}?`);
   assert.equal(shown.submit, "Delete");

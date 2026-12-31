@@ -2121,36 +2121,67 @@ test("a stored session's answers to save come from its read, a turn with no answ
   ]);
 });
 
-test("a refused save shows its problem, the name given kept", async (t) => {
-  const { app } = await serve(t);
-  const page = await open(
-    app,
-    `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
-    "app-session",
-    t,
-  );
-  await openDialog(page, "session-answers", "name 3");
-  await page.evaluate(`fetch("${API}contexts/${CONTEXT}?confirm=0", { method: "DELETE" })
-    .then((response) => response.status)`);
-  await nameAnswer(page, 3, "tapes.md");
-  await clickAt(page, `${answerEntry(3)}.querySelector("button[type=submit]")`);
-  const problem = `${DIALOG("session-answers")}.querySelector(".session-dialog-problem")`;
-  await until(page, `${problem}.textContent !== ""`);
-  assert.equal(await page.evaluate(`${problem}.textContent`), "Not Found");
-  assert.equal(
-    await page.evaluate(`${problem}.checkVisibility()`),
-    true,
-    "the refusal shows in the dialog",
-  );
-  assert.deepEqual(
-    await page.evaluate(`${SAVES}.updateComplete.then(() => ({
+const deleted = (path: string) =>
+  `fetch("${API}${path}", { method: "DELETE" }).then((response) => response.status)`;
+
+const REFUSED_SAVES = [
+  {
+    of: "a deleted chat",
+    refuse: deleted(`contexts/${CONTEXT}/sessions/${CHATS.psyops.session.id}`),
+    says: "This chat is gone.",
+  },
+  {
+    of: "a deleted context",
+    refuse: deleted(`contexts/${CONTEXT}?confirm=0`),
+    says: "This chat is gone.",
+  },
+  {
+    of: "a chat that stands",
+    refuse: `(() => {
+      const sent = window.fetch;
+      window.fetch = async (input, init) => {
+        const { url, method } = new Request(input, init);
+        if (method !== "POST" || !url.endsWith("/analyses")) return sent(input, init);
+        const body = { type: "about:blank", title: "Bad Request", status: 400, detail: "no such name" };
+        const headers = { "content-type": "application/problem+json" };
+        return new Response(JSON.stringify(body), { status: 400, headers });
+      };
+    })()`,
+    says: "Bad Request: no such name",
+  },
+];
+
+for (const { of, refuse, says } of REFUSED_SAVES) {
+  test(`a refused save of ${of} says why, the name given kept`, async (t) => {
+    const { app } = await serve(t);
+    const page = await open(
+      app,
+      `contexts/${CONTEXT}/chat/${CHATS.psyops.session.id}`,
+      "app-session",
+      t,
+    );
+    await openDialog(page, "session-answers", "name 3");
+    await page.evaluate(refuse);
+    await nameAnswer(page, 3, "tapes.md");
+    await clickAt(page, `${answerEntry(3)}.querySelector("button[type=submit]")`);
+    const problem = `${DIALOG("session-answers")}.querySelector(".session-dialog-problem")`;
+    await until(page, `${problem}.textContent !== ""`);
+    assert.equal(await page.evaluate(`${problem}.textContent`), says);
+    assert.equal(
+      await page.evaluate(`${problem}.checkVisibility()`),
+      true,
+      "the refusal shows in the dialog",
+    );
+    assert.deepEqual(
+      await page.evaluate(`${SAVES}.updateComplete.then(() => ({
       name: ${answerEntry(3)}.querySelector(".answer-name").value,
       saved: ${savedLink(3)} !== null,
       sendable: !${answerEntry(3)}.querySelector("button[type=submit]").disabled,
     }))`),
-    { name: "tapes.md", saved: false, sendable: true },
-  );
-});
+      { name: "tapes.md", saved: false, sendable: true },
+    );
+  });
+}
 
 test("each agent's calls wait at the end of its thread, its choices go into one draft, and the last press sends them all", async (t) => {
   const { app, release } = await serve(t);
@@ -2184,7 +2215,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   assert.equal(
     await page.evaluate(`${DECISIONS}.updateComplete.then(() =>
       ${callEntry(sub.id)}.querySelector(".waiting-note").textContent)`),
-    "Decidable once the answer stops.",
+    "You can decide once the answer stops.",
   );
   assert.deepEqual(await progress(page), { progress: null, elsewhere: null });
   assert.equal(

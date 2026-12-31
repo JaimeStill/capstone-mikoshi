@@ -313,7 +313,7 @@ document.body.innerHTML = `
   )}
   ${dialog(
     "item-delete",
-    "Delete item",
+    "Delete file",
     `<p>Delete <strong class="item-delete-name"></strong>?</p>
       <p class="item-delete-contexts" hidden></p>`,
     "Delete",

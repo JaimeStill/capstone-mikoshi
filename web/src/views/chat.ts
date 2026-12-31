@@ -1332,7 +1332,8 @@ class AppSession extends HTMLElement {
         if (listening.signal.aborted) return;
         saves.busy = false;
         if (!result.ok) {
-          savesProblem.textContent = problemText(result.problem);
+          const isGone = result.problem.status === NOT_FOUND;
+          savesProblem.textContent = isGone ? NO_CHAT : problemText(result.problem);
           return;
         }
         const { id, name } = result.data;

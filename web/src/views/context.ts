@@ -130,7 +130,7 @@ class AppContext extends HTMLElement {
   constructor() {
     super();
     this.#heading.className = "visually-hidden";
-    this.#heading.textContent = "Items";
+    this.#heading.textContent = "Files";
     this.#heading.tabIndex = -1;
     this.#heading.autofocus = true;
     this.#items.className = "context-items";

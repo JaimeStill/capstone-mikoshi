@@ -14,7 +14,7 @@
 // chosen, whatever is pressed after; once one lands, the node shows in its new place and the
 // view's path updates. Delete says the contexts beneath and the chats in all of them, both read
 // before it can be pressed, its dialog keeping its size as they arrive at either width; a count
-// held, refused, or incomplete leaves nothing to delete and says why, with Count again; a number,
+// held, refused, or incomplete leaves nothing to delete and says why, with Try again; a number,
 // a name, or a place that changed before the delete deletes nothing and is asked with anew, its
 // button still for half a second; a dialog closed before its delete is sent sends none; and once
 // the context and its subtree are gone the parent's view opens.

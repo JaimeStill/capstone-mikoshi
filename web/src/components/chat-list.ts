@@ -52,7 +52,7 @@ export const WORDS_LENGTH = 200;
 export const WAITING = "Waiting for you";
 
 /** Who said a passage, as a row names them. */
-export const SPEAKERS = { user: "User", assistant: "Assistant" } as const;
+export const SPEAKERS = { user: "You", assistant: "Main agent" } as const;
 
 type Half = "chats" | "said";
 
@@ -222,7 +222,7 @@ export class ChatList extends LitElement {
           ${
             this.within === undefined
               ? nothing
-              : this.#cross("chat-list-everywhere", "Look in all contexts", this.#everywhere)
+              : this.#cross("chat-list-everywhere", "Search all contexts", this.#everywhere)
           }
         </div>
       </div>`;
@@ -327,7 +327,7 @@ export class ChatList extends LitElement {
       return html`<div class="list-failure" role="alert">
         <p><strong>Couldn't read the chats.</strong> ${this.problem}</p>
         ${this.#next("Try again", () => emit(this, "again", undefined))}
-        ${this.within === undefined ? nothing : this.#next("Look in all contexts", this.#everywhere)}
+        ${this.within === undefined ? nothing : this.#next("Search all contexts", this.#everywhere)}
       </div>`;
     }
     if (this.chats.length === 0) return this.#empty();
@@ -470,7 +470,7 @@ export class ChatList extends LitElement {
           : "No chats yet. Start a new chat to ask about what a context holds.";
     return html`<div class="list-empty">
       <p>${says}</p>
-      ${within ? this.#next("Look in all contexts", this.#everywhere) : nothing}
+      ${within ? this.#next("Search all contexts", this.#everywhere) : nothing}
       ${found === "" ? nothing : this.#next("Clear the words", () => this.#find(""))}
     </div>`;
   }

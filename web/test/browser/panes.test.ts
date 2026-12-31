@@ -547,7 +547,7 @@ test("a view's head names its context only where no open tree does, in either la
 });
 
 for (const [name, path, heading] of [
-  ["Items", `contexts/${CONTEXTS.psyops.id}`, "Items"],
+  ["Files", `contexts/${CONTEXTS.psyops.id}`, "Files"],
   ["Search", `contexts/${CONTEXTS.psyops.id}/search?q=tapes`, "Search"],
 ]) {
   test(`the heading ${name} is unseen, and focused on arrival, not from the tree`, async (t) => {
@@ -560,7 +560,7 @@ for (const [name, path, heading] of [
       `{ const { width, height } = document.activeElement.getBoundingClientRect(); ({ width, height }); }`,
     );
     assert.ok(box.width <= 1 && box.height <= 1, JSON.stringify(box));
-    if (name === "Items") {
+    if (name === "Files") {
       const root = `document.querySelector("sl-drawer .side-tree").shadowRoot.querySelector('[role="treeitem"] > .row .name')`;
       await clickAt(page, root);
       await until(
@@ -586,7 +586,7 @@ test("at 390px, a context chosen in the drawer closes it, and its view's heading
     `document.activeElement.matches("main > app-context[context='${CONTEXTS.share.id}'] h2")`,
   );
   await page.evaluate("new Promise((done) => setTimeout(done, 200))");
-  assert.equal(await page.evaluate(`document.activeElement.textContent`), "Items");
+  assert.equal(await page.evaluate(`document.activeElement.textContent`), "Files");
 });
 
 interface Scrolled {
@@ -670,7 +670,7 @@ test("the root context's view shows its path, its tab row with the context link 
   ]);
   assert.deepEqual(
     { headings: view.headings, list: view.list, upload: view.upload },
-    { headings: ["Items"], list: true, upload: false },
+    { headings: ["Files"], list: true, upload: false },
     "the view shows its Items heading over its list, and no upload section",
   );
 });

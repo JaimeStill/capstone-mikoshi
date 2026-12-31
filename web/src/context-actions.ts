@@ -287,7 +287,7 @@ export class ContextActions {
     };
     const again = document.createElement("button");
     again.type = "button";
-    again.textContent = "Count again";
+    again.textContent = "Try again";
     again.addEventListener("click", () => {
       title.focus();
       void deletion?.count();

@@ -145,13 +145,13 @@ describe("what was said", () => {
         "What do the ghost tapes say?",
         "share/psyops",
         "Nov 10, 2026",
-        "Assistant: Both tapes play the same message in a different voice [h1] [h2].",
+        "Main agent: Both tapes play the same message in a different voice [h1] [h2].",
       ],
       [
         "What do the ghost tapes say?",
         "share/psyops",
         "Nov 10, 2026",
-        "User: What do the ghost tapes say?",
+        "You: What do the ghost tapes say?",
       ],
     ]);
     assert.match(
@@ -213,7 +213,7 @@ describe("what was said", () => {
     await pause(page, 200);
     assert.match(
       await page.evaluate(`${SAID}[0].querySelector(".chat-list-passage").textContent`),
-      /^Assistant: Answer 5: the second crane was inspected/,
+      /^Main agent: Answer 5: the second crane was inspected/,
     );
     assert.equal(await page.evaluate(`${SAID}.length`), 1);
   });

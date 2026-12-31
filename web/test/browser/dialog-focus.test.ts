@@ -220,7 +220,7 @@ describe("each dialog opens on its first control that edits or chooses, or else 
     const page = await open(`contexts/${CONTEXTS.intelligence.id}`, "app-context", t);
     await until(page, `${DRAWER}.matches(":state(docked)")`);
     await until(page, canDo("move"));
-    assert.equal(await page.evaluate(`document.activeElement.textContent`), "Items");
+    assert.equal(await page.evaluate(`document.activeElement.textContent`), "Files");
   });
 });
 

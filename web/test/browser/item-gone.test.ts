@@ -260,7 +260,7 @@ describe("when its events aren't heard", () => {
     await until(page, `${VIEWER}?.state === "ready"`);
     await deletes(page, ITEMS.plan);
     await page.evaluate("history.back()");
-    await isGone(page, "Item");
+    await isGone(page, "File");
   });
 });
 
@@ -269,7 +269,7 @@ test("a place where nothing is, as it is opened, says that alone, with the way t
   await deletes(page, ITEMS.plan);
   for (const id of [ITEMS.plan.item.id, "019adf00-0000-7000-8000-00000000ffff"]) {
     await goes(page, PSYOPS, id);
-    await isGone(page, "Item", MISSING);
+    await isGone(page, "File", MISSING);
   }
   await clickAt(page, `${NOTE}.querySelector("a")`);
   await mounted(page, "app-context");
@@ -317,6 +317,6 @@ describe("its context deleted elsewhere", () => {
     const path = `contexts/${ghost}/items/${placed.item.id}`;
     const page = await openIn(t, browser, app, path, { script: silentFirst(ghost) });
     await mounted(page, "app-item");
-    await isGone(page, "Item", MISSING, TO_ROOT);
+    await isGone(page, "File", MISSING, TO_ROOT);
   });
 });

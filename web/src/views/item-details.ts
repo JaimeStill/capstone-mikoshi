@@ -42,7 +42,7 @@ import { glyphButton } from "./glyph-button.ts";
 export const DETAILS_KEY = "i";
 
 /** What Help calls that key. */
-export const DETAILS_KEY_LABEL = "Show or hide an item's details";
+export const DETAILS_KEY_LABEL = "Show or hide a file's details";
 
 /** The room the view needs for the details beside its content, in the root's em: across, their own
  * 19 and the content's 32, and down. */

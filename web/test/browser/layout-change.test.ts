@@ -556,7 +556,7 @@ describe("the focus", () => {
       `document.querySelector(".side-tree")`,
       { layout: "standard" },
       (page: Page) => crosses(page, 390),
-      "Items",
+      "Files",
     ],
     [
       "the tree beside a chat, in places",
@@ -656,7 +656,7 @@ describe("the focus", () => {
         );
       }
       await crosses(page, 1280);
-      if (isClose) await until(page, heading("Items"));
+      if (isClose) await until(page, heading("Files"));
       else {
         await quiet(page);
         assert.equal(await page.evaluate(`${FOCUSED}.matches(".side-tree")`), true);
@@ -707,7 +707,7 @@ describe("the focus", () => {
     assert.equal(await page.evaluate(`${rename}.checkVisibility()`), false);
     assert.equal(await page.evaluate(`${FOCUSED}.id`), "context-rename-name");
     await press(page, "Escape");
-    await until(page, heading("Items"));
+    await until(page, heading("Files"));
   });
 });
 

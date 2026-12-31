@@ -517,8 +517,8 @@ describe("in place of rows", () => {
   test("nothing found says what was looked for and where, with the ways on", async (t) => {
     const page = await open(t, `chats?q=crane&context=${CONTEXTS.psyops.id}`);
     await says(page, "No chats found for “crane” in");
-    await clickAt(page, button("Look in all contexts"));
-    await until(page, `${button("Look in all contexts")} === undefined`);
+    await clickAt(page, button("Search all contexts"));
+    await until(page, `${button("Search all contexts")} === undefined`);
     await says(page, "No chats found for “crane”.");
     await clickAt(page, button("Clear the words"));
     await listed(page, await firstPage(page));
@@ -527,7 +527,7 @@ describe("in place of rows", () => {
   test("a context without chats says so, and no chats at all says how to begin", async (t) => {
     const page = await open(t, `chats?context=${CONTEXTS.tour.id}`);
     await says(page, "nor beneath it.");
-    await clickAt(page, button("Look in all contexts"));
+    await clickAt(page, button("Search all contexts"));
     await listed(page, await firstPage(page));
     const served = await serve(t, {
       listing: () => ({ status: 200, body: { items: [], size: 4, more: false, total: 0 } }),
@@ -542,7 +542,7 @@ describe("in place of rows", () => {
     const gone = "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3cff";
     const page = await open(t, `chats?context=${gone}`);
     await says(page, "Couldn't read the chats. Not Found");
-    await clickAt(page, button("Look in all contexts"));
+    await clickAt(page, button("Search all contexts"));
     await listed(page, await firstPage(page));
   });
 });

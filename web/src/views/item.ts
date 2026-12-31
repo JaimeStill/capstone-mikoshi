@@ -97,7 +97,7 @@ import { DETAILS_KEY, DETAILS_KEY_LABEL, ItemDetails } from "./item-details.ts";
 export const itemTag = "app-item";
 
 /** What the item view's heading says until the item's read gives its name. */
-export const ITEM_HEADING = "Item";
+export const ITEM_HEADING = "File";
 
 /** What the button says that opens the details at the reason why a run ended early. */
 export const SEE_WHY = "See why";
@@ -126,13 +126,13 @@ export const TO_CONTEXT = "Open its context";
 export const DELETED = "The file was deleted.";
 
 /** Why an item's actions can't be used until its read gives it. */
-export const READING = "The item is being read.";
+export const READING = "The file is being read.";
 
 /** What stands in the content's place until then. */
 export const READING_FILE = "Reading the file…";
 
 /** Why they can't be used when that read failed. */
-export const NOT_READ = "The item couldn't be read.";
+export const NOT_READ = "The file couldn't be read.";
 
 /** What the item-delete dialog says of an item placed in `n` contexts: nothing for none, else how
  * many lose it. */
@@ -487,7 +487,7 @@ class AppItem extends HTMLElement {
     const bar = new ActionBar<Action>(
       {
         id: "item",
-        label: "Item actions",
+        label: "File actions",
         actions: [
           {
             id: "download",

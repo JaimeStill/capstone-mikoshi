@@ -596,7 +596,7 @@ describe("Delete", () => {
     assert.equal(await nameShown(page), NAMED.name);
   });
 
-  test("can't be pressed while the chat can't be read, and Read again reads it", async (t) => {
+  test("can't be pressed while the chat can't be read, and Try again reads it", async (t) => {
     const world = await serve(t);
     const page = await open(t, world, pathOf(NAMED));
     world.meet = () => problem(503, "restarting");

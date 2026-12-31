@@ -167,7 +167,7 @@ test("Help lists I while an item shows, and no longer once it is left", async (t
     await page.evaluate(SETTLED);
     const isListed: boolean = await page.evaluate(
       `document.querySelector("dialog:modal .help-app").textContent
-        .includes("Show or hide an item's details")`,
+        .includes("Show or hide a file's details")`,
     );
     await press(page, "Escape");
     await until(page, `document.querySelector("dialog:modal") === null`);
@@ -197,7 +197,7 @@ for (const width of [320, 390, 768, 1280]) {
     const rows = `[...document
       .querySelectorAll("#help .help-app tr")].map((row) => [...row.cells]
         .map((cell) => cell.textContent.trim()).join(" "))`;
-    await until(page, `${rows}.includes("I Show or hide an item's details")`);
+    await until(page, `${rows}.includes("I Show or hide a file's details")`);
     await press(page, "Escape");
     await until(page, `!${isShown("#help")}`);
     if (hasMenu) await opensMenu();
