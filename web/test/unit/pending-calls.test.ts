@@ -180,8 +180,8 @@ test("the line and the buttons say what a press does, and the last counts what i
   const send = ["Approve and send all", "Deny and send all"];
   const line = "This sends all 4: 1 approved, 1 allowed always, 1 denied, and this one.";
   assert.deepEqual(say(three, ALIKE.id), [line, ...send]);
-  assert.deepEqual(say(three, ALIKE.id, 1), [`${line} 1 is out of view.`, ...send]);
-  assert.deepEqual(say(three, ALIKE.id, 3), [`${line} 3 are out of view.`, ...send]);
+  assert.deepEqual(say(three, ALIKE.id, 1), [`${line} 1 of them is out of view.`, ...send]);
+  assert.deepEqual(say(three, ALIKE.id, 3), [`${line} 3 of them are out of view.`, ...send]);
   assert.deepEqual(say(three, START.id), [KEPT.approve, ...kept], "no other press says it sends");
   assert.deepEqual(say(three, EXTRACT.id), [KEPT.deny, ...kept]);
 });
@@ -200,10 +200,10 @@ test("the last call's line says how many of the approved act outside, or may", (
   const line = "This sends all 4: 2 approved, 1 denied, and this one.";
   const [outside, may] = ["outside this chat's context.", "may act outside this chat's context."];
   assert.equal(say([], []), line);
-  assert.equal(say([START.id, HISTORY.id], []), `${line} 1 approved acts ${outside}`);
-  assert.equal(say([START.id, EXTRACT.id], []), `${line} 2 approved act ${outside}`);
+  assert.equal(say([START.id, HISTORY.id], []), `${line} 1 approved call acts ${outside}`);
+  assert.equal(say([START.id, EXTRACT.id], []), `${line} 2 approved calls act ${outside}`);
   const both = say([START.id], [EXTRACT.id]);
-  assert.equal(both, `${line} 1 approved acts ${outside} 1 approved ${may}`);
+  assert.equal(both, `${line} 1 approved call acts ${outside} 1 approved call ${may}`);
   const longest = Math.max(...linesOver(4, true).map(({ length }) => length));
   assert.ok(both.length <= longest);
 });

@@ -62,10 +62,10 @@ after(async () => {
 });
 
 const DECIDED = "These calls were decided already.";
-const NOT_TAKEN = "Your decisions weren't taken.";
+const NOT_TAKEN = "Your decisions weren't accepted.";
 const NO_ANSWER = "No answer came, so your decisions may have arrived.";
-const FAILED = "The service failed, so your decisions may have been taken.";
-const NOT_KEPT = "The answer stopped before it kept your decisions.";
+const FAILED = "The service failed, but it may have accepted your decisions.";
+const NOT_KEPT = "The answer stopped before your decisions were saved.";
 const QUEUED = "Your message is queued until you decide.";
 const NO_LONGER = "The calls no longer wait for you.";
 
@@ -196,7 +196,7 @@ test("dropped after the service took them, the chat shows what came of them, and
   assert.equal((await sent(page)).length, 1);
 });
 
-test("a failure of the service says that the decisions may have been taken", async (t) => {
+test("a failure of the service says that it may have accepted the decisions", async (t) => {
   const call = reads("a.csv");
   const trouble = troubled({ refused: problem(503, "the store is away") });
   const page = await openChat(browser, t, waitingChat(share, [call]), { fixture: trouble });
@@ -525,6 +525,6 @@ test("the last call's line says where it acts, and how many it approves act outs
   await ready(page, far.id, "approve");
   assert.equal(
     (await shown(page, far.id)).line,
-    "Acts outside share/intelligence, in share/psyops. This sends all 4: 2 approved, 1 denied, and this one. 1 approved acts outside this chat's context. 3 are out of view.",
+    "Acts outside share/intelligence, in share/psyops. This sends all 4: 2 approved, 1 denied, and this one. 1 approved call acts outside this chat's context. 3 of them are out of view.",
   );
 });

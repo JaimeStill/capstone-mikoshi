@@ -27,6 +27,7 @@ import {
   briefText,
   callText,
   choicesNow,
+  isUntoldYet,
   placeText,
   shownNames,
   shownText,
@@ -35,6 +36,7 @@ import {
 import type { Reach } from "./call-places.ts";
 import { CodeLines } from "./code-lines.ts";
 import "./context-path.ts";
+import type { ContextPath } from "./context-path.ts";
 import {
   DENY_ONLY,
   START_SUBAGENT,
@@ -100,6 +102,11 @@ export interface OtherAgent {
 
 type Word = "Approve" | "Deny";
 
+interface Drawn {
+  isLate: boolean;
+  isUnnamed: boolean;
+}
+
 interface Room {
   count: number;
   isAnyOutside: boolean;
@@ -116,6 +123,8 @@ const byId = ({ id }: PendingCall): string => id;
 const SEEN = 48;
 
 const STEPS = Array.from({ length: 21 }, (_, step) => step / 20);
+
+const STAND_IN = Array.from({ length: 5 }, () => "a-context-with-a-long-name");
 
 const LINES = 10;
 
@@ -152,7 +161,9 @@ const given = (text: string) => html`<bdi class="given">${text}</bdi>`;
  * press or after it; the host sets `choices` again to show it. The press on the last call without a
  * choice, whose buttons then say that they send all, fires `decide` instead, whose DecideDetail has
  * the decisions to send. While `busy`, nothing can be pressed. The line over the buttons of a call
- * that doesn't act inside the chat's context begins with where it acts. A call of `denied` has no
+ * that doesn't act inside the chat's context begins with where it acts. A call first drawn before
+ * its paths were read keeps for them the room of a path five deep: nothing moves as they arrive,
+ * and a longer one scrolls in that room, in a frame with a scrollbar. A call of `denied` has no
  * Approve and says why, and one that `again` names says why it is asked again. A call of `gone`
  * keeps its room with GONE_NOTE in place of what decided it. The calls `waiting` stand after the
  * others, marked `data-waiting`, with WAITING_NOTE in place of what decides them. With several to
@@ -274,8 +285,31 @@ export class WaitingCalls extends LitElement {
         align-items: start;
       }
 
-      .line.alternatives {
+      .line.alternatives,
+      .line > .alternatives {
         align-items: end;
+      }
+
+      .held > :first-child {
+        block-size: 0;
+        min-block-size: 100%;
+        overflow: hidden auto;
+      }
+
+      .line > .held > :first-child {
+        align-content: safe end;
+      }
+
+      .held > [data-more] {
+        outline: var(--line-s) solid var(--border-2);
+      }
+
+      .held > :first-child::-webkit-scrollbar {
+        inline-size: var(--space-2xs);
+      }
+
+      .held > :first-child::-webkit-scrollbar-thumb {
+        background-color: var(--fg-3);
       }
 
       .options {
@@ -455,6 +489,7 @@ export class WaitingCalls extends LitElement {
   #now: ReadonlyMap<string, Choice> = new Map();
   #opened = new Set<string>();
   #warned = new Set<string>();
+  #drawn = new Map<string, Drawn>();
   #barred = new Set<string>();
   #asked = new Map<string, string>();
   #rooms = new Map<string, Room>();
@@ -483,7 +518,10 @@ export class WaitingCalls extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.#seeing = new IntersectionObserver((entries) => this.#seen(entries), { threshold: STEPS });
-    this.#sizing = new ResizeObserver(() => this.#measure());
+    this.#sizing = new ResizeObserver(() => {
+      this.#measure();
+      void this.#measureHeld();
+    });
     this.#observe();
   }
 
@@ -498,6 +536,12 @@ export class WaitingCalls extends LitElement {
     this.#now = choicesNow(this.all, this.choices, this.reaches, this.denied);
     this.#focused = this.renderRoot.querySelector<HTMLElement>("li:focus-within")?.dataset.call;
     const shown = [...this.calls, ...this.waiting];
+    const drawn = shown.map(({ id }): [string, Drawn] => {
+      const reach = this.#reach(id);
+      const now = { isLate: isUntoldYet(reach), isUnnamed: reach.here === undefined };
+      return [id, this.#drawn.get(id) ?? now];
+    });
+    this.#drawn = new Map(drawn);
     for (const { id } of [...this.all, ...shown])
       if (this.#reach(id).stands !== "inside") this.#warned.add(id);
     const count = this.all.length + this.gone.size;
@@ -518,6 +562,7 @@ export class WaitingCalls extends LitElement {
   protected updated(): void {
     this.#observe();
     this.#measure();
+    void this.#measureHeld();
     if (this.#focused !== undefined && this.gone.has(this.#focused)) {
       const left = this.#entry(this.#focused);
       if (!left?.matches(":focus")) left?.focus({ preventScroll: true });
@@ -582,7 +627,8 @@ export class WaitingCalls extends LitElement {
 
   #observe(): void {
     for (const entry of this.renderRoot.querySelectorAll(".call")) this.#seeing?.observe(entry);
-    for (const box of this.renderRoot.querySelectorAll(".arguments")) this.#sizing?.observe(box);
+    for (const box of this.renderRoot.querySelectorAll(".arguments, .held"))
+      this.#sizing?.observe(box);
   }
 
   #seen(entries: IntersectionObserverEntry[]): void {
@@ -612,6 +658,25 @@ export class WaitingCalls extends LitElement {
       else this.#cut.delete(id);
     }
     if (isNew) this.requestUpdate();
+  }
+
+  async #measureHeld(): Promise<void> {
+    const paths = this.renderRoot.querySelectorAll<ContextPath>(".held sl-context-path");
+    await Promise.all([...paths].map((it) => it.updateComplete));
+    for (const box of this.renderRoot.querySelectorAll<HTMLElement>(".held > :first-child")) {
+      const isMore = box.scrollHeight > box.clientHeight + 1;
+      box.toggleAttribute("data-more", isMore);
+      if (isMore) box.tabIndex = 0;
+      else box.removeAttribute("tabindex");
+    }
+  }
+
+  #isLate(id: string): boolean {
+    return this.#drawn.get(id)?.isLate ?? false;
+  }
+
+  #named(reach: Reach, id: string): Reach {
+    return this.#drawn.get(id)?.isUnnamed ? { ...reach, here: undefined } : reach;
   }
 
   #reach(id: string): Reach {
@@ -656,7 +721,8 @@ export class WaitingCalls extends LitElement {
     void this.updateComplete.then(() => this.#entry(id)?.querySelector("textarea")?.focus());
   }
 
-  #tag({ stands, here }: Reach, id: string): TemplateResult | typeof nothing {
+  #tag(reach: Reach, id: string): TemplateResult | typeof nothing {
+    const { stands, here } = this.#named(reach, id);
     if (!this.#warned.has(id)) return nothing;
     const isWarned = stands !== "inside";
     return html`<span class="warning ${isWarned ? "" : "unwarned"}"
@@ -664,10 +730,11 @@ export class WaitingCalls extends LitElement {
     >`;
   }
 
-  #place({ lead, place, untold, here }: Reach): TemplateResult | typeof nothing {
+  #place({ lead, place, untold, here }: Reach, id: string): TemplateResult | typeof nothing {
     if (lead === undefined) return nothing;
-    const rooms = [PLACE_READING, path(here)];
-    return html`<p class="place alternatives text-quiet-s">
+    const isLate = this.#isLate(id);
+    const rooms = isLate ? [PLACE_READING, path(STAND_IN)] : [PLACE_READING, path(here)];
+    return html`<p class="place alternatives ${isLate ? "held" : ""} text-quiet-s">
       <span>${lead}: ${place ? html`<span class="given">${path(place)}</span>` : untold}</span>${rooms.map(
         (room) => html`<span aria-hidden="true">${lead}: ${room}</span>`,
       )}
@@ -683,20 +750,28 @@ export class WaitingCalls extends LitElement {
     </p>`;
   }
 
-  #rule({ always: { tool, target }, here }: Reach): TemplateResult {
+  #rule({ always: { tool, target }, here }: Reach, id: string): TemplateResult {
     const rule = (only?: readonly string[]) =>
       html`Always allow “<bdi>${briefText(tool)}</bdi>${only ? html` when target is ${path(only)}` : nothing}”`;
-    const room = tool === START_SUBAGENT && here;
-    return html`<span class="alternatives"
+    const isLate = this.#isLate(id) && tool === START_SUBAGENT;
+    const room = isLate ? STAND_IN : tool === START_SUBAGENT && here;
+    return html`<span class="alternatives ${isLate ? "held" : ""}"
       ><span>${rule(target)}</span>${room ? html`<span aria-hidden="true">${rule(room)}</span>` : nothing}</span
     >`;
   }
 
-  #adds({ always: { at, refused }, here }: Reach, isDenied: boolean): TemplateResult {
-    const rule = html`Adds a rule to ${path(at ?? here)} and everything below it.`;
+  #adds(id: string, isDenied: boolean): TemplateResult {
+    const { always, here } = this.#reach(id);
+    const { at, refused } = always;
+    const isLate = this.#isLate(id);
+    const ruleAt = (names?: readonly string[]) =>
+      html`Adds a rule to ${path(names)} and everything below it.`;
+    const rule = ruleAt(at ?? here);
     const now = refused ?? (isDenied ? ONLY_APPROVAL : undefined);
-    const rooms = refused === undefined && !isDenied ? [ONLY_APPROVAL] : [rule, ONLY_APPROVAL];
-    return html`<p class="adds alternatives text-quiet-s">
+    const isShown = refused === undefined && !isDenied;
+    const own = isShown ? [ONLY_APPROVAL] : [rule, ONLY_APPROVAL];
+    const rooms = isLate ? [ruleAt(STAND_IN), ONLY_APPROVAL] : own;
+    return html`<p class="adds alternatives ${isLate ? "held" : ""} text-quiet-s">
       <span>${now ?? rule}</span>${rooms.map((room) => html`<span aria-hidden="true">${room}</span>`)}
     </p>`;
   }
@@ -708,19 +783,27 @@ export class WaitingCalls extends LitElement {
   }
 
   #lines(id: string): TemplateResult {
-    const reach = this.#reach(id);
-    const isWarned = this.#warned.has(id);
+    const reach = this.#named(this.#reach(id), id);
     const { count, isAnyOutside } = this.#room(id);
     const texts = linesOver(count, isAnyOutside);
     const longest = texts.toSorted((a, b) => b.length - a.length)[0];
+    const now = html`<span id="line-${id}">${this.#line(id)}</span>`;
+    const room = (content: unknown) => html`<span aria-hidden="true">${content}</span>`;
+    if (!this.#warned.has(id)) {
+      return html`<p class="line alternatives"><span>${now}</span>${texts.map(room)}</p>`;
+    }
     const outside = { ...reach, stands: "outside" as const };
-    const rooms = [outside, { ...outside, place: reach.here }].map((room) => this.#where(room));
+    if (this.#isLate(id)) {
+      return html`<p class="line">
+        <span class="alternatives held"
+          ><span>${this.#where(reach)}</span>${room(this.#where({ ...outside, place: STAND_IN }))}</span
+        >
+        <span class="alternatives">${now}${texts.map(room)}</span>
+      </p>`;
+    }
+    const rooms = [reach.place, reach.here].map((place) => this.#where({ ...outside, place }));
     return html`<p class="line alternatives">
-      <span>${this.#where(reach)}<span id="line-${id}">${this.#line(id)}</span></span>${
-        isWarned
-          ? rooms.map((room) => html`<span aria-hidden="true">${room}${longest}</span>`)
-          : texts.map((text) => html`<span aria-hidden="true">${text}</span>`)
-      }
+      <span>${this.#where(reach)}${now}</span>${rooms.map((where) => room(html`${where}${longest}`))}
     </p>`;
   }
 
@@ -760,7 +843,7 @@ export class WaitingCalls extends LitElement {
     const hasReason = this.#opened.has(id);
     return html`<div class="choice">
       <div class="options">
-        ${this.#adds(reach, isDenied || isBarred)}
+        ${this.#adds(id, isDenied || isBarred)}
         <label class="always">
           <input
             type="checkbox"
@@ -775,7 +858,7 @@ export class WaitingCalls extends LitElement {
             @change=${(event: Event) =>
               this.#change(id, { always: (event.target as HTMLInputElement).checked })}
           />
-          ${this.#rule(reach)}
+          ${this.#rule(reach, id)}
         </label>
         ${
           hasReason
@@ -837,7 +920,7 @@ export class WaitingCalls extends LitElement {
         <h3><code class="tool"><bdi>${shownText(call.name)}</bdi></code></h3>
         ${this.#tag(reach, id)}
       </div>
-      ${this.#whose(call)}${this.#place(reach)}
+      ${this.#whose(call)}${this.#place(reach, id)}
       <pre
         class="arguments code-lines"
         tabindex=${isCut ? "0" : nothing}

@@ -52,7 +52,7 @@ export interface Choice {
 
 /** Why a call has no Approve. */
 export const DENY_ONLY =
-  "Another call of the same turn has this one's id, so it can only be denied: approving it could run the other.";
+  "Another call in this turn has the same id, so this one can only be denied: approving it could run the other.";
 
 /** Why a person is asked again once their decisions were sent: `last`, the call pressed last,
  * `why`, for that call, and `ran`, the calls that may have run already. */
@@ -271,15 +271,16 @@ const summed = (choices: readonly Choice[]): string => {
 };
 
 const unseenText = (count: number): string =>
-  count === 0 ? "" : ` ${count} ${count === 1 ? "is" : "are"} out of view.`;
+  count === 0 ? "" : ` ${count} of them ${count === 1 ? "is" : "are"} out of view.`;
 
 const openText = (count: number): string => `Nothing is sent until all ${count} are decided.`;
 
 const outsideText = (outside: number, unknown: number): string =>
   [
     outside > 0 &&
-      ` ${outside} approved ${outside === 1 ? "acts" : "act"} outside this chat's context.`,
-    unknown > 0 && ` ${unknown} approved may act outside this chat's context.`,
+      ` ${outside} approved ${outside === 1 ? "call acts" : "calls act"} outside this chat's context.`,
+    unknown > 0 &&
+      ` ${unknown} approved ${unknown === 1 ? "call" : "calls"} may act outside this chat's context.`,
   ]
     .filter((text) => text !== false)
     .join("");

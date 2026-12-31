@@ -788,6 +788,9 @@ view's parts:
     else in that of the agent that asks. When that is neither the chat's context nor beneath it, the
     call has a red frame, a tag, "Acts outside", with the chat's path, and the place's path. While
     the place's path is being read, or when it can't be, the tag says "May act outside".
+    The card waits for the paths before it first shows, but for 300 ms at most. A call shown before
+    its path came keeps the room of a path five deep, so nothing moves when it arrives; a longer one
+    scrolls there, in a frame with a scrollbar.
   - **Choosing.** "Always allow" and "Add a reason" come before Approve and Deny. "Always allow"
     says which rule it adds and to which context, and can't be ticked while that isn't known; the
     reason goes with a denial. One press decides a lone call. With several, in any agent's thread, a
@@ -804,7 +807,7 @@ view's parts:
     held key does nothing.
   - **Sending.** One request (`POST /api/contexts/{id}/sessions/{session}/decisions`) sends the
     decisions by each call's `id`, and the resumed answer streams once the service opens it. When
-    the service refuses them, no answer comes, or the answer stops before it keeps them, the view
+    the service refuses them, no answer comes, or the answer stops before they are saved, the view
     reads the chat again. The calls that still wait keep their choices, but the call pressed last is
     open again and says why, and each approved call that may have run says so. Only another press
     sends anything again.

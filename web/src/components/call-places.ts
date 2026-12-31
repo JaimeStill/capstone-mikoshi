@@ -67,10 +67,10 @@ export const PLACE_UNLISTED = "a sub-agent that this chat doesn't list";
 export const RULE_READING = "Reading which rule that adds…";
 
 /** Why it can't be when such a path can't be read. */
-export const RULE_UNKNOWN = "Which rule that adds isn't known.";
+export const RULE_UNKNOWN = "It can't be told which rule this adds.";
 
 /** Why it can't be when it isn't known who asks. */
-export const RULE_NOWHERE = "Where a rule would go isn't known.";
+export const RULE_NOWHERE = "It can't be told where the rule would go.";
 
 /** What the chat's context is called while its path isn't known. */
 export const THIS_CONTEXT = "this chat's context";
@@ -218,6 +218,12 @@ export const shownNames = (names: readonly string[]): string[] =>
 /** The path `names` as text, "root" for the root's own. */
 export const pathText = (names: readonly string[]): string =>
   names.length === 0 ? "root" : shownNames(names).join("/");
+
+/** Whether where the call acts, or the rule it would add, may yet be told once a path is read. */
+export const isUntoldYet = ({ stands, place, untold, always }: Reach): boolean =>
+  always.refused === RULE_READING ||
+  (stands === "unknown" &&
+    (place !== undefined || untold === PLACE_READING || untold === PLACE_UNREAD));
 
 const hereText = ({ here }: Reach): string => (here ? pathText(here) : THIS_CONTEXT);
 

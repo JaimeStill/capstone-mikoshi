@@ -168,7 +168,7 @@ test("a call that the service says can't be approved keeps only its Deny, and is
   assert.equal(await choiceOf(page, first.id), null);
   assert.equal(
     (await shown(page, last.id)).why,
-    `Your decisions weren't taken. Bad Request: ${detail}.`,
+    `Your decisions weren't accepted. Bad Request: ${detail}.`,
   );
   await press(page, first.id, "deny");
   await press(page, last.id, "approve");

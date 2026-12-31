@@ -68,7 +68,7 @@ export function noticeDecisions(
 const REREADS = [0, 500, 1000, 2000, 3000];
 
 /** Why a call is asked again whose decisions the service refused, before the problem. */
-export const NOT_TAKEN = "Your decisions weren't taken.";
+export const NOT_TAKEN = "Your decisions weren't accepted.";
 
 /** What is said, before the problem, of decisions refused on calls that no longer wait. */
 export const DECIDED = "These calls were decided already.";
@@ -78,10 +78,10 @@ export const NO_ANSWER = "No answer came, so your decisions may have arrived.";
 
 /** Why a call is asked again when the service failed as it took the decisions, before the
  * problem. */
-export const FAILED = "The service failed, so your decisions may have been taken.";
+export const FAILED = "The service failed, but it may have accepted your decisions.";
 
 /** Why a call is asked again whose answer stopped too soon. */
-export const NOT_KEPT = "The answer stopped before it kept your decisions.";
+export const NOT_KEPT = "The answer stopped before your decisions were saved.";
 
 const isCutOff = ({ status }: Answer<SessionItem>) => status === "stopped" || status === "failed";
 

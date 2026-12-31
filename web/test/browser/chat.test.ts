@@ -2291,7 +2291,7 @@ test("each agent's calls wait at the end of its thread, its choices go into one 
   assert.equal(last.approve, "Approve and send all");
   assert.equal(
     last.line,
-    "Acts outside share/psyops, in share. This sends all 2: 1 denied, and this one. 1 is out of view.",
+    "Acts outside share/psyops, in share. This sends all 2: 1 denied, and this one. 1 of them is out of view.",
   );
   await decide(page, sub.id, "approve");
   assert.deepEqual(await sentAll(page, 1), [

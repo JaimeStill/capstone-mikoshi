@@ -564,6 +564,8 @@ interface Transcript extends AgentThread<SessionItem> {
 
 const READ_LASTS_MS = 10_000;
 
+const PATHS_FIRST_MS = 300;
+
 const EMPTY: Shown = {
   items: [],
   turns: [],
@@ -880,6 +882,24 @@ class AppSession extends HTMLElement {
       };
       return new Map(calls.map((call) => [call.id, reachOf(call, at)]));
     };
+    let drawing: "waits" | "goes" | undefined;
+    const waitsForPaths = (calls: readonly PendingCall[]): boolean => {
+      const { subagents } = this.#thread;
+      const isReading = placesOf(calls, { context, agents: subagents }).some(
+        (id) => this.#targets.get(id) === "reading",
+      );
+      if (calls.length === 0) drawing = undefined;
+      else if (!isReading || !asking.hidden) drawing = "goes";
+      else if (drawing === undefined) {
+        drawing = "waits";
+        setTimeout(() => {
+          if (listening.signal.aborted || drawing !== "waits") return;
+          drawing = "goes";
+          showCalls();
+        }, PATHS_FIRST_MS);
+      }
+      return drawing === "waits";
+    };
     const showCalls = () => {
       waitingAgents = this.#decide(
         context,
@@ -891,6 +911,12 @@ class AppSession extends HTMLElement {
         decisions,
       );
       decisions.busy = isSending(session) || looking !== undefined;
+      const { calls, waiting: held, all } = decisions;
+      if (waitsForPaths([...calls, ...held, ...all])) {
+        decisions.calls = [];
+        decisions.waiting = [];
+        decisions.all = [];
+      }
       const isShown = decisions.calls.length + decisions.waiting.length + decisions.all.length > 0;
       const hadFocus = document.activeElement === decisions;
       asking.hidden = !isShown;

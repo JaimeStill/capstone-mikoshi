@@ -10,7 +10,8 @@
 // call is read and decided; its buttons' descriptions tell it whole; it takes no focus as it
 // arrives, and is announced once. What a model wrote shows as text that can't pass for the card's
 // own words, nor push its tag, its place, or its buttons away; and at each width, in both layouts,
-// nothing scrolls sideways or moves as a path arrives.
+// nothing scrolls sideways or moves as a path arrives, one longer than the room kept for it
+// scrolling there.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -180,11 +181,11 @@ test("a target that can't be read, or isn't named, leaves the call one that may 
     [calls[0], "target: a context that is gone, or whose name can't be read"],
     [calls[1], "target: a context that the call doesn't name"],
   ] as const) {
-    await until(page, `${entry(id)}.querySelector(".adds").textContent.includes("isn't known")`);
+    await until(page, `${entry(id)}.querySelector(".adds").textContent.includes("can't be told")`);
     await ready(page, id, "approve");
     const said = await shown(page, id);
     assert.deepEqual([said.tag, said.isWarned, said.place], [MAY, true, place]);
-    assert.equal(said.adds, "Which rule that adds isn't known.");
+    assert.equal(said.adds, "It can't be told which rule this adds.");
     assert.equal(await isTaken(page, id, "allows"), false);
   }
 });
@@ -220,7 +221,7 @@ test("a sub-agent's call acts where it works, and one of nobody known says so in
   const nobody = await shown(page, unknown.id);
   assert.equal(nobody.whose, "It can't be told which agent asks");
   assert.deepEqual([nobody.tag, nobody.isWarned], [MAY, true]);
-  assert.equal(nobody.adds, "Where a rule would go isn't known.");
+  assert.equal(nobody.adds, "It can't be told where the rule would go.");
   assert.equal(await isTaken(page, unknown.id, "allows"), false);
   await pick(page, SWEEP.id);
   await waits(page, [own.id]);
@@ -299,7 +300,10 @@ test("the last line counts the choices out of view, and moves on as they come in
   await ready(page, calls[1].id, "approve");
   const last = `${entry(calls[1].id)}.querySelector(".line > span").textContent`;
   await page.evaluate(`${control(calls[1].id, "deny")}.scrollIntoView({ block: "end" })`);
-  await until(page, `${last} === "This sends all 2: 1 approved, and this one. 1 is out of view."`);
+  await until(
+    page,
+    `${last} === "This sends all 2: 1 approved, and this one. 1 of them is out of view."`,
+  );
   await page.evaluate(
     `${entry(calls[0].id)}.querySelector(".arguments").scrollIntoView({ block: "start" })`,
   );
@@ -320,7 +324,7 @@ test("a call that waits in another thread keeps the press, and its choice counts
   await waits(page, [sub.id]);
   assert.equal(
     (await shown(page, sub.id)).line,
-    "This sends all 2: 1 approved, and this one. 1 is out of view.",
+    "This sends all 2: 1 approved, and this one. 1 of them is out of view.",
   );
   await press(page, sub.id, "deny");
   assert.deepEqual(await sentAll(page, 1), [
@@ -691,4 +695,98 @@ test("a long call opens at its beginning, its tool and its tag in view", async (
       return tag.top >= room.top && tag.bottom <= room.bottom;
     })()`,
   );
+});
+
+const DRAWN = `(() => {
+  window.drawn = [];
+  const { fetch } = window;
+  window.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    if (request.url.includes(PART)) await new Promise((resolve) => setTimeout(resolve, WAIT));
+    return fetch(request);
+  };
+  const look = () => {
+    const card = document.querySelector("main > app-session sl-waiting-calls");
+    const entry = card?.shadowRoot?.querySelector("li[data-call]");
+    if (entry?.checkVisibility()) {
+      const from = entry.getBoundingClientRect().top;
+      const now = JSON.stringify([
+        card.getBoundingClientRect().height,
+        ...[...entry.querySelectorAll(".decides, .allows")].map((it) => {
+          const { top, left, width, height } = it.getBoundingClientRect();
+          return [top - from, left, width, height];
+        }),
+      ]);
+      if (window.drawn.at(-1) !== now) window.drawn.push(now);
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+})()`;
+
+for (const width of [390, 768, 1280]) {
+  for (const [when, part, wait] of [
+    ["at once", DEEP_CONTEXTS.relays.id, 0],
+    ["after 100ms", DEEP_CONTEXTS.relays.id, 100],
+    ["after 2s", DEEP_CONTEXTS.relays.id, 2000],
+    ["after 2s, the chat's own", "", 2000],
+  ] as const) {
+    test(`at ${width}px, a path five deep that arrives ${when} moves nothing in the card once it shows`, async (t) => {
+      const { relays } = DEEP_CONTEXTS;
+      const [at, target] = part === "" ? [relays, psyops] : [intelligence, relays];
+      const call = starts(target.id);
+      const chat = waitingChat(at, [call]);
+      const page = await openChat(browser, t, chat, { fixture: DEEP_FIXTURE, width });
+      const source = DRAWN.replace("PART", JSON.stringify(`${part}/path`)).replace(
+        "WAIT",
+        String(wait),
+      );
+      await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source });
+      await page.goto(await page.evaluate("location.href"));
+      if (wait === 2000) {
+        await until(page, `${entry(call.id)}?.querySelector(".warning") != null`);
+        assert.match((await shown(page, call.id)).tag ?? "", /^May act outside/);
+      }
+      await until(
+        page,
+        `${entry(call.id)}?.querySelector(".place sl-context-path")?.shadowRoot.textContent
+          .includes(${JSON.stringify(target.name)})`,
+      );
+      await settle(page, 300);
+      assert.match((await shown(page, call.id)).tag ?? "", /^Acts outside/);
+      assert.equal(await page.evaluate("window.drawn.length"), 1, "drawn once, and as it stays");
+      const isLate = await page.evaluate(`${entry(call.id)}.querySelector(".held") !== null`);
+      assert.equal(isLate, wait === 2000, "whole from the first when the path comes in time");
+      const more = await page.evaluate(`${entry(call.id)}.querySelectorAll("[data-more]").length`);
+      assert.equal(more, 0, "all of it shows");
+      await press(page, call.id, "approve");
+      assert.equal((await sentAll(page, 1)).length, 1);
+    });
+  }
+}
+
+test("a late path longer than its room scrolls in it, by the keyboard too, and moves nothing", async (t) => {
+  const long = Array.from({ length: 12 }, (_, n) => `the-section-number-${n}-of-the-archive`);
+  const far = { ...psyops, id: "4d9a3f5b-7a6e-4c1d-8f4b-5e0a8b1c3dff", name: long.join("-") };
+  const call = starts(far.id);
+  const page = await openChat(browser, t, waitingChat(intelligence, [call]), {
+    fixture: { contexts: [far] },
+    held: [`${far.id}/path`],
+    width: 390,
+  });
+  await waits(page, [call.id]);
+  const height = `${entry(call.id)}.getBoundingClientRect().height`;
+  const before = await page.evaluate(height);
+  await go(page, "window.holds[0]");
+  const box = `${entry(call.id)}.querySelector(".place > :first-child")`;
+  await until(page, `${box}.matches("[data-more][tabindex='0']")`);
+  assert.equal(await page.evaluate(height), before);
+  assert.equal(
+    await page.evaluate(`${entry(call.id)}.querySelector("[id^=line-]").closest("[data-more]")`),
+    null,
+    "what a press does stands beside the place, not in its scroll",
+  );
+  await page.evaluate(`${box}.focus()`);
+  await key(page, "End");
+  await until(page, `${box}.scrollTop + ${box}.clientHeight >= ${box}.scrollHeight - 2`);
 });
