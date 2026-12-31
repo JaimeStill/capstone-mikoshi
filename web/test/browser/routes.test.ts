@@ -246,7 +246,7 @@ test("a path no route matches shows the not-found view", async (t) => {
 
 test("a context that isn't there, or can't be, shows the not-found view, with the way to the root", async (t) => {
   for (const id of [SESSION, "no-uuid"]) {
-    for (const rest of ["", "/chat", "/search?q=tapes"]) {
+    for (const rest of ["", "/chat", "/search?q=tapes", `/items/${SESSION}`]) {
       const page = await open(`contexts/${id}${rest}`, t);
       await mounted(page, "app-not-found");
       assert.deepEqual(

@@ -187,19 +187,33 @@ export interface ReadMark {
   tone?: StatusTone;
 }
 
-const MARKS: Record<IngestState, ReadMark | undefined> = {
-  pending: { text: "Waiting to be read" },
-  running: { text: "Being read", tone: "active" },
-  completed: undefined,
-  incomplete: { text: "Read in part", tone: "incomplete" },
-  failed: { text: "Couldn't be read", tone: "failed" },
-  cancelled: { text: "Stopped" },
+/** What the client says of each ingest state, wherever it says one. */
+export const STATUS: Readonly<Record<IngestState, string>> = {
+  pending: "Waiting to be read",
+  running: "Being read",
+  completed: "Ready",
+  incomplete: "Read in part",
+  failed: "Couldn't be read",
+  cancelled: "Stopped",
 };
+
+/** The words for the ingest state `state`: one that the client doesn't know as it is. */
+export const statusText = (state: string): string =>
+  Object.hasOwn(STATUS, state) ? STATUS[state as IngestState] : state;
+
+const TONES = new Map<string, StatusTone>([
+  ["running", "active"],
+  ["incomplete", "incomplete"],
+  ["failed", "failed"],
+]);
 
 /** What marks an item whose ingest state is `state`: nothing once it is `completed`, and a state
  * that the client doesn't know as it is, muted. */
 export function readMark(state: string): ReadMark | undefined {
-  return Object.hasOwn(MARKS, state) ? MARKS[state as IngestState] : { text: state };
+  if (state === "completed") return undefined;
+  const text = statusText(state);
+  const tone = TONES.get(state);
+  return tone ? { text, tone } : { text };
 }
 
 const DOCUMENT_TYPES = new Map([

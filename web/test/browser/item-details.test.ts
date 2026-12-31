@@ -7,7 +7,9 @@
 // stay open beside it. None of it draws the content anew or loses its place. Opening beside leaves
 // the focus; over, the dialog holds it; and a focus that was inside goes back to what opened them.
 // Escape closes what lies on top first, I is a letter in a field, and both work from a player. The
-// tabs go by press and by arrows, each panel at its own place, and Metadata holds what is known.
+// tabs go by press and by arrows, each panel at its own place, and Metadata holds what is known,
+// how far the item is read in the words of a context's list. At every width Help lists I, and I
+// works from the header's open menu.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -22,6 +24,7 @@ import { openIn, resize, settled } from "./support/arranged.ts";
 import type { Case, Opening } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { shownFiles } from "./support/files.ts";
 
 const INTELLIGENCE = CONTEXTS.intelligence.id;
 
@@ -165,6 +168,54 @@ test("Help lists I while an item shows, and no longer once it is left", async (t
   assert.equal(await listed(), true);
   await goes(page, `contexts/${INTELLIGENCE}`, "app-context");
   assert.equal(await listed(), false);
+});
+
+for (const width of [320, 390, 768, 1280]) {
+  test(`at ${width}px the header leaves I alone: Help lists it, and it works from the open menu`, async (t) => {
+    const page = await open(t, ITEMS.contact, { width });
+    const isShown = (selector: string) =>
+      `document.querySelector("${selector}")?.checkVisibility() === true`;
+    const hasMenu: boolean = await page.evaluate(isShown(".header-more"));
+    assert.equal(hasMenu, width < 768);
+    const opensMenu = async () => {
+      await click(page, ".header-more");
+      await until(page, `document.activeElement.role === "menuitem"`);
+    };
+    if (hasMenu) {
+      await opensMenu();
+      await press(page, "?");
+    } else await click(page, "[commandfor=help]");
+    await until(page, isShown("#help"));
+    const rows = `[...document.querySelector("sl-shortcuts").shadowRoot
+      .querySelectorAll("tbody tr")].map((row) => [...row.cells]
+        .map((cell) => cell.textContent.trim()).join(" "))`;
+    await until(page, `${rows}.includes("I Show or hide an item's details")`);
+    await press(page, "Escape");
+    await until(page, `!${isShown("#help")}`);
+    if (hasMenu) await opensMenu();
+    await press(page, "i");
+    await stand(page, width === 1280 ? "beside" : width === 768 ? "drawer" : "whole");
+    assert.equal(await page.evaluate(isShown("#header-menu")), false);
+    await press(page, "Escape");
+    await stand(page, "closed");
+    if (hasMenu) await until(page, `document.activeElement.matches(".header-more")`);
+  });
+}
+
+test("a list and the details say the same of how far each item is read", async (t) => {
+  const page = await openIn(t, browser, app, `contexts/${INTELLIGENCE}`, { layout: "standard" });
+  const listed = (await shownFiles(page)).map(({ id, status }) => [id, status || "Ready"]);
+  assert.ok(new Set(listed.map(([, says]) => says)).size > 2, "of more than two states");
+  await goes(page, pathOf(ITEMS.contact));
+  await ready(page);
+  await press(page, "i");
+  for (const [id, says] of listed) {
+    await goes(page, `contexts/${INTELLIGENCE}/items/${id}`);
+    const status = `document.querySelector('.item-facts [data-field="status"] dd')?.textContent`;
+    await until(page, `document.querySelector("main > app-item").getAttribute("item") === "${id}"`);
+    await until(page, `${status} !== undefined`);
+    assert.equal(await page.evaluate(status), says, id);
+  }
 });
 
 describe("where they stand", () => {

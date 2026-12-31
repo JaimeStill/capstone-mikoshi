@@ -101,6 +101,9 @@ function showPath(element: ContextPath, id: string): void {
   element.fallback = id;
 }
 
+/** What the way to the root is called where nothing else is left to go to. */
+export const TO_ROOT = "Go to the root context";
+
 /** What stands in the place of something that isn't there: `why`, and the way to the root. */
 export function nothingAt(why: string): HTMLElement[] {
   const text = document.createElement("p");
@@ -108,7 +111,7 @@ export function nothingAt(why: string): HTMLElement[] {
   const way = document.createElement("p");
   const link = document.createElement("a");
   link.href = contextHref(ROOT, "context");
-  link.textContent = "Go to the root context";
+  link.textContent = TO_ROOT;
   way.append(link);
   return [text, way];
 }

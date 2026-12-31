@@ -24,7 +24,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
+import { CONTEXTS, ITEMS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
 import {
   canDo,
   click,
@@ -535,6 +535,15 @@ test("a view's head names its context only where no open tree does, in either la
     document.baseURI).href).finished.then(() => undefined)`);
   await mounted(page, "app-chat");
   assert.equal(await page.evaluate(named), true, "places, under New chat");
+  await page.evaluate(`navigation.navigate(new URL(
+    "contexts/${CONTEXTS.psyops.id}/items/${ITEMS.tape1.item.id}",
+    document.baseURI).href).finished.then(() => undefined)`);
+  await mounted(page, "app-item");
+  assert.equal(await page.evaluate(named), true, "places, under a file's name");
+  await chooses("standard");
+  assert.equal(await page.evaluate(named), false, "standard, over a file's name, the tree open");
+  await press(page, "c");
+  await until(page, named);
 });
 
 for (const [name, path, heading] of [

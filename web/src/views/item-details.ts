@@ -28,7 +28,7 @@ import x from "@standards-lab/web-icons/octicon/x-16";
 
 import "../components/context-path.ts";
 import { pathNames } from "../domains/contexts.ts";
-import { typeLabel } from "../domains/items.ts";
+import { statusText, typeLabel } from "../domains/items.ts";
 import type { IngestState, Item, ItemType } from "../domains/items.ts";
 import { STAGES } from "../domains/stages.ts";
 import type { ItemRun, RunEnd } from "../domains/stages.ts";
@@ -47,16 +47,6 @@ export const ROOM = { across: 51, down: 24 } as const;
 
 /** How many of an item's contexts Metadata names. */
 export const NAMED = 20;
-
-/** What Metadata says of each ingest state. */
-export const STATUS: Readonly<Record<IngestState, string>> = {
-  pending: "Waiting to be read",
-  running: "Being read",
-  completed: "Ready",
-  incomplete: "Read in part",
-  failed: "Couldn't be read",
-  cancelled: "Stopped",
-};
 
 /** What Events says of a run whose record lacks a time that it had. */
 export const LACKS = "Some details are no longer kept.";
@@ -169,9 +159,9 @@ function whyEnded({ outcome, reason }: RunEnd): string {
 }
 
 function howRun({ end, state }: ItemRun): string {
-  if (!end) return STATUS[state];
+  if (!end) return statusText(state);
   const on = end.at === undefined ? "" : ` on ${formatDate(new Date(end.at))}`;
-  if (end.outcome !== "completed") return `${STATUS[end.outcome]}${on}`;
+  if (end.outcome !== "completed") return `${statusText(end.outcome)}${on}`;
   const took =
     end.took === undefined ? "" : ` in ${formatDuration(end.took, undefined, { style: "narrow" })}`;
   return `Processed${took}${on}`;
@@ -518,7 +508,7 @@ export class ItemDetails {
         contexts.length === 1 ? "Context" : "Contexts",
         contexts.length === 0 ? undefined : this.#paths,
       ],
-      ["status", "Status", this.#status && STATUS[this.#status]],
+      ["status", "Status", this.#status && statusText(this.#status)],
     ];
     this.#facts.replaceChildren(
       ...facts.flatMap(([field, label, value]) => {

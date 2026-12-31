@@ -192,8 +192,8 @@ export class HeaderFit {
   #standIn(element: HTMLElement): HTMLElement {
     if (isShown(element)) return element;
     for (const [button, item] of this.#items) {
-      if (element === item || (element === this.#more && !button.hidden)) return button;
-      if (element === button) return this.#more;
+      if (element === this.#more && !button.hidden) return button;
+      if (element === item || element === button) return isShown(button) ? button : this.#more;
     }
     return isShown(this.#field) ? this.#field : this.#search;
   }

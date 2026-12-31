@@ -186,10 +186,7 @@
       display: none;
     }
 
-    :root[data-layout="places"]
-      :is(.fixed-rows:has(> .action-bar), app-item)
-      > .context-tabs
-      .context-path {
+    :root[data-layout="places"] .fixed-rows:has(> .action-bar) > .context-tabs .context-path {
       display: block;
     }
 

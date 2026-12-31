@@ -61,8 +61,11 @@ export function contextsService(): ReturnType<typeof contexts> {
   };
 }
 
-/** What says that nothing is where an address leads. */
-export const NOWHERE = "Nothing is at this place. It may have been deleted.";
+/** What says that nothing is where an address leads, in a few words. */
+export const NOTHING = "Nothing is at this place.";
+
+/** What says so in full. */
+export const NOWHERE = `${NOTHING} It may have been deleted.`;
 
 /** What a view says once its context is gone. */
 export const DELETED = "This context is gone: it was deleted.";

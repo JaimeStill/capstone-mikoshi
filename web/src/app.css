@@ -143,6 +143,8 @@
  *                   height, a PDF's the whole of it, scrolling inside.
  *   .item-waiting   the line in the content's place that says the item is being read, in the muted
  *                   text color.
+ *   .item-lost      the line under an item's bar that says its context was deleted, and beside it,
+ *                   where it fits, the way to the root.
  *   .item-gone      what stands in the content's place where there is no item: what is so, over the
  *                   way to its context.
  *   .item-origin    an item view's section of an analysis's origin, a .scroll-frame under the
@@ -1115,6 +1117,16 @@
 
     &:empty {
       display: none;
+    }
+  }
+
+  .item-lost {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3xs) var(--space-xs);
+
+    & > p {
+      margin: 0;
     }
   }
 
