@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.web-alignment
 
 - **State:** building
-- **Task:** settings-row, sound, and the retro's R1, R2, R5, R6
-- **Branch:** retro-web-alignment, retro-client-docs
+- **Task:** settings-row, sound
+- **Branch:** settings-row-and-sound; in web-components, sound
 
 ## Tasks
 
@@ -172,6 +172,7 @@ Two-way: nothing is released or stored, and the service isn't changed.
   its own; the viewer takes V only while focused, and Mikoshi binds it on an audio file's page.
 - to tell: nothing of the sound was tried in Firefox or Safari, on real loudspeakers, or over Bluetooth.
 - the retro's R6 is merged (pull request 55), with a mend: files upload over plain HTTP from another machine.
+- the retro's R1, R2, and R5 are merged (pull request 56): `mise run fonts`, no test on a stale build, `mise run walks`.
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
 places: merged (pull request 51); air is at 1.69.0
