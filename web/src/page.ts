@@ -1,12 +1,14 @@
 // The page module, which the shell loads with blocking="render" after the theme module (theme.ts)
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
-// Contexts button, which shows and collapses the side pane and is bound to C, the title, the search
-// field, a form of role search, its field bound to / and showing the key inside its box, which the
-// entry answers (header-search.ts), and the Upload, Notices, Signals, Help, and Settings buttons,
-// Upload bound to U and opening the Upload dialog, Notices bound to N and opening the notices
-// popover, its count over the glyph hidden until the entry binds the page's notices (notices.ts),
-// Signals bound to F and opening the signal-flow view, which the entry answers; the strip, a nav of
+// Contexts button, which shows and collapses the side pane and is bound to C, the title, a link to
+// the root context, the search field, a form of role search, its field bound to / and showing the
+// key inside its box, which the entry answers (header-search.ts), and the Upload, Notices, Signals,
+// Help, and Settings buttons, Upload bound to U and opening the Upload dialog, Notices bound to N
+// and opening the notices popover, its count over the glyph hidden until the entry binds the page's
+// notices (notices.ts), Signals bound to F and opening the signal-flow view, which the entry
+// answers; beside them the button that stands for the search field and the menu that takes the
+// actions, each where the row has no room for more (header-fit.ts); the strip, a nav of
 // two links, the ways to the areas Contexts and Chats, the one the address is in marked, which the
 // entry answers (page-areas.ts) and only some layouts show (arrangement.css); the side pane,
 // web-components' sl-drawer labelled Contexts and frameless, so docked it draws no frame and its
@@ -45,10 +47,12 @@ import bell from "@standards-lab/web-icons/octicon/bell-16";
 import chats from "@standards-lab/web-icons/octicon/comment-discussion-16";
 import folder from "@standards-lab/web-icons/octicon/file-directory-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
+import kebab from "@standards-lab/web-icons/octicon/kebab-horizontal-16";
 import pencil from "@standards-lab/web-icons/octicon/pencil-16";
 import plus from "@standards-lab/web-icons/octicon/plus-16";
 import pulse from "@standards-lab/web-icons/octicon/pulse-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
+import search from "@standards-lab/web-icons/octicon/search-16";
 import shield from "@standards-lab/web-icons/octicon/shield-16";
 import sidebar from "@standards-lab/web-icons/octicon/sidebar-expand-16";
 import trash from "@standards-lab/web-icons/octicon/trash-16";
@@ -57,6 +61,7 @@ import x from "@standards-lab/web-icons/octicon/x-16";
 
 import { areaOf } from "./areas.ts";
 import type { Area } from "./areas.ts";
+import { headerFit } from "./header-fit.ts";
 import { chatsPlace, holdStoredLayout, layoutRow } from "./layout.ts";
 import { BESIDE_CLASS, COLLAPSED_CLASS, NARROW, sideCollapsed } from "./side-pane.ts";
 
@@ -86,7 +91,7 @@ document.body.innerHTML = `
       <span aria-hidden="true"><kbd>C</kbd></span>
     </button>
     <div id="contexts-hint" class="glyph-hint" popover="hint" aria-hidden="true">Contexts</div>
-    <h1>${title}</h1>
+    <h1><a class="header-home" href=".">${title}</a></h1>
     <form class="header-search" role="search">
       <input
         type="search"
@@ -98,8 +103,29 @@ document.body.innerHTML = `
         data-keys="/"
       />
       <kbd aria-hidden="true">/</kbd>
+      <button
+        type="button"
+        class="glyph-button header-search-close"
+        aria-label="Close the search"
+        aria-description=""
+        interestfor="search-close-hint"
+      >
+        ${x}
+      </button>
+      <div id="search-close-hint" class="glyph-hint" popover="hint" aria-hidden="true">Close the search</div>
     </form>
     <div class="header-actions">
+      <button
+        type="button"
+        class="glyph-button header-search-open"
+        aria-label="Search"
+        aria-description=""
+        data-keys="/"
+        interestfor="search-hint"
+      >
+        ${search}
+      </button>
+      <div id="search-hint" class="glyph-hint" popover="hint" aria-hidden="true">Search</div>
       <button
         type="button"
         class="glyph-button"
@@ -108,6 +134,7 @@ document.body.innerHTML = `
         aria-label="Upload"
         aria-description=""
         data-keys="u"
+        data-folds="4"
         interestfor="upload-hint"
       >
         ${upload}
@@ -134,6 +161,7 @@ document.body.innerHTML = `
         aria-label="Signals"
         aria-description=""
         data-keys="f"
+        data-folds="1"
         interestfor="signals-hint"
       >
         ${pulse}
@@ -148,6 +176,7 @@ document.body.innerHTML = `
         aria-label="Help"
         aria-description=""
         data-keys="?"
+        data-folds="2"
         interestfor="help-hint"
       >
         ${question}
@@ -162,12 +191,27 @@ document.body.innerHTML = `
         aria-label="Settings"
         aria-description=""
         data-keys="s"
+        data-folds="3"
         interestfor="settings-hint"
       >
         ${gear}
         <span aria-hidden="true"><kbd>S</kbd></span>
       </button>
       <div id="settings-hint" class="glyph-hint" popover="hint" aria-hidden="true">Settings</div>
+      <button
+        type="button"
+        class="glyph-button header-more"
+        popovertarget="header-menu"
+        aria-haspopup="menu"
+        aria-label="More of the app"
+        aria-description=""
+        interestfor="header-menu-hint"
+        hidden
+      >
+        ${kebab}
+      </button>
+      <div id="header-menu-hint" class="glyph-hint" popover="hint" aria-hidden="true">More of the app</div>
+      <div id="header-menu" class="action-menu" popover role="menu" aria-label="More of the app"></div>
     </div>
   </header>
   <div id="notices" class="notices-menu" popover aria-labelledby="notices-title">
@@ -394,6 +438,8 @@ document.body.innerHTML = `
       </footer>
     </form>
   </dialog>`;
+
+headerFit();
 
 function way(to: Area, name: string, start: string, glyph: string) {
   const current = to === area ? ` aria-current="true"` : "";

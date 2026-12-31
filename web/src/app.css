@@ -31,17 +31,20 @@
  *
  * Classes:
  *   .header-search  the header's search, a form of role search between the title and the actions,
- *                   taking the width they leave it, and below 48rem a row of its own after them,
- *                   the header's whole width; its field fills it, its placeholder cut with an
- *                   ellipsis, room held at its inline end for its key hint, a kbd laid over the
- *                   field's box, taking no room, hidden while the field is focused or holds text.
- *                   Below 48rem the title takes the room its row leaves, so the header's actions,
- *                   .header-actions, keep the inline end beside it, and on a line of their own
- *                   over the search start at the inline start, where the field starts, and wrap
- *                   from it.
+ *                   taking the width they leave it, 10rem at the least; its field fills it, its
+ *                   placeholder cut with an ellipsis, room held at its inline end for its key hint,
+ *                   a kbd laid over the field's box, taking no room, hidden while the field is
+ *                   focused or holds text. The header is one row, its controls one height, so no
+ *                   form of it moves what is under it. By its data-form (header-fit.ts) it shows
+ *                   the caps of its keys or not, .header-search or the button that stands for it,
+ *                   .header-search-open, and the actions, .header-actions, or .header-more, the
+ *                   button of the menu that holds those that are hidden; the title is cut in the
+ *                   last two, "cut" and "tight", and in "tight" the spaces give way as well. While
+ *                   data-searching is on it the field has the row, .header-search-close beside it.
+ *   .header-home    the title's link to the root, in the text color, underlined when pointed at.
  *   .notices-button the header's Notices button, its count, .notices-count, a small pill in the
  *                   accent hook over the glyph's corner, taking no room, so it shows and hides
- *                   moving nothing.
+ *                   moving nothing, and short of the button beside it.
  *   .notices-menu   the notices popover, under the Notices button at its inline end, flipped above
  *                   where the viewport's foot would cut it, framed on the page's background: its
  *                   small heading over its list of links, or what it says while there are none.
@@ -172,9 +175,10 @@
  *                   glyphs keep their size in any room. An action turned on, aria-pressed, has the
  *                   accent hook's border and tint, and one that can't be used, aria-disabled, is
  *                   drawn as a disabled button is.
- *   .action-menu    the menu of the bar, under its button at the inline end: its items,
- *                   .action-menu-item, each a glyph and a word, and under the word why it can't be
- *                   used, .action-menu-why, one that destroys in the danger hook under a hairline.
+ *   .action-menu    the menu of the bar, and the header's, under its button at the inline end: its
+ *                   items, .action-menu-item, each a glyph and a word, in the header's its key at
+ *                   the inline end, and in the bar's, under the word, why it can't be used,
+ *                   .action-menu-why, one that destroys in the danger hook under a hairline.
  *   .session-bar    a session view's status bar, one line of the small type tall whatever it holds:
  *                   the status line, .session-status, at its inline start, its text kept to the
  *                   line and cut with an ellipsis, and the slot for the context's usage,
@@ -258,30 +262,91 @@
 
   body.page-app > header {
     grid-area: header;
-    gap: var(--space-2xs) var(--space-xs);
+    flex-wrap: nowrap;
+    gap: var(--space-xs);
     padding: var(--space-2xs) var(--page-gutter);
     border-block-end: var(--line-s) solid var(--border);
+
+    & > *,
+    & .glyph-button {
+      flex: none;
+    }
+
+    & .glyph-button,
+    & > .header-search > input {
+      block-size: var(--control-block-size);
+    }
+
+    & [hidden],
+    &:is([data-form="caps"], [data-form="field"]) .header-search-open,
+    &:not([data-form="caps"], [data-form="field"]) > .header-search,
+    &:not([data-form="caps"]) :is(.glyph-button > span:has(> kbd), .header-search > kbd),
+    &:not([data-searching]) .header-search-close,
+    &[data-searching] > :not(.header-search) {
+      display: none;
+    }
+
+    &[data-searching] > .header-search {
+      display: flex;
+      gap: var(--space-2xs);
+    }
+
+    &:is([data-form="cut"], [data-form="tight"]) > h1 {
+      flex: 0 1 auto;
+      min-inline-size: 4ch;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    &[data-form="tight"] {
+      gap: var(--space-3xs);
+      padding-inline: var(--space-3xs);
+
+      & > h1 {
+        min-inline-size: 0;
+      }
+
+      & > .header-actions {
+        gap: var(--space-3xs);
+      }
+
+      & .glyph-button {
+        padding-inline: var(--space-3xs);
+      }
+    }
   }
 
-  body.page-app > header h1 {
-    flex-grow: 1;
+  body.page-app > header > h1 {
     margin: 0;
     font-size: var(--text-xl);
+    white-space: nowrap;
+  }
+
+  .header-home {
+    color: inherit;
+
+    &:not(:hover) {
+      text-decoration: none;
+    }
+
+    &:focus-visible {
+      outline-offset: calc(-1 * var(--line-m));
+    }
   }
 
   body.page-app > header > .header-actions {
-    justify-content: start;
-    margin-inline-start: 0;
+    flex-wrap: nowrap;
   }
 
-  .header-search {
+  body.page-app > header > .header-search {
     position: relative;
-    order: 1;
-    flex: 1 1 100%;
-    min-inline-size: 0;
+    flex: 1 1 0;
+    min-inline-size: 10rem;
 
     & > input {
+      flex: 1;
       inline-size: 100%;
+      min-inline-size: 0;
       padding-inline-end: calc(var(--space-2xs) * 2 + 2ch);
       text-overflow: ellipsis;
     }
@@ -296,22 +361,6 @@
 
     &:has(> input:is(:focus, :not(:placeholder-shown))) > kbd {
       visibility: hidden;
-    }
-  }
-
-  @media (width >= 48rem) {
-    body.page-app > header h1 {
-      flex-grow: 0;
-    }
-
-    body.page-app > header > .header-actions {
-      justify-content: end;
-      margin-inline-start: auto;
-    }
-
-    .header-search {
-      order: 0;
-      flex: 1 1 12rem;
     }
   }
 
@@ -335,9 +384,19 @@
     translate: 25% -25%;
   }
 
+  .notices-count {
+    translate: min(25%, var(--space-3xs)) -25%;
+  }
+
+  @position-try --in-window {
+    position-area: block-end span-all;
+    justify-self: anchor-center;
+    margin-inline: var(--page-gutter);
+  }
+
   .notices-menu {
     position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-block;
+    position-try-fallbacks: flip-block, --in-window;
     min-inline-size: min(20rem, calc(100vi - 2 * var(--page-gutter)));
     max-inline-size: calc(100vi - 2 * var(--page-gutter));
     margin: var(--space-3xs) 0 0;
@@ -1201,6 +1260,10 @@
       color: var(--fg-2);
       cursor: default;
     }
+  }
+
+  .action-menu-item > kbd {
+    margin-inline-start: auto;
   }
 
   .action-menu-why {
