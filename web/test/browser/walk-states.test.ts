@@ -98,6 +98,8 @@ const ADDRESSES: Address[] = [
     path: `contexts/${PLACES.gone.id}`,
     tag: "app-context",
     then: async (page) => {
+      const tree = `document.querySelector("sl-drawer sl-context-tree")`;
+      await until(page, `JSON.stringify(${tree}.nodes ?? []).includes("${PLACES.gone.id}")`);
       goes(true);
       try {
         await sight(page, "visible");
