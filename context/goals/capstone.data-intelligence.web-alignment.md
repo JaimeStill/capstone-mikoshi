@@ -114,8 +114,8 @@ that has only just come to stand there.
 15. A call decided elsewhere, as in another tab, keeps its room and says "This call no longer waits." If
     all that is left is chosen, the last is asked again. The chat is read anew when the page comes back
     into sight. A new call never takes an old one's choice.
-16. A message sent while calls wait is queued, and says so. With two calls as in 4 there are no buttons:
-    the card says that sending a message ends the wait and denies every call, and it interrupts.
+16. A message sent while calls wait is queued, and says so. Two calls as in 4 have a Deny
+    each and no Approve, and the card says why (the architect's yes, 2026-12-30).
 17. At 390, 768, and 1280 wide, light and dark, in both layouts, by keyboard alone, nothing scrolls
     sideways or shifts: a path five deep, a name of 200 characters, a long call, three calls.
 
@@ -153,8 +153,7 @@ Two-way: nothing is released or stored anew. `agent` and `id` are additions to t
 library: merged, and web-components v0.17.0 released
 chats: merged (pull request 50); no pin was held, and the live tier passed on it (2026-12-30)
 places: merged (pull request 51); air is at 1.69.0
-approvals: slices 6/7, on `approvals-service` in `.agent/worktrees/approvals-service/`; 7 is
-being built
+approvals: all 7 slices built, in standards review, on `approvals-service` in `.agent/worktrees/approvals-service/`
 - tried on the real service with the lab's models at cfca52c: a `start_subagent` outside its chat's context
   waited in the marked frame, one press started one sub-agent there, and the answer ended.
 - decided without the architect: the service also refuses to approve a call whose `call_id` another call of
