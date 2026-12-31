@@ -170,6 +170,8 @@ screens: all 8 slices built, in spec review, draft pull request 54, on `screens`
 `item-details` as of 8ddd36f. Its brief is `.agent/state/briefs/screens-draft.md`, with the builders' facts beside it
 - decided without the architect: a failed upload that arrives moves no row that is pointed at or focused; a
   double-click on "Leave it out" leaves out one; at 390px the header's search is a button.
+- to tell at the checkpoint: files are listed in creation order, where the drawing has the newest first: the
+  service gives no other order.
 - the live tier passed on `screens` at 3fa40a8, with the lab's models (2026-12-31)
 - the checkpoint's data is in the development stack, under `harbor`: five chats, one of them with a call that
   waits and acts outside; `cranes` has a file that failed, `night-gate-procedure.md`. The stack is the
@@ -203,16 +205,9 @@ screens: all 8 slices built, in spec review, draft pull request 54, on `screens`
   https://claude.ai/artifact/T4jRp3hoySSFapQx5ggPFr · details
   https://claude.ai/artifact/K3S4UhDccyWizA6hwb2RYb · screens
   https://claude.ai/artifact/3sg6NemvoeDKt6kBt72rTc
-- screens: at 768, the tree's names break inside words from four deep, beside "explicit". On a cold load
-  of a deep path the side pane's head and tree move.
-- screens: every list has the native client's row, "and we should align the lower level libraries with
-  the updated component designs" (2026-12-30).
 - library: its captures are shown at the second checkpoint. A correction then is a later version.
-- screens: `sl-document-list` holds no buttons, so a failed upload's row stands on the library's row
-  sheet. The arrows between rows are the client's as well.
 - screens: slot what stands under the thread, such as the waiting calls, before `showItem`: what comes
   frames later can scroll the turn out of view when it is near the end.
-- screens: `StoredFlag` and `StoredChoice` do nearly the same.
 
 ## Pending edits
 
@@ -239,3 +234,10 @@ screens: all 8 slices built, in spec review, draft pull request 54, on `screens`
   `sl-stage-timeline` can hold the room of a stage's note, and that `sl-artifact-viewer` exposes the frame
   that scrolls: the client styles the first's shadow root (`web/src/views/item-details.ts`) and finds
   `.body` in the second's (`web/src/views/item.ts`).
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose for web-components that
+  `sl-search-results` binds the arrows, Home, and End itself: the client binds them through the element's
+  shadow root (`web/src/views/search.ts`).
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: propose that a context's items can be read
+  newest first.
+- coordinator · roadmap/capstone.data-intelligence.mikoshi.toml: add `context-activity`, which
+  `context/README.md` and `docs/client.md` call planned, or drop it there.
