@@ -88,8 +88,6 @@ The reasons are where each links.
 - One press on Approve or Deny decides, once its button has stood still for half a second, and with several
   calls waiting the last press sends them all ([A28][q], [D23][p]). `docs/client.md`, "A session's view", says
   how, under "Decisions".
-- An item's details open beside its content and are closed until asked for, with two tabs, Metadata and Events;
-  a drawer where there is no room, the whole screen on a phone ([D20][p]).
 - A question of design is drawn, so that it can be tried, before it is built ([Leading][l]).
 - Chats stay until a person deletes them ([A50][q]).
 - `places` is a choice beside `standard`, the default ([D15, D32][p]). The chat's page look (D21) isn't wanted
