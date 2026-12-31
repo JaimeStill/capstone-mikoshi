@@ -26,8 +26,8 @@ report, with no budget. The check needs no Go: its browser tier serves the build
 
 The fixture API, `test/browser/support/api.ts`, fakes the routes the views read and
 write, over a small context tree in the dataset's names. Each answer has the
-service's JSON shape, and each refusal is the service's problem document. Each later client task
-adds the routes and fixtures its views read.
+service's JSON shape, and each refusal is the service's problem document. A view that reads another
+route adds it there, with its fixtures.
 
 - **Contexts.** The children read pages two contexts at a time, so the root's three children take
   two pages. A context's delete takes its sessions and those beneath it. A server's `counting` option
@@ -173,16 +173,17 @@ adds the routes and fixtures its views read.
   state as the run moves it. With the `retryFollows` option, the run follows the item's job again
   instead, playing no `queued` or `started`. It refuses any other state with a 409 that carries the
   service's detail but no `state` member, and an unknown item with 404. A server's `retryHold`
-  option, a promise, holds each retry before it answers, so a case can see that Process again
-  can't be pressed twice, and its `retryConflict` option names items whose retry the route refuses
-  with the 409 whatever their state, as though their ingest had moved on. The item DELETE,
-  `DELETE /api/items/{id}`, removes the item and its references and answers 204, or 404 for an item
-  the server doesn't hold, so a case can delete an item elsewhere by that route. A server's `hearing`
-  option gives each events read a signal, whose abort ends the read and refuses later ones, so a case
-  can take the relay away. A server's `items` option adds items to the fixture's: `LONG_NAMED`, a
-  file in no context named past 120 characters whose ingest failed, and `WIDELY_PLACED`, a file placed in each of the tree's five explicit contexts below the
-  root, its ingest completed. `LONG_ITEM_FIXTURE` adds `LONG_ITEM`, a file named by
-  200 characters, in 25 contexts, one five deep, its ingest failed for a reason of 2,000 characters.
+  option, a promise, holds each retry before it answers, so a case can see that Process again can't
+  be pressed twice, and its `retryConflict` option names items whose retry the route refuses with
+  the 409 whatever their state, as though their ingest had moved on. The item DELETE, `DELETE
+  /api/items/{id}`, removes the item and its references and answers 204, or 404 for an item the
+  server doesn't hold, so a case can delete an item elsewhere by that route. A server's `hearing`
+  option gives each events read a signal, whose abort ends the read and refuses later ones, so a
+  case can take the relay away. A server's `items` option adds items to the fixture's: `LONG_NAMED`,
+  a file in no context named past 120 characters whose ingest failed, and `WIDELY_PLACED`, a file
+  placed in each of the tree's five explicit contexts below the root, its ingest completed.
+  `LONG_ITEM_FIXTURE` adds `LONG_ITEM`, a file named by 200 characters, in 25 contexts, one five
+  deep, its ingest failed for a reason of 2,000 characters.
 - **Isolation.** Each server holds its own copy of the tree, the items, the uploads, the
   sessions, and the rules, so one test's changes never reach another's. A server may delay each
   append so a case can reload mid-upload, and hold each scripted answer after its opening text
@@ -246,10 +247,11 @@ beyond `root` and `context` are:
   there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping over its
   actions, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
   Delete dialog, saying five contexts lose it.
-- **Stages** (*viewport*), the details open on Events. `stages` is the Word document in `share`,
-  completed on attempt 3, its replicas named past 180 characters. `stages-failed` is the
-  Markdown notes in `share/intelligence`, failed, the reason past 300 characters. `retry` is `LONG_NAMED`'s item view,
-  Process again shown. `stages-retried` is the Markdown notes after a retry that failed too.
+- **An item's steps** (*viewport*), the details open on Events. `stages` is the Word document in
+  `share`, completed on attempt 3, its replicas named past 180 characters. `stages-failed` is the
+  Markdown notes in `share/intelligence`, failed, the reason past 300 characters. `retry` is
+  `LONG_NAMED`'s item view, Process again shown. `stages-retried` is the Markdown notes after a
+  retry that failed too.
 - **Tool rules** (*viewport*). `rules` is `vlf-channel-shift`'s Tool rules dialog over
   `DEEP_FIXTURE`, and its `-target` the same dialog adding a `start_subagent` rule, a target picked.
 - **Signals** (*viewport*). `signals` is the signal-flow view over the busy relay: forty jobs in its
@@ -408,15 +410,11 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   to the viewport ([Client](../docs/client.md#the-layout) says how they scroll and collapse).
   `src/arrangement.ts` is the table of where each stands in each layout, `src/arrangement.css`
   applies it, and `src/layout.ts` stores the layout chosen. `src/areas.ts` decides where the strip's
-  links lead. The side pane is web-components' `sl-drawer`, labelled Contexts and `frameless`,
-  docked at 48rem and wider and a modal drawer below; docked, it meets the viewport's edge, the
-  header, and the main pane with no gap, and `frameless` takes its frame and visible heading away,
-  the label still naming it for assistive technology. `src/side-pane.ts` answers the Contexts
+  links lead. The side pane is web-components' `sl-drawer`; `src/side-pane.ts` answers the Contexts
   button's custom invoker command `--toggle`. The collapsed state is a stored choice over
   `localStorage` (`src/sdk/stored-choice.ts`), which the page module applies before first paint. The
   drawer's module loads with the entry, so `src/app.css` hides the drawer until it is defined. The
-  main pane is `<main>`, where the router mounts each view. It spans the whole width inside its own
-  padding, the page's gutter, not the 80ch reading column.
+  main pane is `<main>`, where the router mounts each view.
 - A context's views open with one head, `src/views/context-head.ts`: its path of names, such as
   `share/psyops`, a tab row linking its context and chat views (`src/views/context-tabs.ts`), and
   the view's actions in the bar that chats and items have (`src/views/action-bar.ts`). The paths
@@ -431,8 +429,8 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   that open something are `RowKeys` (`src/components/row-keys.ts`), given the element or the open
   shadow root that holds them. What stands in place of rows has one set of classes, `.list-*`, in
   `src/app.css`.
-- Each placeholder, `src/placeholder.ts`, names its view or pane, the later client task that
-  fills it, and the elements that task uses.
+- The one placeholder left, in a session's Citations dialog, names the planned task that fills it and
+  the elements that task uses (`src/placeholder.ts`).
 - The side pane's context tree ([Client](../docs/client.md#the-context-tree)) is
   `sl-context-tree` (`src/components/context-tree.ts`), a lit element that follows the WAI-ARIA
   tree pattern and fetches nothing: it takes nodes and the selected id, and sends `expand`,
