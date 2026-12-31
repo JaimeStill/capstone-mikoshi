@@ -771,7 +771,11 @@ func (s *store) pendingIn(ctx context.Context, tx *sqlate.Tx, id string) ([]pend
 	}
 	for i, p := range pending {
 		pending[i].call = p.CallID
-		if p.SessionID != id && p.ParentCallID != nil {
+		if p.SessionID == id {
+			continue
+		}
+		pending[i].Agent = new(p.SessionID)
+		if p.ParentCallID != nil {
 			pending[i].CallID = childCall(*p.ParentCallID, p.CallID)
 		}
 	}
@@ -804,7 +808,9 @@ func (s *store) addPendingIn(ctx context.Context, tx *sqlate.Tx, id string, pend
 	return nil
 }
 
-func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func([]pendingCall) error) error {
+type turnsOf func(session string) ([]Turn, error)
+
+func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func(pending []pendingCall, stopped turnsOf) error) error {
 	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
 		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "opening": nil})
 		if err != nil {
@@ -821,7 +827,10 @@ func (s *store) open(ctx context.Context, contextID, id, holder string, lease ti
 		if len(pending) == 0 {
 			return struct{}{}, fmt.Errorf("%w: %s", ErrNothingPending, id)
 		}
-		if err := check(pending); err != nil {
+		stopped := func(session string) ([]Turn, error) {
+			return s.turnRows.All(ctx, tx, query.Args{"session_id": session})
+		}
+		if err := check(pending, stopped); err != nil {
 			return struct{}{}, err
 		}
 		took, err := s.takeDecide.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "holder": holder, "lease": lease})

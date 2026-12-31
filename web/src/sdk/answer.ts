@@ -21,15 +21,15 @@
 // its target, and its name, running, or marks one the answer holds running again in its place; a
 // new start, its call still without an output, begins the sub-agent's thread with the call's
 // instruction. A sub-agent's pause (`subagent_paused`) marks it paused and holds the calls it waits
-// on, each call's id the start call's, a `/`, and the sub-agent's own, until it starts again or
-// ends; its end (`subagent_finished`) marks it finished, stopped, or failed, holds the analysis it
-// saved, and adds its result to the answer's items, with the content or error the event gives,
-// ahead of the main agent's message in progress, and a redirected message (`message_redirected`)
-// marks it with the status the event names. Every other event whose data names an `agent` is the
-// sub-agent's, folded into its own thread as the main agent's are into the answer's: a person's
-// message it takes leaves the queue as the main agent's do, though no stop puts it back, and each
-// committed turn adds the handles it cites to the sub-agent's citations. An event of a type the
-// answer doesn't know is skipped, as is one whose data isn't a JSON object.
+// on, as the event lists them, that sub-agent the one that asks, until it starts again or ends; its
+// end (`subagent_finished`) marks it finished, stopped, or failed, holds the analysis it saved, and
+// adds its result to the answer's items, with the content or error the event gives, ahead of the
+// main agent's message in progress, and a redirected message (`message_redirected`) marks it with
+// the status the event names. Every other event whose data names an `agent` is the sub-agent's,
+// folded into its own thread as the main agent's are into the answer's: a person's message it takes
+// leaves the queue as the main agent's do, though no stop puts it back, and each committed turn
+// adds the handles it cites to the sub-agent's citations. An event of a type the answer doesn't
+// know is skipped, as is one whose data isn't a JSON object.
 // See ../../../docs/chat.md
 
 /** An item's status: still being produced, finished, or stopped before finishing. */
@@ -115,11 +115,13 @@ export interface QueuedMessage {
   to?: string;
 }
 
-/** A call the answer waits on a person's decision for: its id, the call's id, a sub-agent's the
- * start call's id, a `/`, and its own, the tool, and its arguments' JSON text. */
+/** A call the answer waits on a person's decision for: its id, its own alone; the call's id, which
+ * another can share; who asks, a sub-agent's id, null for the main agent, or absent when the event
+ * doesn't say; the tool; and its arguments' JSON text. */
 export interface PendingInteraction {
   id: string;
   call_id: string;
+  agent?: string | null;
   name: string;
   arguments: string;
 }
@@ -274,14 +276,21 @@ const citationsOf = (value: unknown): AnswerCitation[] =>
       )
     : [];
 
+const isAgent = (value: unknown): value is string | null =>
+  value === null || (typeof value === "string" && value !== "");
+
 const interactionsOf = (value: unknown): PendingInteraction[] =>
   Array.isArray(value)
     ? value.flatMap((interaction) =>
-        isObject(interaction) && typeof interaction.call_id === "string"
+        isObject(interaction) &&
+        typeof interaction.call_id === "string" &&
+        typeof interaction.id === "string" &&
+        interaction.id !== ""
           ? [
               {
-                id: text(interaction.id),
+                id: interaction.id,
                 call_id: interaction.call_id,
+                ...(isAgent(interaction.agent) && { agent: interaction.agent }),
                 name: text(interaction.name),
                 arguments: text(interaction.arguments),
               },
@@ -501,11 +510,7 @@ const agentEvent = <T>(
       });
     }
     case "subagent_paused": {
-      const start = answer.subagents.find((held) => held.agent === agent)?.call_id;
-      const waiting = interactionsOf(fields.interactions).map((call) => ({
-        ...call,
-        call_id: start === undefined ? call.call_id : `${start}/${call.call_id}`,
-      }));
+      const waiting = interactionsOf(fields.interactions).map((call) => ({ ...call, agent }));
       return withStatus(answer, agent, "paused", undefined, waiting);
     }
     case "subagent_finished": {

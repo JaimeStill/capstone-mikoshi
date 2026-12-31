@@ -416,7 +416,7 @@ func (a *Answer) pause(ctx context.Context, c *child, asks []Interaction) error 
 	}
 	listed := make([]Interaction, len(asks))
 	for i, p := range asks {
-		p.CallID = childCall(c.startCall, p.CallID)
+		p.CallID, p.Agent = childCall(c.startCall, p.CallID), new(c.id)
 		listed[i] = p
 	}
 	if !a.children.pause(c, listed) {
@@ -873,19 +873,19 @@ func (a *Answer) resumable(ctx context.Context, id string, decide func([]protoco
 }
 
 func recorded(rows []decidedRow, prior []protocol.Item) []agent.Decision {
+	open := agent.Unanswered(prior)
 	var out []agent.Decision
-	for _, fc := range agent.Unanswered(prior) {
-		at := slices.IndexFunc(rows, func(r decidedRow) bool { return r.CallID == fc.CallID })
-		if at < 0 {
+	for _, r := range rows {
+		if !slices.ContainsFunc(open, func(fc protocol.FunctionCall) bool { return fc.CallID == r.CallID }) {
 			continue
 		}
-		d := agent.Decision{CallID: fc.CallID, Approve: rows[at].Decision == DecisionApprove}
-		if rows[at].Note != nil {
-			d.Note = *rows[at].Note
+		d := agent.Decision{CallID: r.CallID, Approve: r.Decision == DecisionApprove}
+		if r.Note != nil {
+			d.Note = *r.Note
 		}
 		out = append(out, d)
 	}
-	return out
+	return mergeDenials(out)
 }
 
 func (a *Answer) proceed(ctx context.Context, waiting []paused) ([]paused, error) {

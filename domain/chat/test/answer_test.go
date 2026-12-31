@@ -194,6 +194,10 @@ func opened(pending ...chat.Interaction) []sqltest.Response {
 	return []sqltest.Response{affected(1), pendingRows(pending...), affected(1)}
 }
 
+func approving(turn string, pending chat.Interaction) []sqltest.Response {
+	return []sqltest.Response{affected(1), pendingRows(pending), turnRows(turn), affected(1)}
+}
+
 func script(parts ...[]sqltest.Response) []sqltest.Response {
 	var out []sqltest.Response
 	for _, p := range parts {

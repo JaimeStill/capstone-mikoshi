@@ -69,6 +69,7 @@ const KEYS = {
   u: { key: "u", code: "KeyU", windowsVirtualKeyCode: 85, text: "u" },
   "/": { key: "/", code: "Slash", windowsVirtualKeyCode: 191, text: "/" },
   "?": { key: "?", code: "Slash", windowsVirtualKeyCode: 191, modifiers: 8, text: "?" },
+  " ": { key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " },
   Tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
   Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },

@@ -4,97 +4,105 @@
 // service. A route is a method, a URLPattern pathname under the API's base, and an answer from its
 // params; a param named id or session must be a UUID, as go-web-sdk's PathUUID requires, or the
 // route answers its 400. The routes hold their own copy of the tree, which the create, rename,
-// move, and delete change, so each server starts from CONTEXTS and one server's changes never reach
-// another's. The children read answers pages of CHILDREN_PAGE contexts, ordered by name, continued
-// by the cursor each page with more after it returns, which names the last context's name, so the
-// root's three children take two pages. Every refusal is a problem document, as go-web-sdk writes
-// one, the contexts domain's among them: a filter refused with its failing conditions' indexes in
-// the detail, a sibling's name, a create or a move under a query context, a move into the context's
-// own subtree, and a delete whose confirm isn't the count of the context's descendants, carrying
-// the count. The covered-items read answers from ITEMS, placed by reference in explicit contexts
-// and selected by each query context's filter, in creation order, each once, ITEMS_PAGE items a
-// page by default, by page number or by the cursor each page with more after it returns. Every item
-// read carries the item's contexts, the explicit contexts it is placed in. The items read answers
-// every item, or, with `sha256`, the items over that content, the event relay's own among them, a
-// page of `size`, continued by cursor. Each item has content of its own, its size and SHA-256 that
-// content's: a short Opus recording for the audio (ghost-tape.ogg), an empty zip for the Word
-// document, a one-page PDF, and text for the Markdown and the JSON. The item read answers an item
-// with an analysis's origin, which the paged reads leave out, and the content read its bytes, under
-// the headers go-web-sdk's WriteObject writes. The analyses cover the origin's three kinds: a saved
-// answer, an extraction, and two bound analyses of one sub-agent, the second continuing the first,
-// approved by a person and allowed by a rule. The uploads are draft-16 resumable uploads as
-// go-web-sdk's upload handler serves them, enough of the protocol for web-app-sdk's uploader: a
-// creation, its Repr-Digest required, answers 201 with the upload's Location, offset 0, and an
-// Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an append at the offset, its
-// Content-Digest checked, moves it, after the routes' appendDelay, and one at another offset is the
-// mismatching-offset 409; a DELETE cancels; and the completing append checks the whole file against
-// the creation's Repr-Digest, a mismatch the handler's 400 that fails the upload, and otherwise
-// answers 201 with the new file item, in no context, and its Location, or 200 with the file item of
-// the same SHA-256 and name and its Location when one exists. A reference places an item in an
-// explicit context, a query context refusing it with a 409, and its read answers 204 when the item
-// is placed in the context and 404 when it is not. The sessions read answers a context's sessions
-// from CHATS, newest first, SESSIONS_PAGE a page by default, continued by the cursor each page with
-// more after it returns; a create answers 201 with a new session and its Location; and a session's
-// read answers it with its turns and its queued messages. A message to a session answers 200 with a
-// text/event-stream of a scripted answer, ANSWER, which takes the session's queued messages ahead
-// of its own, commits its two turns to the session as it streams, the second citing
-// ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text and then ANSWER_ERROR. While an answer
-// holds the session, a message is queued and answers 202 with the queued message: the answer takes
-// the interrupting ones, announced with message_started, into its second turn, and once it settles,
-// each later message starts a run of QUEUED_ANSWER on the same stream. A client that disconnects
-// ends the answer: it commits nothing more, and the messages it took that no committed turn holds
-// go back to the head of the queue, as an answer that fails leaves them. The routes' `sending` can
-// hold, refuse, or drop a session's create or a message, before or after it is stored. To
-// ASKING_MESSAGE the answer stops for decisions, ASKING: a sub-agent paused at a call, the answer
-// held there until the routes' answerHold settles, and a main-agent call, listed by
-// interaction_required and by the session read's pending, the sub-agent in its children;
-// CHATS.asking waits on a main-agent call and a held sub-agent's call, HELD_CALL, and holds another
-// sub-agent's call decided already. The decisions route takes each undecided call decided exactly
-// once, refusing otherwise with 400, and with 409 while nothing is pending or an answer holds the
-// session; it streams a resumed answer: each main-agent call's tool_result, turn_committed of call
-// 0, each paused sub-agent resumed and finished, the closing text, and done. The asking answer's
-// main-agent start_subagent call is decided by the rules on the session's context's path, as the
-// service decides a call: a matching deny on any context of the path wins; otherwise the nearest
-// context with a matching rule decides, a rule on the target over one on the whole tool and, among
-// them, ask over allow; otherwise the call asks, its tool's default. An allowed call starts and
-// finishes ASKING_AGENTS.signal, and a denied one's output is policyDenied's, neither waiting on a
-// decision. An `always` approval adds an allow rule, at the session's context or a sub-agent's
-// target, which the rules read lists. The rules read lists a context's own rules, in the order
-// added, and, as inherited, its ancestors', nearest first; a rule's POST adds one to the context,
-// 201 with the rule and its Location, refusing with the service's 400 a rule naming a tool TOOLS
-// doesn't hold, an effect other than allow, deny, or ask, values without an argument, an argument
-// other than its tool's permission key, or an argument with no values; a rule's DELETE removes it,
-// 204, refusing with 404 a rule the context doesn't hold, such as one already removed; and the
-// tools read answers TOOLS, the service's nine tools. To DELEGATING_MESSAGE the answer starts
-// DELEGATE and streams its tagged events, a search, a turn, then, once the answer is released, the
-// messages sent to it, its brief citing DELEGATE_CITATIONS, and its end, finished with the brief
-// analysis saved, then, once resultHold settles, the main agent's turn holding the sub-agent's
-// result as the read gives it; CHATS.reported holds a finished and a failed sub-agent's results and
-// a message redirected from an ended one, as the read gives them; the child read answers a
-// sub-agent with its transcript's turns, 404 for one that is no child of the session. A message's
-// `to` names a child of the session, else 404: queued while a sub-agent runs, the sub-agent takes
-// it, and a message to one that has ended goes to the main agent after message_redirected; the 202
-// and the read leave `to` out. A session's PUT gives it another name, on one line, 200 with the
-// session, refusing a blank one and one of more than 200 characters with 400, and its DELETE
-// removes it with all it holds, 204, refusing with 409 one an answer holds; both answer 404 for a
-// session of another context. Saving a turn's answer (POST .../analyses, `{seq, name}`) answers 201
-// with a new analysis item, its Location under /api/items/, holding the turn's assistant text as
-// text/markdown; charset=utf-8, named `name` or `answer-<seq>.md`, placed in the session's explicit
-// context, and its origin a saved answer's, as ITEMS.summary's is: the context, the session, the
-// turn, AGENT's model and system prompt, the person's messages since the last earlier turn that
-// called no tools, and the turn's citations. It refuses a `seq` below 1 or a turn with no answer
-// text with 400, and an unknown context, session, or turn with 404. A context's search answers
-// SEARCH_TEXTS, each text holding every word of `q`, case-insensitively, as a hit, best first, at
-// most `size`, 20 by default, its occurrences only those in the items the context covers, as the
-// covered-items read finds them, that every item filter selects, through a source every source
-// filter allows, a hit with none left out; its semantic status says the ranking ran, or that it
-// didn't, for the context's lexicalIn reason or else the routes' lexicalOnly reason. It refuses
-// with the search's 400 a blank or repeated `q`, a page, cursor, or sort, a size out of range, a
-// filter with no operator, one naming a field the search doesn't take, an operator it doesn't know,
-// or a value its field doesn't read. The events read is the event relay's (relay.ts), refusing with
-// the relay's 400 a `start` other than `end`, an `item` that isn't one UUID, and a Last-Event-ID
-// the log never gave out, as an unknown cursor, and with 404 an item no route holds; each file item
-// an upload creates is announced on it. The first read of an item INGESTING names plays that item's
+// move, and delete change, so each server starts from CONTEXTS and one server's changes never
+// reach another's. The children read answers pages of CHILDREN_PAGE contexts, ordered by name,
+// continued by the cursor each page with more after it returns, which names the last context's
+// name, so the root's three children take two pages. Every refusal is a problem document, as
+// go-web-sdk writes one, the contexts domain's among them: a filter refused with its failing
+// conditions' indexes in the detail, a sibling's name, a create or a move under a query context, a
+// move into the context's own subtree, and a delete whose confirm isn't the count of the context's
+// descendants, carrying the count. The covered-items read answers from ITEMS, placed by reference
+// in explicit contexts and selected by each query context's filter, in creation order, each once,
+// ITEMS_PAGE items a page by default, by page number or by the cursor each page with more after it
+// returns. Every item read carries the item's contexts, the explicit contexts it is placed in. The
+// items read answers every item, or, with `sha256`, the items over that content, the event relay's
+// own among them, a page of `size`, continued by cursor. Each item has content of its own, its
+// size and SHA-256 that content's: a short Opus recording for the audio (ghost-tape.ogg), an empty
+// zip for the Word document, a one-page PDF, and text for the Markdown and the JSON. The item read
+// answers an item with an analysis's origin, which the paged reads leave out, and the content read
+// its bytes, under the headers go-web-sdk's WriteObject writes. The analyses cover the origin's
+// three kinds: a saved answer, an extraction, and two bound analyses of one sub-agent, the second
+// continuing the first, approved by a person and allowed by a rule. The uploads are draft-16
+// resumable uploads as go-web-sdk's upload handler serves them, enough of the protocol for
+// web-app-sdk's uploader: a creation, its Repr-Digest required, answers 201 with the upload's
+// Location, offset 0, and an Upload-Limit of MAX_APPEND_SIZE; a HEAD reads the offset; an append
+// at the offset, its Content-Digest checked, moves it, after the routes' appendDelay, and one at
+// another offset is the mismatching-offset 409; a DELETE cancels; and the completing append checks
+// the whole file against the creation's Repr-Digest, a mismatch the handler's 400 that fails the
+// upload, and otherwise answers 201 with the new file item, in no context, and its Location, or
+// 200 with the file item of the same SHA-256 and name and its Location when one exists. A
+// reference places an item in an explicit context, a query context refusing it with a 409, and its
+// read answers 204 when the item is placed in the context and 404 when it is not. The sessions
+// read answers a context's sessions from CHATS, newest first, SESSIONS_PAGE a page by default,
+// continued by the cursor each page with more after it returns; a create answers 201 with a new
+// session and its Location; and a session's read answers it with its turns and its queued
+// messages. A message to a session answers 200 with a text/event-stream of a scripted answer,
+// ANSWER, which takes the session's queued messages ahead of its own, commits its two turns to the
+// session as it streams, the second citing ANSWER_CITATIONS, or, to FAILING_MESSAGE, a little text
+// and then ANSWER_ERROR. While an answer holds the session, a message is queued and answers 202
+// with the queued message: the answer takes the interrupting ones, announced with message_started,
+// into its second turn, and once it settles, each later message starts a run of QUEUED_ANSWER on
+// the same stream. A client that disconnects ends the answer: it commits nothing more, and the
+// messages it took that no committed turn holds go back to the head of the queue, as an answer
+// that fails leaves them. The routes' `sending` can hold, refuse, or drop a session's create or a
+// message, before or after it is stored. To ASKING_MESSAGE the answer stops for decisions, ASKING:
+// a sub-agent paused at a call, the answer held there until the routes' answerHold settles, and a
+// main-agent call, listed by interaction_required and by the session read's pending, the sub-agent
+// in its children; CHATS.asking waits on a main-agent call and a held sub-agent's call, HELD_CALL,
+// and holds another sub-agent's call decided already. Each waiting call names its `agent`, null
+// for the main agent. The decisions route takes each undecided call decided exactly once, named by
+// its `id`, its `call_id`, or both, and refuses as the service does, in its words, with 400, as an
+// approval of a call that shares its `call_id` within its agent's turn, and with 409 while nothing
+// is pending or an answer holds the session; two denied calls that share one each take the notes
+// of both. SHARED waits on calls that share a `call_id`. The routes' `deciding` can hold, refuse,
+// or drop a request that decides, before or after its answer is taken up, and `resuming` can end a
+// resumed answer before the decisions are kept, hold it there, or have it stop for further calls.
+// While calls wait a plain message is queued with 202, and a resumed answer takes it once it has
+// said its closing. Otherwise it streams a resumed answer: each main-agent call's tool_result,
+// turn_committed of call 0, each paused sub-agent resumed and finished, the closing text, and
+// done. The asking answer's main-agent start_subagent call is decided by the rules on the
+// session's context's path, as the service decides a call: a matching deny on any context of the
+// path wins; otherwise the nearest context with a matching rule decides, a rule on the target over
+// one on the whole tool and, among them, ask over allow; otherwise the call asks, its tool's
+// default. An allowed call starts and finishes ASKING_AGENTS.signal, and a denied one's output is
+// policyDenied's, neither waiting on a decision. An `always` approval adds an allow rule, at the
+// session's context or a sub-agent's target, which the rules read lists. The rules read lists a
+// context's own rules, in the order added, and, as inherited, its ancestors', nearest first; a
+// rule's POST adds one to the context, 201 with the rule and its Location, refusing with the
+// service's 400 a rule naming a tool TOOLS doesn't hold, an effect other than allow, deny, or ask,
+// values without an argument, an argument other than its tool's permission key, or an argument
+// with no values; a rule's DELETE removes it, 204, refusing with 404 a rule the context doesn't
+// hold, such as one already removed; and the tools read answers TOOLS, the service's nine tools.
+// To DELEGATING_MESSAGE the answer starts DELEGATE and streams its tagged events, a search, a
+// turn, then, once the answer is released, the messages sent to it, its brief citing
+// DELEGATE_CITATIONS, and its end, finished with the brief analysis saved, then, once resultHold
+// settles, the main agent's turn holding the sub-agent's result as the read gives it;
+// CHATS.reported holds a finished and a failed sub-agent's results and a message redirected from
+// an ended one, as the read gives them; the child read answers a sub-agent with its transcript's
+// turns, 404 for one that is no child of the session. A message's `to` names a child of the
+// session, else 404: queued while a sub-agent runs, the sub-agent takes it, and a message to one
+// that has ended goes to the main agent after message_redirected; the 202 and the read leave `to`
+// out. A session's PUT gives it another name, on one line, 200 with the session, refusing a blank
+// one and one of more than 200 characters with 400, and its DELETE removes it with all it holds,
+// 204, refusing with 409 one an answer holds; both answer 404 for a session of another context.
+// Saving a turn's answer (POST .../analyses, `{seq, name}`) answers 201 with a new analysis item,
+// its Location under /api/items/, holding the turn's assistant text as text/markdown;
+// charset=utf-8, named `name` or `answer-<seq>.md`, placed in the session's explicit context, and
+// its origin a saved answer's, as ITEMS.summary's is: the context, the session, the turn, AGENT's
+// model and system prompt, the person's messages since the last earlier turn that called no tools,
+// and the turn's citations. It refuses a `seq` below 1 or a turn with no answer text with 400, and
+// an unknown context, session, or turn with 404. A context's search answers SEARCH_TEXTS, each
+// text holding every word of `q`, case-insensitively, as a hit, best first, at most `size`, 20 by
+// default, its occurrences only those in the items the context covers, as the covered-items read
+// finds them, that every item filter selects, through a source every source filter allows, a hit
+// with none left out; its semantic status says the ranking ran, or that it didn't, for the
+// context's lexicalIn reason or else the routes' lexicalOnly reason. It refuses with the search's
+// 400 a blank or repeated `q`, a page, cursor, or sort, a size out of range, a filter with no
+// operator, one naming a field the search doesn't take, an operator it doesn't know, or a value
+// its field doesn't read. The events read is the event relay's (relay.ts), refusing with the
+// relay's 400 a `start` other than `end`, an `item` that isn't one UUID, and a Last-Event-ID the
+// log never gave out, as an unknown cursor, and with 404 an item no route holds; each file item an
+// upload creates is announced on it. The first read of an item INGESTING names plays that item's
 // ingesting run (relay.ts), ending as INGESTING says, and the item's reads then show its ingest's
 // state as the run moves it. An ingest retry, once the routes' retryHold settles, answers 202 with
 // the retry's data for an item whose ingest is failed, cancelled, or incomplete, and the relay
@@ -723,11 +731,13 @@ export interface Turn {
   citations: unknown[];
 }
 
-/** A call a session waits on, in the session read's shape: `decision` only on a sub-agent's call
- * decided already and waiting for a slot. */
+/** A call a session waits on, in the session read's shape: `agent` the sub-agent that asks, null
+ * for the main agent, and `decision` only on a sub-agent's call decided already and waiting for a
+ * slot. */
 export interface Pending {
   id: string;
   call_id: string;
+  agent: string | null;
   name: string;
   arguments: string;
   decision?: "approve" | "deny";
@@ -887,12 +897,14 @@ export const ASKING = {
     {
       id: "e3af6b9c-8d0a-4b2c-8e5f-3a4b5c6d7e8f",
       call_id: "call-z",
+      agent: null,
       name: "start_subagent",
       arguments: startSubagent(CONTEXTS.intelligence.id, "Signal survey"),
     },
     {
       id: "f4b07cad-9e1b-4c3d-9f6a-4b5c6d7e8f90",
       call_id: `${ASKING_AGENTS.survey.call_id}/call-y`,
+      agent: ASKING_AGENTS.survey.id,
       name: "extract",
       arguments: JSON.stringify({
         item_ids: [idOf(1)],
@@ -1046,12 +1058,14 @@ export const CHATS = {
       {
         id: "a6d29ebf-1a3d-4e5f-9b8c-6d7e8f9a0b12",
         call_id: "call-h",
+        agent: null,
         name: "history",
         arguments: JSON.stringify({ types: ["mikoshi.item.created"] }),
       },
       {
         id: "b7e3afc0-2b4e-4f6a-8c9d-7e8f9a0b1c23",
         call_id: `${ASKING_AGENTS.stored.call_id}/call-t`,
+        agent: ASKING_AGENTS.stored.id,
         name: "search",
         arguments: JSON.stringify({ query: "channel shift" }),
         decision: "approve",
@@ -1059,6 +1073,7 @@ export const CHATS = {
       {
         id: "c8f4b0d1-3c5f-4a7b-9d0e-8f9a0b1c2d34",
         call_id: `${ASKING_AGENTS.held.call_id}/${HELD_CALL.call_id}`,
+        agent: ASKING_AGENTS.held.id,
         name: HELD_CALL.name,
         arguments: HELD_CALL.arguments,
       },
@@ -1222,11 +1237,110 @@ export const LONG_TALK: Chat = {
     {
       id: "e0000000-0000-4000-8000-000000000002",
       call_id: "call-long",
+      agent: null,
       name: "history",
       arguments: JSON.stringify({ types: ["mikoshi.item.created"] }),
     },
   ],
 };
+
+const NAMED_ALIKE = `${ASKING_AGENTS.held.call_id}/${HELD_CALL.call_id}`;
+
+const extraction = (instruction: string) =>
+  JSON.stringify({ item_ids: [idOf(1)], instruction, name: "tape.json" });
+
+const sharedCall = (n: number, call_id: string, agent: string | null, instruction: string) => ({
+  id: `e1000000-0000-4000-8000-00000000000${n}`,
+  call_id,
+  agent,
+  name: "extract",
+  arguments: extraction(instruction),
+});
+
+/** Two chats in share/intelligence for a server's `chats` option, each waiting on calls that share
+ * a `call_id`: `agents`, the main agent's call, which its model named as the call of the paused
+ * sub-agent ASKING_AGENTS.held is listed, and that call; and `turn`, two calls of the main agent's
+ * one turn. */
+export const SHARED = {
+  agents: {
+    session: session(
+      "e1000000-0000-4000-8000-000000000010",
+      CONTEXTS.intelligence,
+      "2026-12-02T08:00:00Z",
+      { name: "Two agents, one name" },
+    ),
+    turns: [
+      {
+        seq: 1,
+        items: [
+          userMessage("Sweep the tapes, and read them yourself."),
+          functionCall(
+            ASKING_AGENTS.held.call_id,
+            "start_subagent",
+            startSubagent(ASKING_AGENTS.held.target, ASKING_AGENTS.held.name),
+          ),
+          functionCall(NAMED_ALIKE, "extract", extraction("The main agent's reading.")),
+        ],
+        created_at: "2026-12-02T08:01:00Z",
+        citations: [],
+      },
+    ],
+    pending: [
+      sharedCall(1, NAMED_ALIKE, null, "The main agent's reading."),
+      sharedCall(2, NAMED_ALIKE, ASKING_AGENTS.held.id, "The sub-agent's reading."),
+    ],
+    children: [
+      {
+        id: ASKING_AGENTS.held.id,
+        call_id: ASKING_AGENTS.held.call_id,
+        turn: 1,
+        target: ASKING_AGENTS.held.target,
+        name: ASKING_AGENTS.held.name,
+        status: "paused",
+        item_id: null,
+        started_at: "2026-12-02T08:01:00Z",
+        ended_at: null,
+      },
+    ],
+    transcripts: {
+      [ASKING_AGENTS.held.id]: [
+        {
+          seq: 1,
+          items: [
+            userMessage(`Survey ${ASKING_AGENTS.held.name}.`),
+            functionCall(HELD_CALL.call_id, "extract", extraction("The sub-agent's reading.")),
+          ],
+          created_at: "2026-12-02T08:01:30Z",
+          citations: [],
+        },
+      ],
+    },
+  },
+  turn: {
+    session: session(
+      "e1000000-0000-4000-8000-000000000020",
+      CONTEXTS.intelligence,
+      "2026-12-02T09:00:00Z",
+      { name: "One turn, one name" },
+    ),
+    turns: [
+      {
+        seq: 1,
+        items: [
+          userMessage("Read the first tape twice."),
+          functionCall("call-1", "extract", extraction("The first reading.")),
+          functionCall("call-1", "extract", extraction("The second reading.")),
+        ],
+        created_at: "2026-12-02T09:01:00Z",
+        citations: [],
+      },
+    ],
+    pending: [
+      sharedCall(3, "call-1", null, "The first reading."),
+      sharedCall(4, "call-1", null, "The second reading."),
+    ],
+  },
+} satisfies Record<string, Chat>;
 
 const partsOf = (item: unknown): string => {
   const { content } = item as { content?: readonly { text?: string }[] };
@@ -1511,10 +1625,10 @@ export interface Answer {
   headers?: Record<string, string>;
 }
 
-/** A decision the decisions route took: the call, approve or deny, the denial's note, and whether
- * the approval always allows. */
+/** A decision the decisions route took: the `id` of the call it named, approve or deny, the
+ * denial's note, and whether the approval always allows. */
 export interface Decided {
-  call_id: string;
+  id: string;
   decision: "approve" | "deny";
   note?: string;
   always?: boolean;
@@ -1664,34 +1778,91 @@ export const DEEP_FIXTURE = {
   rules: DEEP_RULES,
 } satisfies FixtureOptions;
 
-/** The decisions `value` makes on the calls `asked`, or the 400's detail when it doesn't decide
- * each of them exactly once with `approve` or `deny`, or puts `always` on a denial. */
-export function decisionsRefusal(value: unknown, asked: readonly Pending[]): Decided[] | string {
-  if (!Array.isArray(value)) return "invalid decisions: decisions must be a list";
-  const ids = new Set(asked.map(({ call_id }) => call_id));
-  const seen = new Set<string>();
-  const decided: Decided[] = [];
-  for (const entry of value as Record<string, unknown>[]) {
-    const { call_id, decision, note, always } = entry ?? {};
-    if (typeof call_id !== "string" || !ids.has(call_id) || seen.has(call_id)) {
-      return `invalid decisions: ${JSON.stringify(call_id)} is not a pending call decided once`;
-    }
+const ownCallId = ({ agent, call_id }: Pending, { children = [] }: Chat): string => {
+  const start = children.find(({ id }) => id === agent)?.call_id;
+  return start === undefined ? call_id : call_id.slice(start.length + 1);
+};
+
+const callsInTurn = (call: Pending, chat: Chat): number => {
+  const own = ownCallId(call, chat);
+  const turns = call.agent === null ? chat.turns : (chat.transcripts?.[call.agent] ?? []);
+  const counts = turns.map(
+    ({ items }) =>
+      items.filter(({ type, call_id }) => type === "function_call" && call_id === own).length,
+  );
+  return counts.findLast((count) => count > 0) ?? 0;
+};
+
+/** The decisions `value` makes on the calls `asked` of `chat`, or the 400's detail in the service's
+ * words, when they aren't one for each call, named by its `id`, its `call_id`, or both, when one
+ * approves a call that shares its `call_id` within its agent's turn, or when one is no decision. */
+export function decisionsRefusal(
+  value: unknown,
+  asked: readonly Pending[],
+  chat: Chat,
+): Decided[] | string {
+  const refuse = (why: string) => `invalid chat request: ${why}`;
+  const quote = (text: unknown) => JSON.stringify(text);
+  if (!Array.isArray(value)) return refuse("decisions must be a list");
+  const given = (value as Record<string, unknown>[]).map((entry) => ({
+    id: String(entry?.id ?? ""),
+    call_id: String(entry?.call_id ?? ""),
+    decision: entry?.decision,
+    note: entry?.note,
+    always: entry?.always === true,
+  }));
+  for (const { id, call_id, decision, always } of given) {
+    const named = quote(call_id || id);
+    if (id === "" && call_id === "") return refuse("a decision names no call by id or call_id");
     if (decision !== "approve" && decision !== "deny") {
-      return `invalid decisions: decision ${JSON.stringify(decision)} must be approve or deny`;
+      return refuse(`call ${named}: the decision must be approve or deny`);
     }
-    if (always === true && decision === "deny") {
-      return `invalid decisions: always on the denial of ${call_id}`;
+    if (always && decision === "deny") {
+      return refuse(`call ${named}: always applies to an approval only`);
     }
-    seen.add(call_id);
-    decided.push({
-      call_id,
-      decision,
+  }
+  const sharing = (name: string) => asked.filter(({ call_id }) => call_id === name);
+  const label = ({ id, call_id }: Pending) => (sharing(call_id).length > 1 ? id : call_id);
+  const decided = new Map<string, Decided>();
+  for (const { id, call_id, decision, note, always } of given) {
+    const named = id === "" ? sharing(call_id) : asked.filter((call) => call.id === id);
+    if (named.length === 0) return refuse(`call ${quote(id || call_id)} is not pending`);
+    if (named.length > 1) {
+      return refuse(
+        `${named.length} pending calls share the call_id ${quote(call_id)}; decide each by its id`,
+      );
+    }
+    const [call] = named;
+    if (call_id !== "" && call.call_id !== call_id) {
+      return refuse(`id ${quote(id)} and call_id ${quote(call_id)} name different calls`);
+    }
+    if (decided.has(call.id)) return refuse(`call ${quote(label(call))} is decided twice`);
+    decided.set(call.id, {
+      id: call.id,
+      decision: decision as Decided["decision"],
       ...(typeof note === "string" && { note }),
-      ...(always === true && { always: true }),
+      ...(always && { always }),
     });
   }
-  if (seen.size !== ids.size) return "invalid decisions: every pending call must be decided";
-  return decided;
+  for (const call of asked) {
+    if (decided.get(call.id)?.decision !== "approve" || callsInTurn(call, chat) < 2) continue;
+    return refuse(
+      `call ${quote(call.id)} can't be approved, because another call in its agent's turn has the same call_id, ${quote(call.call_id)}; deny it by its id`,
+    );
+  }
+  for (const call of asked) {
+    const key = TOOLS.find(({ name }) => name === call.name)?.key;
+    if (key === undefined || !decided.get(call.id)?.always) continue;
+    if (typeof (JSON.parse(call.arguments) as Record<string, unknown>)[key] === "string") continue;
+    return refuse(
+      `call ${quote(call.call_id)} names no ${key}, its tool's permission key, for always to allow`,
+    );
+  }
+  const undecided = asked.filter(({ id }) => !decided.has(id));
+  if (undecided.length > 0) {
+    return refuse(`calls ${undecided.map(label).join(", ")} are undecided`);
+  }
+  return [...decided.values()];
 }
 
 /** One route of the fixture API. */
@@ -1948,6 +2119,12 @@ interface Upload {
   offset: number;
 }
 
+/** How a resumed answer goes, asked as each one starts: "fails", with ANSWER_ERROR, before the
+ * decisions are kept, so that every call still waits; "hangs", there, until its client goes; the
+ * calls it stops for next, once they are
+ * kept, made in a turn of the main agent's; or undefined, to its end. */
+export type Resuming = () => "fails" | "hangs" | readonly Pending[] | undefined;
+
 /** How the fixture routes behave beyond their data: `appendDelay`, the milliseconds an append
  * waits after its content arrives before it commits, 0 by default; `answerHold`, which the
  * scripted answer waits on after its opening text, none by default; `resultHold`, which the
@@ -1969,10 +2146,15 @@ interface Upload {
  * of every context's sessions in the fixture's place, by its query, unless it gives nothing, so a
  * case can hold or refuse one; `saying`, the same for a search of what was said; `counting`, asked
  * before the routes a context's delete counts and deletes by, none by default; `meeting`, asked
- * before the read, the rename, and the delete of a session, none by default; and `sending`, what
- * goes wrong with each request that sends a message, nothing by default. */
+ * before the read, the rename, and the delete of a session, none by default; `sending`, what
+ * goes wrong with each request that sends a message, nothing by default; `resuming`, how each
+ * resumed answer goes other than to its end, none by default; and `deciding`, what goes wrong with
+ * each request that decides, nothing by default, one dropped `after` being taken up, and its answer
+ * going to its end with no client. */
 export interface FixtureOptions {
   sending?: Sending;
+  resuming?: Resuming;
+  deciding?: () => SendTrouble | undefined;
   chats?: readonly Chat[];
   listing?: (query: URLSearchParams) => Promise<Answer | undefined> | Answer | undefined;
   saying?: (query: URLSearchParams) => Promise<Answer | undefined> | Answer | undefined;
@@ -2083,6 +2265,8 @@ export function fixtureRoutes({
   retryConflict = [],
   items: added = [],
   sending,
+  resuming,
+  deciding,
   chats: talked = [],
   listing,
   saying,
@@ -2405,7 +2589,7 @@ export function fixtureRoutes({
         };
         yield {
           event: "subagent_paused",
-          data: { agent: survey.id, interactions: [{ ...sub, call_id: "call-y" }] },
+          data: { agent: survey.id, interactions: [sub] },
         };
         chat.children = chat.children.map((child) =>
           child.id === survey.id ? { ...child, status: "paused" as const } : child,
@@ -2534,16 +2718,35 @@ export function fixtureRoutes({
     }
   }
 
-  async function* resume(chat: Chat, decisions: Decided[]): AsyncGenerator<Streamed> {
+  async function* resume(
+    chat: Chat,
+    decisions: Decided[],
+    gone?: Promise<true>,
+  ): AsyncGenerator<Streamed> {
     try {
-      const byCall = new Map(decisions.map((decided) => [decided.call_id, decided]));
-      const outputOf = ({ decision, note }: Decided) =>
-        decision === "approve" ? APPROVED_OUTPUT : deniedOutput(note);
+      const going = resuming?.();
+      if (going === "hangs") {
+        await gone;
+        return;
+      }
+      if (going === "fails") {
+        yield { event: "error", data: ANSWER_ERROR };
+        return;
+      }
+      const decidedOn = new Map(decisions.map((decided) => [decided.id, decided]));
       const pending = chat.pending ?? [];
-      const mains = pending.filter(({ call_id }) => !call_id.includes("/"));
-      const outputs = mains.flatMap(({ call_id, name }) => {
-        const decided = byCall.get(call_id);
-        return decided ? [{ call_id, name, output: outputOf(decided) }] : [];
+      const outputOf = (call: Pending, { decision }: Decided) => {
+        if (decision === "approve") return APPROVED_OUTPUT;
+        const notes = pending
+          .filter(({ agent, call_id }) => agent === call.agent && call_id === call.call_id)
+          .flatMap(({ id }) => decidedOn.get(id)?.note || []);
+        return deniedOutput(notes.length === 0 ? undefined : [...new Set(notes)].join("\n"));
+      };
+      const mains = pending.filter(({ agent }) => agent === null);
+      const outputs = mains.flatMap((call) => {
+        const decided = decidedOn.get(call.id);
+        const { call_id, name } = call;
+        return decided ? [{ call_id, name, output: outputOf(call, decided) }] : [];
       });
       for (const data of outputs) yield { event: "tool_result", data };
       commit(
@@ -2552,6 +2755,16 @@ export function fixtureRoutes({
       );
       chat.pending = [];
       yield { event: "turn_committed", data: { call: 0, citations: [] } };
+      if (going !== undefined) {
+        commit(
+          chat,
+          going.map((call) => functionCall(call.call_id, call.name, call.arguments)),
+        );
+        yield { event: "turn_committed", data: { call: 1, citations: [] } };
+        chat.pending = going.map((call) => ({ ...call }));
+        yield { event: "interaction_required", data: { interactions: chat.pending } };
+        return;
+      }
       const paused = (chat.children ?? []).filter(({ status }) => status === "paused");
       const results: { call_id: string; name: string; output: string }[] = [];
       for (const child of paused) {
@@ -2559,16 +2772,14 @@ export function fixtureRoutes({
           event: "subagent_started",
           data: { agent: child.id, call_id: child.call_id, target: child.target, name: child.name },
         };
-        for (const call of pending.filter(({ call_id }) =>
-          call_id.startsWith(`${child.call_id}/`),
-        )) {
-          const decided = byCall.get(call.call_id);
-          const output = decided ? outputOf(decided) : APPROVED_OUTPUT;
+        for (const call of pending.filter(({ agent }) => agent === child.id)) {
+          const decided = decidedOn.get(call.id);
+          const output = decided ? outputOf(call, decided) : APPROVED_OUTPUT;
           yield {
             event: "tool_result",
             data: {
               agent: child.id,
-              call_id: call.call_id.slice(child.call_id.length + 1),
+              call_id: ownCallId(call, chat),
               name: call.name,
               output,
             },
@@ -2593,6 +2804,12 @@ export function fixtureRoutes({
         assistantMessage(ASKING.closing),
       ]);
       yield { event: "turn_committed", data: { call: 1, citations: [] } };
+      for (const { id, text } of mainQueued(chat, queueOf(chat))) {
+        yield { event: "message_started", data: { id, text } };
+        yield { event: "text_delta", data: { delta: QUEUED_ANSWER } };
+        commit(chat, [userMessage(text), assistantMessage(QUEUED_ANSWER)]);
+        yield { event: "turn_committed", data: { call: 1, citations: [] } };
+      }
       yield { event: "done", data: {} };
     } finally {
       holding.delete(chat.session.id);
@@ -3273,7 +3490,8 @@ export function fixtureRoutes({
           });
           if (trouble) return trouble;
           receive();
-          if (holding.has(chat.session.id)) {
+          const isWaiting = !message.interrupt && undecidedOf(chat).length > 0;
+          if (holding.has(chat.session.id) || isWaiting) {
             queueOf(chat).push(message);
             return { status: 202, body: unaddressed(message) };
           }
@@ -3289,31 +3507,41 @@ export function fixtureRoutes({
       answer: async ({ id, session: sessionId }, request) => {
         const body = await readJSON(request);
         if (!body) return malformed;
+        const trouble = deciding?.();
+        await trouble?.hold;
+        if (trouble?.refused) return trouble.refused;
+        if (trouble?.dropped === "before") {
+          request.socket.destroy();
+          return { status: 204 };
+        }
         return found(id, (context) => {
           const chat = chatOf(context, sessionId);
           if (!chat) return problem(404);
           const asked = undecidedOf(chat);
           if (asked.length === 0) {
-            return problem(409, "decisions: the session has no pending call");
+            return problem(409, "the session holds no call awaiting a decision");
           }
-          if (holding.has(chat.session.id)) {
-            return problem(409, "decisions: another answer holds the session");
-          }
-          const refused = decisionsRefusal(body.decisions, asked);
+          const refused = decisionsRefusal(body.decisions, asked, chat);
           if (typeof refused === "string") return problem(400, refused);
+          if (holding.has(chat.session.id)) return problem(409, SESSION_BUSY);
           for (const decided of refused) {
             if (!decided.always) continue;
-            const call = asked.find(({ call_id }) => call_id === decided.call_id);
+            const call = asked.find(({ id }) => id === decided.id);
             if (!call) continue;
-            const parent = call.call_id.split("/")[0];
-            const child = call.call_id.includes("/")
-              ? chat.children?.find(({ call_id }) => call_id === parent)
-              : undefined;
+            const child = chat.children?.find(({ id }) => id === call.agent);
             const at = child?.target ?? context.id;
             rules.set(at, [...(rules.get(at) ?? []), ruleOf(at, call)]);
           }
           holding.add(chat.session.id);
-          return { status: 200, events: resume(chat, refused) };
+          if (trouble?.dropped === "after") {
+            const unread = resume(chat, refused);
+            void (async () => {
+              while (!(await unread.next()).done);
+            })();
+            request.socket.destroy();
+            return { status: 204 };
+          }
+          return { status: 200, events: resume(chat, refused, disconnected(request).gone) };
         });
       },
     },

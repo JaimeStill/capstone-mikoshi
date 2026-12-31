@@ -138,7 +138,7 @@ session adds `turns`, each `{"seq", "items", "created_at", "citations"}`, whose 
 those its `turn_committed` carried, resolved again from the session's turns up to and including
 it, and `[]` for a turn that cites nothing ([Citations](#citations)); `queued`, each queued message
 `{"id", "text", "interrupt", "queued_at"}`; and `pending`, the calls the session waits on a
-decision for, each `{"id", "call_id", "name", "arguments"}` ([The stop](#the-stop)); and
+decision for, each `{"id", "call_id", "agent", "name", "arguments"}` ([The stop](#the-stop)); and
 `children`, its sub-agents ([Sub-agents](#statuses-and-the-session-read)). A turn's items read
 as they are stored, `message`, `function_call`, `function_call_output`, and `reasoning`, except
 for two that the session read gives in its own shape: a sub-agent's result the service delivered
@@ -156,7 +156,8 @@ The routes refuse with:
   context's, or a cursor it did not issue; a saved answer's `seq` below 1, or a turn with no answer text; a rule naming an unknown tool, an argument its tool does
   not declare, values without an argument, an argument with no values, or an effect other than
   `allow`, `deny`, or `ask`, the detail naming the rule; decisions that do not decide each pending
-  call exactly once, a decision other than `approve` or `deny`, `always` on a denial, or `always`
+  call exactly once, or that break the naming rules of [The decisions](#the-decisions), a
+  decision other than `approve` or `deny`, `always` on a denial, or `always`
   on a call that names no value of its tool's permission key.
 - 404: an unknown context, a filter's among them; an unknown session, or a session of another
   context; a message's `to`, or a transcript read's `{child}`, that names no sub-agent of the session; a turn the
@@ -355,7 +356,7 @@ object as its data, in this order:
 | `subagent_paused` | `{"agent", "interactions"}` | The sub-agent stopped at calls a person must decide, listed as `interaction_required` lists them ([Asks](#asks)) |
 | `subagent_finished` | `{"agent", "status", "item_id"}` | The sub-agent ended `finished`, `stopped`, or `failed`, `item_id` its analysis, present only when it finished |
 | `done` | `{}` | The answer ended with a model call that called no tools, no sub-agent runs, and no message is queued |
-| `interaction_required` | `{"interactions": [{"id", "call_id", "name", "arguments"}]}` | The answer stopped for the person's decision on the calls listed ([The stop](#the-stop)) |
+| `interaction_required` | `{"interactions": [{"id", "call_id", "agent", "name", "arguments"}]}` | The answer stopped for the person's decision on the calls listed ([The stop](#the-stop)) |
 | `error` | `{"reason", "message"}` | The answer ended otherwise |
 
 Text deltas, tool calls, and tool results repeat for each model call, each call ending with its
@@ -581,7 +582,8 @@ and its turn is appended with each pending call stored in the turn's transaction
 it, the session, the turn, the call's id, the tool, and the arguments after the tool's normalizing
 step. A sub-agent's ask pauses that sub-agent alone ([Asks](#asks)). Once no sub-agent runs, the
 lease is released and the stream ends with `interaction_required`, `{"interactions": [{"id",
-"call_id", "name", "arguments"}]}`, the main agent's calls first, then each paused sub-agent's. The
+"call_id", "agent", "name", "arguments"}]}`, the main agent's calls first, then each paused
+sub-agent's. `agent` is the id of the sub-agent that asks, or `null` for the main agent. The
 session read lists the same calls as `pending`, followed by the decided calls of any sub-agent
 waiting for a slot, each with its `decision` ([Asks](#asks)). The results of sub-agents that
 ended after the main agent's last model call stay held for the resumed answer ([Held results and
@@ -593,8 +595,9 @@ answers the pending calls ([Messages and the queue](#messages-and-the-queue)).
 ## The decisions
 
 `POST /api/contexts/{id}/sessions/{session}/decisions` responds to the pending calls with
-`{"decisions": [{"call_id", "decision", "note", "always"}]}`, one decision per pending call,
-`approve` or `deny`, `note` sent to the model with a denial. In one transaction that locks the
+`{"decisions": [{"id", "call_id", "decision", "note", "always"}]}`, one decision per pending call,
+`approve` or `deny`, `note` sent to the model with a denial. A decision names its call by the
+pending call's `id`, by its `call_id`, or by both. In one transaction that locks the
 session's row it reads the pending calls, checks the decisions against them, and takes the
 lease, then answers 200 with the resumed answer's stream, the message route's events and endings.
 A response that leaves a pending call undecided is refused whole, and nothing resumes. Each
@@ -605,6 +608,22 @@ interrupting messages until it settles and stopping again at the next ask. Each 
 resumes within the answer as slots allow, and the rest wait for a slot ([Asks](#asks)); when the
 main agent had no call of its own pending, it waits for its sub-agents' results before its first
 model call.
+
+The model issues the call ids, so two pending calls can share a `call_id`; their `id`s tell them
+apart. The response is refused with a 400, and every call stays pending, when a decision:
+
+- has neither `id` nor `call_id`;
+- has an `id` and a `call_id` that name different calls;
+- has only a `call_id` that two pending calls share, the detail saying to decide each by its `id`;
+- names a call that another decision names;
+- approves a call whose `call_id` another call in its agent's turn has, pending or already run.
+
+Calls in one turn with one `call_id` can't be told apart once the turn goes on: approving one could
+run the other. So such a call can only be denied, by `id` or by an interrupting message, and two
+pending ones only together. A denied call doesn't run, and the output of a call that has already run
+stays as it was. Each denial's own note is recorded, and each denied call's output gives the model
+the notes of both, a line each, or one when they are equal. When the other call had already run, the
+denial's `tool_result` has the right `call_id` but may carry the other call's `name`.
 
 The call-0 turn's transaction records each call's decision, its note, the response's decision id,
 the time it was decided, and the request's id, with no approver. It emits one
@@ -804,9 +823,8 @@ call is stored as pending under its child session, the child is `paused`, the st
 `subagent_paused` with its pending calls, and the main agent and the other sub-agents go on. The
 paused sub-agent's slot is free for another. Once nothing runs, the answer ends with
 `interaction_required` ([The stop](#the-stop)), each paused sub-agent's calls after the main
-agent's, in the order the children were created. A sub-agent's call is listed as its start call's
-id, a `/`, and the id the sub-agent's model issued, such as `call-1/call-2`, so a decision naming
-it decides that call alone.
+agent's, in the order the children were created. The `call_id` of a sub-agent's call is its start
+call's id, a `/`, and the id the sub-agent's model issued, such as `call-1/call-2`.
 
 The decisions route decides them all ([The decisions](#the-decisions)). Its answer resumes the
 paused sub-agents, oldest first, up to the free slots, each as a running child of the answer,

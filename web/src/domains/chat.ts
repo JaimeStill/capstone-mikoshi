@@ -21,7 +21,7 @@ import type { SubagentResultItem, ThreadItem } from "@standards-lab/web-componen
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 
 import type { Citation } from "../components/origin-fields.ts";
-import { parentCall } from "../components/pending-calls.ts";
+import { askerOf, threadOf } from "../components/pending-calls.ts";
 import type { Decision, PendingCall } from "../components/pending-calls.ts";
 import { mergeCitations } from "../sdk/answer.ts";
 import type { SubAgent, SubAgentStatus, SubagentResult, TurnMark } from "../sdk/answer.ts";
@@ -210,11 +210,10 @@ export function openingName(text: string): string {
     .trimEnd()}…`;
 }
 
-/** The calls of `pending` a person decides: those with no decision yet, in order. */
+/** The calls of `pending` a person decides, as the read gives them: those with no decision yet, in
+ * order. */
 export function undecided(pending: readonly Pending[]): PendingCall[] {
-  return pending.flatMap(({ decision, id, call_id, name, arguments: args }) =>
-    decision === undefined ? [{ id, call_id, name, arguments: args }] : [],
-  );
+  return pending.flatMap(({ decision, ...call }) => (decision === undefined ? [call] : []));
 }
 
 /** The query parameter that names the sub-agent a session's view shows, absent for the main
@@ -248,16 +247,17 @@ const firstSaid = (items: readonly unknown[]): string | undefined => {
   return undefined;
 };
 
-const callerOf = (callId: string, subagents: readonly SubAgent[]): string => {
-  const start = parentCall(callId);
-  if (start === undefined) return "main agent";
-  return subagents.find(({ call_id }) => call_id === start)?.name ?? "a sub-agent";
+const callerOf = (call: PendingCall, subagents: readonly SubAgent[]): string => {
+  const asker = askerOf(call, subagents);
+  if (asker === null) return "main agent";
+  return asker?.name ?? (typeof call.agent === "string" ? "a sub-agent" : "an unknown agent");
 };
 
 const callsOf = (pending: readonly PendingCall[], subagents: readonly SubAgent[]): string => {
   const calls: { name: string; caller: string; count: number }[] = [];
-  for (const { name, call_id } of pending) {
-    const caller = callerOf(call_id, subagents);
+  for (const waiting of pending) {
+    const { name } = waiting;
+    const caller = callerOf(waiting, subagents);
     const same = calls.find((call) => call.name === name && call.caller === caller);
     if (same === undefined) calls.push({ name, caller, count: 1 });
     else same.count += 1;
@@ -269,14 +269,15 @@ const callsOf = (pending: readonly PendingCall[], subagents: readonly SubAgent[]
 
 /** The notice that session `session`'s calls `pending` wait on decisions, under its key
  * (`decisionKey`). Its text names one call's tool and whose call it is, "main agent" or the
- * sub-agent of `subagents` that made it, "a sub-agent" while its name is unknown, as "extract
- * (Survey) waits for a decision"; or, for several, says how many and names every call's tool and
- * whose call it is, the calls of one tool and caller once with their count, as "3 calls wait for
- * decisions: search ×2 (main agent), extract (Survey)"; then ", in" and the first message a
- * person said in `items`, the session's thread, quoted and cut at 60 characters, or ", in a chat
- * session" when none was said. It links to `href`, the session's view, showing the main agent
- * when one of the calls is the main agent's, and otherwise the sub-agent of `subagents` whose call
- * is first, named by the AGENT_PARAM query parameter. */
+ * sub-agent of `subagents` that made it, "a sub-agent" for one they don't hold, and "an unknown
+ * agent" when the call doesn't say, as "extract (Survey) waits for a decision"; or, for several,
+ * says how many and names every call's tool and whose call it is, the calls of one tool and caller
+ * once with their count, as "3 calls wait for decisions: search ×2 (main agent), extract (Survey)";
+ * then ", in" and the first message a person said in `items`, the session's thread, quoted and cut
+ * at 60 characters, or ", in a chat session" when none was said. It links to `href`, the session's
+ * view, showing the main agent when one of the calls stands in its thread (pending-calls.ts's
+ * `threadOf`), and otherwise the sub-agent of `subagents` whose call is first, named by the
+ * AGENT_PARAM query parameter. */
 export function decisionNotice(
   session: string,
   href: string,
@@ -287,13 +288,12 @@ export function decisionNotice(
   const [only] = pending;
   const waits =
     pending.length === 1 && only !== undefined
-      ? `${only.name} (${callerOf(only.call_id, subagents)}) waits for a decision`
+      ? `${only.name} (${callerOf(only, subagents)}) waits for a decision`
       : `${pending.length} calls wait for decisions: ${callsOf(pending, subagents)}`;
   const said = firstSaid(items);
   const text = said === undefined ? `${waits}, in a chat` : `${waits}, in “${said}”`;
-  const starts = pending.map(({ call_id }) => parentCall(call_id));
-  const start = starts.includes(undefined) ? undefined : starts[0];
-  const agent = subagents.find(({ call_id }) => call_id === start)?.agent;
+  const threads = pending.map((call) => threadOf(call, subagents));
+  const agent = threads.includes(undefined) ? undefined : threads[0];
   const query = agent === undefined ? "" : `?${new URLSearchParams({ [AGENT_PARAM]: agent })}`;
   return { key: decisionKey(session), text, href: `${href}${query}` };
 }
@@ -308,11 +308,6 @@ export function subagentsOf(children: readonly Child[]): SubAgent[] {
     status,
     ...(item_id !== null && { item_id }),
   }));
-}
-
-/** Each sub-agent of `subagents`'s name, by the id of the main agent's call that started it. */
-export function agentNames(subagents: readonly SubAgent[]): Record<string, string> {
-  return Object.fromEntries(subagents.map(({ call_id, name }) => [call_id, name]));
 }
 
 /** What the agent select's option for the main agent says. */

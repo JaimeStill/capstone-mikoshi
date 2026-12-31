@@ -10,14 +10,14 @@
 // to open the stream; a stop or a failure keeps the committed items and queues the messages taken
 // since ahead of the rest, and the message sent to open the stream after them once the stream
 // opened; and an answer the service queued queues the message sent to open it. An answer that stops
-// for decisions ends asking, its items completed and the calls listed held; the calls the thread
-// waited on stand until the stream's first event of the main agent. A sub-agent's start adds the
-// sub-agent, once by its id, running, a restart keeping its place, and its thread begins with the
-// start call's instruction. Its tagged events build its own thread and citations, its pause and end
-// mark its status, its end holding its analysis and adding its result to the main thread, ahead of
-// the main agent's message in progress, its pause holding the calls it waits on, by its start call,
-// until it starts again or ends, and a message it takes leaves the queue for its thread, never
-// going back on a stop.
+// for decisions ends asking, its items completed and the calls listed held, each with its agent;
+// the calls the thread waited on stand until the stream's first event of the main agent. A
+// sub-agent's start adds the sub-agent, once by its id, running, a restart keeping its place, and
+// its thread begins with the start call's instruction. Its tagged events build its own thread and
+// citations, its pause and end mark its status, its end holding its analysis and adding its result
+// to the main thread, ahead of the main agent's message in progress, its pause holding the calls it
+// waits on, as listed, until it starts again or ends, and a message it takes leaves the queue for
+// its thread, never going back on a stop.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -324,12 +324,14 @@ test("an answer the service queued queues the message sent to open it, after tho
 const CALL: PendingInteraction = {
   id: "p1",
   call_id: "call-1",
+  agent: null,
   name: "start_subagent",
   arguments: '{"target":"share"}',
 };
 const SUB_CALL: PendingInteraction = {
   id: "p2",
   call_id: "call-2/call-3",
+  agent: "a1",
   name: "extract",
   arguments: "{}",
 };
@@ -348,6 +350,32 @@ test("an answer that stops for decisions ends asking, holding the calls it lists
     ["completed", "completed"],
   );
   assert.equal(applyEvent(answer, event("done", {})), answer, "an ended answer takes no event");
+});
+
+test("a call that doesn't say which agent asks is held as one that doesn't, and one with no id isn't held", () => {
+  const { agent, ...unsaid } = CALL;
+  assert.equal(agent, null);
+  const held = (interactions: unknown[]) =>
+    applyEvent(startAnswer({ items: [] }), event("interaction_required", { interactions })).pending;
+  assert.deepEqual(held([unsaid]), [unsaid]);
+  assert.deepEqual(held([{ ...CALL, agent: "" }]), [unsaid]);
+  assert.deepEqual(held([{ ...CALL, agent: 7 }]), [unsaid]);
+  assert.deepEqual(
+    held([
+      { ...CALL, id: "" },
+      { ...CALL, id: undefined },
+    ]),
+    [],
+  );
+});
+
+test("two calls that share a call id are both held, each its own agent's", () => {
+  const alike = { ...SUB_CALL, id: "p3", agent: null };
+  const answer = applyEvent(
+    startAnswer({ items: [] }),
+    event("interaction_required", { interactions: [alike, SUB_CALL] }),
+  );
+  assert.deepEqual(answer.pending, [alike, SUB_CALL]);
 });
 
 test("the calls the thread waited on stand until the main agent's first event", () => {
@@ -479,13 +507,19 @@ test("a sub-agent's tagged events build its own thread, its status following its
   assert.equal(redirected.subagents[0].status, "stopped");
 });
 
-test("a paused sub-agent holds the calls it waits on, by its start call, until it starts again or ends", () => {
+test("a paused sub-agent holds the calls it waits on, as the event lists them, until it starts again or ends", () => {
   const sub = (type: string, data: Record<string, unknown>) =>
     event(type, { agent: "a1", ...data });
   const started = fold(startAnswer({ items: [] }), [
     event("subagent_started", { agent: "a1", call_id: "call-b", target: "psyops", name: "Brief" }),
   ]);
-  const asked = { id: "i1", call_id: "call-1", name: "extract", arguments: "{}" };
+  const asked = {
+    id: "i1",
+    call_id: "call-b/call-1",
+    agent: "a1",
+    name: "extract",
+    arguments: "{}",
+  };
   const paused = applyEvent(started, sub("subagent_paused", { interactions: [asked] }));
   assert.deepEqual(paused.subagents[0], {
     agent: "a1",
@@ -493,7 +527,7 @@ test("a paused sub-agent holds the calls it waits on, by its start call, until i
     target: "psyops",
     name: "Brief",
     status: "paused",
-    waiting: [{ ...asked, call_id: "call-b/call-1" }],
+    waiting: [asked],
   });
   assert.deepEqual(paused.pending, [], "not yet the answer's to decide");
   const still = applyEvent(paused, sub("message_redirected", { status: "paused" }));

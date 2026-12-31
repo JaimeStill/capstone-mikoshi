@@ -294,10 +294,16 @@ for (const [name, opening, change] of CHANGES) {
     test("leaves the decisions chosen, and the agent shown", async (t) => {
       const page = await open(t, await serve(t), ASKING, opening);
       await ready(page);
-      const decisions = `document.querySelector("main sl-call-decisions")`;
+      const decisions = `document.querySelector("main sl-waiting-calls")`;
+      const decided = `${decisions}.shadowRoot.querySelector(".progress").textContent`;
       await quiet(page);
-      await clickAt(page, `${decisions}.shadowRoot.querySelector("input.approve")`);
-      await until(page, `${decisions}.chosen === 1`);
+      const approve = `${decisions}.shadowRoot.querySelector(".approve")`;
+      await until(
+        page,
+        `(${approve}.scrollIntoView({ block: "center" }), ${approve}.ariaDisabled === "false")`,
+      );
+      await clickAt(page, approve);
+      await until(page, `${decided} === "1 of 2 calls decided"`);
       await page.evaluate(`(() => {
         const agents = document.querySelector("main .session-agents");
         agents.value = "${ASKING_AGENTS.held.id}";
@@ -310,10 +316,8 @@ for (const [name, opening, change] of CHANGES) {
         await quiet(page);
         await isHeld(page, String(isBack));
         assert.deepEqual(
-          await page.evaluate(
-            `[document.querySelector("main .session-agents").value, ${decisions}.chosen]`,
-          ),
-          [ASKING_AGENTS.held.id, 1],
+          await page.evaluate(`[document.querySelector("main .session-agents").value, ${decided}]`),
+          [ASKING_AGENTS.held.id, "1 of 2 calls decided"],
         );
       }
     });
@@ -596,8 +600,8 @@ describe("the focus", () => {
     [
       "a decision",
       ASKING,
-      `document.querySelector("main sl-call-decisions")`,
-      `document.querySelector("main sl-call-decisions").shadowRoot.querySelector("input").focus()`,
+      `document.querySelector("main sl-waiting-calls")`,
+      `document.querySelector("main sl-waiting-calls").shadowRoot.querySelector("input").focus()`,
       (page: Page) => elsewhere(page, "standard"),
     ],
     [
@@ -612,6 +616,9 @@ describe("the focus", () => {
       const page = await open(t, await serve(t), path);
       if (path === "chats") await until(page, `${ROWS}.length > 2`);
       else await ready(page);
+      if (name === "a decision") {
+        await until(page, `${element}?.shadowRoot.querySelector("input") != null`);
+      }
       await page.evaluate(before || `${element}.focus()`);
       await page.evaluate(`void (window.held = ${FOCUSED},
         window.inner = ${FOCUSED}.shadowRoot?.activeElement ?? null)`);

@@ -88,14 +88,15 @@ export class SessionStreams<T = never> extends EventTarget {
     return true;
   }
 
-  /** Sends `sent` to session `session` through `open` while its answer streams, and resolves once
-   * the service answers: to undefined when it queued the message, or opened a stream for it, which
-   * starts the session's next answer once the last has read to its end; otherwise to the problem
-   * that refused it. */
+  /** Sends `sent` to session `session` through `open` while its answer streams, or while it waits
+   * on decisions, and resolves once the service answers: to undefined when it queued the message,
+   * or opened a stream for it, which starts the session's next answer, from `thread` or else from
+   * the last one, once that has read to its end; otherwise to the problem that refused it. */
   async queue(
     session: string,
     open: OpenStream,
     sent: QueuedMessage,
+    thread?: Thread<T>,
   ): Promise<StreamProblem | undefined> {
     const abort = new AbortController();
     const opened = await open(abort.signal);
@@ -109,7 +110,8 @@ export class SessionStreams<T = never> extends EventTarget {
       return undefined;
     }
     await this.#runs.get(session)?.ended;
-    this.#begin(session, this.answer(session) ?? { items: [] }, abort, async () => opened, sent);
+    const from = thread ?? this.answer(session) ?? { items: [] };
+    this.#begin(session, from, abort, async () => opened, sent);
     return undefined;
   }
 

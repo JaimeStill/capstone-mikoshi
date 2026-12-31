@@ -543,7 +543,7 @@ func TestAnswer_AnApprovalStartsTheChildAtOnceAndItsResultWakesTheParent(t *test
 	turn, pending := stopBound(t)
 	g := newAgents([]aitest.Reply{textReply(t, "Started it."), textReply(t, "Saved it.")}, map[string][]aitest.Reply{harborTask: {textReply(t, findings)}})
 	s, rec := serviceWith(t, g.policy(t, 4), script(
-		opened(pending),
+		approving(turn, pending),
 		read(turn),
 		[]sqltest.Response{contextOf(contexts.Root, "", "root", "explicit"), target(), pathRows()},
 		childStarted(childID), waiting(),
@@ -761,7 +761,7 @@ func TestAnswer_ATargetThatNamesAnotherContextSinceTheApprovalIsRefused(t *testi
 	turn, pending := stopBound(t)
 	const movedID = "0190a5d1-7a2b-7c3d-8e4f-0000000000c8"
 	s, rec := serviceWith(t, agentPolicy(t, 4, textReply(t, "It moved.")), script(
-		opened(pending),
+		approving(turn, pending),
 		read(turn),
 		[]sqltest.Response{contextOf(contexts.Root, "", "root", "explicit"), contextOf(movedID, contexts.Root, "harbor", "explicit"), pathRows()},
 		[]sqltest.Response{affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
@@ -1442,6 +1442,9 @@ func TestAnswer_AChildsAskPausesOnlyItWhileASiblingFinishesAndTheAnswerEndsListi
 	required := last.Data.(chat.InteractionRequired).Interactions
 	if len(required) != 2 || required[0].CallID != "m1" || required[1].CallID != "c1/k1" || required[1].Name != "read" || required[1].Arguments != readArgs {
 		t.Fatalf("interactions = %+v, want the main agent's read, then the child's as c1/k1", required)
+	}
+	if required[0].Agent != nil || required[1].Agent == nil || *required[1].Agent != childID {
+		t.Errorf("agents = %v, %v, want none for the main agent's read and the child's id for its own", required[0].Agent, required[1].Agent)
 	}
 	for _, e := range events {
 		if d, ok := e.Data.(chat.SubagentPaused); ok && (d.Agent != childID || len(d.Interactions) != 1 || d.Interactions[0] != required[1]) {
@@ -2193,7 +2196,7 @@ func TestAnswer_DecisionsResumePausedSubAgentsUpToTheFreeSlotsAndTheRestWaitUnas
 	opts := g.policy(t, 4)
 	opts.MaxSubagents = 1
 	s, rec := serviceWith(t, opts, script(
-		[]sqltest.Response{affected(1), asks(ownAsk, harborAsk, meadowAsk), affected(1)},
+		[]sqltest.Response{affected(1), asks(ownAsk, harborAsk, meadowAsk), turnRows(turnJSON(t, callItem("k2", "read", readArgs))), affected(1)},
 		read(mainTurn), pausedChild(t), pausedMeadow(t),
 		[]sqltest.Response{affected(1), affected(1), affected(1), affected(1), affected(1), affected(1), sessionRows(sessionID), affected(1), eventWritten(), eventWritten()},
 		[]sqltest.Response{affected(1), queuedRows()},
@@ -2364,8 +2367,8 @@ func TestService_ADecidedCallWaitingForASlotIsListedWithItsDecisionAndNeverAsked
 		t.Fatal(err)
 	}
 	want := []chat.Interaction{
-		{ID: childAskID, CallID: "c1/k1", Name: "read", Arguments: readArgs},
-		{ID: childBAskID, CallID: "c2/k2", Name: "read", Arguments: readArgs, Decision: chat.DecisionApprove},
+		{ID: childAskID, CallID: "c1/k1", Agent: new(childID), Name: "read", Arguments: readArgs},
+		{ID: childBAskID, CallID: "c2/k2", Agent: new(childB), Name: "read", Arguments: readArgs, Decision: chat.DecisionApprove},
 	}
 	if !reflect.DeepEqual(got.Pending, want) {
 		t.Errorf("pending = %+v, want the undecided call, then the decided one waiting for a slot with its decision", got.Pending)

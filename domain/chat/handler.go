@@ -84,12 +84,14 @@ type Decisions struct {
 	Decisions []Decision `json:"decisions"`
 }
 
-// Decision is a person's decision on one pending call: CallID, the call's
-// id; Decision, approve or deny; Note, sent to the model with a denial;
-// and Always, on an approval, which also allows the tool's later calls
-// with the same value of its permission key, or every call of a tool that
-// declares none, in the session's context's subtree.
+// Decision is a person's decision on one pending call: ID, the id of the
+// call's [Interaction], or CallID, the call's id, or both, when they name
+// the same call; Decision, approve or deny; Note, sent to the model with
+// a denial; and Always, on an approval, which also allows the tool's
+// later calls with the same value of its permission key, or every call of
+// a tool that declares none, in the session's context's subtree.
 type Decision struct {
+	ID       string `json:"id"`
 	CallID   string `json:"call_id"`
 	Decision string `json:"decision"`
 	Note     string `json:"note"`

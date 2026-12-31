@@ -537,6 +537,9 @@ func TestChat_AChildsCallIDThatCollidesWithTheMainAgentsIsListedUnderItsStartCal
 		pending[1].CallID != "call-1/call-2" || pending[1].Name != "read" || pending[1].Arguments != readArgs {
 		t.Fatalf("interactions = %+v, want the main agent's call-2 list, then the child's call-2 read listed as call-1/call-2", pending)
 	}
+	if asker, _ := childOf(t, db, session.ID); pending[0].Agent != nil || pending[1].Agent == nil || *pending[1].Agent != asker {
+		t.Errorf("agents = %v, %v, want none for the main agent's call and the child's id for its own", pending[0].Agent, pending[1].Agent)
+	}
 	if got := readSession(t, c, source.ID, session.ID).Pending; !reflect.DeepEqual(got, pending) {
 		t.Errorf("parent's pending = %+v, want %+v", got, pending)
 	}
@@ -607,8 +610,14 @@ func TestChat_TwoChildrensCollidingCallIDsAreDecidedApart(t *testing.T) {
 	if len(pending) != 2 || pending[0].CallID != "call-1/k-1" || pending[1].CallID != "call-2/k-1" {
 		t.Fatalf("interactions = %+v, want each child's k-1 under its start call, in start order", pending)
 	}
-	if got := pausedOf(t, events); len(got) != 2 {
-		t.Errorf("subagent_paused = %+v, want both children paused", got)
+	paused := pausedOf(t, events)
+	if len(paused) != 2 {
+		t.Fatalf("subagent_paused = %+v, want both children paused", paused)
+	}
+	for _, p := range paused {
+		if len(p.Interactions) != 1 || p.Interactions[0].Agent == nil || *p.Interactions[0].Agent != p.Agent {
+			t.Errorf("subagent_paused = %+v, want its call naming the sub-agent that paused", p)
+		}
 	}
 	owners := map[string]string{}
 	for _, p := range pending {
@@ -1653,8 +1662,8 @@ func TestChat_TheChildHoldMigrationGoesDownAndUp(t *testing.T) {
 	}
 }
 
-func TestChat_DecisionsBeyondTheFreeSlotsLeaveASubAgentWaitingDecidedUntilTheNextAnswer(t *testing.T) {
-	db := integration.Database(t)
+func oneSlotEndpoint(t *testing.T, db *pgtest.Database, meadowAsk aitest.Reply) *aitest.Endpoint {
+	t.Helper()
 	const meadowTask = "Summarize the meadow."
 	meadowArguments := `{"target":"/harbor","instruction":"` + meadowTask + `","name":"meadow.md"}`
 	pausedChildren := func(ctx context.Context) {
@@ -1672,9 +1681,9 @@ func TestChat_DecisionsBeyondTheFreeSlotsLeaveASubAgentWaitingDecidedUntilTheNex
 	)
 	children := map[string][]aitest.Reply{
 		harborTask: {toolReply(t, modelCall{"sub-1", "list", `{}`}), textReply(t, boundFindings)},
-		meadowTask: {toolReply(t, modelCall{"sub-2", "list", `{}`}), textReply(t, boundFindings)},
+		meadowTask: {meadowAsk, textReply(t, boundFindings)},
 	}
-	endpoint := aitest.Serve(t, aitest.Routes{
+	return aitest.Serve(t, aitest.Routes{
 		ChatCompletions: func(ctx context.Context, req aitest.ChatRequest) aitest.Reply {
 			if !isMainRequest(req) {
 				key := req.Messages[1].Text
@@ -1701,6 +1710,11 @@ func TestChat_DecisionsBeyondTheFreeSlotsLeaveASubAgentWaitingDecidedUntilTheNex
 			return textReply(t, "Done.")
 		},
 	})
+}
+
+func TestChat_DecisionsBeyondTheFreeSlotsLeaveASubAgentWaitingDecidedUntilTheNextAnswer(t *testing.T) {
+	db := integration.Database(t)
+	endpoint := oneSlotEndpoint(t, db, toolReply(t, modelCall{"sub-2", "list", `{}`}))
 	opts := boundOptions(t, db, endpoint)
 	opts.Env = append(opts.Env, "MIKOSHI_AGENT_MAX_SUBAGENTS=1")
 	s := integration.Start(t, opts)

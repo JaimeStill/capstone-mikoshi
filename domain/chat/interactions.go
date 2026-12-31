@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
@@ -55,7 +56,7 @@ func (r *resumption) decisions(session string, held []protocol.Item) []agent.Dec
 			out = append(out, agent.Decision{CallID: fc.CallID, Approve: true})
 		}
 	}
-	return out
+	return mergeDenials(out)
 }
 
 func (r *resumption) children(session string) []string {
@@ -84,7 +85,8 @@ func (r *resumption) approved(session, callID string) (*items.Approval, string) 
 // given id, within the context with the given id, holds pending, its own
 // and those of each paused child session, a sub-agent's call listed as
 // the start_subagent call's id, a slash, and its own: one [Decision]
-// per pending call. In one transaction that locks the session's row, it
+// per pending call, which names it by its interaction's id, by its call
+// id, or by both. In one transaction that locks the session's row, it
 // reads the pending calls, checks the decisions against them, and takes
 // the session's lease for a holder it mints, until the policy's Lease
 // from now, returning the [Answer] whose [Answer.Run] resumes the
@@ -115,10 +117,17 @@ func (r *resumption) approved(session, callID string) (*items.Approval, string) 
 // A malformed id, a decision other than approve or deny, always on a
 // denial, always on a call that names no value of its tool's permission
 // key, and decisions that do not decide each pending call exactly once
-// are ErrValidation; no configured agent is ErrNoAgent; a session that does
-// not exist, or belongs to another context, ErrSessionNotFound; a session
-// holding no pending call ErrNothingPending; and a session whose live
-// lease another answer holds ErrSessionBusy.
+// are ErrValidation. So are a decision that names no call, or two; one
+// that names, by call id alone, more than one pending call; and an
+// approval of a call whose call id another call in the same turn of its
+// agent has, pending or already run, since the two can't be told apart
+// once the turn goes on: such a call can only be denied, with every
+// pending call that shares the id, each output then carrying their notes,
+// a line each. After a refusal every call is still pending. No configured
+// agent is ErrNoAgent; a session that does not exist, or belongs to
+// another context, ErrSessionNotFound; a session holding no pending call
+// ErrNothingPending; and a session whose live lease another answer holds
+// ErrSessionBusy.
 func (s *Service) Resume(ctx context.Context, contextID, id string, in Decisions) (*Answer, error) {
 	if err := ids(contextID, id); err != nil {
 		return nil, err
@@ -128,12 +137,12 @@ func (s *Service) Resume(ctx context.Context, contextID, id string, in Decisions
 	}
 	for _, d := range in.Decisions {
 		switch {
-		case d.CallID == "":
-			return nil, fmt.Errorf("%w: a decision names no call_id", ErrValidation)
+		case d.ID == "" && d.CallID == "":
+			return nil, fmt.Errorf("%w: a decision names no call by id or call_id", ErrValidation)
 		case d.Decision != DecisionApprove && d.Decision != DecisionDeny:
-			return nil, fmt.Errorf("%w: call %q: the decision must be approve or deny", ErrValidation, d.CallID)
+			return nil, fmt.Errorf("%w: call %q: the decision must be approve or deny", ErrValidation, cmp.Or(d.CallID, d.ID))
 		case d.Always && d.Decision == DecisionDeny:
-			return nil, fmt.Errorf("%w: call %q: always applies to an approval only", ErrValidation, d.CallID)
+			return nil, fmt.Errorf("%w: call %q: always applies to an approval only", ErrValidation, cmp.Or(d.CallID, d.ID))
 		}
 	}
 	keys := map[string]string{}
@@ -142,8 +151,8 @@ func (s *Service) Resume(ctx context.Context, contextID, id string, in Decisions
 	}
 	r := newResumption(ctx)
 	holder := uuid.NewV7().String()
-	err := s.store.open(ctx, contextID, id, holder, s.policy.Lease, func(pending []pendingCall) error {
-		calls, err := matchDecisions(pending, in.Decisions, keys)
+	err := s.store.open(ctx, contextID, id, holder, s.policy.Lease, func(pending []pendingCall, stopped turnsOf) error {
+		calls, err := matchDecisions(pending, in.Decisions, keys, stopped)
 		r.calls = calls
 		return err
 	})
@@ -165,27 +174,32 @@ func denial(ctx context.Context, pending []pendingCall, note string) *resumption
 	r := newResumption(ctx)
 	r.interrupted, r.note = true, note
 	for _, p := range pending {
-		r.calls = append(r.calls, decidedCall{pendingCall: p, decision: Decision{CallID: p.CallID, Decision: DecisionDeny, Note: note}})
+		r.calls = append(r.calls, decidedCall{pendingCall: p, decision: Decision{ID: p.ID, CallID: p.CallID, Decision: DecisionDeny, Note: note}})
 	}
 	return r
 }
 
-func matchDecisions(pending []pendingCall, decisions []Decision, keys map[string]string) ([]decidedCall, error) {
-	byCall := make(map[string]Decision, len(decisions))
+func matchDecisions(pending []pendingCall, decisions []Decision, keys map[string]string, stopped turnsOf) ([]decidedCall, error) {
+	byID := make(map[string]Decision, len(decisions))
 	for _, d := range decisions {
-		if _, ok := byCall[d.CallID]; ok {
-			return nil, fmt.Errorf("%w: call %q is decided twice", ErrValidation, d.CallID)
+		p, err := decidedBy(pending, d)
+		if err != nil {
+			return nil, err
 		}
-		byCall[d.CallID] = d
+		if _, ok := byID[p.ID]; ok {
+			return nil, fmt.Errorf("%w: call %q is decided twice", ErrValidation, label(pending, p))
+		}
+		byID[p.ID] = d
 	}
-	open := make(map[string]bool, len(pending))
+	if err := inseparable(pending, byID, stopped); err != nil {
+		return nil, err
+	}
 	var undecided []string
 	out := make([]decidedCall, 0, len(pending))
 	for _, p := range pending {
-		open[p.CallID] = true
-		d, ok := byCall[p.CallID]
+		d, ok := byID[p.ID]
 		if !ok {
-			undecided = append(undecided, p.CallID)
+			undecided = append(undecided, label(pending, p))
 			continue
 		}
 		c := decidedCall{pendingCall: p, decision: d}
@@ -198,15 +212,101 @@ func matchDecisions(pending []pendingCall, decisions []Decision, keys map[string
 		}
 		out = append(out, c)
 	}
-	for _, d := range decisions {
-		if !open[d.CallID] {
-			return nil, fmt.Errorf("%w: call %q is not pending", ErrValidation, d.CallID)
-		}
-	}
 	if len(undecided) > 0 {
 		return nil, fmt.Errorf("%w: calls %s are undecided", ErrValidation, strings.Join(undecided, ", "))
 	}
 	return out, nil
+}
+
+func decidedBy(pending []pendingCall, d Decision) (pendingCall, error) {
+	if d.ID != "" {
+		at := slices.IndexFunc(pending, func(p pendingCall) bool { return p.ID == d.ID })
+		switch {
+		case at < 0:
+			return pendingCall{}, fmt.Errorf("%w: call %q is not pending", ErrValidation, d.ID)
+		case d.CallID != "" && d.CallID != pending[at].CallID:
+			return pendingCall{}, fmt.Errorf("%w: id %q and call_id %q name different calls", ErrValidation, d.ID, d.CallID)
+		}
+		return pending[at], nil
+	}
+	named := sharing(pending, d.CallID)
+	switch len(named) {
+	case 0:
+		return pendingCall{}, fmt.Errorf("%w: call %q is not pending", ErrValidation, d.CallID)
+	case 1:
+		return named[0], nil
+	}
+	return pendingCall{}, fmt.Errorf("%w: %d pending calls share the call_id %q; decide each by its id", ErrValidation, len(named), d.CallID)
+}
+
+func inseparable(pending []pendingCall, decided map[string]Decision, stopped turnsOf) error {
+	turns := map[string][]Turn{}
+	for _, p := range pending {
+		if decided[p.ID].Decision != DecisionApprove {
+			continue
+		}
+		if _, ok := turns[p.SessionID]; !ok {
+			read, err := stopped(p.SessionID)
+			if err != nil {
+				return err
+			}
+			turns[p.SessionID] = read
+		}
+		if callsInTurn(turns[p.SessionID], p.call) > 1 {
+			return fmt.Errorf("%w: call %q can't be approved, because another call in its agent's turn has the same call_id, %q; deny it by its id", ErrValidation, p.ID, p.CallID)
+		}
+	}
+	return nil
+}
+
+func callsInTurn(turns []Turn, callID string) int {
+	for _, t := range slices.Backward(turns) {
+		n := 0
+		for _, item := range t.Items {
+			if fc, ok := item.(protocol.FunctionCall); ok && fc.CallID == callID {
+				n++
+			}
+		}
+		if n > 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+func sharing(pending []pendingCall, callID string) []pendingCall {
+	var out []pendingCall
+	for _, p := range pending {
+		if p.CallID == callID {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func label(pending []pendingCall, p pendingCall) string {
+	if len(sharing(pending, p.CallID)) > 1 {
+		return p.ID
+	}
+	return p.CallID
+}
+
+func mergeDenials(decisions []agent.Decision) []agent.Decision {
+	var out []agent.Decision
+	notes := map[string][]string{}
+	for _, d := range decisions {
+		at := slices.IndexFunc(out, func(o agent.Decision) bool { return o.CallID == d.CallID && !o.Approve && !d.Approve })
+		if at < 0 {
+			out = append(out, d)
+			at = len(out) - 1
+		}
+		if d.Approve || d.Note == "" || slices.Contains(notes[d.CallID], d.Note) {
+			continue
+		}
+		notes[d.CallID] = append(notes[d.CallID], d.Note)
+		out[at].Note = strings.Join(notes[d.CallID], "\n")
+	}
+	return out
 }
 
 func always(p Interaction, key string) (CreateRule, error) {
