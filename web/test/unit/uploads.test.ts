@@ -4,7 +4,8 @@
 // name or size; one whose item was made is placed and never sent; left out it deletes the upload at
 // its own location alone, and nothing once its file has arrived; a stored one is listed after a
 // reload with what the server has of it and why it failed, made by the server or not; and one whose
-// context is gone says so and asks for no file.
+// context is gone says so and asks for no file. The page is told of each item found in its context,
+// whichever request or tab placed it.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -14,6 +15,7 @@ import type { Upload, Uploader } from "@standards-lab/web-app-sdk/upload.js";
 
 import { UploadQueue } from "../../src/sdk/upload-queue.ts";
 import type { PendingUpload } from "../../src/sdk/upload-queue.ts";
+import type { PlacedDetail } from "../../src/uploads.ts";
 import {
   CUT_OFF,
   DISCONNECTED,
@@ -41,9 +43,11 @@ function world({
   stored = [] as PendingUpload[],
   items = new Map<string, string>(),
   creating = undefined as Promise<void> | undefined,
+  placing = undefined as Promise<void> | undefined,
 } = {}) {
   const did: string[] = [];
   const answers: { create?: Problem; open?: Problem; send?: Problem; place?: Problem } = {};
+  const told: string[] = [];
   let made = 0;
   const upload = (location: string): Upload => ({
     location,
@@ -94,11 +98,14 @@ function world({
         Promise.resolve(
           placed.has(item) ? { ok: true, data: undefined } : { ok: false, problem: problem(404) },
         ),
-      place: (_, item) => {
+      place: async (_, item) => {
         did.push(`place ${item}`);
-        if (answers.place) return Promise.resolve({ ok: false, problem: answers.place });
+        await placing;
+        if (answers.place !== undefined && answers.place !== LOST) {
+          return { ok: false, problem: answers.place };
+        }
         placed.add(item);
-        return Promise.resolve({ ok: true, data: undefined });
+        return answers.place ? { ok: false, problem: LOST } : { ok: true, data: undefined };
       },
     },
     {
@@ -117,11 +124,15 @@ function world({
       },
     },
   );
+  uploads.addEventListener("placed", (event) => {
+    const { context, item } = (event as CustomEvent<PlacedDetail>).detail;
+    told.push(`${item} in ${context}`);
+  });
   const settled = async (): Promise<void> => {
     do await new Promise((resolve) => setTimeout(resolve, 0));
     while (uploads.rows(HERE).some(({ state }) => state === "uploading"));
   };
-  return { did, answers, items, deleted, queue, uploads, settled };
+  return { did, told, placed, answers, items, deleted, queue, uploads, settled };
 }
 
 test("an upload that lost its connection says so, and tried again twice goes on once, under its id", async () => {
@@ -402,3 +413,62 @@ test("an upload whose place is refused with a 404 while its context stands says 
   await settled();
   assert.equal(uploads.failures(HERE)[0].why, "Problem 404");
 });
+
+const IN_PLACE = `item of /u/1 in ${HERE}`;
+
+for (const act of ["retry", "leave"] as const) {
+  test(`an item placed by a request whose answer was lost is told of once by ${act}`, async () => {
+    const { did, told, answers, uploads, settled } = world();
+    answers.place = LOST;
+    uploads.add(HERE, [tape()]);
+    await settled();
+    assert.deepEqual(told, []);
+    uploads[act](uploads.failures(HERE)[0].id);
+    await settled();
+    assert.deepEqual(told, [IN_PLACE]);
+    assert.equal(did.filter((it) => it.startsWith("place")).length, 1);
+    assert.deepEqual(uploads.failures(HERE), []);
+  });
+}
+
+test("an item that isn't in its context isn't told of as its upload is left out", async () => {
+  const { told, answers, uploads, settled } = world();
+  answers.place = problem(503);
+  uploads.add(HERE, [tape()]);
+  await settled();
+  uploads.leave(uploads.failures(HERE)[0].id);
+  await settled();
+  assert.deepEqual(told, []);
+});
+
+test("a stored item that another tab has placed is told of", async () => {
+  const { told, placed, uploads, settled } = world({
+    stored: [{ ...STORED[0], item: "item of /u/1" }],
+  });
+  placed.add("item of /u/1");
+  await uploads.attach(HERE);
+  await settled();
+  assert.deepEqual(told, [IN_PLACE]);
+});
+
+for (const { answer, place, state } of [
+  { answer: "arrives", place: undefined, state: "done" },
+  { answer: "is lost", place: LOST, state: "cancelled" },
+]) {
+  test(`an item placed as its upload is cancelled is told of, though the answer ${answer}`, async () => {
+    const placing = Promise.withResolvers<void>();
+    const { did, told, answers, queue, uploads, settled } = world({ placing: placing.promise });
+    answers.place = place;
+    uploads.add(HERE, [tape()]);
+    const [{ id }] = uploads.rows(HERE);
+    while (!did.some((it) => it.startsWith("place"))) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    uploads.cancel(id);
+    placing.resolve();
+    await settled();
+    assert.deepEqual(told, [IN_PLACE]);
+    assert.equal(uploads.rows(HERE)[0].state, state);
+    assert.deepEqual(queue.list(), []);
+  });
+}

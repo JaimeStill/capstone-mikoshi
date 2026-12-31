@@ -1273,3 +1273,27 @@ test("an upload whose context was deleted meanwhile says so, and Try again asks 
   await fails(page, 0);
   assert.deepEqual(await stored(page), []);
 });
+
+for (const act of ["again", "leave"] as const) {
+  test(`a file placed though the answer was lost is in the list once after "${act}", with no reload`, async (t) => {
+    let isLost = true;
+    const app = await serveBuild({
+      config: { ...CONFIG, uploadChunkSize: CHUNK },
+      fixture: {
+        filing: (method, path) =>
+          isLost && method === "PUT" && path === "contexts/:id/items/:item"
+            ? { dropped: "after" }
+            : undefined,
+      },
+    });
+    t.after(() => app.stop());
+    const page = await open(app, `contexts/${TOUR}`, t);
+    await give(page, "tour", await file("placed.txt", 2 * CHUNK, "placed "));
+    await fails(page);
+    assert.deepEqual(await listed(page), []);
+    isLost = false;
+    await clickAt(page, failedAct("placed.txt", act));
+    await listShows(page, "placed.txt");
+    assert.deepEqual([await listed(page), await shownFailed(page)], [["placed.txt"], []]);
+  });
+}

@@ -67,7 +67,7 @@ export function alreadyNote(name: string): string {
 /** The route, under the API's base, the uploader creates uploads at. */
 export const UPLOADS_PATH = "uploads";
 
-/** `placed`'s detail: the context an item was placed in, and the item's id. */
+/** `placed`'s detail: the context an item is placed in, and the item's id. */
 export interface PlacedDetail {
   context: string;
   item: string;
@@ -136,7 +136,8 @@ const isSame = (row: Pick<UploadItem, "name" | "size">, file: File): boolean =>
  * `failures`, its failed ones; `add`, files given for a context; `retry` and `leave`, a failed
  * upload by its id, tried again or left out; `cancel`, a running one by its id; and `attach`, a
  * context's stored uploads, on its view mounting. Dispatches `change` each time a row changes and
- * `placed`, a CustomEvent of PlacedDetail, each time an item is placed in its context. */
+ * `placed`, a CustomEvent of PlacedDetail, each time an upload's item is found to be in its
+ * context, whichever request or tab placed it. */
 export class Uploads extends EventTarget {
   readonly #uploader: Uploader;
   readonly #queue: UploadQueue;
@@ -289,21 +290,22 @@ export class Uploads extends EventTarget {
   }
 
   /** Leaves out the failed upload with id `id`: forgets it, and deletes what was sent of it on the
-   * server. The item of one whose file had arrived stays. An upload that hasn't failed is left as
-   * it is. */
+   * server. The item of one whose file had arrived stays, and `placed` tells of it where it is in
+   * the context, as when only the answer to its placing was lost. An upload that hasn't failed is
+   * left as it is. */
   leave(id: string): void {
     const run = this.#runs.get(id);
     if (run?.row.state !== "failed") return;
     this.#runs.delete(id);
     this.#queue.remove(id);
     this.#changed();
-    if (run.arrived === undefined && run.location !== undefined) {
-      void this.#unfinished.remove(run.location);
-    }
+    if (run.arrived !== undefined) void this.#check(run.context, run.arrived);
+    else if (run.location !== undefined) void this.#unfinished.remove(run.location);
   }
 
   /** Cancels the running upload with id `id`: aborts its request, deletes it on the server, and
-   * forgets it. An upload not running is left as it is. */
+   * forgets it. One whose item was being placed by then is done if the service placed it. An upload
+   * not running is left as it is. */
   cancel(id: string): void {
     const run = this.#runs.get(id);
     if (run?.row.state !== "uploading") return;
@@ -416,11 +418,11 @@ export class Uploads extends EventTarget {
     const signal = run.abort?.signal;
     const { context } = run;
     const already = await this.#placing.placed(context, item, signal);
-    if (signal?.aborted) return;
     if (!already.ok) {
-      const placed = await this.#placing.place(context, item, signal);
       if (signal?.aborted) return;
+      const placed = await this.#placing.place(context, item);
       if (!placed.ok) {
+        if (signal?.aborted) return this.#check(context, item);
         if (placed.problem.status === NOT_FOUND) await this.#targets.look(context);
         if (signal?.aborted) return;
         return this.#fail(run, placed.problem);
@@ -430,7 +432,14 @@ export class Uploads extends EventTarget {
     run.file = undefined;
     if (already.ok) run.note = alreadyNote(run.row.name);
     this.#set(run, { state: "done", sent: run.row.size });
-    if (already.ok) return;
+    this.#tell(context, item);
+  }
+
+  async #check(context: string, item: string): Promise<void> {
+    if ((await this.#placing.placed(context, item)).ok) this.#tell(context, item);
+  }
+
+  #tell(context: string, item: string): void {
     this.dispatchEvent(new CustomEvent<PlacedDetail>("placed", { detail: { context, item } }));
   }
 
