@@ -292,7 +292,8 @@ const covered = (page: Page): Promise<string[]> =>
   })()`.replaceAll("INSET", "3"),
   );
 
-const LEFT_OUT = ".context-tabs nav, .context-tabs .action-bar-actions, .context-chats, .own-chats";
+const CONTEXT_ACTIONS = "[aria-label='Context actions']";
+const LEFT_OUT = `.context-tabs nav, ${CONTEXT_ACTIONS}, .context-chats, .own-chats`;
 
 const scopes = (path: string, width: number): string[] => [
   "body > header",
@@ -401,7 +402,7 @@ for (const address of ADDRESSES) {
           if (address.settledOnce) await until(page, address.settledOnce);
           assert.equal(
             await page.evaluate(`[...document.querySelectorAll(
-              "main .context-tabs .action-bar-actions > :is([data-action], .action-more)")]
+              "main ${CONTEXT_ACTIONS} > :is([data-action], .action-more)")]
               .some((it) => it.checkVisibility())`),
             address.tag === "app-context" || (address.tag === "app-chat" && cell.context.tabs),
             `${layout}: the context's actions`,

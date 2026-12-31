@@ -21,7 +21,7 @@
  * router's outlet, places every view on the layout's full line, the whole width inside its padding,
  * not the 80ch reading column, but a view of rows, .context-items, .search-results, or sl-chat-
  * list, whose list runs over that padding to the pane's edges; its sections' headings --space-m
- * apart, but a heading after the tab row, first in a region, or in a search view's toolbar.
+ * apart, but a heading after the tab row, or first in a region.
  *
  * Custom properties:
  *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
@@ -99,14 +99,15 @@
  *                   what stands in the place of a list's rows: that it is read, its dot in the
  *                   accent hook; why it is empty, muted, over the next step; and what failed, in
  *                   the danger hook, and why, over the way to try again.
- *   .search-toolbar a search view's toolbar, a wrapping row: its heading, unseen, and the
- *                   Filters button, .search-filters, at its inline end, the count of the
- *                   applied filters, .search-filters-count, drawn as the Notices button's count is,
- *                   over the button's corner, taking no room.
+ *   .search-filters the Filters button in a search view's bar, the count of the applied filters,
+ *                   .search-filters-count, drawn as the Notices button's count is, over the
+ *                   button's corner, taking no room.
  *   .search-summary a search view's one-line summary of its applied filters, in the muted small
- *                   type, a line tall while empty, cut with an ellipsis.
- *   .search-lexical a search view's lexical-only row, a status line one line tall whatever it
- *                   says, cut with an ellipsis.
+ *                   type, cut with an ellipsis.
+ *   .search-next    what stands under a search's status line in the rows' place where there are
+ *                   none: the one step to take, or the way to try again.
+ *   .search-lexical a search view's lexical-only line, at its foot, one line of the muted small
+ *                   type, cut with an ellipsis, taking no room while it says nothing.
  *   .search-results a search view's sl-search-results, the view's region: it takes the height the
  *                   fixed rows leave it, its matches scrolling inside, a space below it, and runs
  *                   to the pane's edges as .context-items does.
@@ -394,6 +395,10 @@
     translate: min(25%, var(--space-3xs)) -25%;
   }
 
+  .search-filters-count {
+    translate: 50% -50%;
+  }
+
   @position-try --in-window {
     position-area: block-end span-all;
     justify-self: anchor-center;
@@ -449,13 +454,7 @@
 
   body.page-app
     > main
-    :where(
-      .context-tabs + h2,
-      .view-region > h2:first-child,
-      .item-head > h2,
-      .search-toolbar > h2,
-      .signals-head > h2
-    ) {
+    :where(.context-tabs + h2, .view-region > h2:first-child, .item-head > h2, .signals-head > h2) {
     margin-block-start: 0;
   }
 
@@ -805,15 +804,6 @@
     margin: var(--space-xs) var(--row-inset, var(--space-xs));
   }
 
-  .search-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-2xs) var(--space-s);
-    margin-block-end: var(--space-2xs);
-  }
-
   .search-filters {
     position: relative;
   }
@@ -887,15 +877,11 @@
     }
   }
 
-  .search-summary {
-    min-block-size: 1lh;
+  :is(.search-summary, .search-lexical) {
+    flex: none;
     margin: 0;
     color: var(--fg-2);
     font-size: var(--text-s);
-  }
-
-  .search-lexical {
-    margin: 0;
   }
 
   :is(main > .fixed-rows, .chat-rows):has(
@@ -904,15 +890,24 @@
     --row-inset: var(--page-gutter);
     margin-inline: calc(-1 * var(--page-gutter));
 
-    & > :not(.context-items, .search-results, sl-chat-list, .chat-over, dialog) {
+    & > :not(.context-items, .search-results, .search-next, sl-chat-list, .chat-over, dialog) {
       margin-inline: var(--page-gutter);
     }
+  }
+
+  :is(.search-results, .search-next)[hidden] {
+    display: none;
   }
 
   .search-results {
     flex: 1 1 0;
     min-block-size: 0;
     margin-block: var(--space-2xs) var(--space-s);
+
+    &:has(+ .search-next:not([hidden])) {
+      flex: none;
+      margin-block-end: 0;
+    }
   }
 
   .context-items {

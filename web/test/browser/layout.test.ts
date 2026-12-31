@@ -8,21 +8,21 @@
 // through the fixture API and every page read, its path and tabs and its composer around it; and a
 // session's thread, with messages sent through the fixture API, its agent row, status line, and
 // composer around it; and a context's search, its answer and item reads replaced with many matches
-// of long names and long snippets under long filters, its path and tabs, toolbar, filters' summary,
-// lexical-only row, and the results' status line around it, nothing scrolling sideways. A context's
-// items and a search's matches reach the main pane's edges, what their rows hold in line with the
-// view's heading. A long thread that ends in calls waiting on decisions, at 390px and 1280px and in
-// a tall viewport, leaves the page the viewport, its header at the top and its panes at the foot,
-// whether the thread follows to its end or is scrolled back to its start. The header holds the
-// search field, at 390px over the header's whole width once it is taken, at 1280px between the
-// title and the actions, taking the width they leave, the actions ending at the header's end, its
-// key hint inside its box; the page scrolls neither down nor sideways, and a long placeholder moves
-// nothing. The signal-flow view over a busy relay, forty jobs, one named past 120 characters and
-// retried many times, moves none of its rows or its region as the events arrive, and nothing in it
-// scrolls sideways. A session's queued strip, given more messages than it holds, stays at most a
-// quarter of the view tall and scrolls on its own. A running file's item view, its Stages open over
-// its ingesting run, moves none of the stages, the disclosure, or the content after it as the
-// stages advance, and nothing in it scrolls sideways.
+// of long names and long snippets under long filters, its path and tabs, filters' summary, and the
+// results' status line around it, nothing scrolling sideways. A context's items and a search's
+// matches reach the main pane's edges, what their rows hold in line with the view's heading. A long
+// thread that ends in calls waiting on decisions, at 390px and 1280px and in a tall viewport,
+// leaves the page the viewport, its header at the top and its panes at the foot, whether the thread
+// follows to its end or is scrolled back to its start. The header holds the search field, at 390px
+// over the header's whole width once it is taken, at 1280px between the title and the actions,
+// taking the width they leave, the actions ending at the header's end, its key hint inside its box;
+// the page scrolls neither down nor sideways, and a long placeholder moves nothing. The signal-flow
+// view over a busy relay, forty jobs, one named past 120 characters and retried many times, moves
+// none of its rows or its region as the events arrive, and nothing in it scrolls sideways. A
+// session's queued strip, given more messages than it holds, stays at most a quarter of the view
+// tall and scrolls on its own. A running file's item view, its Stages open over its ingesting run,
+// moves none of the stages, the disclosure, or the content after it as the stages advance, and
+// nothing in it scrolls sideways.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -126,7 +126,7 @@ const VIEWS: View[] = [
     path: `contexts/${CONTEXT}/search?q=ghost`,
     tag: "app-search",
     ready: `${RESULTS}?.getAttribute("state") === "ready" && ${RESULTS}.items.length > 0`,
-    fixed: [".context-tabs", ".search-toolbar", ".search-summary", ".search-lexical"],
+    fixed: [".context-tabs"],
     region: RESULTS,
   },
   {
@@ -619,7 +619,7 @@ for (const width of [390, 1280]) {
       });
     }
 
-    test("many long search matches scroll inside the results, the toolbar and rows in view and in place, nothing sideways", async (t) => {
+    test("many long search matches scroll inside the results, the head and the summary in view and in place, nothing sideways", async (t) => {
       const page = await openWith(browser, "about:blank", async (page) => {
         await page.cdp("Emulation.setDeviceMetricsOverride", {
           width,
@@ -658,9 +658,7 @@ for (const width of [390, 1280]) {
       const matches = `${RESULTS}.shadowRoot.querySelector(".matches")`;
       await scrollsInside(page, matches, {
         "the path and tabs": `document.querySelector("main .context-tabs")`,
-        "the toolbar": `document.querySelector("main .search-toolbar")`,
         "the filters' summary": `document.querySelector("main .search-summary")`,
-        "the lexical-only row": `document.querySelector("main .search-lexical")`,
         "the status line": `${RESULTS}.shadowRoot.querySelector(".status")`,
       });
       const sideways: Record<string, number> = await page.evaluate(`(() => {
