@@ -1,7 +1,7 @@
 # goal · capstone.data-intelligence.web-alignment
 
 - **State:** building
-- **Task:** none: checkpoint 2 is being prepared
+- **Task:** item-details
 - **Branch:** none
 
 ## Tasks
@@ -54,6 +54,97 @@ file beside the file. Every screen follows the native client's rules, in a layou
 
 context/handbook.md. Readiness test: run three times; last gaps mended.
 
+## Task brief · item-details
+
+**Problem**
+
+What is known of a file stands over its content and takes its room, and what happened to it is lost once
+the events are a week old. The wheel does nothing over a long text.
+
+**Behaviors**
+
+*Opening and closing*
+
+1. The bar beside an item's name has Download, Details, and, apart, Delete. The details are closed until
+   a person presses Details or I. The same press closes them, as do Close and Escape.
+2. They stand beside the content where the view itself has 51em across and 24em down: 19em for them, 32em
+   at least for the content. Otherwise they lie over it as a dialog: a drawer at the inline end, or the
+   whole screen where that is under 27em wide. The layout and the window's width don't decide it.
+3. Beside the content they stay open from item to item, on the tab last chosen, until a reload. Over it
+   they close as the item is left. If the room goes they close, and are back once there is room; if it
+   comes, open ones stay open beside.
+4. Opening, closing, and a change of room neither draw the content anew nor lose its place: a text keeps
+   the line at its top, a PDF isn't loaded again, and a sound or a film plays on.
+5. Beside the content, opening leaves the focus where it was. Over it, the focus goes to the chosen tab
+   and stays inside. On closing, a focus that was inside returns to what opened them, or to Details.
+6. Escape closes what lies on top first: a menu, a dialog, then the details. In a text field I is a
+   letter. In a player both keys work. The browser's PDF viewer keeps every key while it has the focus:
+   there the buttons do it. Help lists I while an item shows.
+
+*What they say*
+
+7. Two tabs, Metadata and Events, by press or arrows, each scrolling by itself under them. Metadata has
+   Kind, Type where it isn't a file, Size, Length, Picture size, Added, Contexts, and Status, each only
+   where it is known. It names 20 contexts by their paths, then "and 4 more".
+8. Events has the five steps alone, told from the service's record of the latest run, which is kept as
+   long as the content. Events of the bus move them while a run goes on; once it has ended, the record
+   alone counts. What the record lacks is said to be no longer kept.
+9. Over the steps stands when the item was processed and in how long, or why it failed, and the steps
+   don't repeat that. A step done in part is `incomplete`; one that did nothing before the end failed.
+10. A record and an analysis have both tabs too, their first step "Added". An analysis's origin stays
+    under its content. Where the content was read before the item was added, Events says so.
+
+*Under the name*
+
+11. An item that isn't wholly read says so under its name, in the drawing's words, with "See why" and
+    "Process again" where the run ended. "See why" opens Events at the reason, with the focus there.
+12. Where the item's first read has that line, it stays until the item is left: its words change in
+    place, at last to "Mikoshi has read all of this file." A change of state is announced, a batch never.
+13. "Process again" can't be pressed twice. The steps begin anew, and the focus goes to the line. A
+    refusal is said there; if another tab was first, the item is read again. A stopped run says so.
+14. An item deleted elsewhere says "This file is gone: it was deleted." in its content's place, with a
+    way to its context, when open, opened, or acted on. Its actions say why they can't be used.
+15. If events are no longer heard, or the record can't be read, Events says so and offers to try again.
+
+*Room*
+
+16. The content alone scrolls, so the wheel, a finger, and the keys move a long text anywhere over it. An
+    analysis shares the height with its origin. What stands over them takes half the view at most, and
+    scrolls past that.
+17. Nothing shifts as the item, its paths, its steps, or its end arrive. While a run goes on, the place
+    of the reason is held at four lines, and a longer one scrolls in it.
+18. At 390, 768, and 1280 wide, light and dark, in both layouts, by keyboard alone, nothing scrolls
+    sideways: a name of 200 characters, 25 contexts, a path five deep, a reason of 2,000 characters.
+
+**Test seams**
+- The built client in the pinned browser over the fixture API, by real keys, pointer, and wheel. I and
+  Escape are pressed on the page, in a text, a player, a field, a menu, and the PDF's frame.
+- As units: the steps from a record and events, for each outcome, a retry, and a record with gaps.
+- The live tier, which opens Events by I and reads the steps there.
+
+**Slices**
+1. **Upgrade** whatever trails by then.
+2. **The steps from the record** (8 to 10): `domains/items.ts`, `domains/stages.ts`, unit tests, the
+   fixture API and relay. Beside 3.
+3. **One bar of actions:** `views/chat-head.ts` becomes the bar of a chat and of an item, in a new file;
+   `views/chat.ts`, `app.css`, the chat's tests, which hold it unchanged. Beside 2.
+4. **The details, and the content's room** (1 to 7, 16): a new file for the details, `views/item.ts`,
+   `app.css`, the tests of `item`, `stages`, `item-delete` and `layout`. The
+   placeholder goes; the state and Retry stay under the name. The wheel's test comes first. After 2, 3.
+5. **The line under the name, and what happens meanwhile** (11 to 15, 17): `views/item.ts`, the details,
+   `app.css`, `retry` and `stages` tests, their recorders. After 4.
+6. **The walk, the live tier, captures, and documents** (18): `walk.test.ts`, where an item loses its
+   leave to shift and joins with its details open, and failed; `demo.test.ts`, the screenshots,
+   `docs/client.md`, `web/README.md`. The live tier runs once. After 5.
+
+**Out of scope**
+- Single events, earlier runs, a count of pages, stopping a run, the viewer, the players, and Signals.
+- The rows and heads of other screens, which `screens` does; it takes the bar from here.
+
+**Door**
+
+Two-way: nothing is released or stored, and the service isn't changed.
+
 ## Progress
 
 library: merged, and web-components v0.17.0 released
@@ -69,10 +160,12 @@ started one sub-agent outside its chat's context, and the answer ended
   with scroll bars that take room, a chat's view ends 15px before other views.
 - to tell at the checkpoint: at 390px the strip takes a further line or two from the chat, and an agent's name
   of 200 characters leaves the thread about 150px high.
-item-details: its brief is drafted, in `.agent/state/briefs/item-details-draft.md`; nothing is built before
-the second checkpoint
-- to ask at the checkpoint: a file open here is deleted elsewhere. A, recommended: the person stays, and
-  the content's place says so, with a way to its context. B: the app goes to the context, as natively.
+item-details: slices 0/6, on `item-details` in `.agent/worktrees/item-details/`; slice 3 on
+`item-details-bar` in `.agent/worktrees/item-details-bar/`, beside slice 2
+- redirect, 2026-12-30: "continue pressing on with as much as you can accomplish … consolidate into a
+  single checkpoint": checkpoint 2 is held with what follows it, once the architect says they are awake.
+  Until they have answered it, `item-details` and `screens` are built and reviewed, and not merged.
+- the architect, 2026-12-30: a file open here and deleted elsewhere is A: the person stays, and is told.
 - to tell at the checkpoint: I and Escape don't reach the app while the browser's PDF viewer has the focus.
 - decided without the architect: a message id that the service recognizes, so that a person's resend
   can't double, is proposed as later service work. Until then the client says "may have arrived".
