@@ -201,7 +201,6 @@ export class ItemDetails {
   readonly #older = textLine("text-quiet-s", OLDER);
   readonly #timeline = document.createElement("sl-stage-timeline");
   #isBeside: boolean | undefined;
-  #isOver = false;
   #opener: Element | undefined;
   #item: Item | undefined;
   #status: IngestState | undefined;
@@ -262,8 +261,7 @@ export class ItemDetails {
     this.over.append(this.#name);
     this.#place(this.over);
     this.over.addEventListener("close", () => {
-      if (!this.#isOver || this.over.open) return;
-      this.#isOver = false;
+      if (this.#isBeside || this.#isWithout || this.over.open) return;
       this.#draw();
       if (focused() === undefined) this.#giveBack();
     });
@@ -284,23 +282,21 @@ export class ItemDetails {
 
   /** Whether they show. */
   get isOpen(): boolean {
-    return !this.#isWithout && (this.#isBeside ? kept.isOpen : this.#isOver);
+    return !this.#isWithout && (this.#isBeside ? kept.isOpen : this.over.open);
   }
 
   /** Shows them where they don't show, and closes them where they do. */
   toggle(): void {
-    this.#isOver &&= this.over.open;
     if (this.isOpen) this.close();
     else this.open();
   }
 
   /** Shows them, beside the content or over it. */
   open(): void {
-    this.#isOver &&= this.over.open;
     if (this.isOpen) return;
     this.#opener = focused();
     if (this.#isBeside) kept.isOpen = true;
-    else this.#isOver = true;
+    else this.over.showModal();
     this.#draw();
   }
 
@@ -328,10 +324,9 @@ export class ItemDetails {
     if (wasInside) this.#giveBack();
   }
 
-  /** Takes `item` as the one they are of. */
+  /** Takes `item` as the one they are of; `status` says where its ingest stands. */
   show(item: Item): void {
     this.#item = item;
-    this.status(item.ingest);
     this.#name.textContent = item.name;
     for (const place of [this.beside, this.over]) {
       place.setAttribute("aria-label", `Details of ${item.name}`);
@@ -356,7 +351,7 @@ export class ItemDetails {
   /** Shows none here, where there is no item, and leaves how they stand for the next one. */
   leave(): void {
     this.#isWithout = true;
-    this.#isOver = false;
+    this.over.close();
     this.#draw();
   }
 
@@ -468,9 +463,9 @@ export class ItemDetails {
     const place = this.#isBeside ? this.beside : this.over;
     const held = place.contains(document.activeElement) ? document.activeElement : null;
     this.#isBeside = isBeside;
-    if (isBeside && this.#isOver) {
+    if (this.over.open) {
       kept.isOpen = true;
-      this.#isOver = false;
+      this.over.close();
     }
     this.#place(isBeside ? this.beside : this.over);
     this.#choose(kept.tab);
@@ -489,8 +484,6 @@ export class ItemDetails {
     this.beside.hidden = !this.#isBeside || !isOpen;
     if (this.#isBeside) this.#close.removeAttribute("data-keys");
     else this.#close.setAttribute("data-keys", DETAILS_KEY);
-    if (this.#isOver && !this.over.open) this.over.showModal();
-    else if (!this.#isOver && this.over.open) this.over.close();
     this.#host.turned(isOpen);
     this.#readPaths();
   }
