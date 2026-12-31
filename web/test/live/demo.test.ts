@@ -1,18 +1,18 @@
 // The live tier: the demo walk through the client a running Mikoshi serves, at the address
 // MIKOSHI_URL names (support/mikoshi.ts), over the dataset's tree (support/dataset.ts) as `dataset
-// tree load` leaves it. It skips when MIKOSHI_URL is unset. Through the actions in a context's view, each
-// found by its accessible name, it performs the dataset's live steps, each in its dialog; then it
-// uploads each live file from the header's Upload dialog, opened on the view of its context, at the
-// path the context has after the steps, its target that context, and checks the context covers an
-// item of the file's SHA-256 and name, the one an earlier run created or a new one. The page's
-// #app-config is given an uploadChunkSize below the signal log's size by a script the DevTools
-// Protocol adds to each new document, which rewrites the element once the document is parsed,
-// before the app's modules run. The signal log's third append is held by the protocol's request
-// interception while the page reloads, so the server holds its first two; the dialog, opened again,
-// then lists it as waiting for its file, and the same file picked again finishes it. Last, in the
-// chat sessions view of the context covering the uploads, Enter in the composer sends a short
-// message that starts a session, and in the session's view its answer streams to its end with
-// `done`: the composer no longer busy, no status, no problem. Then Enter in the session view's
+// tree load` leaves it. It skips when MIKOSHI_URL is unset. Through the actions in a context's
+// view, each found by its accessible name, it performs the dataset's live steps, each in its
+// dialog; then it uploads each live file from the header's Upload dialog, opened on the view of its
+// context, at the path the context has after the steps, its target that context, and checks the
+// context covers an item of the file's SHA-256 and name, the one an earlier run created or a new
+// one. The page's #app-config is given an uploadChunkSize below the signal log's size by a script
+// the DevTools Protocol adds to each new document, which rewrites the element once the document is
+// parsed, before the app's modules run. The signal log's third append is held by the protocol's
+// request interception while the page reloads, so the server holds its first two; the dialog,
+// opened again, then lists it as waiting for its file, and the same file picked again finishes it.
+// Last, in the chat sessions view of the context covering the uploads, Enter in the composer sends
+// a short message that starts a session, and in the session's view its answer streams to its end
+// with `done`: the composer no longer busy, no status, no problem. Then Enter in the session view's
 // composer sends the question about the uploads, and its answer streams to its end the same way. A
 // live answer's words are the model's, so the walk checks structure: at least one answer turn
 // offered to save, and each citation, when there are any, an item the context covers linked under

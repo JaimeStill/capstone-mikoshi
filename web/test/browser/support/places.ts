@@ -1,8 +1,8 @@
 // The places where a screen has nothing to show, can't be read, or is as long as it gets, for a
 // server's fixture (api.ts): contexts six deep under tour, among them one named by 200 characters
 // with a hundred files and thirty rules, one with no files, a query context whose long filter
-// nothing fits, one whose lists can't be read, and one that is known to be deleted from the moment a
-// test says so; a chat that can't be read; and an upload of that long context that waits for its
+// nothing fits, one whose lists can't be read, and one that is known to be deleted from the moment
+// a test says so; a chat that can't be read; and an upload of that long context that waits for its
 // file after a reload. A list, a search, and a chat answer a moment late, so that they come once
 // the page around them stands.
 

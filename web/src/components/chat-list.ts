@@ -2,8 +2,8 @@
 // into the page's own tree rather than a shadow root: its rows are web-components' row, whose
 // sheet, row.css, a page links to give a list of its own the same row, and this layer imports no
 // sheet of web-components. The page's sheet lays out the rest, by the classes that start with list
-// and chat-list. It fetches nothing and knows no page or address: it takes the chats, the words, and
-// the context it shows, and tells what was pressed, so a view or a side pane can hold it.
+// and chat-list. It fetches nothing and knows no page or address: it takes the chats, the words,
+// and the context it shows, and tells what was pressed, so a view or a side pane can hold it.
 // See ../../../docs/client.md
 
 import { html, LitElement, nothing, type PropertyDeclarations } from "lit";

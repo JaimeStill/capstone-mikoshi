@@ -5,8 +5,8 @@
 // walk-states.test.ts's. A long item stands so too with its details open, on either tab. The eight
 // keys that Help shows, and the ninth, I, on an item, do the same in either layout. By the keyboard
 // alone, in each layout at each width, why an item of a long name failed is read whole, and what is
-// known of it; and calls that wait are read, allowed always, given a reason, chosen on, and sent, in
-// two agents' threads, and one decided elsewhere keeps its room and the focus; no choice moves
+// known of it; and calls that wait are read, allowed always, given a reason, chosen on, and sent,
+// in two agents' threads, and one decided elsewhere keeps its room and the focus; no choice moves
 // anything, and once all is sent the focus is on the thread. A screen joins the walk by a line in
 // ADDRESSES.
 

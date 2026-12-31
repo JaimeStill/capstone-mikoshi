@@ -3,12 +3,12 @@
 // characters with a hundred files and an upload that waits for its file; an empty context; a query
 // context that nothing fits; a context whose files, search, and chats can't be read; one that isn't
 // there, and one deleted while it is open; a search with filters and a query past their lines that
-// finds nothing, one that finds nothing beneath a deep context, and one that fails; and a chat and a
-// file that can't be read or aren't there. Each list answers a moment late, and moves nothing. By
+// finds nothing, one that finds nothing beneath a deep context, and one that fails; and a chat and
+// a file that can't be read or aren't there. Each list answers a moment late, and moves nothing. By
 // the keyboard alone, in each layout at each width, the arrows go through a hundred files, each in
-// sight as it takes the focus, and every dialog of those places opens from where it is offered, stays
-// inside its edges with nothing in it covered, has each control in sight as Tab reaches it, and gives
-// the focus back. In a low window the view scrolls, and its list keeps four lines.
+// sight as it takes the focus, and every dialog of those places opens from where it is offered,
+// stays inside its edges with nothing in it covered, has each control in sight as Tab reaches it,
+// and gives the focus back. In a low window the view scrolls, and its list keeps four lines.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";

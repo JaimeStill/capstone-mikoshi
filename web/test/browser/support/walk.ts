@@ -1,11 +1,11 @@
 // The walk's harness (walk.test.ts, walk-states.test.ts): an address opened in a layout at a width,
 // its layout shifts recorded from the start, and what is held there. The page's parts stand in the
-// table's cells (src/arrangement.ts), with the list of all chats and a context's own parts where the
-// table has them; nothing shifted; nothing goes past an edge or scrolls sideways, light or dark, no
-// text or control stands under anything, and the page itself doesn't scroll. Tab reaches the same
-// controls in the same order in either layout, but for those the table leaves out, each in sight as
-// it takes the focus, and the rows and the header's keys are the same. Where a dialog lies over the
-// view, only what is in it is looked at for cover and reached by Tab.
+// table's cells (src/arrangement.ts), with the list of all chats and a context's own parts where
+// the table has them; nothing shifted; nothing goes past an edge or scrolls sideways, light or
+// dark, no text or control stands under anything, and the page itself doesn't scroll. Tab reaches
+// the same controls in the same order in either layout, but for those the table leaves out, each in
+// sight as it takes the focus, and the rows and the header's keys are the same. Where a dialog lies
+// over the view, only what is in it is looked at for cover and reached by Tab.
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -358,7 +358,7 @@ export function walks(
   }
 }
 
-/** Holds the page to nothing past an edge, light or dark, and nothing covered; `when` says where. */
+/** Holds a page to nothing past an edge, light or dark, and nothing covered; `when` says where. */
 export async function fits(page: Page, when: string): Promise<void> {
   for (const value of ["light", "dark"] as const) {
     await scheme(page, value);
