@@ -32,10 +32,10 @@
 // relay lanes, in docproc or docinfer, and in each of docproc, docinfer, and model calls whose
 // events, an inference with `took_ms` for model calls, are among the job's in the Events dialog's
 // list. In the second, the signal-flow view's job select names the job by its file; the item view
-// opens, and once Processing is active Bunrei's CancelJob cancels the job, so the Ingest field
-// shows cancelled, Processing and Ingested failed, and Retry. Retry moves the field to pending or
-// running, the steps restart, and the resubmitted job ends Ingested, the field completed and Retry
-// hidden. Each of the two skips when ingest is off or the stack's Bunrei can't be reached.
+// opens, and once Processing is active Bunrei's CancelJob cancels the job, so the line
+// under the name says it was stopped, Processing and Ingested failed, with Process again. It moves
+// the line to pending or running, the steps restart, and the job ends Ingested, all read, the
+// button hidden. Each of the two skips when ingest is off or the stack's Bunrei can't be reached.
 
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -107,8 +107,8 @@ const PROCESSING = `document.querySelector("main > app-item .item-details sl-sta
   .find((stage) => stage.name === ${JSON.stringify(STAGES.processing)})`;
 const INGESTED = `document.querySelector("main > app-item .item-details sl-stage-timeline")?.stages
   .find((stage) => stage.name === ${JSON.stringify(STAGES.ingested)})`;
-const INGEST_STATE = `${ITEM_VIEW}?.querySelector(".item-ingest-state")?.dataset.state`;
-const RETRY = `${ITEM_VIEW}?.querySelector(".item-retry")`;
+const INGEST_STATE = `${ITEM_VIEW}?.querySelector(".item-reading")?.dataset.state`;
+const RETRY = `${ITEM_VIEW}?.querySelector(".item-reading-actions > :last-child")`;
 const ENDED = ["completed", "incomplete", "failed", "cancelled"];
 const DELETE_GLYPH = 'main > app-item .action-bar-actions > [data-action="delete"]';
 const ITEM_DELETE = `document.querySelector("dialog#item-delete")`;
@@ -688,16 +688,22 @@ function walk(url: string): void {
         "the cancel fails Processing",
       );
       assert.equal(await page.evaluate(`${INGESTED}.state`), "failed");
-      assert.ok(await page.evaluate(`!${RETRY}.hidden`), "Retry shows after the cancelled state");
+      assert.ok(
+        await page.evaluate(`!${RETRY}.parentElement.hidden`),
+        "Process again shows once it is stopped",
+      );
 
       await clickAt(page, RETRY);
       await until(page, `["pending", "running"].includes(${INGEST_STATE})`, 30_000);
-      assert.equal(await text(`${ITEM_VIEW}.querySelector(".item-ingest-problem")`), "");
+      assert.equal(await text(`${ITEM_VIEW}.querySelector(".item-reading-problem")`), "");
       await until(page, `${INGESTED}?.state !== "failed"`, 30_000);
       await until(page, `${JSON.stringify(ENDED)}.includes(${INGEST_STATE})`, 900_000);
       assert.equal(await page.evaluate(INGEST_STATE), "completed", "the retried ingest completes");
       assert.equal(await page.evaluate(`${INGESTED}.state`), "complete");
-      assert.ok(await page.evaluate(`${RETRY}.hidden`), "Retry hides once the ingest completes");
+      assert.ok(
+        await page.evaluate(`${RETRY}.parentElement.hidden`),
+        "Process again goes once the ingest completes",
+      );
     });
   });
 }

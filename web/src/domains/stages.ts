@@ -319,19 +319,27 @@ function endOf(run: IngestRun): RunEnd | undefined {
  * part, Batches committed and Ingested are incomplete; in one that failed or was stopped,
  * Processing and Ingested failed, and Batches committed is incomplete where any was committed. A
  * stage with nothing done before the end failed. Processing and Batches committed always carry a
- * note.
+ * note. `asked` is the number of the latest retry that the service has taken from here, 0 for
+ * none: the run is that retry, not begun, until the record or the events hold it.
  */
-export function runOf(story: IngestStory, events: readonly Received[], type: ItemType): ItemRun {
+export function runOf(
+  story: IngestStory,
+  events: readonly Received[],
+  type: ItemType,
+  asked = 0,
+): ItemRun {
   const latest = story.runs.at(-1);
   const known = latest ?? emptyRun(0, null);
   const reached = known.ended_at ?? known.queued_at ?? (latest ? null : story.added_at);
-  const again = retryAfter(events, story.retries, reached);
+  const heard = retryAfter(events, story.retries, reached);
+  const isAwaited = asked > Math.max(story.retries, heard?.retry ?? 0);
+  const again = isAwaited ? emptyRun(asked, null) : heard;
   const isTold = again === undefined && known.outcome !== null;
   const from = again ?? known;
   const since = from.queued_at ?? (latest ? null : story.added_at);
   const now: MovedRun = isTold
     ? { run: known, isJobFailed: false }
-    : moved(from, events, story.runs, since);
+    : moved(from, isAwaited ? [] : events, story.runs, since);
   const { run } = now;
   const end = endOf(run);
   const begun = hasBegun(run) || (!again && story.state === "running");

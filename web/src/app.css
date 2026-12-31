@@ -123,17 +123,17 @@
  *   .item-over      what stands over an item's content, a .scroll-frame that takes half the view at
  *                   most, around .item-rows, its .fixed-rows column: the path and tab row, the bar,
  *                   .action-bar, then where the ingest stands, --space-2xs apart.
- *   .item-meta      an item view's ingest, a term in the muted text color over its value.
- *   .item-ingest    an item view's Ingest value, a wrapping row: the state, .item-ingest-state, as
- *                   wide as its widest state, then Retry, .item-retry, its room held while hidden,
- *                   so its coming and going moves nothing, below the state where the row runs out.
- *   .item-ingest-problem
- *                   an item view's alert under its ingest, a retry's refusal, in the danger hook,
- *                   var(--color-danger, var(--red)), taking no room while it is empty.
+ *   .item-reading   how far an item has been read, a wrapping row: its words, .item-reading-words,
+ *                   after a dot in the state's hue, as tall as those of the state that needs most,
+ *                   then its buttons, .item-reading-actions, their room held while hidden, and
+ *                   under both a refusal, .item-reading-problem, in the danger hook, which takes no
+ *                   room while it is empty.
  *   .item-room      the height left under .item-over, a row: the content, .item-shown, then the
  *                   details where they stand beside it.
  *   .item-content   an item view's sl-artifact-viewer, as tall as its content up to the room's
  *                   height, a PDF's the whole of it, scrolling inside.
+ *   .item-gone      what stands in the content's place of an item that was deleted: what is so,
+ *                   over the way to its context.
  *   .item-origin    an item view's section of an analysis's origin, a .scroll-frame under the
  *                   content, which shares the height equally with it.
  *   .item-details   an item's details, a column: beside the content 19rem wide, a hairline at their
@@ -144,8 +144,11 @@
  *                   Close; under it one panel, .item-details-panel, a .scroll-frame.
  *   .item-facts     Metadata's list, a row for each fact, its term in the muted text color; the
  *                   contexts' paths, .item-fact-paths, one under another.
- *   .item-run       Events' first line, how the run stands, a line tall while empty, and under it
- *                   why it ended early, .item-run-why, in the danger hook.
+ *   .item-trouble   Events' first lines where the item's events aren't heard or its record can't be
+ *                   read, over the button that tries again.
+ *   .item-run       how the run stands, a line tall while empty, and under it why it ended early,
+ *                   .item-run-why, in the danger hook, and what is no longer kept. From when a run
+ *                   goes on, data-held, it is five lines tall and scrolls.
  *   .chat-view      a chat view, a .fixed-rows column filling the main pane, its parts --space-2xs
  *                   apart: .chat-over, then the messages that weren't sent, .chat-unsent, then the
  *                   composer, which stays at the foot. As the room runs out what stands over the
@@ -162,7 +165,7 @@
  *                   height, then the status bar, the alert, the ended agent's note, and the queued
  *                   strip, --space-2xs apart, the status bar --space-3xs from its neighbours; a
  *                   note or alert with nothing to say takes no room. What its first read fills,
- *                   .view-unplaced, is out of sight until then, as an item's bar and ingest are.
+ *                   .view-unplaced, is out of sight until then, as an item's bar and content are.
  *   .action-bar     the heading of a view about one thing, a row: the thing's name,
  *                   .action-bar-name, which breaks anywhere, then its actions,
  *                   .action-bar-actions, at the inline end, one that destroys, .destroys, a space
@@ -870,43 +873,101 @@
     }
   }
 
-  .item-meta {
-    margin-block: 0;
+  .item-reading {
+    --hue: var(--fg-2);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2xs) var(--space-s);
 
-    & dt {
-      color: var(--fg-2);
-      font-size: var(--text-s);
+    &[hidden] {
+      display: none;
     }
 
-    & dd {
+    &[data-state="running"] {
+      --hue: var(--color-accent);
+    }
+
+    &[data-state="incomplete"] {
+      --hue: var(--color-warning, var(--orange));
+    }
+
+    &[data-state="failed"] {
+      --hue: var(--color-danger, var(--red));
+    }
+
+    &[data-state="completed"] {
+      --hue: var(--green);
+    }
+
+    & > p {
       margin: 0;
+      font-size: var(--text-s);
       overflow-wrap: anywhere;
     }
   }
 
-  .item-ingest {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-3xs) var(--space-xs);
+  .item-reading-words {
+    flex: 1 1 20rem;
+    min-inline-size: 0;
+    display: flex;
+    gap: var(--space-2xs);
+
+    &::before {
+      content: "";
+      flex: none;
+      inline-size: 0.6em;
+      block-size: 0.6em;
+      margin-block-start: calc((1lh - 0.6em) / 2);
+      border-radius: var(--radius-full);
+      background-color: var(--hue);
+    }
+
+    & > .alternatives {
+      flex: 1;
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
-  .item-ingest-state {
+  .item-reading-actions {
+    flex: none;
+    display: flex;
+    gap: var(--space-2xs);
+
+    &[hidden] {
+      visibility: hidden;
+    }
+  }
+
+  :is(.item-reading-actions, .item-trouble) > .button {
     white-space: nowrap;
+
+    &[aria-disabled="true"] {
+      border-color: var(--border);
+      background-color: var(--bg);
+      color: var(--fg-2);
+      cursor: default;
+    }
   }
 
-  .item-retry[hidden] {
-    display: inline-block;
-    visibility: hidden;
-  }
-
-  .item-ingest-problem {
-    margin-block: 0;
+  .item-reading > .item-reading-problem {
+    flex: 1 0 100%;
+    min-inline-size: 0;
     color: var(--color-danger, var(--red));
-    overflow-wrap: anywhere;
 
     &:empty {
       display: none;
+    }
+  }
+
+  .item-gone {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-xs);
+    padding-block: var(--space-xs);
+
+    & > p {
+      margin: 0;
     }
   }
 
@@ -1066,7 +1127,41 @@
     }
   }
 
+  .item-trouble {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2xs);
+    margin-block-end: var(--space-s);
+
+    &[hidden] {
+      display: none;
+    }
+
+    & > p {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
   .item-run {
+    margin-block-end: var(--space-xs);
+
+    &[data-held] {
+      block-size: calc(5lh + var(--space-2xs));
+      overflow-y: auto;
+    }
+
+    & > p {
+      margin-block: 0 var(--space-2xs);
+      overflow-wrap: anywhere;
+
+      &:last-child {
+        margin-block-end: 0;
+      }
+    }
+  }
+
+  .item-run-how {
     min-block-size: 1lh;
   }
 

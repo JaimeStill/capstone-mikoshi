@@ -1,8 +1,8 @@
-// An item's view under a context: its name as the heading in its bar, then its content in sl-
-// artifact-viewer, read through the fixture API's content route as text or as a Blob, as the
+// An item's view under a context: its name as the heading in its bar, then its content in
+// sl-artifact-viewer, read through the fixture API's content route as text or as a Blob, as the
 // viewer's viewOf asks for its media type, each fixture item's kind shown in its view: audio in
 // its element, a PDF in a frame, a Word document as the note with a download link, Markdown
-// rendered, and JSON formatted. A content read that fails, and an item the API doesn't know, show
+// rendered, and JSON formatted. A content read that fails, and an item that can't be read, show
 // the viewer's error state with the problem. An analysis shows its origin in sl-analysis-origin,
 // each field its kind keeps, its contexts labelled by their paths and its items by their names,
 // each a link: a context to its view and an item to its view under the context the citations were
@@ -17,16 +17,7 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import {
-  API,
-  APPROVAL,
-  CONTEXTS,
-  INGESTING,
-  ITEMS,
-  LONG_FILE,
-  LONG_NAMED,
-  SESSIONS,
-} from "./support/api.ts";
+import { API, APPROVAL, CONTEXTS, ITEMS, LONG_FILE, LONG_NAMED, SESSIONS } from "./support/api.ts";
 import type { Placed } from "./support/api.ts";
 import { clickAt, mounted, openWith, press, route } from "./support/app.ts";
 import { resize } from "./support/arranged.ts";
@@ -146,12 +137,10 @@ describe("each item's content shows in the viewer", () => {
         sha256: item.sha256,
         shown,
       });
-      const head: { heading: string; ingest: string } = await page.evaluate(`({
-        heading: ${VIEW}.querySelector("h2.action-bar-name").textContent,
-        ingest: ${VIEW}.querySelector(".item-ingest-state").innerText,
-      })`);
-      assert.equal(head.heading, item.name);
-      if (!Object.hasOwn(INGESTING, item.id)) assert.equal(head.ingest, item.ingest);
+      assert.equal(
+        await page.evaluate(`${VIEW}.querySelector("h2.action-bar-name").textContent`),
+        item.name,
+      );
     });
   }
 });
@@ -192,10 +181,23 @@ test("a content read that fails shows the viewer's error state with the problem"
   );
 });
 
-test("an item the API doesn't know shows the viewer's error state", async (t) => {
-  const page = await open(`contexts/${PSYOPS}/items/9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a`, t);
+const refused =
+  (path: string) =>
+  async (page: Page): Promise<void> => {
+    page.on("Fetch.requestPaused", ({ requestId }: { requestId: string }) => {
+      void page.cdp("Fetch.failRequest", { requestId, errorReason: "Failed" }).catch(() => {});
+    });
+    await page.cdp("Fetch.enable", { patterns: [{ urlPattern: `*/api/${path}` }] });
+  };
+
+test("an item that can't be read shows the viewer's error state", async (t) => {
+  const page = await open(
+    itemPath(PSYOPS, ITEMS.tape1),
+    t,
+    refused(`items/${ITEMS.tape1.item.id}`),
+  );
   await until(page, `${VIEWER}?.getAttribute("state") === "error"`);
-  assert.equal(await errorNote(page), "Couldn't load this artifact. Not Found");
+  assert.match(await errorNote(page), /^Couldn't load this artifact\. Network error/);
   assert.equal(await page.evaluate(`${VIEW}.querySelector(".item-origin").hidden`), true);
 });
 
@@ -441,7 +443,7 @@ test("what stands over the content takes half the view at most, and scrolls past
         height,
         half: ${VIEW}.getBoundingClientRect().height / 2,
         scrolls: over.scrollTop > 0,
-        reaches: over.querySelector(".item-retry").getBoundingClientRect().bottom <= bottom,
+        reaches: over.querySelector(".item-reading-actions").getBoundingClientRect().bottom <= bottom,
       };
     })()`);
   assert.ok(over.height <= over.half + 0.5, `${over.height} of ${over.half}`);
@@ -466,14 +468,18 @@ test("Download has the browser save the content under the item's name, and the v
   assert.equal(await page.evaluate(`${VIEWER}.state`), "ready");
 });
 
-test("an item the API doesn't know has nothing to press, and says why", async (t) => {
-  const page = await open(`contexts/${PSYOPS}/items/9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a`, t);
+test("an item that can't be read has nothing to press, and says why", async (t) => {
+  const page = await open(
+    itemPath(PSYOPS, ITEMS.tape1),
+    t,
+    refused(`items/${ITEMS.tape1.item.id}`),
+  );
   await until(page, `${VIEWER}?.getAttribute("state") === "error"`);
-  const refused: (string | null)[][] = await page.evaluate(
+  const actions: (string | null)[][] = await page.evaluate(
     `[...${VIEW}.querySelectorAll(".action-bar-actions > [data-action]")]
       .map((button) => [button.ariaDisabled, button.getAttribute("aria-description")])`,
   );
-  assert.deepEqual(refused, Array(3).fill(["true", "The item couldn't be read."]));
+  assert.deepEqual(actions, Array(3).fill(["true", "The item couldn't be read."]));
   await press(page, "i");
   assert.equal(
     await page.evaluate(`[...${VIEW}.querySelectorAll(".item-details")]

@@ -2189,7 +2189,9 @@ export type Resuming = () => "fails" | "hangs" | readonly Pending[] | undefined;
  * ids of items whose retry the route refuses with the service's 409 whatever their state, as
  * though their ingest had moved on, none by default; `telling`, which answers the read of what
  * happened to an item's content in the fixture's place, by the item's id, unless it gives nothing,
- * so a case can hold or refuse one, or tell a record with gaps; `items`, items added to ITEMS,
+ * so a case can hold or refuse one, or tell a record with gaps; `hearing`, asked by each events
+ * read, which ends as the signal it gives aborts and is refused once it has, none by default;
+ * `items`, items added to ITEMS,
  * none by default; `chats`, chats added to CHATS, none by default; `listing`, which answers a read
  * of every context's sessions in the fixture's place, by its query, unless it gives nothing, so a
  * case can hold or refuse one; `saying`, the same for a search of what was said; `counting`, asked
@@ -2221,6 +2223,7 @@ export interface FixtureOptions {
   retryFollows?: boolean;
   retryConflict?: readonly string[];
   telling?: (item: string) => Promise<Answer | undefined> | Answer | undefined;
+  hearing?: () => AbortSignal;
   items?: readonly Placed[];
   counting?: Counting;
   meeting?: Meeting;
@@ -2286,6 +2289,21 @@ const openingOf = (text: string): string => {
     .trimEnd()}…`;
 };
 
+async function* cutBy(
+  signal: AbortSignal,
+  events: AsyncIterable<Streamed>,
+): AsyncGenerator<Streamed> {
+  const cut = new Promise<undefined>((resolve) =>
+    signal.addEventListener("abort", () => resolve(undefined)),
+  );
+  const from = events[Symbol.asyncIterator]();
+  for (;;) {
+    const next = await Promise.race([from.next(), cut]);
+    if (!next || next.done) return;
+    yield next.value;
+  }
+}
+
 const RETRYABLE = new Set(["failed", "cancelled", "incomplete"]);
 
 /** The items whose ingest a read of their events plays, by id, and how each run ends: the running
@@ -2313,6 +2331,7 @@ export function fixtureRoutes({
   retryFollows = false,
   retryConflict = [],
   telling,
+  hearing,
   items: added = [],
   sending,
   resuming,
@@ -2977,7 +2996,10 @@ export function fixtureRoutes({
           from = relay.size;
           relay.run();
         }
-        return { status: 200, events: relay.read(from, request, item, query.getAll("type")) };
+        const events = relay.read(from, request, item, query.getAll("type"));
+        const heard = hearing?.();
+        if (heard?.aborted) return problem(503, "the relay is down");
+        return { status: 200, events: heard ? cutBy(heard, events) : events };
       },
     },
     {

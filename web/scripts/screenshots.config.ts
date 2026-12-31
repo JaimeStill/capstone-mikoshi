@@ -31,20 +31,20 @@
 // ingesting runs, viewport captures at each width once the run has ended, the details open on
 // Events: the Word document's completed on attempt 3, its replicas named past 80 characters, and
 // the Markdown notes' failed, its reason past 300 characters. The `retry` page is the item view of
-// a file in no context whose ingest failed, its name past 120 characters, Retry shown after its
-// state, and the `stages-retried` page the Markdown notes' item view once Retry was pressed after
-// its run failed and the retry run failed too, at attempt 3, its reason past 300 characters, Retry
-// shown again, the details open on Events; viewport captures at each width. The `delete` page is
-// the same long-named file's item view, its name wrapping over its actions, and the same view with
-// its Delete dialog open, and the `delete-placed` page a file's Delete dialog open, the file
-// placed in five contexts; viewport captures at each width. The `layouts-*` pages are the screens
-// that a layout arranges, viewport captures in each layout at 390px, 768px, and 1280px: a context
-// five deep, a search, a file, the list of all chats, Settings, and a new chat and a chat named by
-// 200 characters, each with two long messages that weren't sent over a long draft; and the calls
-// that wait for a person, in a chat five deep named by 200 characters: three of them, a long one
-// that acts outside the chat's context first; the last of them, which sends the choices on the
-// others; two that share a call id; and those two once they were decided elsewhere, a new one
-// after them. Each capture waits for every context path in the side pane and the main pane to
+// a file in no context whose ingest failed, its name past 120 characters, with Process again
+// under it, and the `stages-retried` page the Markdown notes' item view once that was pressed after
+// its run failed and the retry run failed too, at attempt 3, its reason past 300 characters, the
+// button shown again, the details open on Events; viewport captures at each width. The `delete`
+// page is the same long-named file's item view, its name wrapping over its actions, and the same
+// view with its Delete dialog open, and the `delete-placed` page a file's Delete dialog open, the
+// file placed in five contexts; viewport captures at each width. The `layouts-*` pages are the
+// screens that a layout arranges, viewport captures in each layout at 390px, 768px, and 1280px: a
+// context five deep, a search, a file, the list of all chats, Settings, and a new chat and a chat
+// named by 200 characters, each with two long messages that weren't sent over a long draft; and
+// the calls that wait for a person, in a chat five deep named by 200 characters: three of them, a
+// long one that acts outside the chat's context first; the last of them, which sends the choices
+// on the others; two that share a call id; and those two once they were decided elsewhere, a new
+// one after them. Each capture waits for every context path in the side pane and the main pane to
 // show, but for those in an item's details, read as Metadata shows, for the side pane's context
 // tree to finish reading, expanded down to the selected context, for a context view's list of
 // items to finish reading its first page, for an item view's content to finish reading and its
@@ -349,12 +349,12 @@ const stagesShown: Step = async (page) => {
   await page.evaluate(SETTLED);
 };
 
-const RETRY = `document.querySelector("main .item-retry")`;
-const INGEST_STATE = `document.querySelector("main .item-ingest-state")`;
+const RETRY = `document.querySelector("main .item-reading-actions > :last-child")`;
+const INGEST_STATE = `document.querySelector("main .item-reading")`;
 
 const retryShown: Step = async (page) => {
   await shown(page);
-  await until(page, `${RETRY} && !${RETRY}.hidden`, 15000);
+  await until(page, `${RETRY} && !${RETRY}.parentElement.hidden`, 15000);
   await page.evaluate(SETTLED);
 };
 
@@ -366,7 +366,7 @@ const retriedShown: Step = async (page) => {
   const processing = `${timeline}.stages.find((stage) => stage.name === "Processing")`;
   await until(
     page,
-    `!${RETRY}.hidden && ${processing}.attempt === 3 && ${processing}.state === "failed"`,
+    `!${RETRY}.parentElement.hidden && ${processing}.attempt === 3 && ${processing}.state === "failed"`,
     15000,
   );
   await page.evaluate(OPEN_EVENTS);
@@ -704,7 +704,7 @@ const pages: [name: string, caption: string, path: string, kind?: Kind][] = [
   ],
   [
     "retry",
-    "a file's item view, its name past 120 characters, its ingest failed, Retry shown",
+    "a file's item view, its name past 120 characters, its ingest failed, Process again shown",
     `contexts/${CONTEXTS.share.id}/items/${LONG_NAMED.item.id}`,
     "retry",
   ],

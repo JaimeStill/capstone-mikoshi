@@ -7,8 +7,11 @@
 // repeats it. A record and an analysis have the same steps, the first Added. A reload partway
 // through the run, and one after its end, shows the steps already passed. What the record lacks is
 // said to be no longer kept, and content read before the item was added says so. The record is read
-// again when the events run ahead of it, and no more once it has caught up; one that can't be read
-// says why.
+// again when the events run ahead of it, and no more once it has caught up. One that can't be read,
+// and events that are no longer heard, are said over the steps, with one button that tries both
+// again, and no step goes back for it. A run that ended early for no reason given says so. A run
+// that goes on has the room of its reason and of a long replica's name from the start, so that no
+// step moves as it ends.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -18,7 +21,7 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { CONTEXTS, ITEMS } from "./support/api.ts";
 import type { FixtureOptions, Placed } from "./support/api.ts";
-import { mounted, openWith, reload } from "./support/app.ts";
+import { clickAt, mounted, openWith, reload } from "./support/app.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 import { INGEST, PROFILE } from "./support/relay.ts";
@@ -80,14 +83,14 @@ async function runSeen(page: Page): Promise<StagesSample[]> {
 }
 
 const linesOf = (page: Page): Promise<string[]> =>
-  page.evaluate(`[...${PANEL}.querySelectorAll(":scope > p")]
+  page.evaluate(`[...${PANEL}.querySelectorAll(".item-run > p")]
     .filter((line) => line.checkVisibility() && line.textContent !== "")
     .map((line) => line.textContent)`);
 
 test("a running file's steps advance through the run, under how it stands", async (t) => {
   const app = await serve(t);
   const page = await open(app, itemPath(SHARE, ITEMS.opord), t);
-  await until(page, `${PANEL}?.querySelector(".item-run").textContent === "Being read"`);
+  await until(page, `${PANEL}?.querySelector(".item-run-how").textContent === "Being read"`);
   const seen = await runSeen(page);
   assert.ok(
     seen.every((sample) => sample.open),
@@ -258,18 +261,142 @@ test("the record is read again while the events are ahead of it, and then no mor
   assert.equal(reads, 3);
 });
 
-test("a record that can't be read says why, and the item's own state stands", async (t) => {
+const HOW = `${PANEL}.querySelector(".item-run-how").textContent`;
+const TROUBLE = `${PANEL}.querySelector(".item-trouble")`;
+const SAYS = `${TROUBLE}.querySelector("[role=status]").textContent`;
+const AGAIN = `${TROUBLE}.querySelector("button")`;
+
+const DOWN = {
+  status: 503,
+  body: { type: "about:blank", title: "Service Unavailable", status: 503 },
+};
+
+test("a record that can't be read says why, and Try again reads it, the focus kept in Events", async (t) => {
+  let isDown = true;
+  const app = await serve(t, { telling: () => (isDown ? DOWN : undefined) });
+  const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
+  await until(page, `${PANEL} && ${TROUBLE}.checkVisibility()`);
+  assert.equal(
+    await page.evaluate(SAYS),
+    "What happened to this file couldn't be read. Service Unavailable",
+  );
+  assert.equal(
+    await page.evaluate(`document.querySelector("main .item-reading").dataset.state`),
+    "failed",
+    "the item's own state stands",
+  );
+  await clickAt(page, `[...document.querySelectorAll("main .item-reading button")][0]`);
+  assert.ok(
+    await page.evaluate(`document.activeElement === ${TROUBLE}`),
+    "See why goes to why nothing is known",
+  );
+  await clickAt(page, AGAIN);
+  await until(page, `${AGAIN}.ariaDisabled !== "true"`);
+  assert.ok(await page.evaluate(`${TROUBLE}.checkVisibility()`), "still unread");
+  isDown = false;
+  await clickAt(page, AGAIN);
+  await until(page, `!${TROUBLE}.checkVisibility() && ${HOW}.startsWith("Couldn't be read on")`);
+  assert.equal(await page.evaluate("document.activeElement.id"), "item-panel-events");
+});
+
+test("events that are no longer heard, and a record that can't be read, are said, and one button tries both", async (t) => {
+  const hold = Promise.withResolvers<void>();
+  t.after(() => hold.resolve());
+  let relay = new AbortController();
+  let isDown = false;
+  const app = await serve(t, {
+    ingestHold: hold.promise,
+    hearing: () => relay.signal,
+    telling: () => (isDown ? DOWN : undefined),
+  });
+  const page = await open(app, itemPath(SHARE, ITEMS.opord), t);
+  const second = `${PANEL}?.querySelector("sl-stage-timeline").stages[2]?.note === ${JSON.stringify(INGEST.replicas[1])}`;
+  await until(page, second, 10000);
+  isDown = true;
+  relay.abort();
+  await until(page, `${TROUBLE}.checkVisibility() && ${SAYS}.includes("couldn't be read")`, 15000);
+  assert.equal(
+    await page.evaluate(SAYS),
+    "What happens to this file isn't heard any more. " +
+      "What happened to this file couldn't be read. Service Unavailable",
+  );
+  isDown = false;
+  const from = (await stagesSeen(page)).length;
+  await clickAt(page, AGAIN);
+  await until(page, `${SAYS} === "What happens to this file isn't heard any more."`, 15000);
+  relay = new AbortController();
+  await clickAt(page, AGAIN);
+  await until(page, `!${TROUBLE}.checkVisibility()`);
+  hold.resolve();
+  await until(page, `${HOW}.startsWith("Processed")`, 10000);
+  for (const sample of (await stagesSeen(page)).slice(from)) {
+    const { state, note } = stageIn(sample, STAGES.processing);
+    if (state === "active") assert.equal(note, INGEST.replicas[1], "no step goes back");
+  }
+});
+
+test("what the run's end adds, over the steps and to Processing, has its room from the start", async (t) => {
+  for (const [context, placed] of [
+    [SHARE, ITEMS.opord],
+    [INTELLIGENCE, ITEMS.notes],
+  ] as const) {
+    const app = await serve(t, { longIngest: true });
+    const page = await open(app, itemPath(context, placed), t);
+    const seen = await runSeen(page);
+    await until(page, `${HOW}.includes(" on ")`, 5000);
+    const [first] = seen;
+    for (const { steps } of [...seen, ...(await stagesSeen(page))]) {
+      assert.deepEqual(steps, first.steps);
+    }
+    const run: { height: number; line: number; scrolls: boolean; note: number } =
+      await page.evaluate(`(() => {
+        const run = ${PANEL}.querySelector(".item-run");
+        run.scrollTop = 1000;
+        const note = ${PANEL}.querySelector("sl-stage-timeline").shadowRoot
+          .querySelector('[data-name="Processing"] .note');
+        return {
+          height: run.clientHeight,
+          line: parseFloat(getComputedStyle(run).lineHeight),
+          scrolls: run.scrollTop > 0,
+          note: note.clientHeight / parseFloat(getComputedStyle(note).lineHeight),
+        };
+      })()`);
+    assert.ok(run.height >= 5 * run.line, "a line, and four for the reason");
+    assert.equal(run.scrolls, placed === ITEMS.notes, "a longer reason scrolls");
+    assert.equal(Math.round(run.note), 3);
+  }
+});
+
+test("a run that ended early with no reason says that none was given", async (t) => {
+  const { item } = ITEMS.plan;
+  let outcome: IngestRun["outcome"] = "cancelled";
   const app = await serve(t, {
     telling: () => ({
-      status: 503,
-      body: { type: "about:blank", title: "Service Unavailable", status: 503 },
+      status: 200,
+      body: {
+        sha256: item.sha256,
+        profile: PROFILE,
+        added_at: item.created_at,
+        state: outcome,
+        retries: 0,
+        runs: [
+          { ...RUN, queued_at: "2026-11-03T10:00:00Z", ended_at: "2026-11-04T10:00:00Z", outcome },
+        ],
+      },
     }),
   });
-  const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
-  await until(page, `${PANEL}?.querySelector(".item-run").textContent !== ""`);
-  assert.deepEqual(await linesOf(page), ["Service Unavailable"]);
-  assert.equal(
-    await page.evaluate(`document.querySelector("main .item-ingest-state").dataset.state`),
-    "failed",
-  );
+  for (const [ended, how, why] of [
+    [
+      "cancelled",
+      "Stopped on Nov 4, 2026",
+      "It was stopped before its end, and the service gave no reason.",
+    ],
+    ["failed", "Couldn't be read on Nov 4, 2026", "The service gave no reason."],
+    ["incomplete", "Read in part on Nov 4, 2026", "The service gave no reason."],
+  ] as const) {
+    outcome = ended;
+    const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
+    await until(page, `${PANEL} && ${HOW} !== ""`);
+    assert.deepEqual((await linesOf(page)).slice(0, 2), [how, why]);
+  }
 });

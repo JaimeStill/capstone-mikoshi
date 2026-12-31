@@ -1,35 +1,43 @@
 // The item view, an item seen from a context: the context's path and tab row, none of its links
 // current, as the item is none of the context's three views; the bar (action-bar.ts), the item's
-// name as the view's heading with Download, Details, and Delete; where its ingest stands; then the
-// item's content, and beside it or over it its details (item-details.ts), which Details and the
-// key I show and hide. What stands over the content takes half the view at most, and scrolls past
-// that; the content has the height that is left, and alone scrolls in it, so that a wheel, a
-// finger, or a key moves it from anywhere over it. It is drawn once: neither the details nor a
-// change of its room draws it anew, and a text keeps the line at its top. An analysis shares the
-// height with its origin, which scrolls by itself.
-// The item is read through the items service, and its actions wait for that read. Its content is
-// shown in sl-artifact-viewer, read through the content route as text or as a Blob, whichever the
-// viewer's viewOf asks for the media type; Download has the browser save the same route's answer.
-// Where the ingest stands is told by the service's record of the item's runs and by the item's own
-// events, read from the stream's start, `events?item=<id>`, through web-app-sdk's sseSequence,
+// name as the view's heading with Download, Details, and Delete; how far the item has been read,
+// where it isn't wholly; then the item's content, and beside it or over it its details
+// (item-details.ts), which Details and the key I show and hide. What stands over the content takes
+// half the view at most, and scrolls past that; the content has the height that is left, and alone
+// scrolls in it, so that a wheel, a finger, or a key moves it from anywhere over it. It is drawn
+// once: neither the details nor a change of its room draws it anew, and a text keeps the line at
+// its top. An analysis shares the height with its origin, which scrolls by itself.
+// The item is read through the items service, and nothing but the path and the tab row shows until
+// that read is answered, as what stands over the content would move it. Its content is shown in
+// sl-artifact-viewer, read through the content route as text or as a Blob, whichever the viewer's
+// viewOf asks for the media type; Download has the browser save the same route's answer.
+// How far it has been read is told by the service's record of the item's runs and by the item's
+// own events, read from the stream's start, `events?item=<id>`, through web-app-sdk's sseSequence,
 // which reconnects from the last event's cursor, and kept in an EventFeed (sdk/event-feed.ts) that
 // ends as the view goes: domains/stages.ts tells the latest run from both, once a frame as events
-// arrive, and the record is read again while the events are ahead of it. An ingest that ended
-// failed, cancelled, or incomplete shows Retry after its state, its room held while it is hidden:
-// it retries the ingest through the items service, and is disabled until that is answered; a
-// refusal shows its problem in an alert, which takes no room while empty. Delete opens the page's
-// item-delete dialog (page.ts) on its heading, asking to delete the item by its name and, when it
-// is placed in any context, saying how many lose it; its red Delete deletes the item through the
-// items service and, on the 204, closes the dialog and replaces the item view with the view of the
-// context it was seen from, whose list reads its page again, and a refusal shows its problem in the
-// dialog, which stays open. Delete binds no key, and an ingest in flight runs on.
+// arrive, and the record is read again while the events are ahead of it, and once they are no
+// longer heard. The line that says it is there from the item's first read, or not at all, and
+// stays until the item is left, its words changing in place: each state has its room in it, and so
+// do the two buttons of a run that ended early. See why opens the details at the reason. Process
+// again retries the ingest through the items service, once at a time and whether the view is left
+// meanwhile or not; a refusal shows under it unless the record then says that the run goes on. A
+// focus on a button that goes moves to the line.
+// Delete opens the page's item-delete dialog (page.ts) on its heading, asking to delete the item by
+// its name and, when it is placed in any context, saying how many lose it; its red Delete deletes
+// the item through the items service, once at a time, and, on the 204, closes the dialog and
+// replaces the item view with the view of the context it was seen from, whose list reads its page
+// again; a refusal shows its problem in the dialog, which stays open. Delete binds no key, and an
+// ingest in flight runs on. An item that was deleted elsewhere, as its events or a 404 to any of
+// its reads and writes tell, gives its content's place to a line that says so, over the way to the
+// context, and takes everything else that was read of it along but its name; its actions then say
+// why they can't be used.
 // An analysis's origin, in sl-analysis-origin, has its contexts labelled by their paths and its
 // cited and continued items by their names as their reads arrive, each linked to the client's own
 // route: a context to its view, and an item to its view under the context the origin's citations
-// were resolved in, a bound analysis's target and any other's context. A failed read of the item or
-// its content shows the viewer's error state with the problem. The view's route sets the context's
-// id as the `context` attribute and the item's as `item`. It renders into light DOM, as the context
-// view does. Loaded on its first visit.
+// were resolved in, a bound analysis's target and any other's context. Any other failed read of the
+// item or its content shows the viewer's error state with the problem. The view's route sets the
+// context's id as the `context` attribute and the item's as `item`. It renders into light DOM, as
+// the context view does. Loaded on its first visit.
 // See ../../../docs/client.md
 // See ../../../docs/events.md
 
@@ -51,13 +59,13 @@ import { contextsService } from "../page-contexts.ts";
 import { pathNames } from "../domains/contexts.ts";
 import { INGEST_STATES, items, retryable } from "../domains/items.ts";
 import type { FoundItem, IngestState, IngestStory } from "../domains/items.ts";
-import { runOf } from "../domains/stages.ts";
-import type { ItemRun } from "../domains/stages.ts";
+import { isDeleted, runOf } from "../domains/stages.ts";
 import { KeptPlace } from "../kept-place.ts";
 import { go } from "../navigate.ts";
 import { areas } from "../page-areas.ts";
 import { find } from "../find.ts";
 import { EventFeed } from "../sdk/event-feed.ts";
+import type { Received } from "../sdk/event-feed.ts";
 import { ROOT } from "../selection.ts";
 import { ActionBar } from "./action-bar.ts";
 import { contextHref, contextTabs, itemHref } from "./context-tabs.ts";
@@ -69,8 +77,31 @@ export const itemTag = "app-item";
 /** What the item view's heading says until the item's read gives its name. */
 export const ITEM_HEADING = "Item";
 
-/** What the Retry button says. */
-export const RETRY_LABEL = "Retry";
+/** What the button says that opens the details at the reason why a run ended early. */
+export const SEE_WHY = "See why";
+
+/** What the button says that retries the ingest. */
+export const PROCESS_AGAIN = "Process again";
+
+/** What an item's view says of how far it has been read, by its ingest state. */
+export const HOW_READ: Readonly<Record<IngestState, string>> = {
+  pending: "Mikoshi hasn't begun to read this file.",
+  running: "Mikoshi is still reading this file. A search finds all of it once that is done.",
+  completed: "Mikoshi has read all of this file.",
+  incomplete: "Mikoshi read only part of this file, so a search may miss some of it.",
+  failed:
+    "Mikoshi couldn't read all of this file, so a search may miss what is in it. It stopped at Processing.",
+  cancelled: "The reading of this file was stopped, so a search may miss what is in it.",
+};
+
+/** What stands in the content's place of an item that was deleted elsewhere. */
+export const GONE = "This file is gone: it was deleted.";
+
+/** What the way from there to the context is called. */
+export const TO_CONTEXT = "Open its context";
+
+/** Why the actions of a deleted item can't be used. */
+export const DELETED = "The file was deleted.";
 
 /** Why an item's actions can't be used until its read gives it. */
 export const READING = "The item is being read.";
@@ -95,52 +126,81 @@ type Action = "download" | "details" | "delete";
 
 type Viewer = HTMLElementTagNameMap["sl-artifact-viewer"];
 
-interface IngestField {
-  list: HTMLElement;
+interface Reading {
+  element: HTMLElement;
   show(state: IngestState): void;
-  retry: HTMLButtonElement;
-  alert: HTMLElement;
+  say(problem: string): void;
+  asks(isAsking: boolean): void;
 }
 
-function ingestField(): IngestField {
-  const state = document.createElement("span");
-  state.className = "item-ingest-state alternatives";
-  const named = INGEST_STATES.map((name) => {
-    const alternative = document.createElement("span");
-    alternative.textContent = name;
-    alternative.setAttribute("aria-hidden", "true");
-    return alternative;
+function readingLine(seeWhy: () => void, processAgain: () => void): Reading {
+  const words = document.createElement("span");
+  words.className = "alternatives";
+  const held = INGEST_STATES.map((state) => {
+    const room = document.createElement("span");
+    room.textContent = HOW_READ[state];
+    room.setAttribute("aria-hidden", "true");
+    return room;
   });
-  state.append(...named);
-  const show = (shown: IngestState) => {
-    state.dataset.state = shown;
-    for (const alternative of named) {
-      if (alternative.textContent === shown) alternative.removeAttribute("aria-hidden");
-      else alternative.setAttribute("aria-hidden", "true");
-    }
+  const said = document.createElement("span");
+  said.setAttribute("role", "status");
+  words.append(...held, said);
+  const line = document.createElement("p");
+  line.className = "item-reading-words";
+  line.append(words);
+  const button = (word: string, press: () => void) => {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.className = "button";
+    element.textContent = word;
+    element.addEventListener("click", press);
+    return element;
   };
-  const retry = document.createElement("button");
-  retry.type = "button";
-  retry.className = "button item-retry";
-  retry.textContent = RETRY_LABEL;
-  retry.hidden = true;
-  const value = document.createElement("span");
-  value.className = "item-ingest";
-  value.append(state, retry);
-  const row = document.createElement("div");
-  row.dataset.field = "ingest";
-  const term = document.createElement("dt");
-  term.textContent = "Ingest";
-  const detail = document.createElement("dd");
-  detail.append(value);
-  row.append(term, detail);
-  const list = document.createElement("dl");
-  list.className = "item-meta";
-  list.append(row);
+  const why = button(SEE_WHY, seeWhy);
+  const again = button(PROCESS_AGAIN, processAgain);
+  const actions = document.createElement("div");
+  actions.className = "item-reading-actions";
+  actions.append(why, again);
   const alert = document.createElement("p");
-  alert.className = "item-ingest-problem";
+  alert.className = "item-reading-problem";
   alert.setAttribute("role", "alert");
-  return { list, show, retry, alert };
+  const element = document.createElement("div");
+  element.className = "item-reading";
+  element.tabIndex = -1;
+  element.hidden = true;
+  element.append(line, actions, alert);
+  return {
+    element,
+    show: (state) => {
+      if (element.dataset.state === state) return;
+      element.dataset.state = state;
+      if (state !== "completed") element.hidden = false;
+      said.textContent = HOW_READ[state];
+      const hasEnded = retryable(state);
+      if (!hasEnded) alert.textContent = "";
+      if (!hasEnded && actions.contains(document.activeElement)) {
+        element.focus({ preventScroll: true });
+      }
+      actions.hidden = !hasEnded;
+    },
+    say: (problem) => (alert.textContent = problem),
+    asks: (isAsking) => (again.ariaDisabled = isAsking ? "true" : null),
+  };
+}
+
+function goneNote(context: string): HTMLElement {
+  const says = document.createElement("p");
+  says.setAttribute("role", "alert");
+  says.textContent = GONE;
+  const way = document.createElement("a");
+  way.className = "button";
+  way.href = contextHref(context, "context");
+  way.textContent = TO_CONTEXT;
+  const note = document.createElement("div");
+  note.className = "item-gone";
+  note.tabIndex = -1;
+  note.append(says, way);
+  return note;
 }
 
 function save(item: FoundItem): void {
@@ -150,15 +210,23 @@ function save(item: FoundItem): void {
   link.click();
 }
 
-function askDelete(context: string, item: FoundItem, signal: AbortSignal): () => void {
+interface Removal {
+  ask(): void;
+  told(): void;
+}
+
+function removal(context: string, item: FoundItem, gone: () => void, signal: AbortSignal): Removal {
   const { dialog, form, problem, submit } = actionDialog("item-delete");
   const name = find<HTMLElement>(dialog, ".item-delete-name");
   const placed = find<HTMLElement>(dialog, ".item-delete-contexts");
+  let isAsking = false;
+  let isTold = false;
   form.addEventListener(
     "submit",
     (event) => {
       event.preventDefault();
-      if (submit.disabled) return;
+      if (isAsking) return;
+      isAsking = true;
       submit.disabled = true;
       problem.textContent = "";
       void items(api())
@@ -166,118 +234,165 @@ function askDelete(context: string, item: FoundItem, signal: AbortSignal): () =>
         .then((result) => {
           if (result.ok) areas.gone(item.id);
           if (signal.aborted) return;
-          submit.disabled = false;
-          if (!result.ok) {
-            problem.textContent = problemText(result.problem);
+          if (result.ok) {
+            dialog.close();
+            void go(contextHref(context, "context"), "replace");
             return;
           }
-          dialog.close();
-          void go(contextHref(context, "context"), "replace");
+          isAsking = false;
+          submit.disabled = false;
+          if (isTold || result.problem.status === 404) gone();
+          else problem.textContent = problemText(result.problem);
         });
     },
     { signal },
   );
   signal.addEventListener("abort", () => dialog.close());
-  return () => {
-    name.textContent = item.name;
-    placed.textContent = placedText(item.contexts.length);
-    placed.hidden = item.contexts.length === 0;
-    problem.textContent = "";
-    submit.disabled = false;
-    dialog.showModal();
+  return {
+    ask: () => {
+      name.textContent = item.name;
+      placed.textContent = placedText(item.contexts.length);
+      placed.hidden = item.contexts.length === 0;
+      problem.textContent = "";
+      submit.disabled = isAsking;
+      dialog.showModal();
+    },
+    told: () => {
+      isTold = true;
+      if (!isAsking) gone();
+    },
   };
+}
+
+interface Followed {
+  line: HTMLElement;
+  again(): void;
 }
 
 function follow(
   item: FoundItem,
-  { show, retry, alert }: IngestField,
   details: ItemDetails,
+  gone: () => void,
   signal: AbortSignal,
-): void {
+): Followed {
   const { id } = item;
   const service = items(api());
   const feed = new EventFeed(
     sseSequence({ client: api(), path: itemEventsPath(id), attempts: 5, delay: 1000 }),
   );
+  let earlier: readonly Received[] = [];
   let story: IngestStory | undefined;
-  let answered: IngestState | undefined;
-  let asked = 0;
+  let unread: string | undefined;
+  let retry = 0;
+  let isAsking = false;
+  let isTrying = false;
+  let isUnheard = false;
+  let reads = 0;
   let isReading = false;
   let readAt = 0;
   let seen = 0;
-  let isRead = false;
-  let again: ReturnType<typeof setTimeout> | undefined;
+  let next: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
-  const runNow = (): ItemRun | undefined => story && runOf(story, feed.events, item.type);
+  const heard = (): readonly Received[] => {
+    if (earlier.length === 0) return feed.events;
+    const ids = new Set(earlier.map(({ event }) => event.id));
+    return [...earlier, ...feed.events.filter(({ event }) => !ids.has(event.id))];
+  };
+  const listen = () => {
+    earlier = heard();
+    isUnheard = false;
+    feed.start();
+  };
+  const runNow = () => story && runOf(story, heard(), item.type, retry);
+  const stateNow = () => runNow()?.state ?? (retry > 0 ? "pending" : item.ingest);
   const render = () => {
     const run = runNow();
-    const state = answered ?? run?.state ?? item.ingest;
-    show(state);
-    retry.hidden = !retryable(state);
+    const state = stateNow();
+    line.show(state);
     details.status(state);
     if (run) details.run(run);
-    const isAhead = run?.behind === true && (isRead || feed.events.length > seen);
-    if (!isAhead || again !== undefined || isReading) return;
+    if (!isTrying) details.ail({ isUnheard, unread, isTrying });
+    const isAhead = run?.behind === true && (unread === undefined || heard().length > seen);
+    if (!isAhead || next !== undefined || isReading) return;
     const wait = Math.max(0, readAt + STORY_AGAIN - performance.now());
-    again = setTimeout(() => void read(), wait);
+    next = setTimeout(() => void read(), wait);
   };
   const read = async () => {
-    clearTimeout(again);
-    again = undefined;
-    asked += 1;
+    clearTimeout(next);
+    next = undefined;
+    reads += 1;
     isReading = true;
-    const mine = asked;
-    const { length } = feed.events;
+    const mine = reads;
+    const { length } = heard();
     const result = await service.story(id, signal);
-    if (signal.aborted || mine !== asked) return;
+    if (signal.aborted || mine !== reads) return;
     isReading = false;
+    isTrying = false;
     readAt = performance.now();
     seen = length;
-    isRead = result.ok;
-    answered = undefined;
+    unread = result.ok ? undefined : problemText(result.problem);
     if (result.ok) story = result.data;
-    else if (!story) details.unread(problemText(result.problem));
-    render();
+    else if (result.problem.status === 404) gone();
+    if (!signal.aborted) render();
   };
-  retry.addEventListener(
-    "click",
-    () => {
-      void (async () => {
-        retry.disabled = true;
-        alert.textContent = "";
-        const result = await service.retry(id, signal);
-        if (signal.aborted) return;
-        retry.disabled = false;
-        if (!result.ok) {
-          alert.textContent = problemText(result.problem);
-          return;
-        }
-        answered = result.data.state;
-        void read();
-        render();
-      })();
-    },
-    { signal },
+  const processAgain = async () => {
+    if (isAsking) return;
+    isAsking = true;
+    line.asks(isAsking);
+    line.say("");
+    const result = await service.retry(id);
+    if (signal.aborted) return;
+    if (result.ok) {
+      retry = result.data.retries;
+      if (isUnheard) listen();
+      render();
+      void read();
+    } else {
+      await read();
+      if (signal.aborted) return;
+      if (retryable(stateNow())) line.say(problemText(result.problem));
+    }
+    isAsking = false;
+    line.asks(isAsking);
+  };
+  const line = readingLine(
+    () => details.openWhy(),
+    () => void processAgain(),
   );
   feed.addEventListener(
     "change",
     () => {
+      if (feed.state === "failed" && !isUnheard) {
+        isUnheard = true;
+        void read();
+      }
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        render();
+        if (isDeleted(heard(), id)) gone();
+        if (!signal.aborted) render();
       });
     },
     { signal },
   );
   signal.addEventListener("abort", () => {
     feed.stop();
-    clearTimeout(again);
+    clearTimeout(next);
     cancelAnimationFrame(frame);
   });
   render();
   feed.start();
   void read();
+  return {
+    line: line.element,
+    again: () => {
+      if (isTrying) return;
+      isTrying = true;
+      details.ail({ isUnheard, unread, isTrying });
+      if (isUnheard) listen();
+      void read();
+    },
+  };
 }
 
 class AppItem extends HTMLElement {
@@ -289,8 +404,11 @@ class AppItem extends HTMLElement {
     this.#shown?.abort();
     this.#shown = new AbortController();
     const { signal } = this.#shown;
+    const reading = new AbortController();
+    const live = AbortSignal.any([signal, reading.signal]);
     let item: FoundItem | undefined;
-    let remove = () => {};
+    let removes: Removal | undefined;
+    let followed: Followed | undefined;
     const bar = new ActionBar<Action>(
       {
         id: "item",
@@ -301,7 +419,11 @@ class AppItem extends HTMLElement {
             word: "Download",
             glyph: download,
             isMain: true,
-            press: () => item && save(item),
+            press: () => {
+              if (!item) return;
+              save(item);
+              void missing();
+            },
           },
           {
             id: "details",
@@ -315,7 +437,7 @@ class AppItem extends HTMLElement {
             word: "Delete",
             glyph: trash,
             destroys: true,
-            press: () => remove(),
+            press: () => removes?.ask(),
           },
         ],
       },
@@ -326,20 +448,42 @@ class AppItem extends HTMLElement {
         view: this,
         button: () => find(bar.element, '[data-action="details"]'),
         turned: (isOpen) => bar.turn("details", isOpen),
+        again: () => followed?.again(),
       },
       signal,
     );
+    const shown = document.createElement("div");
+    shown.className = "item-shown";
     const refuse = (why?: string) => {
       bar.show(item?.name ?? ITEM_HEADING, { download: why, details: why, delete: why });
-      for (const part of [bar.element, ingest.list]) {
+      for (const part of [bar.element, shown]) {
         part.classList.toggle("view-unplaced", why === READING);
       }
     };
-    const ingest = ingestField();
+    const gone = () => {
+      if (live.aborted) return;
+      const isHeld = document.activeElement !== document.body;
+      reading.abort();
+      areas.gone(id);
+      followed?.line.remove();
+      refuse(DELETED);
+      details.leave();
+      const note = goneNote(context);
+      shown.replaceChildren(note);
+      const { activeElement } = document;
+      const isLost = activeElement === document.body || !activeElement?.checkVisibility();
+      if (isHeld && isLost) note.focus();
+    };
+    const missing = async (): Promise<boolean> => {
+      const found = await items(api()).find(id, live);
+      const isMissing = !live.aborted && !found.ok && found.problem.status === 404;
+      if (isMissing) removes?.told();
+      return isMissing;
+    };
     refuse(READING);
     const rows = document.createElement("div");
     rows.className = "item-rows fixed-rows";
-    rows.append(contextTabs(context), bar.element, ingest.list, ingest.alert);
+    rows.append(contextTabs(context), bar.element);
     const over = document.createElement("div");
     over.className = "item-over scroll-frame";
     over.append(rows);
@@ -350,8 +494,6 @@ class AppItem extends HTMLElement {
     const origin = document.createElement("section");
     origin.className = "item-origin scroll-frame";
     origin.hidden = true;
-    const shown = document.createElement("div");
-    shown.className = "item-shown";
     shown.append(viewer, origin);
     const room = document.createElement("div");
     room.className = "item-room";
@@ -359,26 +501,30 @@ class AppItem extends HTMLElement {
     this.classList.add("fixed-rows");
     this.replaceChildren(over, room, details.over);
     void items(api())
-      .find(id, signal)
+      .find(id, live)
       .then((found) => {
-        if (signal.aborted) return;
+        if (live.aborted) return;
+        if (!found.ok && found.problem.status === 404) {
+          gone();
+          return;
+        }
         if (!found.ok) {
           refuse(NOT_READ);
-          ingest.list.hidden = true;
           details.leave();
           viewer.message = problemText(found.problem);
           viewer.state = "error";
           return;
         }
         item = found.data;
-        remove = askDelete(context, item, signal);
+        const { told } = (removes = removal(context, item, gone, live));
+        followed = follow(item, details, told, live);
+        rows.append(followed.line);
         refuse();
         details.show(item);
         const unbind = register(DETAILS_KEY, DETAILS_KEY_LABEL, () => details.toggle());
-        signal.addEventListener("abort", unbind);
-        follow(item, ingest, details, signal);
-        if (item.origin) this.#showOrigin(item.origin, origin, signal);
-        void this.#showContent(item, viewer, details, signal);
+        live.addEventListener("abort", unbind);
+        if (item.origin) this.#showOrigin(item.origin, origin, live);
+        void this.#showContent(item, viewer, details, missing, live);
       });
   }
 
@@ -390,6 +536,7 @@ class AppItem extends HTMLElement {
     item: FoundItem,
     viewer: Viewer,
     details: ItemDetails,
+    missing: () => Promise<boolean>,
     signal: AbortSignal,
   ): Promise<void> {
     viewer.name = item.name;
@@ -399,6 +546,7 @@ class AppItem extends HTMLElement {
     const content = await items(api()).content(item.id, as, signal);
     if (signal.aborted) return;
     if (!content.ok) {
+      if (content.problem.status === 404 && (await missing())) return;
       viewer.message = problemText(content.problem);
       viewer.state = "error";
       return;

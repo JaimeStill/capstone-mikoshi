@@ -8,7 +8,11 @@
 // the view; over it, the dialog holds the focus and closes by itself. A focus that was inside goes
 // back to what opened them, or to their button in the bar. Metadata shows what is known of the
 // item, and nothing of what isn't. Events shows the five steps of its latest run
-// (domains/stages.ts) under one line that says how the run stands, and why it ended early.
+// (domains/stages.ts) under how the run stands and, where it ended early, why, in the service's
+// words or, where it gave none, in words that say so. From when a run goes on, what stands over the
+// steps has one height, in which a long reason scrolls, and the note of Processing three lines, for
+// its replica's name, so that no step moves as the run goes on and ends. Events that are no longer
+// heard and a record that can't be read are said over all of it, with one way to try both again.
 // See ../../../docs/client.md
 
 import "@standards-lab/web-components/stage-timeline.js";
@@ -24,7 +28,8 @@ import "../components/context-path.ts";
 import { pathNames } from "../domains/contexts.ts";
 import { typeLabel } from "../domains/items.ts";
 import type { IngestState, Item, ItemType } from "../domains/items.ts";
-import type { ItemRun } from "../domains/stages.ts";
+import { STAGES } from "../domains/stages.ts";
+import type { ItemRun, RunEnd } from "../domains/stages.ts";
 import { contextsService } from "../page-contexts.ts";
 import { glyphButton } from "./glyph-button.ts";
 
@@ -54,6 +59,22 @@ export const STATUS: Readonly<Record<IngestState, string>> = {
 /** What Events says of a run whose record lacks a time that it had. */
 export const LACKS = "Some details are no longer kept.";
 
+/** What Events says once the item's events are no longer heard. */
+export const UNHEARD = "What happens to this file isn't heard any more.";
+
+/** What Events says, before why, when the record of the item's runs couldn't be read. */
+export const UNREAD = "What happened to this file couldn't be read.";
+
+/** What the button says that tries both again. */
+export const AGAIN = "Try again";
+
+/** What Events says of a run that ended early, where the service gave no reason. */
+export const NO_REASON = {
+  incomplete: "The service gave no reason.",
+  failed: "The service gave no reason.",
+  cancelled: "It was stopped before its end, and the service gave no reason.",
+} as const;
+
 /** What Events says of content that was read before the item was added. */
 export const OLDER = "This content had been read for another item before this one was added.";
 
@@ -70,15 +91,37 @@ const TABS = [
 
 type Tab = (typeof TABS)[number][0];
 
+const HELD_NOTE = new CSSStyleSheet();
+HELD_NOTE.replaceSync(`
+  :host([data-held]) [data-name="${STAGES.processing}"] > .note {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    block-size: 3lh;
+    overflow: hidden;
+  }
+`);
+
 const kept: { isOpen: boolean; tab: Tab } = { isOpen: false, tab: "metadata" };
 
 /** What the details stand on: `view`, the item's view, whose room decides where they show;
- * `button`, what shows and hides them, which takes the focus when what opened them is gone; and
- * `turned`, told whether they show each time that changes. */
+ * `button`, what shows and hides them, which takes the focus when what opened them is gone;
+ * `turned`, told whether they show each time that changes; and `again`, which tries again what
+ * failed, as Events says. */
 export interface DetailsHost {
   view: HTMLElement;
   button: () => HTMLElement;
   turned: (isOpen: boolean) => void;
+  again: () => void;
+}
+
+/** What keeps Events from telling how the item's runs went: `isUnheard`, whether its events are no
+ * longer heard; `unread`, why their record couldn't be read; and `isTrying`, whether that is being
+ * tried again. */
+export interface Trouble {
+  isUnheard: boolean;
+  unread?: string;
+  isTrying: boolean;
 }
 
 function focused(): Element | undefined {
@@ -120,6 +163,11 @@ function added(at: string): HTMLElement {
   return time;
 }
 
+function whyEnded({ outcome, reason }: RunEnd): string {
+  if (reason !== undefined) return reason;
+  return Object.hasOwn(NO_REASON, outcome) ? NO_REASON[outcome as keyof typeof NO_REASON] : "";
+}
+
 function howRun({ end, state }: ItemRun): string {
   if (!end) return STATUS[state];
   const on = end.at === undefined ? "" : ` on ${formatDate(new Date(end.at))}`;
@@ -143,7 +191,11 @@ export class ItemDetails {
   readonly #tabs = new Map<Tab, [HTMLButtonElement, HTMLElement]>();
   readonly #facts = document.createElement("dl");
   readonly #paths = document.createElement("ul");
-  readonly #how = textLine("item-run");
+  readonly #trouble = document.createElement("div");
+  readonly #ails = textLine("item-trouble-says");
+  readonly #again = document.createElement("button");
+  readonly #run = document.createElement("div");
+  readonly #how = textLine("item-run-how");
   readonly #why = textLine("item-run-why");
   readonly #lacks = textLine("text-quiet-s", LACKS);
   readonly #older = textLine("text-quiet-s", OLDER);
@@ -182,7 +234,25 @@ export class ItemDetails {
     this.#paths.className = "item-fact-paths list-bare";
     this.#how.hidden = false;
     this.#panel("metadata").append(this.#facts);
-    this.#panel("events").append(this.#how, this.#why, this.#lacks, this.#older, this.#timeline);
+    this.#trouble.className = "item-trouble";
+    this.#trouble.tabIndex = -1;
+    this.#trouble.hidden = true;
+    this.#ails.setAttribute("role", "status");
+    this.#ails.hidden = false;
+    this.#again.type = "button";
+    this.#again.className = "button";
+    this.#again.textContent = AGAIN;
+    this.#again.addEventListener("click", () => {
+      if (this.#again.ariaDisabled !== "true") host.again();
+    });
+    this.#trouble.append(this.#ails, this.#again);
+    this.#run.className = "item-run";
+    this.#run.tabIndex = -1;
+    this.#run.append(this.#how, this.#why, this.#lacks, this.#older);
+    this.#panel("events").append(this.#trouble, this.#run, this.#timeline);
+    void this.#timeline.updateComplete.then(() => {
+      this.#timeline.shadowRoot?.adoptedStyleSheets.push(HELD_NOTE);
+    });
     for (const line of [this.#lacks, this.#older, this.#timeline]) line.hidden = true;
     this.#name.className = "item-details-name";
     this.beside.className = "item-details";
@@ -192,7 +262,7 @@ export class ItemDetails {
     this.over.append(this.#name);
     this.#place(this.over);
     this.over.addEventListener("close", () => {
-      if (!this.#isOver) return;
+      if (!this.#isOver || this.over.open) return;
       this.#isOver = false;
       this.#draw();
       if (focused() === undefined) this.#giveBack();
@@ -217,11 +287,23 @@ export class ItemDetails {
 
   /** Shows them, beside the content or over it. */
   open(): void {
+    this.#isOver &&= this.over.open;
     if (this.isOpen) return;
     this.#opener = focused();
     if (this.#isBeside) kept.isOpen = true;
     else this.#isOver = true;
     this.#draw();
+  }
+
+  /** Shows them on Events with the focus on why the run ended early, or, where nothing is known of
+   * the run, on why that is. What has the focus now gets it back as they close. */
+  openWhy(): void {
+    const opener = focused();
+    this.#choose("events");
+    this.open();
+    this.#opener = opener;
+    const isUnknown = this.#timeline.hidden && !this.#trouble.hidden;
+    (isUnknown ? this.#trouble : this.#run).focus();
   }
 
   /** Closes them. */
@@ -240,7 +322,7 @@ export class ItemDetails {
   /** Takes `item` as the one they are of. */
   show(item: Item): void {
     this.#item = item;
-    this.#status ??= item.ingest;
+    this.status(item.ingest);
     this.#name.textContent = item.name;
     for (const place of [this.beside, this.over]) {
       place.setAttribute("aria-label", `Details of ${item.name}`);
@@ -265,6 +347,7 @@ export class ItemDetails {
   /** Shows none here, where there is no item, and leaves how they stand for the next one. */
   leave(): void {
     this.#isWithout = true;
+    this.#isOver = false;
     this.#draw();
   }
 
@@ -278,23 +361,37 @@ export class ItemDetails {
   status(state: IngestState): void {
     if (state === this.#status) return;
     this.#status = state;
+    if (state === "pending" || state === "running") {
+      this.#run.dataset.held = "";
+      this.#timeline.dataset.held = "";
+    }
     this.#tell();
   }
 
   /** Takes the item's latest run. */
   run(run: ItemRun): void {
     this.#how.textContent = howRun(run);
-    this.#why.textContent = run.end?.reason ?? "";
-    this.#why.hidden = run.end?.reason === undefined;
+    this.#why.textContent = run.end ? whyEnded(run.end) : "";
+    this.#why.hidden = this.#why.textContent === "";
     this.#lacks.hidden = !run.lacks;
     this.#older.hidden = !run.older;
     this.#timeline.stages = run.stages;
     this.#timeline.hidden = false;
   }
 
-  /** Takes `problem`, why the record of the item's runs couldn't be read. */
-  unread(problem: string): void {
-    this.#how.textContent = problem;
+  /** Takes what keeps Events from telling how the runs went. */
+  ail({ isUnheard, unread, isTrying }: Trouble): void {
+    const says = [
+      ...(isUnheard ? [UNHEARD] : []),
+      ...(unread === undefined ? [] : [`${UNREAD} ${unread}`]),
+    ].join(" ");
+    this.#again.ariaDisabled = isTrying ? "true" : null;
+    if (says === this.#ails.textContent) return;
+    if (says === "" && this.#trouble.contains(document.activeElement)) {
+      this.#panel("events").focus({ preventScroll: true });
+    }
+    this.#ails.textContent = says;
+    this.#trouble.hidden = says === "";
   }
 
   #panel(tab: Tab): HTMLElement {

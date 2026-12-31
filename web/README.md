@@ -172,11 +172,12 @@ adds the routes and fixtures its views read.
   state as the run moves it. With the `retryFollows` option, the run follows the item's job again
   instead, playing no `queued` or `started`. It refuses any other state with a 409 that carries the
   service's detail but no `state` member, and an unknown item with 404. A server's `retryHold`
-  option, a promise, holds each retry before it answers, so a case can see Retry disabled in flight,
-  and its `retryConflict` option names items whose retry the route refuses with the 409 whatever
+  option, a promise, holds each retry before it answers, so a case can see Process again unusable
+  in flight, and its `retryConflict` option names items whose retry the route refuses with the 409 whatever
   their state, as though their ingest had moved on. The item DELETE, `DELETE /api/items/{id}`,
   removes the item and its references and answers 204, or 404 for an item the server doesn't hold,
-  so a case makes a delete refuse by deleting the item first. A server's `items` option adds items
+  so a case deletes the item elsewhere by that route. Its `hearing` option gives each events read
+  the signal that ends it and then refuses more, so a case can take the relay away. A server's `items` option adds items
   to the fixture's: `LONG_NAMED`, a file in no context named past 120 characters whose ingest
   failed, and `WIDELY_PLACED`, a file placed in each of the tree's five explicit contexts below the
   root, its ingest completed.
@@ -240,7 +241,7 @@ beyond `root` and `context` are:
 - **Stages** (*viewport*), the details open on Events. `stages` is the Word document in `share`, completed on
   attempt 3, its replicas named past 80 characters. `stages-failed` is the Markdown notes in
   `share/intelligence`, failed, the reason past 300 characters. `retry` is `LONG_NAMED`'s item view,
-  Retry shown. `stages-retried` is the Markdown notes after a retry that failed too.
+  Process again shown. `stages-retried` is the Markdown notes after a retry that failed too.
 - **Tool rules** (*viewport*). `rules` is `vlf-channel-shift`'s Tool rules dialog over
   `DEEP_FIXTURE`, and its `-target` the same dialog adding a `start_subagent` rule, a target picked.
 - **Signals** (*viewport*). `signals` is the signal-flow view over the busy relay: forty jobs in its
@@ -333,11 +334,12 @@ Over the tree `dataset tree load` leaves, it:
    uploads another long Markdown file the walk writes, and the view's Job select names its job by
    the file. The item view opens, and once its Events show Processing active, the walk cancels the
    job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address `docker compose port
-   bunrei 8080` gives ([`test/live/support/stack.ts`](test/live/support/stack.ts)). The Ingest field
-   shows `cancelled`, Processing and Ingested fail, and Retry shows. Pressing Retry moves the field
-   to `pending` or `running` with no problem shown, the steps restart, and Mikoshi resubmits the
-   content under `mikoshi/<profile>/<sha256>/1` ([Ingest](../docs/ingest.md#retry)): the job ends
-   Ingested, the field `completed`, and Retry hides. It skips as step 5 does.
+   bunrei 8080` gives ([`test/live/support/stack.ts`](test/live/support/stack.ts)). The line
+   under the name says that the reading was stopped, Processing and Ingested fail, and Process again
+   shows. Pressing it moves the line to `pending` or `running` with no problem shown, the steps
+   restart, and Mikoshi resubmits the content under `mikoshi/<profile>/<sha256>/1`
+   ([Ingest](../docs/ingest.md#retry)): the job ends Ingested, the line says that all is read, and
+   the button hides. It skips as step 5 does.
 
 A run needs a freshly loaded tree. When a step has already run, the walk refuses to start and
 names what is already there. To run it:

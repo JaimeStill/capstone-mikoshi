@@ -1,23 +1,27 @@
-// The browser tier's recorder of an item view's Ingest field, run ahead of the page's own scripts
-// from Page.addScriptToEvaluateOnNewDocument: once each frame it reads the field and, when anything
-// it reads differs from the frame before, appends to window.ingestSeen a sample of the state the
-// field shows, whether Retry is hidden and whether it is disabled, the alert's text, the edges of
-// the state, Retry, the field, and the content under them, and how far the page, the main pane, and
-// what stands over the content scroll sideways. A reload starts the record again.
+// The browser tier's recorder of the line under an item's name, which says how far the item has
+// been read, run ahead of the page's own scripts from Page.addScriptToEvaluateOnNewDocument: once
+// each frame it reads the line and, when anything it reads differs from the frame before, appends
+// to window.ingestSeen a sample of the state and the words that the line shows, whether its
+// buttons are hidden and whether Process again can be pressed, the alert's text, what has the
+// focus, the edges of the words, the buttons, the line, and the content under them, and how far
+// the page, the main pane, and what stands over the content scroll sideways. A reload starts the
+// record again.
 
 import type { Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Edges } from "./stages.ts";
 
-/** One frame's sample of the Ingest field. */
+/** One frame's sample of the line. */
 export interface IngestSample {
   state: string;
+  words: string;
   hidden: boolean;
   disabled: boolean;
   alert: string;
-  stateBox: Edges;
-  retry: Edges;
-  meta: Edges;
+  focused: string;
+  wordsBox: Edges;
+  actions: Edges;
+  line: Edges;
   next: Edges;
   sideways: number[];
 }
@@ -31,21 +35,22 @@ export const INGEST_RECORDER = `(() => {
     return [rect.top, rect.bottom, rect.left, rect.right];
   };
   const frame = () => {
-    const state = document.querySelector("main .item-ingest-state");
-    if (state?.dataset.state) {
-      const retry = document.querySelector("main .item-retry");
-      const alert = document.querySelector("main .item-ingest-problem");
+    const line = document.querySelector("main .item-reading");
+    if (line?.checkVisibility()) {
+      const [, again] = line.querySelectorAll("button");
       const main = document.querySelector("main");
       const region = document.querySelector("main .item-over");
       const sample = {
-        state: state.dataset.state,
-        hidden: retry.hidden,
-        disabled: retry.disabled,
-        alert: alert.textContent,
-        stateBox: edges(state),
-        retry: edges(retry),
-        meta: edges(document.querySelector("main .item-meta")),
-        next: edges(document.querySelector("main .item-content")),
+        state: line.dataset.state,
+        words: line.querySelector("[role=status]").textContent,
+        hidden: !again.checkVisibility({ visibilityProperty: true }),
+        disabled: again.ariaDisabled === "true",
+        alert: line.querySelector("[role=alert]").textContent,
+        focused: document.activeElement.className || document.activeElement.localName,
+        wordsBox: edges(line.querySelector(".item-reading-words")),
+        actions: edges(again.parentElement),
+        line: edges(line),
+        next: edges(document.querySelector("main .item-shown")),
         sideways: [
           document.documentElement.scrollWidth - innerWidth,
           main.scrollWidth - main.clientWidth,

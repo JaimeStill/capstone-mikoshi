@@ -156,11 +156,11 @@ const VIEWS: View[] = [
     region: THREAD_FRAME,
   },
   {
-    name: "a running file seen from a context",
-    path: `contexts/${CONTEXTS.share.id}/items/${ITEMS.opord.item.id}`,
+    name: "a file that couldn't all be read, seen from a context",
+    path: `contexts/${CONTEXTS.intelligence.id}/items/${ITEMS.plan.item.id}`,
     tag: "app-item",
     ready: `document.querySelector("main sl-artifact-viewer")?.getAttribute("state") === "ready"`,
-    fixed: [".context-tabs", ".action-bar", ".item-meta"],
+    fixed: [".context-tabs", ".action-bar", ".item-reading"],
     region: CONTENT,
   },
   {
@@ -168,7 +168,7 @@ const VIEWS: View[] = [
     path: `contexts/${CONTEXT}/items/${ITEMS.brief.item.id}`,
     tag: "app-item",
     ready: `document.querySelector("main sl-artifact-viewer")?.getAttribute("state") === "ready"`,
-    fixed: [".context-tabs", ".action-bar", ".item-meta"],
+    fixed: [".context-tabs", ".action-bar"],
     region: CONTENT,
   },
   {

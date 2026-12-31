@@ -320,13 +320,13 @@ describe("the content", () => {
         });
         await until(page, "window.part.currentTime > 0");
       }
+      await press(page, "i");
       for (const [width, how] of [
         [1280, "beside"],
         [768, "closed"],
         [1280, "beside"],
       ] as const) {
         await resize(page, width);
-        if (width === 1280 && (await page.evaluate(HOW)) === "closed") await press(page, "i");
         await stand(page, how);
       }
       await press(page, "i");
