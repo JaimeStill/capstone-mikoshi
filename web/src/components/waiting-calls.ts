@@ -124,7 +124,7 @@ const SEEN = 48;
 
 const STEPS = Array.from({ length: 21 }, (_, step) => step / 20);
 
-const STAND_IN = Array.from({ length: 5 }, () => "a-context-with-a-long-name");
+const STAND_IN = Array.from({ length: 5 }, () => "a-context-named-with-a-long-name");
 
 const LINES = 10;
 
@@ -235,6 +235,10 @@ export class WaitingCalls extends LitElement {
         -webkit-line-clamp: 6;
       }
 
+      .tag {
+        justify-items: start;
+      }
+
       .warning {
         padding-inline: var(--space-2xs);
         border-radius: var(--radius-sm);
@@ -300,7 +304,7 @@ export class WaitingCalls extends LitElement {
         align-content: safe end;
       }
 
-      .held > [data-more] {
+      .held > [data-more]:not(:focus-visible) {
         outline: var(--line-s) solid var(--border-2);
       }
 
@@ -725,8 +729,11 @@ export class WaitingCalls extends LitElement {
     const { stands, here } = this.#named(reach, id);
     if (!this.#warned.has(id)) return nothing;
     const isWarned = stands !== "inside";
-    return html`<span class="warning ${isWarned ? "" : "unwarned"}"
-      >${tagWords(stands)} ${path(here)}</span
+    return html`<span class="tag alternatives"
+      ><span class="warning ${isWarned ? "" : "unwarned"}">${tagWords(stands)} ${path(here)}</span
+      ><span class="warning unwarned" aria-hidden="true"
+        >${tagWords("unknown")} ${path(here)}</span
+      ></span
     >`;
   }
 

@@ -11,7 +11,7 @@
 // arrives, and is announced once. What a model wrote shows as text that can't pass for the card's
 // own words, nor push its tag, its place, or its buttons away; and at each width, in both layouts,
 // nothing scrolls sideways or moves as a path arrives, one longer than the room kept for it
-// scrolling there.
+// scrolling there, whatever the width of the letters.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -707,6 +707,7 @@ const DRAWN = `(() => {
   };
   const look = () => {
     const card = document.querySelector("main > app-session sl-waiting-calls");
+    if (card) card.style.letterSpacing = SPACING;
     const entry = card?.shadowRoot?.querySelector("li[data-call]");
     if (entry?.checkVisibility()) {
       const from = entry.getBoundingClientRect().top;
@@ -724,12 +725,22 @@ const DRAWN = `(() => {
   look();
 })()`;
 
+const SPACED = ["-0.06em", "0.05em", "0.12em", "0.3em"];
+
 for (const width of [390, 768, 1280]) {
-  for (const [when, part, wait] of [
-    ["at once", DEEP_CONTEXTS.relays.id, 0],
-    ["after 100ms", DEEP_CONTEXTS.relays.id, 100],
-    ["after 2s", DEEP_CONTEXTS.relays.id, 2000],
-    ["after 2s, the chat's own", "", 2000],
+  for (const [when, part, wait, spacing] of [
+    ["at once", DEEP_CONTEXTS.relays.id, 0, ""],
+    ["after 100ms", DEEP_CONTEXTS.relays.id, 100, ""],
+    ["after 2s", DEEP_CONTEXTS.relays.id, 2000, ""],
+    ["after 2s, the chat's own", "", 2000, ""],
+    ...SPACED.flatMap((spacing) =>
+      [
+        ["after 600ms", DEEP_CONTEXTS.relays.id],
+        ["after 600ms, the chat's own", ""],
+      ].map(
+        ([when, part]) => [`${when}, in letters ${spacing} apart,`, part, 600, spacing] as const,
+      ),
+    ),
   ] as const) {
     test(`at ${width}px, a path five deep that arrives ${when} moves nothing in the card once it shows`, async (t) => {
       const { relays } = DEEP_CONTEXTS;
@@ -737,13 +748,12 @@ for (const width of [390, 768, 1280]) {
       const call = starts(target.id);
       const chat = waitingChat(at, [call]);
       const page = await openChat(browser, t, chat, { fixture: DEEP_FIXTURE, width });
-      const source = DRAWN.replace("PART", JSON.stringify(`${part}/path`)).replace(
-        "WAIT",
-        String(wait),
-      );
+      const source = DRAWN.replace("PART", JSON.stringify(`${part}/path`))
+        .replace("WAIT", String(wait))
+        .replace("SPACING", JSON.stringify(spacing));
       await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source });
       await page.goto(await page.evaluate("location.href"));
-      if (wait === 2000) {
+      if (wait > 300) {
         await until(page, `${entry(call.id)}?.querySelector(".warning") != null`);
         assert.match((await shown(page, call.id)).tag ?? "", /^May act outside/);
       }
@@ -754,9 +764,12 @@ for (const width of [390, 768, 1280]) {
       );
       await settle(page, 300);
       assert.match((await shown(page, call.id)).tag ?? "", /^Acts outside/);
-      assert.equal(await page.evaluate("window.drawn.length"), 1, "drawn once, and as it stays");
+      const shapes: string[] = await page.evaluate("window.drawn");
+      assert.deepEqual(shapes.slice(1), [], `drawn once, and as it stays: ${shapes[0]}`);
+      const spaced = `getComputedStyle(${entry(call.id)}).letterSpacing`;
+      assert.equal((await page.evaluate(spaced)) !== "normal", spacing !== "");
       const isLate = await page.evaluate(`${entry(call.id)}.querySelector(".held") !== null`);
-      assert.equal(isLate, wait === 2000, "whole from the first when the path comes in time");
+      assert.equal(isLate, wait > 300, "whole from the first when the path comes in time");
       const more = await page.evaluate(`${entry(call.id)}.querySelectorAll("[data-more]").length`);
       assert.equal(more, 0, "all of it shows");
       await press(page, call.id, "approve");
@@ -787,6 +800,16 @@ test("a late path longer than its room scrolls in it, by the keyboard too, and m
     "what a press does stands beside the place, not in its scroll",
   );
   await page.evaluate(`${box}.focus()`);
+  const ring = await page.evaluate(`(() => {
+    const probe = document.createElement("i");
+    probe.style.color = "var(--color-primary, var(--blue))";
+    ${entry(call.id)}.append(probe);
+    const blue = getComputedStyle(probe).color;
+    probe.remove();
+    const { outlineColor, outlineStyle, outlineWidth } = getComputedStyle(${box});
+    return [outlineColor === blue, outlineStyle, outlineWidth];
+  })()`);
+  assert.deepEqual(ring, [true, "solid", "2px"], "the focus has its ring");
   await key(page, "End");
   await until(page, `${box}.scrollTop + ${box}.clientHeight >= ${box}.scrollHeight - 2`);
 });

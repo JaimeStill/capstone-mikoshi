@@ -616,6 +616,9 @@ describe("the focus", () => {
       const page = await open(t, await serve(t), path);
       if (path === "chats") await until(page, `${ROWS}.length > 2`);
       else await ready(page);
+      if (name === "a decision") {
+        await until(page, `${element}?.shadowRoot.querySelector("input") != null`);
+      }
       await page.evaluate(before || `${element}.focus()`);
       await page.evaluate(`void (window.held = ${FOCUSED},
         window.inner = ${FOCUSED}.shadowRoot?.activeElement ?? null)`);
