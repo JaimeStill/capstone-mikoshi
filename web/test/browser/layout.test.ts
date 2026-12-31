@@ -22,8 +22,8 @@
 // forty jobs, one named past 120 characters and retried many times, moves none of its rows or its
 // region as the events arrive, and nothing in it scrolls sideways. A session's queued strip, given
 // more messages than it holds, stays at most a quarter of the view tall and scrolls on its own.
-// A running file's item view, its Stages open over its ingesting run, moves none of the stages, the
-// disclosure, or the content after it as the stages advance, and nothing in it scrolls sideways.
+// A running file's details, open on Events over its ingesting run, move none of the steps, the
+// details, or the content as the steps advance and end, and nothing in them scrolls sideways.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -55,6 +55,7 @@ const CONTEXT = CONTEXTS.psyops.id;
 const LIST = `document.querySelector("main > app-context sl-document-list")`;
 const PAGINATION = `${LIST}.shadowRoot.querySelector("sl-pagination").shadowRoot`;
 const THREAD_FRAME = `document.querySelector("main sl-chat-thread").shadowRoot.querySelector(".frame")`;
+const CONTENT = `document.querySelector("main .item-content")`;
 const REGION = `document.querySelector("main .view-region")`;
 const RESULTS = `document.querySelector("main > app-search sl-search-results")`;
 
@@ -155,21 +156,20 @@ const VIEWS: View[] = [
     region: THREAD_FRAME,
   },
   {
-    name: "a running file seen from a context, its Stages open",
+    name: "a running file seen from a context",
     path: `contexts/${CONTEXTS.share.id}/items/${ITEMS.opord.item.id}`,
     tag: "app-item",
-    ready: `document.querySelector("main sl-artifact-viewer")?.getAttribute("state") === "ready" &&
-      document.querySelector("main .item-stages sl-stage-timeline") !== null`,
-    fixed: [".context-tabs"],
-    region: REGION,
+    ready: `document.querySelector("main sl-artifact-viewer")?.getAttribute("state") === "ready"`,
+    fixed: [".context-tabs", ".action-bar", ".item-meta"],
+    region: CONTENT,
   },
   {
     name: "an analysis seen from a context",
     path: `contexts/${CONTEXT}/items/${ITEMS.brief.item.id}`,
     tag: "app-item",
     ready: `document.querySelector("main sl-artifact-viewer")?.getAttribute("state") === "ready"`,
-    fixed: [".context-tabs"],
-    region: REGION,
+    fixed: [".context-tabs", ".action-bar", ".item-meta"],
+    region: CONTENT,
   },
   {
     name: "the list of all chats",
@@ -484,7 +484,7 @@ for (const width of [390, 1280]) {
       assert.deepEqual(long, shown, "a long placeholder moves nothing");
     });
 
-    test("an item view's Stages move nothing as the stages advance, nothing sideways", async (t) => {
+    test("an item's steps move nothing as they advance, nothing sideways", async (t) => {
       const ingesting = await serveBuild();
       t.after(() => ingesting.stop());
       const page = await openWith(browser, "about:blank", async (page) => {
@@ -494,21 +494,25 @@ for (const width of [390, 1280]) {
           deviceScaleFactor: 1,
           mobile: false,
         });
-        await recordStages(page);
+        await recordStages(page, { opens: true });
       });
       t.after(() => page.close());
       await page.goto(
         `${ingesting.origin}${ingesting.base}contexts/${CONTEXTS.share.id}/items/${ITEMS.opord.item.id}`,
       );
       await mounted(page, "app-item");
-      await until(page, `window.stagesSeen?.some((sample) => !sample.open)`, 10000);
+      await until(
+        page,
+        `window.stagesSeen?.at(-1)?.stages.every((stage) => stage.state === "complete")`,
+        10000,
+      );
       const open = (await stagesSeen(page)).filter((sample) => sample.open);
       const states = new Set(open.map(({ stages }) => JSON.stringify(stages)));
-      assert.ok(states.size >= 5, `the stages advance while open, ${states.size} times`);
+      assert.ok(states.size >= 5, `the steps advance while they show, ${states.size} times`);
       const [first] = open;
       for (const sample of open) {
         assert.deepEqual(sample.steps, first.steps, "each step stays in place");
-        assert.deepEqual(sample.disclosure, first.disclosure, "the disclosure holds its box");
+        assert.deepEqual(sample.details, first.details, "the details hold their box");
         assert.equal(sample.viewer?.[0], first.viewer?.[0], "the content stays in place");
         assert.ok(
           sample.sideways.every((by) => by <= 0),

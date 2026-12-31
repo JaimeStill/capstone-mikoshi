@@ -234,10 +234,10 @@ beyond `root` and `context` are:
   `layouts-calls-pair`, two calls that share a `call_id`; and `layouts-calls-gone`, those two decided
   elsewhere.
 - **Items.** `item` is an audio file's item view in `share/psyops`, and `analysis` a bound analysis's
-  there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping beside the Delete
-  glyph, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
+  there. `delete` (*viewport*) is the item view of `LONG_NAMED`, its name wrapping over its
+  actions, and its `-dialog` the Delete dialog open; `delete-placed` (*viewport*) is `WIDELY_PLACED`'s
   Delete dialog, saying five contexts lose it.
-- **Stages** (*viewport*), the Stages open. `stages` is the Word document in `share`, completed on
+- **Stages** (*viewport*), the details open on Events. `stages` is the Word document in `share`, completed on
   attempt 3, its replicas named past 80 characters. `stages-failed` is the Markdown notes in
   `share/intelligence`, failed, the reason past 300 characters. `retry` is `LONG_NAMED`'s item view,
   Retry shown. `stages-retried` is the Markdown notes after a retry that failed too.
@@ -311,14 +311,14 @@ Over the tree `dataset tree load` leaves, it:
    saves the last answer turn from the Answers dialog as the analysis `live-answer.md`, follows the
    link to its item view, and checks its origin: a saved answer, its context, session, and turn.
 4. Deletes an item from its item view. The Upload dialog on `mikoshi-live`'s view uploads a Markdown
-   file the walk writes, named for the run. Its item view's trash glyph opens the `item-delete`
+   file the walk writes, named for the run. Its item view's Delete opens the `item-delete`
    dialog, which names the file and says a context loses it, and its red Delete lands on
    `mikoshi-live`'s view, whose list no longer holds the item. `mikoshi-live` no longer covers it,
    and its read answers 404.
 5. Kills Bunrei mid-job and watches the ingest recover. On `mikoshi-live`'s view, F opens the
    signal-flow view, and the header's Upload dialog uploads a Markdown file the walk writes, its
    text new on each run so its ingest submits a job of its own, long enough that the job still runs
-   when the kill lands. A second page opens the file's item view; once its Stages show Processing
+   when the kill lands. A second page opens the file's item view; once its Events show Processing
    active at attempt 1, the walk runs `docker compose kill bunrei`, then
    `docker compose start bunrei`, with the service's `compose.yml`, which names the compose project
    ([`test/live/support/stack.ts`](test/live/support/stack.ts)). Bunrei redelivers the job after its
@@ -331,11 +331,11 @@ Over the tree `dataset tree load` leaves, it:
    isn't running.
 6. Cancels a job and retries its ingest. From the signal-flow view, as in step 5, the Upload dialog
    uploads another long Markdown file the walk writes, and the view's Job select names its job by
-   the file. The item view opens, and once its Stages show Processing active, the walk cancels the
+   the file. The item view opens, and once its Events show Processing active, the walk cancels the
    job through Bunrei's CancelJob, `POST /api/jobs/{id}/cancel`, at the address `docker compose port
    bunrei 8080` gives ([`test/live/support/stack.ts`](test/live/support/stack.ts)). The Ingest field
    shows `cancelled`, Processing and Ingested fail, and Retry shows. Pressing Retry moves the field
-   to `pending` or `running` with no problem shown, the Stages restart, and Mikoshi resubmits the
+   to `pending` or `running` with no problem shown, the steps restart, and Mikoshi resubmits the
    content under `mikoshi/<profile>/<sha256>/1` ([Ingest](../docs/ingest.md#retry)): the job ends
    Ingested, the field `completed`, and Retry hides. It skips as step 5 does.
 
@@ -462,9 +462,10 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/local-time.ts`, which the unit tier tests.
 - An item's view ([Client](../docs/client.md#the-item-view)), `src/views/item.ts`, reads the item
   through the items service's `find` and its content through the service's `content`, and shows
-  them in web-components' `sl-artifact-viewer`. A file's view shows its ingest stages in a Stages
-  disclosure holding web-components' `sl-stage-timeline`, over an `EventFeed` of the relay's item
-  read; the stages are pure logic in `src/domains/stages.ts`, which the unit tier tests. An
+  them in web-components' `sl-artifact-viewer`. Its details, `src/views/item-details.ts`,
+  show what is known of the item, and the steps of its latest run in web-components'
+  `sl-stage-timeline`, told from the service's record and an `EventFeed` of the relay's item read;
+  the steps are pure logic in `src/domains/stages.ts`, which the unit tier tests. An
   analysis's view also shows its origin in `sl-analysis-origin`
   (`src/components/analysis-origin.ts`), a lit element that fetches nothing: it takes the origin,
   the labels for its ids, and how to link them. Its schema is a block with web-foundation's

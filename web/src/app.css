@@ -120,21 +120,32 @@
  *                   height, so the log's frame scrolls inside it and the dialog holds its height
  *                   as events arrive; and its actions row, the count read,
  *                   .signals-events-count, in the muted text color, at the inline start.
- *   .item-head      an item view's heading row: its heading, .item-name, its name, taking the
- *                   width the row leaves it and wrapping anywhere, then Delete, .item-delete, a
- *                   glyph button at the row's top end, so a name of any length moves it nowhere.
- *   .item-name      an item view's heading, its name, which wraps anywhere.
- *   .item-meta      an item view's metadata, a wrapping row of its fields, each a term in the
- *                   muted text color over its value.
+ *   .item-over      what stands over an item's content, a .scroll-frame that takes half the view at
+ *                   most, around .item-rows, its .fixed-rows column: the path and tab row, the bar,
+ *                   .action-bar, then where the ingest stands, --space-2xs apart.
+ *   .item-meta      an item view's ingest, a term in the muted text color over its value.
  *   .item-ingest    an item view's Ingest value, a wrapping row: the state, .item-ingest-state, as
  *                   wide as its widest state, then Retry, .item-retry, its room held while hidden,
  *                   so its coming and going moves nothing, below the state where the row runs out.
  *   .item-ingest-problem
- *                   an item view's alert under its metadata, a retry's refusal, in the danger hook,
+ *                   an item view's alert under its ingest, a retry's refusal, in the danger hook,
  *                   var(--color-danger, var(--red)), taking no room while it is empty.
- *   .item-stages    an item view's Stages disclosure, a space below it.
- *   .item-content   an item view's sl-artifact-viewer, a space below it.
- *   .item-origin    an item view's section of an analysis's origin, a space above it.
+ *   .item-room      the height left under .item-over, a row: the content, .item-shown, then the
+ *                   details where they stand beside it.
+ *   .item-content   an item view's sl-artifact-viewer, as tall as its content up to the room's
+ *                   height, a PDF's the whole of it, scrolling inside.
+ *   .item-origin    an item view's section of an analysis's origin, a .scroll-frame under the
+ *                   content, which shares the height equally with it.
+ *   .item-details   an item's details, a column: beside the content 19rem wide, a hairline at their
+ *                   start; as a dialog a drawer at the inline end, the viewport tall, or in a
+ *                   window under 27em the whole of it, where alone it shows the item's name,
+ *                   .item-details-name. Their head, .item-details-head, holds the tabs,
+ *                   .item-details-tabs, the one that shows underlined in the accent hook, and
+ *                   Close; under it one panel, .item-details-panel, a .scroll-frame.
+ *   .item-facts     Metadata's list, a row for each fact, its term in the muted text color; the
+ *                   contexts' paths, .item-fact-paths, one under another.
+ *   .item-run       Events' first line, how the run stands, a line tall while empty, and under it
+ *                   why it ended early, .item-run-why, in the danger hook.
  *   .chat-view      a chat view, a .fixed-rows column filling the main pane, its parts --space-2xs
  *                   apart: .chat-over, then the messages that weren't sent, .chat-unsent, then the
  *                   composer, which stays at the foot. As the room runs out what stands over the
@@ -151,7 +162,7 @@
  *                   height, then the status bar, the alert, the ended agent's note, and the queued
  *                   strip, --space-2xs apart, the status bar --space-3xs from its neighbours; a
  *                   note or alert with nothing to say takes no room. What its first read fills,
- *                   .session-unplaced, is out of sight until then.
+ *                   .view-unplaced, is out of sight until then, as an item's bar and ingest are.
  *   .action-bar     the heading of a view about one thing, a row: the thing's name,
  *                   .action-bar-name, which breaks anywhere, then its actions,
  *                   .action-bar-actions, at the inline end, one that destroys, .destroys, a space
@@ -337,7 +348,7 @@
     background-color: var(--bg);
     color: var(--fg);
 
-    & > h2 {
+    & > h3 {
       margin-block: 0 var(--space-2xs);
       font-size: var(--text-m);
     }
@@ -373,7 +384,6 @@
     :where(
       .context-tabs + h2,
       .view-region > h2:first-child,
-      .item-head > h2,
       .search-toolbar > h2,
       .signals-head > h2
     ) {
@@ -839,11 +849,29 @@
     margin-block-end: var(--space-s);
   }
 
+  main > .fixed-rows:has(> .item-over) {
+    margin-inline: calc(-1 * var(--focus-reach));
+    padding-inline: var(--focus-reach);
+  }
+
+  .item-over {
+    flex: 0 1 auto;
+    max-block-size: 50%;
+    grid-template-rows: auto;
+    margin: calc(-1 * var(--focus-reach)) calc(-1 * var(--focus-reach)) 0;
+    padding: var(--focus-reach);
+  }
+
+  .item-rows {
+    gap: var(--space-2xs);
+
+    & > .context-tabs {
+      margin-block: 0 var(--space-3xs);
+    }
+  }
+
   .item-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2xs) var(--space-m);
-    margin-block: 0 var(--space-s);
+    margin-block: 0;
 
     & dt {
       color: var(--fg-2);
@@ -873,7 +901,7 @@
   }
 
   .item-ingest-problem {
-    margin-block: 0 var(--space-s);
+    margin-block: 0;
     color: var(--color-danger, var(--red));
     overflow-wrap: anywhere;
 
@@ -882,35 +910,200 @@
     }
   }
 
-  .item-head {
+  .item-room {
+    flex: 1 1 0;
+    min-block-size: 0;
     display: flex;
-    align-items: start;
+    margin-inline: calc(-1 * var(--focus-reach));
+  }
+
+  .item-shown {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
     gap: var(--space-s);
+    padding: var(--focus-reach);
 
-    & > .item-name {
-      flex: 1 1 auto;
-      min-inline-size: 0;
+    &:has(> .item-origin:not([hidden])) {
+      display: grid;
+      grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr);
     }
-
-    & > .item-delete {
-      flex: none;
-    }
-  }
-
-  .item-name {
-    overflow-wrap: anywhere;
-  }
-
-  .item-stages {
-    margin-block: 0 var(--space-s);
   }
 
   .item-content {
-    margin-block-end: var(--space-s);
+    flex: 0 1 auto;
+    min-block-size: 0;
+
+    &[data-view="pdf"] {
+      flex-grow: 1;
+    }
   }
 
   .item-origin {
-    margin-block-end: var(--space-s);
+    min-block-size: 0;
+    margin-inline: calc(-1 * var(--focus-reach));
+    padding: var(--focus-reach);
+
+    &[hidden] {
+      display: none;
+    }
+
+    & > h3 {
+      margin-block: 0 var(--space-2xs);
+    }
+  }
+
+  .item-details {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+
+    &[hidden],
+    &:is(dialog):not([open]) {
+      display: none;
+    }
+  }
+
+  section.item-details {
+    flex: none;
+    inline-size: 19rem;
+    border-inline-start: var(--line-s) solid var(--border);
+  }
+
+  dialog.item-details {
+    position: fixed;
+    inset: 0 0 0 auto;
+    inline-size: min(24rem, 88vi);
+    max-inline-size: none;
+    block-size: 100dvh;
+    max-block-size: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-inline-start: var(--line-s) solid var(--border-2);
+    border-radius: 0;
+  }
+
+  body.page-app > main .item-details-name {
+    display: none;
+    flex: none;
+    margin: 0;
+    padding: var(--space-s) var(--space-s) 0;
+    font-size: var(--text-l);
+    overflow-wrap: anywhere;
+  }
+
+  @media (width < 27em) {
+    dialog.item-details {
+      inline-size: 100%;
+      border: 0;
+    }
+
+    body.page-app > main .item-details-name {
+      display: block;
+    }
+  }
+
+  .item-details-head {
+    flex: none;
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: var(--space-xs);
+    padding-inline: var(--space-s) var(--focus-reach);
+    border-block-end: var(--line-s) solid var(--border);
+
+    & > .glyph-button {
+      flex: none;
+      margin-block: var(--focus-reach) var(--space-3xs);
+    }
+  }
+
+  dialog.item-details > .item-details-head {
+    padding-block-start: var(--space-xs);
+    padding-inline-end: var(--space-s);
+  }
+
+  .item-details-tabs {
+    display: flex;
+    gap: var(--space-s);
+
+    & > button {
+      margin-block-end: calc(-1 * var(--line-s));
+      padding: var(--space-2xs) 0;
+      border: 0;
+      border-block-end: var(--line-m) solid transparent;
+      border-radius: 0;
+      background: none;
+      color: var(--color-primary, var(--blue));
+      font: inherit;
+
+      &[aria-selected="true"] {
+        border-block-end-color: var(--color-accent);
+        color: var(--fg);
+      }
+    }
+  }
+
+  .item-details-panel {
+    flex: 1 1 0;
+    min-block-size: 0;
+    padding: var(--space-s);
+    font-size: var(--text-s);
+
+    &[hidden] {
+      display: none;
+    }
+
+    &:focus-visible {
+      outline-offset: calc(-1 * var(--line-m));
+    }
+
+    & > p {
+      margin-block: 0 var(--space-xs);
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .item-run {
+    min-block-size: 1lh;
+  }
+
+  .item-run-why {
+    color: var(--color-danger, var(--red));
+  }
+
+  .item-facts {
+    display: grid;
+    gap: var(--space-2xs);
+    margin: 0;
+
+    & > div {
+      display: grid;
+      grid-template-columns: 5rem minmax(0, 1fr);
+      gap: var(--space-2xs);
+    }
+
+    & dt {
+      color: var(--fg-2);
+      font-weight: 400;
+    }
+
+    & dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .item-fact-paths {
+    display: grid;
+    gap: var(--space-3xs);
+    margin: 0;
+
+    & > li {
+      min-block-size: 1lh;
+    }
   }
 
   .session-work {
@@ -999,7 +1192,7 @@
     overflow-wrap: anywhere;
   }
 
-  .session-unplaced {
+  .view-unplaced {
     visibility: hidden;
   }
 

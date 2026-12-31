@@ -845,7 +845,7 @@ class AppSession extends HTMLElement {
       const awaited = known === undefined || isRunning ? names.get(session) : undefined;
       const name = known?.name ?? awaited ?? (known && chatName(known));
       const isPlaced = name !== undefined || unread !== READING;
-      head.element.classList.toggle("session-unplaced", !isPlaced);
+      head.element.classList.toggle("view-unplaced", !isPlaced);
       const notRead = known === undefined ? unread : undefined;
       head.show(name ?? UNNAMED, {
         citations: ready ? (citations.citations.length > 0 ? undefined : NOTHING_CITED) : unread,
@@ -1101,7 +1101,7 @@ class AppSession extends HTMLElement {
     const stop = () => shared.abort(session);
     const place = (isPlaced: boolean) => {
       for (const part of [toolbar, thread, bar]) {
-        part.classList.toggle("session-unplaced", !isPlaced);
+        part.classList.toggle("view-unplaced", !isPlaced);
       }
       reading.textContent = isPlaced ? "" : "Reading the chat…";
     };

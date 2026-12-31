@@ -516,7 +516,7 @@ describe("what was deleted is never led to", () => {
 
   test("an item, one whose view was left first too", async (t) => {
     const item = `contexts/${CONTEXTS.share.id}/items/${ITEMS.plan.item.id}`;
-    const button = `document.querySelector("main .item-delete")`;
+    const button = `document.querySelector("main .action-bar-actions > [data-action=delete]")`;
     for (const isLeft of [false, true]) {
       const page = await open(t, item, {
         served: await serve(t),
@@ -533,7 +533,7 @@ describe("what was deleted is never led to", () => {
           };
         }`,
       });
-      await until(page, `${button} && !${button}.disabled`);
+      await until(page, `${button} && !${button}.ariaDisabled`);
       await clickAt(page, button);
       await deletes(page, "item-delete");
       await until(page, "window.isDeleted");

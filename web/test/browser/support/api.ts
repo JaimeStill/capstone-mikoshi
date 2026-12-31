@@ -710,6 +710,47 @@ export const LONG_SCHEMA = item(
   },
 );
 
+/** A text of a hundred short sections in share/intelligence, longer than any view, its ingest
+ * completed, which the fixture's `items` option adds. */
+export const LONG_FILE = item(
+  26,
+  {
+    type: "file",
+    name: "night-watch-log.md",
+    media_type: "text/markdown",
+    route: "text",
+    kind: null,
+    duration: null,
+    ingest: "completed",
+  },
+  [CONTEXTS.intelligence],
+  Array.from(
+    { length: 100 },
+    (_, at) =>
+      `## Watch ${at + 1}\n\nThe relay on the ridge answered each call of this watch at the first try, and the mast held through the wind that came up before the morning.\n`,
+  ).join("\n"),
+);
+
+/** A picture of 3 by 2 pixels in share/intelligence, its ingest completed, which the fixture's
+ * `items` option adds. */
+export const PICTURE = item(
+  27,
+  {
+    type: "file",
+    name: "relay-mast.png",
+    media_type: "image/png",
+    route: "vision",
+    kind: "png",
+    duration: null,
+    ingest: "completed",
+  },
+  [CONTEXTS.intelligence],
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGNwSGiAIAY4CwBCFAbBvL/3SAAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+);
+
 /** When the relay's items, those its runs created, read as created. */
 const RELAY_CREATED = "2026-12-02T09:00:00Z";
 

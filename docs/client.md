@@ -87,10 +87,11 @@ Each dialog is web-foundation's dialog column: a fixed header with its heading a
 a body that scrolls, and, in a dialog with actions, a fixed row of them. Each opens with focus on
 its first control that edits or chooses, such as a field, the chosen radio, or a tree's current
 row, else on its heading, never on its Close button, whose hint would then show. The client has
-sixteen dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a
+seventeen dialogs: Help, Settings, Upload, New context, Rename, Move, Delete, Tool rules, a
 session's Citations, Answers, Rename, and Delete, the list of all chats' Choose a context, a search's
 Filters, the signal-flow view's
-Events, and an item's Delete, `item-delete`. Filters opens on its first condition's field select,
+Events, an item's Delete, `item-delete`, and its details where they lie over it, which open on the
+tab last chosen. Filters opens on its first condition's field select,
 or on Add condition when it holds none, and Events and an item's and a session's Delete open on
 their heading.
 
@@ -424,29 +425,29 @@ The header's Upload button, or U, opens the Upload dialog
 An item's view ([`web/src/views/item.ts`](../web/src/views/item.ts)), under its context's path
 and tab row with no tab current, shows one item read through the items service from
 `GET /api/items/{id}` ([Items](items.md#reads-references-and-covered-items)): its name as the
-heading, then its type, media type, size, creation, and ingest state.
+heading of a bar with Download, Details, and, apart, Delete; where its ingest stands; then its
+content. The content alone scrolls, in the height that is left. What stands over it takes half the
+view at most, and scrolls past that.
 
-- **The ingest.** The Ingest field shows the state the item's events give, read from the stream's
+- **Download.** The browser saves the content under the item's name, from the content's route.
+- **The ingest.** The Ingest field shows the state of the item's latest run, told by the service's
+  record of it, `GET /api/items/{id}/ingest`
+  ([Ingest](ingest.md#what-happened-to-an-item)), and by the item's events, read from the stream's
   start through the relay's item scope, `GET /api/events?item=<id>`
-  ([Events](events.md#an-items-read)), for every item type, and the item's read gives it until
-  they give one. The latest `mikoshi.content.ingested` or `mikoshi.content.ingest.ended` gives the
-  state the ingest ended in. After the latest `mikoshi.content.ingest.retried`, or with none of
-  these events, an event of a running job, from an attempt's `started` to a committed batch, shows
-  `running`, as when a retry follows a running job again and no new `started` comes. An ingest
-  that ended `failed`, `cancelled`, or `incomplete` shows Retry after its state, a text button with
-  no confirm and no key, its room held while it is hidden. Retry calls
+  ([Events](events.md#an-items-read)); until the record is read, the item's own read gives it. An
+  ingest that ended `failed`, `cancelled`, or `incomplete` shows Retry after its state, a text
+  button with no confirm and no key, its room held while it is hidden. Retry calls
   `POST /api/items/{id}/ingest/retry` ([Ingest](ingest.md#retry)) and is disabled while the request
-  is in flight; on the 202 the field shows `pending` until the events give a later state, and a
-  refusal shows its problem in an alert under the details.
-- **Delete.** A trash glyph button, named and hinted Delete, ends the heading's row, at its top end
-  beside a name that wraps. It opens the `item-delete` dialog on its heading, which asks to delete
+  is in flight; on the 202 the field shows `pending` until the record is read again, and a refusal
+  shows its problem in an alert under the field.
+- **Delete.** The bar's last action, in red. It opens the `item-delete` dialog on its heading, which asks to delete
   the item by its name, "Delete notes.md?", says how many contexts lose the item when it is placed
   in any, and offers a red Delete. Delete calls `DELETE /api/items/{id}`
   ([Items](items.md#deleting-an-item)), closes the dialog, and navigates to the view of the context
   the item was seen from, replacing the item view's history entry, so Back doesn't reopen the
   deleted item; the context's list reads again without it. A refusal shows its problem in the
   dialog, which stays open. Delete binds no key, and an ingest in flight runs on.
-- **The content.** Below them, web-components' `sl-artifact-viewer` shows the item's bytes, read
+- **The content.** Below it, web-components' `sl-artifact-viewer` shows the item's bytes, read
   from `GET /api/items/{id}/content` as text or as a Blob, whichever the viewer's `viewOf` asks
   for the media type. Markdown renders, JSON is formatted, and other text shows as it is. Audio,
   video, an image, and a PDF show natively from the Blob. A type the viewer doesn't know, such as a
@@ -454,27 +455,28 @@ heading, then its type, media type, size, creation, and ingest state.
   downloads it.
 - **The states.** The viewer says so while the item and its content are read. A refused or failed
   read of either shows the viewer's error state with the problem.
-- **The Stages.** A file's view adds a Stages disclosure under its details. It holds
-  web-components' `sl-stage-timeline` over the item's events, which it reads from the stream's
-  start through the relay's item scope, `GET /api/events?item=<id>`
-  ([Events](events.md#an-items-read)), and redraws as they arrive
-  ([`web/src/domains/stages.ts`](../web/src/domains/stages.ts)). Its five stages are:
-  - Uploaded, at the item's `mikoshi.item.created`;
-  - Queued, at its job's `bunrei.job.queued`;
-  - Processing, from the latest attempt's `started` to the job's end, showing the attempt when
-    above 1 and, as its note, the replica that runs it, or "No replica yet" before one starts; a
-    new attempt re-enters it with its own start, and a failed or cancelled job fails it with
-    Bunrei's error;
-  - Batches committed, active while the job runs, its note counting the batches committed so far;
-  - Ingested, complete at `mikoshi.content.ingested`, or failed with the reason
-    `mikoshi.content.ingest.ended` carries.
-
-  A stage is complete once a later stage's event shows it passed, and shows no time when its own
-  event wasn't read. The Stages restart at the latest `mikoshi.content.ingest.retried`: the job is
-  the one queued after it, or, when the retry follows the same job again, the job before it, and
-  Batches committed counts from the retry. The disclosure starts open when the item's read says its
-  ingest is pending or running, and closed otherwise. An open disclosure closes once the events show
-  the ingest ended, unless the person toggled it first. A record or an analysis has no Stages.
+- **The details.** Details and `i` show and hide them
+  ([`web/src/views/item-details.ts`](../web/src/views/item-details.ts)); Close and Escape close
+  them. They are closed at first.
+  - *Where they stand.* Beside the content, 19em wide, where the view itself has 51em across and
+    24em down, so that 32em are left for the content. Elsewhere they lie over the view as a dialog:
+    a drawer at the inline end, or the whole of a window under 27em wide. When the room goes they
+    close, and they are back once it is; open ones over the content stay open beside it. The
+    content is never drawn anew for any of it, and a text keeps the line at its top.
+  - *How long they stay.* Beside the content, from item to item on the tab last chosen, until the
+    page is loaded again. Over it, until the item is left.
+  - *The focus.* Beside the content, opening leaves it where it was. Over it, it goes to the chosen
+    tab and stays inside. A focus that was inside returns to what opened them, or to Details.
+  - *Metadata* has the item's kind, its type where it isn't a file, its size, length, picture size,
+    when it was added, its contexts by their paths, 20 at most, and its status, each only where it
+    is known.
+  - *Events* has the five steps of the latest run in web-components' `sl-stage-timeline`
+    ([`web/src/domains/stages.ts`](../web/src/domains/stages.ts)): Uploaded, or Added for an item
+    that isn't a file, Queued, Processing, Batches committed, and Ingested. Over them stands how the
+    run goes, or when the content was processed and in how long, or that it ended early and why.
+    While a run goes on, the item's events move the steps, and the record is read again while they
+    are ahead of it; once it has ended, the record alone counts. What the record lacks is said to be
+    no longer kept, and content that was read before the item was added says so.
 - **The origin.** An analysis's view adds its origin ([Items](items.md#analyses)) in
   `sl-analysis-origin` ([`web/src/components/analysis-origin.ts`](../web/src/components/analysis-origin.ts)),
   an element that fetches nothing. The origin's kind is a saved answer, an extraction, or a bound
@@ -494,9 +496,7 @@ heading, then its type, media type, size, creation, and ingest state.
   Each cited or continued item links to its item view, labelled by its name once read, under the
   context the citations were resolved in: a bound analysis's target context, or any other
   analysis's context. A label whose read fails shows the id.
-
-Below them, a placeholder stands for what later tasks add: an analysis's versions
-(`standing-analyses`) and the walk to the source bytes (`lineage`).
+- **The height.** An analysis shares the height with its origin equally, each scrolling by itself.
 
 ## The search view
 
@@ -1050,7 +1050,7 @@ into web-app-sdk. The client's lint holds the layers' imports to one direction
 | The context tree, in the side pane | `items-client` | The tree of explicit and query contexts; creating, renaming, moving, and deleting a context, a query context with a filter editor over `route`, `kind`, and `duration` | New: the context-tree browser, `sl-context-tree` | |
 | A context's view, `/` and `/contexts/{context}` | `items-client`, then `context-activity` | The items the context covers. `context-activity` adds the context's activity | `sl-document-list`, `sl-event-log` | |
 | The Upload dialog, opened from the header | `items-client`, then `scroll-regions` | The upload into a target context picked in its tree, through web-app-sdk's `./upload.js`, resumed after a reload ([The Upload dialog](#the-upload-dialog)) | `sl-upload-dropzone`, the context-tree browser | For `mikoshi-web-graduation`: `sl-upload-dropzone`'s `UploadItem` has no waiting state, so an upload waiting for its file shows as failed with a message saying so, and only a failed row shows a message |
-| An item's view, `/contexts/{context}/items/{item}` | `items-client` and `signal-flow`, then `standing-analyses`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin; a file's ingest stages in its Stages, an ended ingest's Retry, and the item's Delete, from `signal-flow` ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `lineage` the walk to the source bytes | `sl-artifact-viewer`, `sl-stage-timeline`, the analysis's versions. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
+| An item's view, `/contexts/{context}/items/{item}` | `items-client` and `signal-flow`, then `standing-analyses`, `lineage` | A file or record through `sl-artifact-viewer`; an analysis with its origin; its details, with the steps of its latest run, an ended ingest's Retry, and the item's Delete, from `signal-flow` ([The item view](#the-item-view)). `standing-analyses` adds an analysis's versions; `lineage` the walk to the source bytes | `sl-artifact-viewer`, `sl-stage-timeline`, the analysis's versions. New: the analysis origin, `sl-analysis-origin`; the lineage walk | |
 | Search, `/contexts/{context}/search` | `search-client`, then `lineage` | Hybrid search inside the context from the header's search field, on Enter, each query and each Apply a history entry; one match per hit and item; the filters edited in the Filters dialog ([The search view](#the-search-view)). `lineage` adds a match's walk to the source bytes | `sl-search-results`, `sl-filter-editor`. New: the lineage walk | Three, two for `mikoshi-web-graduation` ([Gaps in the search view](#gaps-in-the-search-view)) |
 | All chats, `/chats`, in `places` also in the side pane | `chats`, then `places` | Every context's sessions, the latest active first, found by name, by context, and by what was said ([The list of all chats](#the-list-of-all-chats)) | New: the list of chats, `sl-chat-list` | |
 | Chat sessions, `/contexts/{context}/chat` | `chat-client`, then `chats` | The context's own sessions, the latest active first, a page at a time; a composer whose first message creates a session and opens its view ([The chat sessions view](#the-chat-sessions-view)) | `sl-composer`, `sl-chat-list` | No task names which sessions a context's view lists ([Open questions](#open-questions)) |

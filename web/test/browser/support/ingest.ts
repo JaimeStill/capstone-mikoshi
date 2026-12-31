@@ -2,8 +2,8 @@
 // from Page.addScriptToEvaluateOnNewDocument: once each frame it reads the field and, when anything
 // it reads differs from the frame before, appends to window.ingestSeen a sample of the state the
 // field shows, whether Retry is hidden and whether it is disabled, the alert's text, the edges of
-// the state, Retry, the metadata, and what follows the alert, and how far the page, the main pane,
-// and the view's region scroll sideways. A reload starts the record again.
+// the state, Retry, the field, and the content under them, and how far the page, the main pane, and
+// what stands over the content scroll sideways. A reload starts the record again.
 
 import type { Page } from "@standards-lab/web-tooling/browser.js";
 
@@ -18,7 +18,7 @@ export interface IngestSample {
   stateBox: Edges;
   retry: Edges;
   meta: Edges;
-  next: Edges | null;
+  next: Edges;
   sideways: number[];
 }
 
@@ -36,7 +36,7 @@ export const INGEST_RECORDER = `(() => {
       const retry = document.querySelector("main .item-retry");
       const alert = document.querySelector("main .item-ingest-problem");
       const main = document.querySelector("main");
-      const region = document.querySelector("main .view-region");
+      const region = document.querySelector("main .item-over");
       const sample = {
         state: state.dataset.state,
         hidden: retry.hidden,
@@ -45,7 +45,7 @@ export const INGEST_RECORDER = `(() => {
         stateBox: edges(state),
         retry: edges(retry),
         meta: edges(document.querySelector("main .item-meta")),
-        next: alert.nextElementSibling ? edges(alert.nextElementSibling) : null,
+        next: edges(document.querySelector("main .item-content")),
         sideways: [
           document.documentElement.scrollWidth - innerWidth,
           main.scrollWidth - main.clientWidth,

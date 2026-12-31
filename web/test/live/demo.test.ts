@@ -19,13 +19,13 @@
 // it. It saves the last answer turn from the Answers dialog under a name it gives, follows its link
 // to the analysis's item view, and checks the heading is that name and the origin a saved answer of
 // that session and turn. Then the Upload dialog on that context's view uploads a Markdown file
-// written for the run, and its item view's trash glyph opens the item-delete dialog, which names
+// written for the run, and its item view's Delete opens the item-delete dialog, which names
 // the file and the context that loses it; its Delete lands on the context's view, whose list no
 // longer holds the item, which it no longer covers and whose read answers 404. Last, against a
 // Mikoshi with ingest on and Mikoshi's development stack's Bunrei running (support/stack.ts), two
 // steps upload, from the signal-flow view that F on the context's view opens, a long Markdown file
 // written for the run, its content new so its ingest submits a job. In the first, a second page
-// opens its item view, whose Stages show Processing active at attempt 1, and the stack's Bunrei is
+// opens its item view, whose Events show Processing active at attempt 1, and the stack's Bunrei is
 // killed and started again, so Processing re-enters at attempt 2 once Bunrei redelivers the job and
 // the ingest ends Ingested. The signal-flow view, open through the run, shows that attempt 2 on its
 // replica among the retries, and the job's waterfall a bar in its upload, queue, batch commit, and
@@ -34,7 +34,7 @@
 // list. In the second, the signal-flow view's job select names the job by its file; the item view
 // opens, and once Processing is active Bunrei's CancelJob cancels the job, so the Ingest field
 // shows cancelled, Processing and Ingested failed, and Retry. Retry moves the field to pending or
-// running, the Stages restart, and the resubmitted job ends Ingested, the field completed and Retry
+// running, the steps restart, and the resubmitted job ends Ingested, the field completed and Retry
 // hidden. Each of the two skips when ingest is off or the stack's Bunrei can't be reached.
 
 import assert from "node:assert/strict";
@@ -103,14 +103,14 @@ const RETRIES = `${SIGNALS_VIEW}?.querySelector(".signals-retries")`;
 const WATERFALL = `${SIGNALS_VIEW}?.querySelector("sl-waterfall")`;
 const OPEN_EVENTS = `${SIGNALS_VIEW}?.querySelector(".signals-open-events")`;
 const EVENTS = `document.querySelector("dialog#signals-events")`;
-const PROCESSING = `document.querySelector("main > app-item .item-stages sl-stage-timeline")?.stages
+const PROCESSING = `document.querySelector("main > app-item .item-details sl-stage-timeline")?.stages
   .find((stage) => stage.name === ${JSON.stringify(STAGES.processing)})`;
-const INGESTED = `document.querySelector("main > app-item .item-stages sl-stage-timeline")?.stages
+const INGESTED = `document.querySelector("main > app-item .item-details sl-stage-timeline")?.stages
   .find((stage) => stage.name === ${JSON.stringify(STAGES.ingested)})`;
 const INGEST_STATE = `${ITEM_VIEW}?.querySelector(".item-ingest-state")?.dataset.state`;
 const RETRY = `${ITEM_VIEW}?.querySelector(".item-retry")`;
 const ENDED = ["completed", "incomplete", "failed", "cancelled"];
-const DELETE_GLYPH = "main > app-item .item-delete";
+const DELETE_GLYPH = 'main > app-item .action-bar-actions > [data-action="delete"]';
 const ITEM_DELETE = `document.querySelector("dialog#item-delete")`;
 const CONTEXT_LIST = `document.querySelector("main > app-context sl-document-list")`;
 
@@ -539,7 +539,10 @@ function walk(url: string): void {
       assert.equal(fields.kind, "Saved answer");
       assert.equal(fields.session, session);
       assert.equal(fields.turn, String(seq));
-      assert.equal(await text(`${ITEM_VIEW}.querySelector("h2.item-name")`), "live-answer.md");
+      assert.equal(
+        await text(`${ITEM_VIEW}.querySelector("h2.action-bar-name")`),
+        "live-answer.md",
+      );
     });
 
     async function uploadNew(context: string, name: string, content: string): Promise<Item> {
@@ -565,7 +568,7 @@ function walk(url: string): void {
 
       await page.goto(`${url}/contexts/${context}/items/${item.id}`);
       await mounted(page, "app-item");
-      await until(page, `!document.querySelector(${JSON.stringify(DELETE_GLYPH)}).disabled`);
+      await until(page, `!document.querySelector(${JSON.stringify(DELETE_GLYPH)}).ariaDisabled`);
       await click(page, DELETE_GLYPH);
       await until(page, `${ITEM_DELETE}.matches(":modal")`);
       assert.equal(await text(`${ITEM_DELETE}.querySelector(".item-delete-name")`), name);

@@ -1,9 +1,10 @@
-// The browser tier's recorder of an item view's Stages, run ahead of the page's own scripts from
-// Page.addScriptToEvaluateOnNewDocument: once each frame it reads the view's Stages disclosure and
-// its sl-stage-timeline and, when anything it reads differs from the frame before, appends to
-// window.stagesSeen a sample of whether the disclosure is open, each stage as the timeline was
-// given it, the edges of each step, the disclosure, and the content viewer, and how far the page,
-// the main pane, and the view's region scroll sideways. A reload starts the record again.
+// The browser tier's recorder of the steps in an item's details, run ahead of the page's own
+// scripts from Page.addScriptToEvaluateOnNewDocument: once each frame it reads the details and
+// their sl-stage-timeline and, when anything it reads differs from the frame before, appends to
+// window.stagesSeen a sample of whether the steps show, each stage as the timeline was given it,
+// the edges of each step, the details, and the content viewer, and how far the page, the main
+// pane, and the steps' panel scroll sideways. A reload starts the record again. Asked to, it opens
+// the details on Events in the first frame that can, so that a run is seen from its start.
 
 import type { Page } from "@standards-lab/web-tooling/browser.js";
 
@@ -19,33 +20,39 @@ export interface SeenStage {
 /** An element's top, bottom, left, and right. */
 export type Edges = [number, number, number, number];
 
-/** One frame's sample of the Stages. */
+/** One frame's sample of the steps. */
 export interface StagesSample {
   open: boolean;
   stages: SeenStage[];
   steps: Edges[];
-  disclosure: Edges;
+  details: Edges;
   viewer: Edges | null;
   sideways: number[];
 }
 
-/** The recorder's script. */
-export const STAGES_RECORDER = `(() => {
+const recorder = (opens: boolean): string => `(() => {
   window.stagesSeen = [];
+  let opens = ${String(opens)};
   let last = "";
   const edges = (element) => {
     const rect = element.getBoundingClientRect();
     return [rect.top, rect.bottom, rect.left, rect.right];
   };
   const frame = () => {
-    const disclosure = document.querySelector("main .item-stages");
-    const timeline = disclosure?.querySelector("sl-stage-timeline");
-    if (timeline) {
-      const region = document.querySelector("main .view-region");
+    const button = document.querySelector('main .action-bar [data-action="details"]');
+    if (opens && button && !button.ariaDisabled) {
+      opens = false;
+      button.click();
+      document.getElementById("item-tab-events").click();
+    }
+    const timeline = document.querySelector("main .item-details sl-stage-timeline");
+    if (timeline?.stages.length > 0) {
+      const details = timeline.closest(".item-details");
+      const region = timeline.parentElement;
       const main = document.querySelector("main");
       const viewer = document.querySelector("main sl-artifact-viewer");
       const sample = {
-        open: disclosure.open,
+        open: timeline.checkVisibility(),
         stages: (timeline.stages ?? []).map((stage) => ({
           name: stage.name,
           state: stage.state,
@@ -54,7 +61,7 @@ export const STAGES_RECORDER = `(() => {
           reason: stage.reason ?? null,
         })),
         steps: [...(timeline.shadowRoot?.querySelectorAll("li.stage") ?? [])].map(edges),
-        disclosure: edges(disclosure),
+        details: edges(details),
         viewer: viewer ? edges(viewer) : null,
         sideways: [
           document.documentElement.scrollWidth - innerWidth,
@@ -73,9 +80,10 @@ export const STAGES_RECORDER = `(() => {
   requestAnimationFrame(frame);
 })()`;
 
-/** Runs the recorder on each document `page` loads from now on. */
-export async function recordStages(page: Page): Promise<void> {
-  await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source: STAGES_RECORDER });
+/** Runs the recorder on each document `page` loads from now on, which `opens` the details or
+ * not. */
+export async function recordStages(page: Page, { opens = false } = {}): Promise<void> {
+  await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source: recorder(opens) });
 }
 
 /** The samples recorded on `page`'s document so far. */

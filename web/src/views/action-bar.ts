@@ -91,6 +91,7 @@ export class ActionBar<Id extends string> {
     this.#ids = actions.map((action) => action.id);
     this.#forms = formsOf(actions);
     this.element.className = "action-bar";
+    this.element.dataset.form = "glyphs";
     this.#name.className = "action-bar-name";
     this.#name.tabIndex = -1;
     this.#actions.className = "action-bar-actions";

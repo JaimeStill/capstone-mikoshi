@@ -1,12 +1,15 @@
-// An item's view under a context: its name as the heading over its metadata, then its content in
-// sl-artifact-viewer, read through the fixture API's content route as text or as a Blob, as the
+// An item's view under a context: its name as the heading in its bar, then its content in sl-
+// artifact-viewer, read through the fixture API's content route as text or as a Blob, as the
 // viewer's viewOf asks for its media type, each fixture item's kind shown in its view: audio in
 // its element, a PDF in a frame, a Word document as the note with a download link, Markdown
 // rendered, and JSON formatted. A content read that fails, and an item the API doesn't know, show
 // the viewer's error state with the problem. An analysis shows its origin in sl-analysis-origin,
 // each field its kind keeps, its contexts labelled by their paths and its items by their names,
 // each a link: a context to its view and an item to its view under the context the citations were
-// resolved in, and following one navigates there. A file shows no origin.
+// resolved in, and following one navigates there. A file shows no origin. A long text alone
+// scrolls, from anywhere over it; an analysis shares the height with its origin; what stands over
+// them takes half the view at most. Download has the browser save the content under the item's
+// name.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -14,9 +17,19 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import { APPROVAL, CONTEXTS, INGESTING, ITEMS, SESSIONS } from "./support/api.ts";
+import {
+  API,
+  APPROVAL,
+  CONTEXTS,
+  INGESTING,
+  ITEMS,
+  LONG_FILE,
+  LONG_NAMED,
+  SESSIONS,
+} from "./support/api.ts";
 import type { Placed } from "./support/api.ts";
-import { clickAt, mounted, openWith, route } from "./support/app.ts";
+import { clickAt, mounted, openWith, press, route } from "./support/app.ts";
+import { resize } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
@@ -35,7 +48,8 @@ after(async () => {
 async function open(
   path: string,
   t: { after(fn: () => Promise<void>): void },
-  prepare: (page: Page) => Promise<void> = async () => {},
+  prepare: (page: Page) => Promise<unknown> = async () => {},
+  served = app,
 ): Promise<Page> {
   const page = await openWith(browser, "about:blank", async (page) => {
     await page.cdp("Emulation.setDeviceMetricsOverride", {
@@ -47,7 +61,7 @@ async function open(
     await prepare(page);
   });
   t.after(() => page.close());
-  await page.goto(`${app.origin}${app.base}${path}`);
+  await page.goto(`${served.origin}${served.base}${path}`);
   await mounted(page, "app-item");
   return page;
 }
@@ -132,16 +146,12 @@ describe("each item's content shows in the viewer", () => {
         sha256: item.sha256,
         shown,
       });
-      const head: { heading: string; meta: Record<string, string> } = await page.evaluate(`({
-        heading: ${VIEW}.querySelector("h2.item-name").textContent,
-        meta: Object.fromEntries([...${VIEW}.querySelectorAll(".item-meta > div")].map((row) =>
-          [row.dataset.field, (row.querySelector(".item-ingest-state") ?? row.querySelector("dd")).innerText])),
+      const head: { heading: string; ingest: string } = await page.evaluate(`({
+        heading: ${VIEW}.querySelector("h2.action-bar-name").textContent,
+        ingest: ${VIEW}.querySelector(".item-ingest-state").innerText,
       })`);
       assert.equal(head.heading, item.name);
-      assert.equal(head.meta["media-type"], item.media_type);
-      if (!Object.hasOwn(INGESTING, item.id)) assert.equal(head.meta.ingest, item.ingest);
-      assert.equal(head.meta.type, item.type[0].toUpperCase() + item.type.slice(1));
-      assert.deepEqual(Object.keys(head.meta), ["type", "media-type", "size", "created", "ingest"]);
+      if (!Object.hasOwn(INGESTING, item.id)) assert.equal(head.ingest, item.ingest);
     });
   }
 });
@@ -177,7 +187,7 @@ test("a content read that fails shows the viewer's error state with the problem"
     "Couldn't load this artifact. Service Unavailable: the database is unreachable",
   );
   assert.equal(
-    await page.evaluate(`${VIEW}.querySelector("h2.item-name").textContent`),
+    await page.evaluate(`${VIEW}.querySelector("h2.action-bar-name").textContent`),
     ITEMS.summary.item.name,
   );
 });
@@ -359,5 +369,115 @@ test("an origin's item links open the item's view under the context, and its con
   assert.equal(
     await page.evaluate(`document.querySelector("main > app-context").getAttribute("context")`),
     CONTEXTS.share.id,
+  );
+});
+
+test("the wheel moves a long text from anywhere over it, and nothing else scrolls", async (t) => {
+  const served = await serveBuild({ fixture: { items: [LONG_FILE] } });
+  t.after(() => served.stop());
+  const page = await open(itemPath(INTELLIGENCE, LONG_FILE), t, async () => {}, served);
+  await viewed(page);
+  const BODY = `${VIEWER}.shadowRoot.querySelector(".body")`;
+  const at: { x: number; y: number }[] = await page.evaluate(`(() => {
+    const { left, right, top, bottom } = ${VIEWER}.getBoundingClientRect();
+    const foot = Math.min(bottom, innerHeight);
+    return [[left + 5, top + 5], [(left + right) / 2, (top + foot) / 2], [right - 5, foot - 25]]
+      .map(([x, y]) => ({ x, y }));
+  })()`);
+  let last = 0;
+  for (const { x, y } of at) {
+    await page.cdp("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x,
+      y,
+      deltaX: 0,
+      deltaY: 200,
+    });
+    await until(page, `${BODY}.scrollTop > ${last}`);
+    last = await page.evaluate(`${BODY}.scrollTop`);
+  }
+  assert.deepEqual(
+    await page.evaluate(`[...${VIEW}.querySelectorAll("*")]
+      .filter((part) => part.scrollTop > 0 && part.localName !== "sl-artifact-viewer").length`),
+    0,
+  );
+  assert.ok(
+    await page.evaluate(`${VIEWER}.getBoundingClientRect().bottom <=
+      document.querySelector("main").getBoundingClientRect().bottom`),
+    "its foot is in sight",
+  );
+});
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px an analysis shares the height with its origin, each scrolling by itself`, async (t) => {
+    const page = await open(itemPath(PSYOPS, ITEMS.brief), t, (page) => resize(page, width, 720));
+    await viewed(page);
+    await origin(page);
+    const heights: number[] = await page.evaluate(`[".item-content", ".item-origin"].map((part) =>
+      ${VIEW}.querySelector(part).getBoundingClientRect().height)`);
+    assert.ok(Math.abs(heights[0] - heights[1]) < 1, `equal: ${heights.join(", ")}`);
+    const section = `${VIEW}.querySelector(".item-origin")`;
+    await page.evaluate(`${section}.scrollTop = 10000`);
+    assert.ok(await page.evaluate(`${section}.scrollTop > 0`));
+  });
+}
+
+test("what stands over the content takes half the view at most, and scrolls past that", async (t) => {
+  const served = await serveBuild({ fixture: { items: [LONG_NAMED] } });
+  t.after(() => served.stop());
+  const page = await open(
+    itemPath(INTELLIGENCE, LONG_NAMED),
+    t,
+    (page) => resize(page, 390, 520),
+    served,
+  );
+  await viewed(page);
+  const over: { height: number; half: number; scrolls: boolean; reaches: boolean } =
+    await page.evaluate(`(() => {
+      const over = ${VIEW}.querySelector(".item-over");
+      over.scrollTop = 10000;
+      const { height, bottom } = over.getBoundingClientRect();
+      return {
+        height,
+        half: ${VIEW}.getBoundingClientRect().height / 2,
+        scrolls: over.scrollTop > 0,
+        reaches: over.querySelector(".item-retry").getBoundingClientRect().bottom <= bottom,
+      };
+    })()`);
+  assert.ok(over.height <= over.half + 0.5, `${over.height} of ${over.half}`);
+  assert.ok(over.scrolls);
+  assert.ok(over.reaches, "its end can be reached");
+});
+
+test("Download has the browser save the content under the item's name, and the view stays", async (t) => {
+  const page = await open(itemPath(INTELLIGENCE, ITEMS.contact), t, async (page) => {
+    await page.cdp("Page.enable");
+    await page.cdp("Page.setDownloadBehavior", { behavior: "deny" });
+  });
+  await viewed(page);
+  const began = new Promise<{ url: string; suggestedFilename: string }>((resolve) =>
+    page.on("Page.downloadWillBegin", resolve),
+  );
+  await clickAt(page, `${VIEW}.querySelector('[data-action="download"]')`);
+  const { url, suggestedFilename } = await began;
+  assert.equal(new URL(url).pathname, `${API}items/${ITEMS.contact.item.id}/content`);
+  assert.equal(suggestedFilename, ITEMS.contact.item.name);
+  assert.equal((await route(page)).path, `${app.base}${itemPath(INTELLIGENCE, ITEMS.contact)}`);
+  assert.equal(await page.evaluate(`${VIEWER}.state`), "ready");
+});
+
+test("an item the API doesn't know has nothing to press, and says why", async (t) => {
+  const page = await open(`contexts/${PSYOPS}/items/9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a`, t);
+  await until(page, `${VIEWER}?.getAttribute("state") === "error"`);
+  const refused: (string | null)[][] = await page.evaluate(
+    `[...${VIEW}.querySelectorAll(".action-bar-actions > [data-action]")]
+      .map((button) => [button.ariaDisabled, button.getAttribute("aria-description")])`,
+  );
+  assert.deepEqual(refused, Array(3).fill(["true", "The item couldn't be read."]));
+  await press(page, "i");
+  assert.equal(
+    await page.evaluate(`[...${VIEW}.querySelectorAll(".item-details")]
+      .some((details) => details.checkVisibility())`),
+    false,
   );
 });

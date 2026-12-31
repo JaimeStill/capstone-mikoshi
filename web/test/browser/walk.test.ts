@@ -92,7 +92,7 @@ const ADDRESSES: Address[] = [
     name: "an item",
     path: `contexts/${DEEP}/items/${ITEMS.tape1.item.id}`,
     tag: "app-item",
-    shifting: ["item-content", "item-origin", "placeholder"],
+    shifting: ["item-room", "item-shown", "item-content", "item-origin"],
   },
   { name: "a new chat", path: `contexts/${DEEP}/chat`, tag: "app-chat", fill: writes },
   {

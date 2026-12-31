@@ -3,10 +3,10 @@
 // line at 1280px, and a running or completed one shows none; Retry binds no key. Pressing it calls
 // the route, Retry disabled while the request is in flight; on the 202 the field shows pending at
 // once and Retry goes, then the retry run moves the field through running to completed, for a file
-// and for a record, the metadata and what follows it never moving as Retry comes and goes, at
+// and for a record, the field and the content under it never moving as Retry comes and goes, at
 // 390px and at 1280px, and nothing scrolling sideways. A refusal shows its problem under the
-// metadata as an alert, Retry staying. A retry that follows the job again shows running at the
-// job's next event, with no start. A file's Stages restart at the retry: Processing at attempt 1
+// field as an alert, Retry staying. A retry that follows the job again shows running at the
+// job's next event, with no start. A file's steps restart at the retry: Processing at attempt 1
 // and Batches committed counting from none, then Ingested complete.
 
 import assert from "node:assert/strict";
@@ -177,19 +177,16 @@ for (const [width, context, placed, from] of [
       next: next?.[0],
     });
     for (const sample of seen) {
-      assert.deepEqual(box(sample), box(first), "Retry, the metadata, and what follows stay");
+      assert.deepEqual(box(sample), box(first), "Retry, the field, and the content stay");
       assert.ok(
         sample.sideways.every((by) => by <= 0),
         `nothing sideways: ${sample.sideways}`,
       );
     }
-    if (placed.item.type === "record") {
-      assert.equal(await page.evaluate(`document.querySelector("main .item-stages")`), null);
-    }
   });
 }
 
-test("a refusal shows its problem under the metadata, and Retry stays", async (t) => {
+test("a refusal shows its problem under the field, and Retry stays", async (t) => {
   const app = await serve(t, { retryConflict: [ITEMS.plan.item.id] });
   const page = await open(app, itemPath(INTELLIGENCE, ITEMS.plan), t);
   await click(page, "main .item-retry");
@@ -236,7 +233,7 @@ test("a retry that follows the job again shows running at the job's next event, 
   ]);
 });
 
-test("a file's Stages restart at the retry, at attempt 1, Batches committed counting from none", async (t) => {
+test("a file's steps restart at the retry, at attempt 1, Batches committed counting from none", async (t) => {
   const app = await serve(t);
   const page = await open(app, itemPath(INTELLIGENCE, ITEMS.notes), t);
   await until(page, `${stateIs("failed")} && !${RETRY}.hidden`, 10000);
@@ -244,7 +241,7 @@ test("a file's Stages restart at the retry, at attempt 1, Batches committed coun
   const failed = (await stagesSeen(page)).at(-1)!;
   assert.equal(stageIn(failed, STAGES.processing).attempt, 2);
   assert.equal(stageIn(failed, STAGES.batches).note, batchesText(1), "a batch before the retry");
-  assert.equal(stageIn(failed, STAGES.ingested).reason, INGEST.reason);
+  assert.equal(stageIn(failed, STAGES.ingested).state, "failed");
 
   await click(page, "main .item-retry");
   await until(page, stateIs("completed"), 10000);
@@ -256,13 +253,13 @@ test("a file's Stages restart at the retry, at attempt 1, Batches committed coun
       stageIn(sample, STAGES.processing).state === "pending" &&
       stageIn(seen[at - 1], STAGES.processing).state !== "pending",
   );
-  assert.ok(restart > 0, "the stages restart");
+  assert.ok(restart > 0, "the steps restart");
   const since = seen.slice(restart);
   assert.deepEqual(
     since[0].stages.map(({ name, state, note }) => [name, state, note]),
     [
       [STAGES.uploaded, "complete", null],
-      [STAGES.queued, "pending", null],
+      [STAGES.queued, "complete", null],
       [STAGES.processing, "pending", "No replica yet"],
       [STAGES.batches, "pending", batchesText(0)],
       [STAGES.ingested, "pending", null],
@@ -271,7 +268,7 @@ test("a file's Stages restart at the retry, at attempt 1, Batches committed coun
   const attempts = new Set(
     since
       .map((sample) => stageIn(sample, STAGES.processing))
-      .filter(({ state }) => state !== "pending")
+      .filter(({ state }) => state === "active")
       .map(({ attempt, note }) => `${attempt} ${note}`),
   );
   assert.deepEqual([...attempts], [`1 ${INGEST.replicas[0]}`], "attempt 1 of the retry");
