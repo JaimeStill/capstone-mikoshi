@@ -148,13 +148,14 @@ type ChildTranscript struct {
 // own call and, for a child session's call, the parent's bound analysis
 // call's id, a slash, and the id the child's model issued, such as
 // call-1/call-2, which a decision may name too, unless another call the
-// session waits on has the same, since the ids are the models'; the agent
-// that asks, the child session's id, or null for the main agent; the
-// tool's name; and the call's arguments, the JSON text of its arguments after the tool's normalizing
-// step; and, for a sub-agent's call a person has decided whose sub-agent
-// waits for a free slot to run it, as the session read alone lists it, the
-// decision, approve or deny, absent for a call that waits on a person. The
-// json tags are the scan contract.
+// session waits on has the same, since the ids are the models'; the
+// agent that asks, the child session's id, or null for the main agent;
+// the tool's name; the call's arguments, the JSON text of its arguments
+// after the tool's normalizing step; and, for a sub-agent's call a
+// person has decided whose sub-agent waits for a free slot to run it, as
+// the session read alone lists it, the decision, approve or deny, absent
+// for a call that waits on a person. The json tags are the scan
+// contract.
 type Interaction struct {
 	ID        string  `json:"id"`
 	CallID    string  `json:"call_id"`

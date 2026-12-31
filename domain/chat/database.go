@@ -808,7 +808,9 @@ func (s *store) addPendingIn(ctx context.Context, tx *sqlate.Tx, id string, pend
 	return nil
 }
 
-func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func(pending []pendingCall, stopped func(session string) ([]Turn, error)) error) error {
+type turnsOf func(session string) ([]Turn, error)
+
+func (s *store) open(ctx context.Context, contextID, id, holder string, lease time.Duration, check func(pending []pendingCall, stopped turnsOf) error) error {
 	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (struct{}, error) {
 		n, err := s.lockSession.Exec(ctx, tx, query.Args{"id": id, "context_id": contextID, "opening": nil})
 		if err != nil {

@@ -151,7 +151,7 @@ func (s *Service) Resume(ctx context.Context, contextID, id string, in Decisions
 	}
 	r := newResumption(ctx)
 	holder := uuid.NewV7().String()
-	err := s.store.open(ctx, contextID, id, holder, s.policy.Lease, func(pending []pendingCall, stopped func(string) ([]Turn, error)) error {
+	err := s.store.open(ctx, contextID, id, holder, s.policy.Lease, func(pending []pendingCall, stopped turnsOf) error {
 		calls, err := matchDecisions(pending, in.Decisions, keys, stopped)
 		r.calls = calls
 		return err
@@ -179,7 +179,7 @@ func denial(ctx context.Context, pending []pendingCall, note string) *resumption
 	return r
 }
 
-func matchDecisions(pending []pendingCall, decisions []Decision, keys map[string]string, stopped func(session string) ([]Turn, error)) ([]decidedCall, error) {
+func matchDecisions(pending []pendingCall, decisions []Decision, keys map[string]string, stopped turnsOf) ([]decidedCall, error) {
 	byID := make(map[string]Decision, len(decisions))
 	for _, d := range decisions {
 		p, err := decidedBy(pending, d)
@@ -239,7 +239,7 @@ func decidedBy(pending []pendingCall, d Decision) (pendingCall, error) {
 	return pendingCall{}, fmt.Errorf("%w: %d pending calls share the call_id %q; decide each by its id", ErrValidation, len(named), d.CallID)
 }
 
-func inseparable(pending []pendingCall, decided map[string]Decision, stopped func(session string) ([]Turn, error)) error {
+func inseparable(pending []pendingCall, decided map[string]Decision, stopped turnsOf) error {
 	turns := map[string][]Turn{}
 	for _, p := range pending {
 		if decided[p.ID].Decision != DecisionApprove {
