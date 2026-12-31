@@ -10,6 +10,7 @@
 
 import kebab from "@standards-lab/web-icons/octicon/kebab-horizontal-16";
 
+import { bindMenuKeys } from "../menu-keys.ts";
 import { glyphButton } from "./glyph-button.ts";
 
 /** One thing to do, called `id` in the bar: its word, its glyph's markup, and what a press does. */
@@ -176,7 +177,7 @@ export class ActionBar<Id extends string> {
     menu.setAttribute("aria-label", MENU_LABEL);
     menu.append(...folding.map((action) => this.#item(action)));
     menu.querySelector("button")?.setAttribute("autofocus", "");
-    menu.addEventListener("keydown", (event) => this.#step(event));
+    bindMenuKeys(menu);
     return [button, hint, menu];
   }
 
@@ -200,23 +201,6 @@ export class ActionBar<Id extends string> {
     });
     this.#items.set(id, [item, why]);
     return item;
-  }
-
-  #step(event: KeyboardEvent): void {
-    if (event.key === "Escape") event.stopPropagation();
-    if (event.key === "Tab") this.#menu.hidePopover();
-    const items = [...this.#items.values()].map(([item]) => item);
-    const at = items.findIndex((item) => item === document.activeElement);
-    const last = items.length - 1;
-    const to = {
-      ArrowDown: Math.min(at + 1, last),
-      ArrowUp: Math.max(at - 1, 0),
-      Home: 0,
-      End: last,
-    }[event.key];
-    if (to === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
-    event.preventDefault();
-    items[to].focus();
   }
 
   #refuse(id: Id, why: string | undefined): void {

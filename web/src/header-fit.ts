@@ -17,7 +17,7 @@
 // button shows; the entry binds the same keys for while it doesn't.
 // See ../../docs/client.md
 
-import { rowStep } from "./components/row-steps.ts";
+import { bindMenuKeys } from "./menu-keys.ts";
 
 /** A key of one of the header's buttons, what it does, and the press of a button out of sight. */
 export interface HeaderKey {
@@ -77,7 +77,7 @@ export class HeaderFit {
       this.#items.set(button, this.#item(button));
     }
     this.#menu.append(...this.#items.values());
-    this.#menu.addEventListener("keydown", (event) => this.#step(event));
+    bindMenuKeys(this.#menu);
     this.#search.addEventListener("click", () => this.#take());
     this.#close.addEventListener("click", () => this.#leave());
     this.#form.addEventListener("keydown", (event) => this.#leaveBy(event));
@@ -126,18 +126,6 @@ export class HeaderFit {
     (isShown(button) ? button : this.#more).focus({ preventScroll: true });
     button.click();
     this.#opener = button;
-  }
-
-  #step(event: KeyboardEvent): void {
-    if (event.key === "Escape") event.stopPropagation();
-    if (event.key === "Tab") this.#menu.hidePopover();
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const items = [...this.#items.values()].filter(({ hidden }) => !hidden);
-    const at = items.findIndex((item) => item === document.activeElement);
-    const to = rowStep(event.key, at, items.length);
-    if (to === undefined) return;
-    event.preventDefault();
-    items[Math.max(to, 0)].focus();
   }
 
   #take(): void {
