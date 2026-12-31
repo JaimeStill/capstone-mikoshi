@@ -167,6 +167,11 @@ item-details: slices 0/6, on `item-details` in `.agent/worktrees/item-details/`;
   Until they have answered it, `item-details` and `screens` are built and reviewed, and not merged.
 - the architect, 2026-12-30: a file open here and deleted elsewhere is A: the person stays, and is told.
 - to tell at the checkpoint: I and Escape don't reach the app while the browser's PDF viewer has the focus.
+screens: its brief is drafted, in `.agent/state/briefs/screens-draft.md`; it starts on `item-details`
+- to ask at the checkpoint: filters in plain words, "Added on or after" for `created_at ge …`? Recommended:
+  leave them, as the native client has them, and draw it later. It is built as they are.
+- to ask at the checkpoint: may STANDARDS.md, "Design", say 390, 768, and 1280 in both layouts, and name
+  the strip of unsent messages as the second exception to equal shares? Recommended.
 - decided without the architect: a message id that the service recognizes, so that a person's resend
   can't double, is proposed as later service work. Until then the client says "may have arrived".
 - to tell at the checkpoint: the strip of unsent messages takes up to half the view, which leaves about
