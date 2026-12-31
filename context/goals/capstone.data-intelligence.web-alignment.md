@@ -15,6 +15,7 @@
 7. [x] screens
 8. [ ] settings-row
 9. [ ] sound
+10. [ ] release
 
 ## Goal brief
 
@@ -40,7 +41,7 @@ file beside the file. Every screen follows the native client's rules, in a layou
   agent's calls of one name together. No other service code, migration, or `sdk/`: what is lacking is proposed.
 - Leaves as they are: how messages read; the browser's video player and PDF viewer; and Signals.
 - Publishes: pull requests in both repositories, the goal's record and file, and private drawings with
-  made-up content. The lead merges. Releases web-components v0.17.0 and v0.18.0; no other tag, image, or release,
+  made-up content. The lead merges. Releases web-components v0.17.0 and v0.18.0, and `image/v0.3.0`; no other tag or release,
   and nothing elsewhere before sync.
 - Spends: automated checks call no model. Tries and the live tier use the lab's models, one request
   or dataset load at a time, and don't start while the gateway overflows to Azure.
@@ -157,6 +158,10 @@ Two-way: nothing is released or stored, and the service isn't changed.
   decided on the drawing "Seeing a sound play" (https://claude.ai/artifact/BvDW1ncMuSRQHjnQ8JCyw1, 2026-12-28). The
   architect added both as tasks and approved the release of web-components v0.18.0 with both, once reviewed. So the
   limit on the players no longer holds for sound; video stays the browser's. One more checkpoint after them.
+- redirect, 2026-12-31: "This goal should be include a final image release that we can push to our home lab
+  deployment". The task `release`: `image/v0.3.0`, after the last checkpoint is accepted; before it, the upgrade from
+  v0.2.0 is tried on a throwaway stack with data. The architect changes the cluster themselves (`~/lab-platform`,
+  whose CLAUDE.md says so, `dev/capstones/mikoshi.yaml`, today at 0.2.0): they get the change and its steps.
 - to tell at the checkpoint: the native client doesn't draw sound yet: its part A is merged, its wave (pull request
   430) was closed unmerged as the experiment ended. The lead had said that it does.
 - settings-row: reviewed at f3adba9 on `settings-row` of web-components, in its `.agent/worktrees/`; Mikoshi's side
