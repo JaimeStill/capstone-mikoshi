@@ -3,9 +3,10 @@
 // what can be done with the context: New context, Rename, Move, Tool rules, and, apart, Delete.
 // Which of the path, the tabs, and the actions stand is the layout's (arrangement.css). An action
 // opens its dialog on the context of the head whose button was pressed (context-actions.ts,
-// rules-dialog.ts). One that can't be used says why: the root can't be changed, a query context
-// has none beneath it, and a context that was deleted, that is being read, or that couldn't be
-// read has none that can.
+// rules-dialog.ts). One that can't be used says why: the root can't be changed, a query context has
+// none beneath it, and a context that was deleted, that is being read, or that couldn't be read has
+// none that can. Another view of a context, as its search, has the same head with actions of its
+// own (headWith).
 // See ../../../docs/client.md
 
 import moved from "@standards-lab/web-icons/octicon/file-moved-16";
@@ -20,7 +21,7 @@ import { DELETED, contextPaths, contextsService } from "../page-contexts.ts";
 import { rulesDialog } from "../rules-dialog.ts";
 import { ROOT } from "../selection.ts";
 import { ActionBar, nameHasRoom } from "./action-bar.ts";
-import type { Refusals } from "./action-bar.ts";
+import type { BarParts, Refusals } from "./action-bar.ts";
 import { contextNav, contextPath, whileShown } from "./context-tabs.ts";
 import type { ContextView } from "./context-tabs.ts";
 
@@ -59,14 +60,40 @@ const refusals = (id: string, unknown: string): Refusals<HeadAction> => {
   };
 };
 
-/** The `.context-tabs` block of context `id`'s own view `current`, with the context's actions,
- * until `signal` aborts. */
-export function contextHead(id: string, current: ContextView, signal: AbortSignal): HTMLElement {
+/** The `.context-tabs` block of a view of context `id`, `current` the one shown, if it is one of
+ * the two, with what `parts` says can be done there, and its bar, until `signal` aborts. */
+export function headWith<Id extends string>(
+  id: string,
+  current: ContextView | undefined,
+  parts: Omit<BarParts<Id>, "lead">,
+  signal: AbortSignal,
+): [HTMLElement, ActionBar<Id>] {
   const path = contextPath(id);
   const nav = contextNav(id, current);
   const tabs = nav.firstElementChild as HTMLElement;
+  const lead = {
+    parts: [path, nav],
+    sized: tabs.lastElementChild as HTMLElement,
+    hasRoom: () => {
+      if (nav.checkVisibility()) return tabs.scrollWidth <= tabs.clientWidth;
+      return !path.checkVisibility() || nameHasRoom(path);
+    },
+  };
+  const bar = new ActionBar<Id>({ ...parts, lead }, signal);
+  const block = document.createElement("div");
+  block.className = "context-tabs";
+  block.append(bar.element);
+  void path.querySelector("sl-context-path")?.updateComplete.then(() => bar.fit());
+  return [block, bar];
+}
+
+/** The `.context-tabs` block of context `id`'s own view `current`, with the context's actions,
+ * until `signal` aborts. */
+export function contextHead(id: string, current: ContextView, signal: AbortSignal): HTMLElement {
   const open = (action: ContextAction) => () => contextActions().open(action, id);
-  const bar = new ActionBar<HeadAction>(
+  const [block, bar] = headWith<HeadAction>(
+    id,
+    current,
     {
       id: "context",
       label: "Context actions",
@@ -90,25 +117,13 @@ export function contextHead(id: string, current: ContextView, signal: AbortSigna
           press: open("delete"),
         },
       ],
-      lead: {
-        parts: [path, nav],
-        sized: tabs.lastElementChild as HTMLElement,
-        hasRoom: () => {
-          if (nav.checkVisibility()) return tabs.scrollWidth <= tabs.clientWidth;
-          return !path.checkVisibility() || nameHasRoom(path);
-        },
-      },
     },
     signal,
   );
-  const block = document.createElement("div");
-  block.className = "context-tabs";
-  block.append(bar.element);
   let unknown = READING;
   const draw = () => bar.allow(refusals(id, unknown));
   draw();
   whileShown(block, draw);
-  void path.querySelector("sl-context-path")?.updateComplete.then(() => bar.fit());
   if (contextPaths.steps(id)?.at(-1)?.kind === undefined) {
     void contextsService()
       .path(id, signal)

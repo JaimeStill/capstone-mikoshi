@@ -2,11 +2,18 @@
 // for "ghost" shows only the matches of the items psyops covers, one per item each hit occurs in,
 // in the hits' order, each with its item's name and media type, each distinct item read once, and
 // sends no size; a filter in the URL narrows them, its count over the Filters button and its
-// summary on its row. An item whose read fails is named by its id. Opening a match goes to its
-// item's view under the context. With no query the results prompt and nothing is searched, the
-// Filters button enabled. A lexical-only answer names its reason on its row, which is one line tall
-// whatever it says, each reason's phrase fitting it and a longer text cut, its whole text its
-// title. A refused search shows its problem's detail. Back runs the previous search again.
+// summary on its line. An item whose read fails, or doesn't come, is named by its id. Opening a
+// match goes to its item's view under the context. With no query the results prompt and nothing is
+// searched, the Filters button enabled. A lexical-only answer names its reason on a line one line
+// tall whatever it says, which takes no room without one, each reason's phrase fitting it and a
+// longer text cut, its whole text its title, and it moves neither the head nor the status line as
+// it comes. A refused search shows its problem's detail. Back runs the previous search again.
+//
+// Nothing found with filters offers to clear them; without, to search all contexts, saying where
+// was searched; and at the root it advises. A search that fails says what was searched for, where,
+// and why, and Try again searches again. A late answer of an earlier search changes nothing of a
+// later one's. Another search's matches show from the first, and the focus of what goes is the
+// heading's. A context deleted meanwhile says so.
 //
 // The Filters dialog, the browser's zone New York's: a filter applied from it narrows the search
 // to the context's matches that pass it, writes the URL, keeping q, shows its count and summary,
@@ -20,7 +27,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { launch, until } from "@standards-lab/web-tooling/browser.js";
+import { SETTLED, launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { INCOMPLETE_REASON } from "../../src/components/filter-conditions.ts";
@@ -205,8 +212,7 @@ for (const width of [390, 1280]) {
           };
         })()`);
       assert.equal(await ran.page.evaluate(`${LEXICAL}.textContent`), "");
-      const empty = await row("");
-      assert.ok(Math.abs(empty.height - empty.line) <= 1, `empty, a line tall: ${empty.height}`);
+      assert.equal((await row("")).height, 0, "no room while it says nothing");
       for (const phrase of Object.values(LEXICAL_ONLY)) {
         const shown = await row(phrase);
         assert.equal(shown.cut, false, `"${phrase}" fits its line`);
@@ -243,6 +249,225 @@ for (const width of [390, 1280]) {
       );
       const queries = searches(requests).map((url) => new URL(url).searchParams.get("q"));
       assert.deepEqual(queries, ["ghost", "tapes", "ghost"]);
+    });
+  });
+}
+
+const NEXT = `document.querySelector("main > app-search > .search-next")`;
+const NEXT_WORDS = `${NEXT}.checkVisibility() && [...${NEXT}.querySelectorAll("p")]
+  .map((it) => it.innerText + (it.querySelector("sl-context-path")?.text ?? "")).join(" ")`;
+const FOCUSED = `document.activeElement.textContent.trim()`;
+
+interface Paused {
+  requestId: string;
+  request: { url: string };
+}
+
+/** Holds each search of `page` until the returned function lets the one for `query` go on, or
+ * answers it with `status`, waiting for it to be asked. */
+async function hold(page: Page): Promise<(query: string, status?: number) => Promise<void>> {
+  const held: Paused[] = [];
+  let came = () => {};
+  page.on("Fetch.requestPaused", (paused: Paused) => {
+    held.push(paused);
+    came();
+  });
+  await page.cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/contexts/*/search?*" }] });
+  return async (query, status) => {
+    const isIt = ({ request }: Paused) => new URL(request.url).searchParams.get("q") === query;
+    while (!held.some(isIt)) await new Promise<void>((resolve) => (came = resolve));
+    const [{ requestId }] = held.splice(held.findIndex(isIt), 1);
+    await (
+      status === undefined
+        ? page.cdp("Fetch.continueRequest", { requestId })
+        : page.cdp("Fetch.fulfillRequest", { requestId, responseCode: status })
+    ).catch(() => {});
+  };
+}
+
+/** Makes the page's searches go on when they are abandoned, noting each query answered. */
+const UNABORTED = `window.answered = [];
+  const ask = window.fetch;
+  window.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, location.href);
+    if (!url.pathname.endsWith("/search")) return ask(input, init);
+    const response = await ask(url);
+    const body = await response.text();
+    answered.push(url.searchParams.get("q"));
+    return new Response(body, response);
+  };`;
+
+const goes = (page: Page, served: Served, path: string): Promise<unknown> =>
+  page.evaluate(`void navigation.navigate(${JSON.stringify(`${served.base}${path}`)})`);
+
+for (const width of [390, 1280]) {
+  describe(`what a search finds, or doesn't, at ${width}px`, () => {
+    test("the head and the status line stay where they are as the answer comes, whatever it says", async (t) => {
+      for (const filters of ["", "&type%5Beq%5D=file"]) {
+        let release: Awaited<ReturnType<typeof hold>> = async () => {};
+        const { page } = await open(
+          width,
+          `${SEARCH}?q=ghost${filters}`,
+          t,
+          lexical,
+          async (page) => {
+            release = await hold(page);
+          },
+        );
+        await until(page, `${RESULTS}?.getAttribute("state") === "loading"`);
+        const tops = `[${FILTERS}, ${SUMMARY}, ${RESULTS}.shadowRoot.querySelector(".status")]
+          .map((it) => it.getBoundingClientRect().top)`;
+        const before = await page.evaluate(tops);
+        assert.equal(await page.evaluate(`${SUMMARY}.checkVisibility()`), filters !== "");
+        await release("ghost");
+        await until(page, `${READY} && ${LEXICAL}.textContent !== ""`);
+        assert.deepEqual(await page.evaluate(tops), before);
+        assert.equal(
+          await page.evaluate(`${LEXICAL}.getBoundingClientRect().bottom <=
+            document.querySelector("main").getBoundingClientRect().bottom`),
+          true,
+          "the lexical-only line in sight",
+        );
+      }
+    });
+
+    test("nothing found with filters offers to clear them, which searches again for the same", async (t) => {
+      const { page } = await open(width, `${SEARCH}?q=ghost&type%5Beq%5D=record`, t);
+      await until(page, NEXT_WORDS);
+      assert.equal(await page.evaluate(NEXT_WORDS), "The filters may leave out what you look for.");
+      await page.evaluate(`${FILTERS}.focus()`);
+      await press(page, "Tab");
+      assert.equal(await page.evaluate(FOCUSED), "Clear the filters", "the next stop");
+      await press(page, "Enter");
+      await until(page, `${READY} && ${RESULTS}.items.length === 4`);
+      assert.deepEqual(await params(page), [["q", "ghost"]]);
+      assert.equal(await page.evaluate(`${NEXT}.checkVisibility()`), false);
+      assert.equal(await page.evaluate(FOCUSED), "Search", "the view's heading has the focus");
+      await page.evaluate("history.back()");
+      await until(page, NEXT_WORDS);
+      assert.equal(await page.evaluate(`${SUMMARY}.textContent`), "type eq record");
+    });
+
+    test("nothing found beneath the root says where was searched and leads to all contexts, where it advises", async (t) => {
+      const { page } = await open(width, `${SEARCH}?q=umbrella`, t);
+      await until(page, NEXT_WORDS);
+      assert.match(
+        await page.evaluate(NEXT_WORDS),
+        /^Only .*and what is beneath it was searched\..*share\/psyops$/s,
+      );
+      await clickAt(page, `${NEXT}.querySelector("button")`);
+      const root = `${app.base}contexts/${CONTEXTS.root.id}/search`;
+      await until(page, `location.pathname === ${JSON.stringify(root)}`);
+      assert.deepEqual(await params(page), [["q", "umbrella"]]);
+      await mounted(page, "app-search");
+      await until(page, NEXT_WORDS);
+      assert.equal(await page.evaluate(NEXT_WORDS), "Try fewer words, or others.");
+      assert.equal(await page.evaluate(`${NEXT}.querySelector("button")`), null);
+    });
+
+    test("a search that fails says what was searched for, where, and why, and is tried again", async (t) => {
+      let release: Awaited<ReturnType<typeof hold>> = async () => {};
+      const { page } = await open(width, `${SEARCH}?q=ghost`, t, app, async (page) => {
+        release = await hold(page);
+      });
+      await release("ghost", 503);
+      await until(page, NEXT_WORDS);
+      assert.match(
+        await page.evaluate(NEXT_WORDS),
+        /^The search was for “ghost” in .*share\/psyops$/s,
+      );
+      assert.match(
+        await page.evaluate(`${RESULTS}.shadowRoot.querySelector(".status").textContent`),
+        /^\s*Couldn't search\.\s+\S/,
+      );
+      await page.evaluate(`${NEXT}.querySelector("button").focus()`);
+      assert.equal(await page.evaluate(FOCUSED), "Try again");
+      await press(page, "Enter");
+      await until(page, `${RESULTS}.getAttribute("state") === "loading"`);
+      assert.equal(await page.evaluate(FOCUSED), "Search");
+      await release("ghost");
+      await until(page, `${READY} && ${RESULTS}.items.length === 4`);
+      assert.equal(await page.evaluate(`${NEXT}.checkVisibility()`), false);
+    });
+
+    test("a late answer of an earlier search replaces nothing of a later one's", async (t) => {
+      let release: Awaited<ReturnType<typeof hold>> = async () => {};
+      const { page } = await open(
+        width,
+        `${SEARCH}?q=ghost&type%5Beq%5D=file`,
+        t,
+        app,
+        async (page) => {
+          release = await hold(page);
+          await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source: UNABORTED });
+        },
+      );
+      await until(page, `${RESULTS}?.getAttribute("state") === "loading"`);
+      await goes(page, app, `${SEARCH}?q=tapes`);
+      await release("tapes");
+      await until(page, `${READY} && ${RESULTS}.items.length === 2`);
+      const later = await shown(page);
+      await release("ghost");
+      await until(page, `answered.includes("ghost")`);
+      await page.evaluate(SETTLED);
+      assert.deepEqual(await shown(page), later);
+      assert.equal(await page.evaluate(`${RESULTS}.query`), "tapes");
+      assert.equal(await page.evaluate(`${SUMMARY}.checkVisibility()`), false);
+      assert.equal(await page.evaluate(`${COUNT}.hidden`), true);
+    });
+
+    test("another search's matches show from the first, and the focus of a row that goes is the heading's", async (t) => {
+      const { page } = await open(width, `${SEARCH}?q=ghost`, t);
+      await until(page, `${READY} && ${RESULTS}.items.length === 4`);
+      await page.cdp("Emulation.setDeviceMetricsOverride", {
+        width,
+        height: 340,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      const list = `${RESULTS}.shadowRoot.querySelector(".matches")`;
+      await page.evaluate(`${RESULTS}.shadowRoot.querySelector(".row-main").focus()`);
+      await press(page, "End");
+      await until(page, `${list}.scrollTop > 0`);
+      await goes(page, app, `${SEARCH}?q=ghost&type%5Beq%5D=analysis`);
+      await until(page, `${READY} && ${RESULTS}.items.length === 2`);
+      await page.evaluate(SETTLED);
+      assert.equal(await page.evaluate(`${list}.scrollTop`), 0);
+      assert.equal(await page.evaluate(FOCUSED), "Search");
+    });
+
+    test("an item whose name doesn't come is named by its id, the others shown", async (t) => {
+      const slow = ITEMS.tape2.item.id;
+      const { page } = await open(width, `${SEARCH}?q=ghost`, t, app, async (page) => {
+        await page.cdp("Fetch.enable", { patterns: [{ urlPattern: `*/api/items/${slow}` }] });
+        await page.cdp("Page.addScriptToEvaluateOnNewDocument", {
+          source: `{ const lasts = AbortSignal.timeout.bind(AbortSignal);
+            AbortSignal.timeout = (ms) => lasts(ms / 20); }`,
+        });
+      });
+      await until(page, `${READY} && ${RESULTS}.items.length === 4`);
+      const names = (await shown(page)).map(({ name }) => name);
+      assert.deepEqual(
+        names.slice(0, 3),
+        PSYOPS_GHOST.slice(0, 3).map(({ item }) => item.name),
+      );
+      assert.equal(names[3], slow);
+    });
+
+    test("a context deleted meanwhile says so, and its filters can't be used", async (t) => {
+      const own = await serveBuild();
+      t.after(() => own.stop());
+      const { page } = await open(width, `${SEARCH}?q=ghost`, t, own);
+      await until(page, `${READY} && ${RESULTS}.items.length === 4`);
+      const status = await page.evaluate(`fetch("/api/contexts/${CONTEXT}?confirm=0", {
+        method: "DELETE",
+      }).then(({ status }) => status)`);
+      assert.equal(status, 204);
+      await goes(page, own, `${SEARCH}?q=tapes`);
+      await until(page, NEXT_WORDS);
+      assert.match(await page.evaluate(NEXT_WORDS), /^This context is gone: it was deleted\./);
+      assert.equal(await page.evaluate(`${RESULTS}.checkVisibility()`), false);
+      assert.equal(await page.evaluate(`${FILTERS}.ariaDisabled`), "true");
     });
   });
 }

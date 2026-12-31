@@ -4,7 +4,7 @@
 // their own keys; Enter and Space open a link and a button, once each; up from the first row does
 // what the list says; and rows that come, go, or are drawn anew leave one stop, the row that had
 // the focus while it is there. The rows of web-components' search results, in their open shadow
-// root, take the same keys.
+// root, have the same keys in the search view.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -163,12 +163,8 @@ test("the search results' rows take the keys through their open shadow root", as
   const page = await open(t);
   const tabs = () => page.evaluate(`${FOUND}.map(({ tabIndex }) => tabIndex)`);
   const at = () => page.evaluate(`${FOUND}.indexOf(${RESULTS}.shadowRoot.activeElement)`);
-  await page.evaluate(`(async () => {
-    const { RowKeys } = await import(${JSON.stringify(keys)});
-    new RowKeys(${RESULTS}.shadowRoot);
-    ${FOUND}[0].focus();
-  })()`);
   assert.deepEqual(await tabs(), [0, -1, -1, -1]);
+  await page.evaluate(`${FOUND}[0].focus()`);
   await press(page, "ArrowDown");
   assert.equal(await at(), 1);
   await press(page, "End");
