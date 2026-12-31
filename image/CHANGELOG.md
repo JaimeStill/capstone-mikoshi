@@ -116,7 +116,7 @@ In the image:
 
 - It builds the web client on Node.js 26.15.1 and pnpm 12.31.0, and takes go-database v0.14.0,
   go-messaging v0.11.0, go-storage v0.9.0, go-web-sdk v0.22.0, sqlate v0.9.0, docinfer v0.9.0,
-  docproc v0.14.1, web-components v0.17.0, and web-foundation v0.6.0. Search still sets
+  docproc v0.14.1, web-components v0.18.0, and web-foundation v0.6.0. Search still sets
   `hnsw.iterative_scan` to `relaxed_order` in each search transaction.
 
 ### Fixed
