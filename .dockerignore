@@ -18,6 +18,7 @@
 !web/pnpm-lock.yaml
 !web/pnpm-workspace.yaml
 !web/vite.config.ts
+!web/scripts/built-from.ts
 !web/scripts/preflight.sh
 !web/src
 **/*_test.go

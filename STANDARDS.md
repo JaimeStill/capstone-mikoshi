@@ -25,11 +25,12 @@ enforces. Each is one line; the architecture pages hold the reasoning.
 ## Design
 
 - Each view is a `.fixed-rows` column around its `.scroll-frame` regions, which share its height
-  equally; the session view's queued strip, capped at a quarter of the view, is the one exception.
-- A view or dialog is finished at 390px and 1280px, text at 100%, in every profile, light and
-  dark, with nothing scrolling sideways.
+  equally, with two exceptions: the chat view's queued strip, capped at a quarter of the view, and
+  its strip of unsent messages, capped at half.
+- A view or dialog is finished at 390px, 768px, and 1280px, in both layouts, text at 100%, in every
+  profile, light and dark, with nothing scrolling sideways.
 - Layout comes from web-foundation's classes and tokens; the client adds no viewport or scroll
   rule of its own, only the flex share that holds a component's height where the component
   scrolls inside it.
-- A visual change's session brief carries its screenshots at both widths; the architect's
+- A visual change's session brief carries its screenshots at those widths; the architect's
   acceptance is the design review.

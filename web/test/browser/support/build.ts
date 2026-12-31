@@ -6,7 +6,8 @@
 // CSS and a modulepreload for each chunk it imports, and carries the config inline, as #app-config.
 // The server is web-tooling's, on a free loopback port; its handler answers the fixture API
 // (api.ts), over a context tree of the server's own, under the API's base, the config's apiBase,
-// and the build under the base, and the server answers 404 for the rest.
+// and the build under the base, and the server answers 404 for the rest. Loading this module throws
+// when the build isn't of the sources as they are now.
 
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -17,10 +18,13 @@ import { serve } from "@standards-lab/web-tooling/server.js";
 import { API, answerAPI, fixtureRoutes } from "./api.ts";
 import type { FixtureOptions } from "./api.ts";
 
+import { requireBuilt } from "../../../scripts/built-from.ts";
 import type { AppConfig } from "../../../src/config.ts";
 
 /** The build's directory, which mise run build writes. */
 export const DIST = "dist";
+
+requireBuilt(DIST);
 
 /** The manifest key of the entry, the Go package's Entry. */
 export const ENTRY = "src/main.ts";

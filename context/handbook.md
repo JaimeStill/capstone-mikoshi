@@ -34,11 +34,13 @@ marathon's profiles hold. Beyond them:
 - **A builder of a screen** tries it by use before handing back: in both layouts, 390, 768, and 1280 wide, light
   and dark, the keyboard alone, a long name, many rows, and an empty list. They add a new screen to `ADDRESSES`
   in `web/test/browser/walk.test.ts`, with the longest content it must hold, and a part that only one layout
-  shows to the table in `web/src/arrangement.ts`; a view never asks for the layout.
+  shows to the table in `web/src/arrangement.ts`; a view never asks for the layout. What the task lets a person
+  do in a place, an upload, or a chat becomes a step of the random walks (`web/test/walks/`).
 - **The lead** starts no two tasks at once that change the same view, since `web/src/views/chat.ts` holds most
   of the chat. Shared pages, such as `docs/client.md` and the fixture API, are merged by hand.
 - **The spec-reviewer** opens the built page in the pinned `chrome-headless-shell`. A read of the diff isn't
-  enough for a screen.
+  enough for a screen. They run `mise -C web run walks 100` ([web/README.md, "The random
+  walks"](../web/README.md#the-random-walks)) rather than write walks of their own.
 
 ## How to work here
 
@@ -48,8 +50,11 @@ marathon's profiles hold. Beyond them:
 - **Run it:** `mise run stack:up`, then `mise run serve`, on 8080. The stack's ports are one per machine:
   worktrees share one stack, and `MIKOSHI_SERVER_PORT` gives each service a port of its own.
 - **Run a part of the tests:** in `web/`, one step by `mise run check:<step>`, or one file by `node --test
-  test/unit/<name>.test.ts`; a browser test also needs `mise run build` and `BROWSER_EXECUTABLE=$(mise which
-  chrome-headless-shell)`.
+  test/unit/<name>.test.ts`; a browser test also needs `BROWSER_EXECUTABLE=$(mise which
+  chrome-headless-shell)` and `mise run build`, and stops at once on a stale build.
+- **Before a push that changes what a person sees:** `mise -C web run fonts`, the browser tests in DejaVu and
+  in Liberation, about four minutes. The check doesn't run it, and remote checks have failed on text that
+  wrapped in another machine's fonts.
 - **See every screen:** `mise -C web run screenshots`, or some by `-- --page chat --page session`. The
   `layouts-*` pages show both layouts. Approvals are on `session-agents`, `session-subagent-decisions`,
   and the four `layouts-calls*`.
@@ -74,8 +79,8 @@ marathon's profiles hold. Beyond them:
   demo.
 - **The drawings** that the architect chose from say how a changed screen looks and behaves. The goal
   record's Decisions link them and give the choices.
-- **What takes long:** the whole check, `integration`, and `live`. CI runs the first on each pull request and
-  the second on `main` alone, at every push, the goal record's included.
+- **What takes long:** the whole check, `fonts`, `integration`, and `live`. CI runs the check on each pull
+  request and `integration` on `main` alone, at every push, the goal record's included.
 - **Not to be touched:** the service, its migrations, and `sdk/`, unless the goal brief says so; the code of
   web-foundation, whose pin may move, and of web-components outside `library`; any Mikoshi other than the
   one the team started.

@@ -12,6 +12,8 @@ mise install       # the pinned tools; reads the network
 mise run install   # the pins and node_modules, from pnpm-lock.yaml; reads the network
 mise run check     # lint, types, the unit tier, the build, its size, and the browser tier
 mise run build     # build the app into dist/, which the service embeds
+mise run fonts     # the browser tier in DejaVu and in Liberation; before a push that changes a screen
+mise run walks     # random walks of the client: mise run walks [walks] [first seed]
 mise run screenshots  # capture each route's page into screenshots/, after the build
 mise run live      # the demo walk against a running Mikoshi at MIKOSHI_URL; skips when it is unset
 mise run currency  # report every tool, package, and layer pin behind its latest; reads the network
@@ -23,6 +25,19 @@ the step scripts in `scripts/check/` in turn and stops at the first that fails. 
 report, with no budget. The check needs no Go: its browser tier serves the build behind the shell
 `NewClient` renders, and answers `/api/` from fixtures. An agent (`MISE_ENV=agent`) also has a
 `check:<step>` task for each step script in `scripts/check/`.
+
+No browser test runs on a stale build. The build writes a digest of its sources' contents into
+`dist/.vite/built-from.txt` (`scripts/built-from.ts`), and `test/browser/support/build.ts`, which
+every browser test loads, holds it to the sources as they are. A file run alone with `node --test`
+stops at once too, naming `mise run client:build`, the service's task that builds the client. The
+tasks that run browser tests build first.
+
+Text wraps elsewhere in another machine's fonts, and a layout that holds here can fail there. Run
+`mise run fonts` before a push that changes what a person sees. It runs the browser tier in DejaVu
+and in Liberation side by side ([`scripts/fonts.ts`](scripts/fonts.ts)), names the set each failure
+is in, and stops before any test when a set isn't installed. `mise run install` installs DejaVu at
+its pin, and Liberation is this system's own. It takes about four minutes on 22 cores, so the check
+doesn't run it. `mise run fonts -- test/browser/<name>.test.ts` runs one file.
 
 The fixture API, `test/browser/support/api.ts`, fakes the routes the views read and
 write, over a small context tree in the dataset's names. Each answer has the
@@ -193,6 +208,23 @@ The client has no dev server or preview of its own: the service serves it. In th
 `mise run serve` builds the client, then runs the service. `mise run dev` runs air, which on each
 change to the client's sources or the service's Go builds the client (`mise -C web run build`),
 then the service, and restarts it.
+
+## The random walks
+
+`mise run walks [walks] [first seed]` takes random walks of the client, 30 from a random seed by
+default, over the build and the browser tier's fixture API ([`test/walks/`](test/walks/)). They find
+what no one thought to write a test for. A third go from place to place and change what they meet
+(`places.ts`), a third upload files (`uploads.ts`), and a third talk and decide in a chat whose calls
+wait (`chats.ts`), while the server is late, refuses, and cuts requests off. `rules.ts` states the
+five rules that they hold the client to, and each walk's header says how it finds one broken.
+
+A walk that breaks a rule, can't go on, or takes over two minutes prints the rule, how it was broken,
+its steps, and its replay, `mise run walks 1 <seed>`. A seed fixes the choices of the person and of
+the server, but not the browser's timing, so a rare fault may need a few replays. First tell a fault
+of the client from one of the walk. Thirty walks or more also name the steps that none of them took:
+one that a hundred walks never take can no longer find what it presses. A hundred walks take about
+two and a half minutes on 22 cores. The check doesn't run them: run them after a change to how the
+client reads, sends, or decides, and turn each fault they find into a test of its own.
 
 ## Screenshots
 

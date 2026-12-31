@@ -2275,12 +2275,13 @@ export interface FixtureOptions {
   filing?: Filing;
 }
 
-/** Asked for each request, by its method, its route's path, and that path's params: what goes wrong
- * with it, undefined when nothing does. */
+/** Asked for each request, by its method, its route's path, that path's params, and the request
+ * itself: what goes wrong with it, undefined when nothing does. */
 export type Filing = (
   method: string,
   path: string,
   params: Record<string, string>,
+  request: IncomingMessage,
 ) => SendTrouble | undefined;
 
 /** What goes wrong with a request that sends a message: the route waits for `hold` first; then it
@@ -4054,7 +4055,7 @@ export function fixtureRoutes({
   return routes.map((route) => ({
     ...route,
     answer: async (params, request) => {
-      const trouble = filing(route.method, route.path, params);
+      const trouble = filing(route.method, route.path, params, request);
       if (trouble?.dropped === "after") await route.answer(params, request);
       return (
         (await troubled(trouble, request, () => undefined)) ?? (await route.answer(params, request))

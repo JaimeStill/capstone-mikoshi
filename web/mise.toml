@@ -20,6 +20,14 @@ linux-arm64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/
 macos-x64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/mac-x64/chrome-headless-shell-mac-x64.zip", checksum = "sha256:07deeee4d25bd2e561f7c5c215dd777e0d691f2088956f73d473323a8d3075a8", size = "112225692" }
 macos-arm64 = { url = "https://storage.googleapis.com/chrome-for-testing-public/{{ version }}/mac-arm64/chrome-headless-shell-mac-arm64.zip", checksum = "sha256:8f64b835cbc04ab0a6f6cf014fcf5b1acd97bc386045e96d5e3d8fddc9714a54", size = "105866992" }
 
+[tools."http:dejavu-fonts"]
+version = "2.37"
+version_list_url = "https://api.github.com/repos/dejavu-fonts/dejavu-fonts/releases"
+version_expr = 'sortVersions(map(fromJSON(body), {trimPrefix(#.tag_name, "version_") | replace("_", ".")}))'
+url = "https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_{{ version | replace(from='.', to='_') }}/dejavu-fonts-ttf-{{ version }}.tar.bz2"
+checksum = "sha256:fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7"
+size = "5429777"
+
 [tasks.install]
 description = "Install the pins and node_modules from pnpm-lock.yaml, the layers at their tags; reads the network"
 run = ["mise install", "pnpm install --frozen-lockfile"]
@@ -38,6 +46,18 @@ description = "Capture each route's page at 390px and at 1280px, and what a layo
 depends = ["build"]
 raw = true
 run = "scripts/screenshots.sh"
+
+[tasks.fonts]
+description = "Run the browser tier in DejaVu, at its pin, and in this system's Liberation fonts, side by side, saying which of the two a failure is in and failing when one isn't installed; test files given after -- replace the whole tier; run it before a push that changes what a person sees; the check never runs it"
+depends = ["build"]
+raw = true
+run = "scripts/fonts.sh"
+
+[tasks.walks]
+description = "Take random walks of the client in the pinned chrome-headless-shell, over the fixture API, each held to the rules in test/walks/rules.ts: mise run walks [walks] [first seed], 30 walks from a random seed by default; a walk that breaks a rule prints its steps and the command that takes them again; the check never runs it"
+depends = ["build"]
+raw = true
+run = "scripts/walks.sh"
 
 [tasks.live]
 description = "Run the live tier, the demo walk in test/live/, in the pinned chrome-headless-shell against the Mikoshi MIKOSHI_URL names (http://localhost:8080 when set but empty) over a freshly loaded tree of the tier's own dataset, test/live/dataset/: the live steps from the views of their contexts, both live files uploaded, the signal log resumed after a reload, a chat answer streamed and saved in the session view, its origin in its item view, and, with ingest on and the service's development stack up, a job's Bunrei killed and the retry seen in the item's Events and the signal-flow view; skips when MIKOSHI_URL is unset, and the check never runs it"
