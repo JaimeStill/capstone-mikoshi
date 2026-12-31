@@ -11,7 +11,8 @@
 // the tab row shows, as what stands over the content would move it, and the content's place says
 // that the file is being read. Its content is shown in sl-artifact-viewer, read through the content
 // route as text or as a Blob, whichever the viewer's viewOf asks for the media type; Download has
-// the browser save the same route's answer.
+// the browser save the same route's answer. A sound shows in the look last chosen
+// (sound-look.ts), and V goes to the next while a sound shows.
 // How far it has been read is told by the service's record of the item's runs and by the item's own
 // events, read from the stream's start, `events?item=<id>`, through web-app-sdk's sseSequence,
 // which reconnects from the last event's cursor, and kept in an EventFeed (sdk/event-feed.ts) that
@@ -79,6 +80,7 @@ import { KeptPlace } from "../kept-place.ts";
 import { go } from "../navigate.ts";
 import { areas } from "../page-areas.ts";
 import { find } from "../find.ts";
+import { LOOK_KEY, LOOK_KEY_LABEL, keepLook } from "../sound-look.ts";
 import { EventFeed } from "../sdk/event-feed.ts";
 import type { Received } from "../sdk/event-feed.ts";
 import { ROOT } from "../selection.ts";
@@ -588,6 +590,7 @@ class AppItem extends HTMLElement {
     viewer.className = "item-content";
     viewer.noHeader = true;
     viewer.state = "loading";
+    keepLook(viewer, live);
     const origin = document.createElement("section");
     origin.className = "item-origin scroll-frame";
     origin.hidden = true;
@@ -659,6 +662,10 @@ class AppItem extends HTMLElement {
     );
     viewer.content = content.data;
     viewer.state = "ready";
+    if (view === "audio") {
+      const unbind = register(LOOK_KEY, LOOK_KEY_LABEL, () => viewer.nextLook());
+      signal.addEventListener("abort", unbind);
+    }
     await viewer.updateComplete;
     const body = viewer.renderRoot.querySelector(".body");
     if (body && !signal.aborted) new KeptPlace(body, { followsEnd: false }, signal);

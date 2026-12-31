@@ -3,8 +3,9 @@
 // explicit context with no children don't expand, a failed read closes the context again, and
 // revealing a path expands each ancestor, reading pages until the next context down shows. A
 // context created, renamed, or moved takes its place by name among its parent's children read, or
-// waits for a later read, and a context deleted leaves with its subtree. A context a tree doesn't
-// offer is left out with what is beneath it, a page of such contexts alone reading the next.
+// waits for a later read, and a context deleted leaves with its subtree, a read under way or not. A
+// context a tree doesn't offer is left out with what is beneath it, a page of such contexts alone
+// reading the next.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -228,6 +229,24 @@ test("a context deleted leaves the tree with its subtree, and an emptied parent 
   tree.remove("share");
   tree.remove(ROOT);
   assert.deepEqual(shown(), ["root+", "  tour", "  views."]);
+});
+
+test("a context deleted while its parent's children are read doesn't come back with them", async () => {
+  const { tree, shown } = model();
+  await tree.expand(ROOT);
+  const read = tree.expand("share");
+  tree.remove("intelligence");
+  await read;
+  assert.deepEqual(shown(), ["root+", "  share+", "    psyops", "  tour", "  more"]);
+});
+
+test("revealing a path stops, reading no further page, once the next one down is deleted", async () => {
+  const { tree, read, shown } = model();
+  const revealed = tree.reveal([{ id: ROOT }, { id: "tour" }]);
+  tree.remove("tour");
+  await revealed;
+  assert.deepEqual(read.calls, [[ROOT, undefined]]);
+  assert.deepEqual(shown(), ["root+", "  share", "  more"]);
 });
 
 const isExplicit: Offers = ({ kind }) => kind === "explicit";

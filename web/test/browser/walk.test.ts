@@ -3,12 +3,12 @@
 // chats, and long unsent messages, and held to the table of the layouts, to the page's edges, and
 // to one place as it arrives (support/walk.ts); what is empty, or fails, or is longer still is
 // walk-states.test.ts's. A long item stands so too with its details open, on either tab. The eight
-// keys that Help shows, and the ninth, I, on an item, do the same in either layout. By the keyboard
-// alone, in each layout at each width, why an item of a long name failed is read whole, and what is
-// known of it; and calls that wait are read, allowed always, given a reason, chosen on, and sent,
-// in two agents' threads, and one decided elsewhere keeps its room and the focus; no choice moves
-// anything, and once all is sent the focus is on the thread. A screen joins the walk by a line in
-// ADDRESSES.
+// keys that Help shows, and on a sound the ninth and the tenth, I and V, do the same in either
+// layout. By the keyboard alone, in each layout at each width, why an item of a long name failed is
+// read whole, and what is known of it; and calls that wait are read, allowed always, given a
+// reason, chosen on, and sent, in two agents' threads, and one decided elsewhere keeps its room and
+// the focus; no choice moves anything, and once all is sent the focus is on the thread. A screen
+// joins the walk by a line in ADDRESSES.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -104,9 +104,10 @@ const ADDRESSES: Address[] = [
   { name: "a context", path: `contexts/${DEEP}`, tag: "app-context" },
   { name: "a search", path: `contexts/${CONTEXTS.root.id}/search?q=ghost`, tag: "app-search" },
   {
-    name: "an item",
+    name: "a sound",
     path: `contexts/${DEEP}/items/${ITEMS.tape1.item.id}`,
     tag: "app-item",
+    folds: { stop: "button Mute", layout: "places", width: 768 },
   },
   { name: "an item that failed, each of its parts long", path: LONG_ITEM_PATH, tag: "app-item" },
   {
@@ -187,7 +188,7 @@ const isDetailsOpen = `${DETAILS} !== undefined`;
 
 for (const [name, address, listed] of [
   ["the eight keys that Help shows", ADDRESSES[1], "/?cfnstu"],
-  ["on an item the nine, I among them,", ADDRESSES[3], "/?cfinstu"],
+  ["on a sound the ten, I and V among them,", ADDRESSES[3], "/?cfinstuv"],
 ] as const) {
   test(`${name} do the same in either layout`, async (t) => {
     const isOpen = (id: string) =>
@@ -213,6 +214,12 @@ for (const [name, address, listed] of [
           await until(page, isOpen(id));
           await press(page, "Escape");
           await until(page, `!${isOpen(id)}`);
+        }
+        if (listed.includes("v")) {
+          const viewer = `document.querySelector("main .item-content")`;
+          await until(page, `${viewer}.shadowRoot.querySelector(".look")`);
+          await press(page, "v");
+          await until(page, `${viewer}.look === "bars"`);
         }
         if (listed.includes("i")) {
           await press(page, "i");

@@ -24,6 +24,8 @@ import { after, before, describe, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
+import { LAYOUTS } from "../../src/arrangement.ts";
+import type { Layout as LayoutName } from "../../src/arrangement.ts";
 import { CONTEXTS, ITEMS, DEEP_CONTEXTS, DEEP_FIXTURE } from "./support/api.ts";
 import {
   canDo,
@@ -37,6 +39,7 @@ import {
   reload,
   shownPath,
 } from "./support/app.ts";
+import { chooseLayout } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 import { LISTED } from "./support/files.ts";
@@ -515,14 +518,14 @@ test("a view's head names its context only where no open tree does, in either la
   t.after(() => served.stop());
   const page = await open(1280, t, { served, path: `contexts/${CONTEXTS.psyops.id}` });
   const named = `document.querySelector("main .context-path").checkVisibility()`;
-  const chooses = async (layout: string) => {
+  const chooses = async (layout: LayoutName) => {
     await press(page, "s");
     await until(page, `document.querySelector("#settings").open`);
-    await clickAt(page, `document.querySelector('#settings input[value="${layout}"]')`);
+    await chooseLayout(page, layout);
     await press(page, "Escape");
     await until(page, `document.documentElement.dataset.layout === "${layout}"`);
   };
-  for (const layout of ["standard", "places"]) {
+  for (const layout of LAYOUTS) {
     await chooses(layout);
     assert.equal(await page.evaluate(named), false, `${layout}, the tree open`);
     await press(page, "c");

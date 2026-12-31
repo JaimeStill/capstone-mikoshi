@@ -3,16 +3,16 @@
 // parts stand in the table's rows, edge to edge, over the whole viewport, the list of all chats in
 // the part the table names, and of a context's own parts those it names; a part left out is out of
 // sight, out of the Tab order, and out of the accessibility tree. The side pane collapsed, the
-// strip stays. Settings begins with the row Layout and opens on the chosen one; a choice holds at
-// once behind the dialog, draws no view anew, is stored, reaches another tab, and is there before
-// the first paint of a reload; a stored value that means nothing is standard, and with a storage
-// that refuses a choice it holds for the page's life. Rows, actions, and keys are the same in
-// either. The strip's two ways, links with an icon over the name and no key, mark the area the
-// address is in, and lead to where the person last was in the other, its query too, or to the start
-// of their own, by the pointer and by Tab and Enter; after a reload each starts anew. A chat, an
-// item, and a context deleted here are never led to, one deleted once its view was left too. At
-// 390, 768, and 1280px, light and dark, with a long name, a deep path, and a hundred chats, nothing
-// scrolls sideways and the strip stands still.
+// strip stays. Layout is the last of Settings' rows, and steps as they do; a choice holds at once
+// behind the dialog, draws no view anew, is stored, reaches another tab, and is there before the
+// first paint of a reload; a stored value that means nothing is standard, and with a storage that
+// refuses a choice it holds for the page's life. Rows, actions, and keys are the same in either.
+// The strip's two ways, links with an icon over the name and no key, mark the area the address is
+// in, and lead to where the person last was in the other, its query too, or to the start of their
+// own, by the pointer and by Tab and Enter; after a reload each starts anew. A chat, an item, and a
+// context deleted here are never led to, one deleted once its view was left too. At 390, 768, and
+// 1280px, light and dark, with a long name, a deep path, and a hundred chats, nothing scrolls
+// sideways and the strip stands still.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -25,7 +25,9 @@ import type { Arrangement } from "../../src/arrangement.ts";
 import { CHATS, CONTEXTS, DEEP_CONTEXTS, DEEP_FIXTURE, ITEMS, manyChats } from "./support/api.ts";
 import type { Chat, FixtureOptions, Meeting } from "./support/api.ts";
 import {
+  LAYOUT_ROW,
   boxes,
+  chooseLayout,
   openIn,
   reads,
   resize,
@@ -33,6 +35,7 @@ import {
   settled,
   stands,
   tiles,
+  toLayoutRow,
 } from "./support/arranged.ts";
 import type { Case, Opening } from "./support/arranged.ts";
 import { canDo, click, clickAt, contextAction, mounted, press, reload } from "./support/app.ts";
@@ -166,8 +169,8 @@ describe("the page stands as the table says", () => {
   });
 });
 
-const CHOICE = `document.querySelector("#settings .layout-choice")`;
-const CHOSEN = `${CHOICE}.querySelector(":checked").value`;
+const CHOSEN = `${LAYOUT_ROW}.querySelector(":checked").value`;
+const NEXT = `${LAYOUT_ROW}.querySelector('[data-step="1"]')`;
 const OPEN = `document.querySelector("#settings").open`;
 const stored = (page: Page): Promise<string | null> =>
   page.evaluate(`localStorage.getItem("${KEY}")`);
@@ -178,20 +181,22 @@ async function settings(page: Page): Promise<void> {
 }
 
 describe("Settings' row Layout", () => {
-  test("it begins Settings, which opens on the chosen one, and a choice holds at once behind the dialog", async (t) => {
+  test("it is the last row, reached and stepped by the keys and the arrows, and a choice holds at once behind the dialog", async (t) => {
     const page = await open(t, `contexts/${HERE.id}`, { layout: "standard" });
     await page.evaluate(`void (window.view = ${VIEW})`);
     await settings(page);
     assert.deepEqual(
       await page.evaluate(`({
-        first: document.querySelector("#settings .dialog-body").firstElementChild === ${CHOICE},
-        legend: ${CHOICE}.querySelector("legend").textContent,
-        names: [...${CHOICE}.querySelectorAll("label")].map((label) => label.textContent.trim()),
-        focused: document.activeElement.value,
+        rows: [...${LAYOUT_ROW}.parentElement.querySelectorAll("legend")].map((it) => it.textContent),
+        names: [...${LAYOUT_ROW}.querySelectorAll("label")].map((label) => label.textContent.trim()),
       })`),
-      { first: true, legend: "Layout", names: [...LAYOUTS], focused: "standard" },
+      {
+        rows: ["Color", "Scheme", "Space", "Type", "Code lines", "Layout"],
+        names: [...LAYOUTS],
+      },
     );
     assert.equal(await stands(page, ".strip"), false);
+    await toLayoutRow(page);
     await press(page, "ArrowRight");
     assert.equal(await page.evaluate(ROOTED), "places");
     assert.equal(await stands(page, ".strip"), true);
@@ -201,8 +206,8 @@ describe("Settings' row Layout", () => {
     await press(page, "Escape");
     await until(page, `!${OPEN}`);
     await settings(page);
-    assert.equal(await page.evaluate("document.activeElement.value"), "places");
-    await clickAt(page, `${CHOICE}.querySelector("label")`);
+    assert.equal(await page.evaluate(CHOSEN), "places");
+    await clickAt(page, NEXT);
     await until(page, `${ROOTED} === "standard"`);
     assert.equal(await stands(page, ".strip"), false);
     assert.equal(await stored(page), "standard");
@@ -212,10 +217,10 @@ describe("Settings' row Layout", () => {
     const page = await open(t, "", { layout: "standard" });
     const other = await open(t, "chats", { layout: "standard" });
     await settings(page);
-    await press(page, "ArrowRight");
+    await clickAt(page, NEXT);
     await until(other, `${ROOTED} === "places"`);
     await settings(other);
-    assert.equal(await other.evaluate("document.activeElement.value"), "places");
+    assert.equal(await other.evaluate(CHOSEN), "places");
     await page.evaluate("localStorage.clear()");
     await until(other, `${ROOTED} === "standard" && ${CHOSEN} === "standard"`);
   });
@@ -243,14 +248,14 @@ describe("Settings' row Layout", () => {
     });
     assert.equal(await page.evaluate(ROOTED), "standard");
     await settings(page);
-    await press(page, "ArrowRight");
+    await clickAt(page, NEXT);
     assert.equal(await page.evaluate(ROOTED), "places");
     await press(page, "Escape");
     await until(page, `!${OPEN}`);
     await goes(page, "chats");
     assert.equal(await stands(page, ".strip"), true);
     await settings(page);
-    assert.equal(await page.evaluate("document.activeElement.value"), "places");
+    assert.equal(await page.evaluate(CHOSEN), "places");
   });
 
   test("a reload draws the layout chosen from the first paint, with the current area marked", async (t) => {
@@ -278,7 +283,7 @@ describe("Settings' row Layout", () => {
     const keys: string[][] = [];
     for (const layout of LAYOUTS) {
       await settings(page);
-      await clickAt(page, `${CHOICE}.querySelector('[value="${layout}"]')`);
+      await chooseLayout(page, layout);
       await press(page, "Escape");
       await until(page, `!${OPEN}`);
       await press(page, "?");

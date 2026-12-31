@@ -1,7 +1,7 @@
 // The header's Upload, Help, and Settings: U, ?, and S, bound through the foundation's keys.js by
 // each glyph button's data-keys, open the Upload, Help, and Settings dialogs as modals, focus
 // never on the Close: Upload on its tree, Help on its heading, and Settings on its first row's
-// checked radio, the layout; Help, fit to its content, lists their keys, the Contexts button's C,
+// checked radio, the color; Help, fit to its content, lists their keys, the Contexts button's C,
 // the search field's /, the Notices button's N, the Signals button's F, and T, which opens the
 // list of all chats, eight keys, in the header's order at every width, over those of its controls,
 // and Settings, wide, lists every built-in profile in its sl-settings; Upload is wide too. Escape,
@@ -27,7 +27,7 @@ const DIALOGS = [
     key: "s",
     name: "Settings",
     width: "wide",
-    focus: "layout:standard:checked",
+    focus: "color:zen:checked",
   },
 ] as const;
 
@@ -40,7 +40,9 @@ const closer = (dialog: Dialog): string =>
   `document.querySelector('#${dialog.id} > .dialog-header [commandfor="${dialog.id}"][command="close"]')`;
 
 const focused = (dialog: Dialog): string => `(() => {
-  const active = document.activeElement;
+  const active = document.activeElement.shadowRoot?.activeElement?.closest("fieldset")
+    ? document.activeElement.shadowRoot.activeElement
+    : document.activeElement;
   return active === ${opener(dialog)}
     ? "opener"
     : active.matches("input[type=radio]")
@@ -118,7 +120,7 @@ test("each header button shows its key, and opens Help fit to its content and Up
   }
 });
 
-test("U, ?, and S open their dialogs as modals, Upload's focus on its tree, Help's on its heading, and Settings' on its checked layout, Escape closes each, and focus returns to the opener", async (t) => {
+test("U, ?, and S open their dialogs as modals, Upload's focus on its tree, Help's on its heading, and Settings' on its checked color, Escape closes each, and focus returns to the opener", async (t) => {
   const page = await open(t);
   for (const dialog of DIALOGS) {
     await page.evaluate(`${opener(dialog)}.focus()`);
@@ -232,18 +234,19 @@ test("N opens the notices popover, which says there are none, and Escape closes 
   await until(page, `!document.querySelector("#notices").matches(":popover-open")`);
 });
 
-test("Settings lists every built-in profile: four colors, two spaces, two types, and the code lines", async (t) => {
+test("Settings lists every built-in profile: four colors, two spaces, two types, the code lines, and last the layouts", async (t) => {
   const page = await open(t);
   await press(page, "s");
   await until(page, `document.querySelector("#settings").open`);
   const options = await page.evaluate(`Object.fromEntries([...document.querySelector("sl-settings")
-    .shadowRoot.querySelectorAll("[data-section]")].map((row) => [row.dataset.section,
+    .shadowRoot.querySelectorAll("[data-section]")].map((row) => [row.querySelector("legend").textContent,
     [...row.querySelectorAll("input")].map((input) => input.value)]))`);
   assert.deepEqual(options, {
-    color: ["zen", "github", "catppuccin", "everforest"],
-    scheme: ["system", "light", "dark"],
-    space: ["regular", "compact"],
-    type: ["mono", "sans"],
-    codeLines: ["wrap", "scroll"],
+    Color: ["zen", "github", "catppuccin", "everforest"],
+    Scheme: ["system", "light", "dark"],
+    Space: ["regular", "compact"],
+    Type: ["mono", "sans"],
+    "Code lines": ["wrap", "scroll"],
+    Layout: ["standard", "places"],
   });
 });

@@ -98,6 +98,7 @@ import {
   problem,
 } from "./support/api.ts";
 import { clickAt, mounted, openWith, press, reload } from "./support/app.ts";
+import { chooseLayout } from "./support/arranged.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 import {
@@ -1502,7 +1503,7 @@ test("Settings opened by S over a running answer and closed by Escape leaves the
   await page.evaluate(`${SESSION_VIEW}.querySelector("a").focus()`);
   await press(page, "s");
   await until(page, `document.querySelector("#settings").matches(":modal")`);
-  await press(page, "ArrowRight");
+  await chooseLayout(page, "places");
   assert.equal(
     await page.evaluate(`document.documentElement.getAttribute("data-layout")`),
     "places",

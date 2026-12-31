@@ -2,8 +2,8 @@
 
 Mikoshi (神輿, the portable shrine that carries a kami) is capstone.data-intelligence's knowledge
 service, the authoritative store people work in: a hierarchy of data contexts over files,
-records, and analyses, with hybrid search, a chat whose tools see only the selected context,
-standing analyses, lineage, and a live view of every signal crossing the architecture.
+records, and analyses, with hybrid search, a chat whose tools see only the selected context, and
+a live view of every signal crossing the architecture. The capability map says what is planned.
 
 It is generated from go-web-sdk-template. Its goal, `capstone.data-intelligence.mikoshi`, lives in the coordinator's
 roadmap; its record is [`goals/capstone.data-intelligence.mikoshi.md`](goals/capstone.data-intelligence.mikoshi.md). The capstone's
@@ -21,7 +21,6 @@ the capstone's domain, not theirs.
 - **Agent prompt** (planned): the stored system prompt override; `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Standing analyses** (planned): `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **Lineage** (planned): `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
-- **Context activity** (planned): the context view's activity log and the relay's `context` scope; `standards-lab/roadmap/capstone.data-intelligence.mikoshi.toml`.
 - **The web boundary** (built): the browser client in [`web/`](../web/README.md), which the binary embeds and serves at `/` (`internal/app/client.go`).
 - **The client's design** (built): viewport-filling panes, two layouts, a collapsing side pane, a one-row header, a route table, the selected context read from the URL, and the screenshot review ([Client](../docs/client.md)).
 - **The context workspace** (built): the side pane browses the context tree; a context's view lists its items and failed uploads, and creates, renames, moves, and deletes contexts; the Upload dialog uploads files, resumable after a reload; an item's view shows its content, its details, and an analysis's origin, processes it again, and deletes it ([Client](../docs/client.md#the-context-tree)).

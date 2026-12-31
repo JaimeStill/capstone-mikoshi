@@ -445,8 +445,10 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   links lead. The side pane is web-components' `sl-drawer`; `src/side-pane.ts` answers the Contexts
   button's custom invoker command `--toggle`. The collapsed state is a stored choice over
   `localStorage` (`src/sdk/stored-choice.ts`), which the page module applies before first paint. The
-  drawer's module loads with the entry, so `src/app.css` hides the drawer until it is defined. The
-  main pane is `<main>`, where the router mounts each view.
+  layout and the look of a sound are each a `HeldChoice` (`src/held-choice.ts`), a stored choice
+  that the browser's other tabs follow. The drawer's module loads with the entry, so `src/app.css`
+  hides the drawer until it is defined. The main pane is `<main>`, where the router mounts each
+  view.
 - A context's views open with one head, `src/views/context-head.ts`: its path of names, such as
   `share/psyops`, a tab row linking its context and chat views (`src/views/context-tabs.ts`), and
   the view's actions in the bar that chats and items have (`src/views/action-bar.ts`). The paths
@@ -512,18 +514,18 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/local-time.ts`, which the unit tier tests.
 - An item's view ([Client](../docs/client.md#the-item-view)), `src/views/item.ts`, reads the item
   through the items service's `find` and its content through the service's `content`, and shows
-  them in web-components' `sl-artifact-viewer`. Its details, `src/views/item-details.ts`,
-  show what is known of the item, and the steps of its latest run in web-components'
-  `sl-stage-timeline`. The steps come from the service's record of the run and an `EventFeed` of the
-  relay's item read, by pure logic in `src/domains/stages.ts`, which the unit tier tests. An
-  analysis's view also shows its origin in `sl-analysis-origin`
+  them in web-components' `sl-artifact-viewer`. `src/sound-look.ts` stores the look a sound shows
+  in. Its details, `src/views/item-details.ts`, show what is known of the item, and the steps of its
+  latest run in web-components' `sl-stage-timeline`. The steps come from the service's record of the
+  run and an `EventFeed` of the relay's item read, by pure logic in `src/domains/stages.ts`, which
+  the unit tier tests. An analysis's view also shows its origin in `sl-analysis-origin`
   (`src/components/analysis-origin.ts`), a lit element that fetches nothing: it takes the origin,
   the labels for its ids, and how to link them. Its schema is a block with web-foundation's
-  `.code-lines` class, which reads the Settings dialog's Code lines choice from `:host`: the
-  element mirrors the root's `data-code-lines` onto itself while connected, through the
-  `CodeLines` controller in `src/components/code-lines.ts`, a copy of web-components' own, which
-  Mikoshi drops once these components move to web-components. The origin's kind, inferred from the
-  fields only that kind keeps, and the words a chunk key and a span show as are pure logic in
+  `.code-lines` class, which reads the Settings dialog's Code lines choice from `:host`: the element
+  mirrors the root's `data-code-lines` onto itself while connected, through the `CodeLines`
+  controller in `src/components/code-lines.ts`, a copy of web-components' own, which Mikoshi drops
+  once these components move to web-components. The origin's kind, inferred from the fields only
+  that kind keeps, and the words a chunk key and a span show as are pure logic in
   `src/components/origin-fields.ts`, which the unit tier tests.
 - The chat views ([Client](../docs/client.md#the-chat-views)), `src/views/chat.ts`, read a
   context's sessions and a session's turns through the chat service, `src/domains/chat.ts`, and
@@ -645,15 +647,15 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
   `src/components/` holds elements bound for web-components, among them the context tree, the filter
   editor, the chat's elements, and the latency waterfall, `sl-waterfall`, and imports only itself,
   lit, marked, web-foundation, and web-icons. `src/sdk/` holds stateful client services bound for
-  web-app-sdk, among them the stored queue of unfinished uploads, the stored choice, of a layout and
-  of the side pane's collapse, the page's chat answers, the texts typed and not sent, the unsent
-  messages and their locks, the finder of chats, the page's notices, and the views' event feeds
-  (`event-feed.ts`), and imports only itself. The app, the rest of `src/`, among it the domains in
-  `src/domains/`, from `contexts.ts` and `items.ts` to `signals.ts` and `stages.ts`, imports itself,
-  both layers, and the dependencies `package.json` declares. A view never asks which layout it is
-  in: of the app, only the page module and the entry import `arrangement.ts`, `arrangement.css`, and
-  `layout.ts`. The `layers` table and the `layouts` list in `eslint.config.js` define the rules, and
-  `test/unit/layers.test.ts` proves them by linting a tree of allowed and forbidden imports.
+  web-app-sdk, among them the stored queue of unfinished uploads, the stored choice, the page's chat
+  answers, the texts typed and not sent, the unsent messages and their locks, the finder of chats,
+  the page's notices, and the views' event feeds (`event-feed.ts`), and imports only itself. The
+  app, the rest of `src/`, among it the domains in `src/domains/`, from `contexts.ts` and `items.ts`
+  to `signals.ts` and `stages.ts`, imports itself, both layers, and the dependencies `package.json`
+  declares. A view never asks which layout it is in: of the app, only the page module and the entry
+  import `arrangement.ts`, `arrangement.css`, and `layout.ts`. The `layers` table and the `layouts`
+  list in `eslint.config.js` define the rules, and `test/unit/layers.test.ts` proves them by linting
+  a tree of allowed and forbidden imports.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's
   sha256 and size from its download by hand. mise caches downloads by checksum, so a bump that
   keeps the old sha256 installs the old build; the browser tier refuses a binary whose version

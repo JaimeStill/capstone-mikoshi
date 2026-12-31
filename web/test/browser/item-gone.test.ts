@@ -137,7 +137,7 @@ const noting = `{
 describe("told by its events", () => {
   test("a sound stops, and the way leads to the context", async (t) => {
     const page = await open(t, PSYOPS, ITEMS.tape1);
-    await page.evaluate(`window.sound = ${VIEWER}.shadowRoot.querySelector("audio")`);
+    await until(page, `(window.sound = ${VIEWER}.shadowRoot.querySelector("audio"))`);
     await page.cdp("Runtime.evaluate", {
       expression: "window.sound.loop = true; void window.sound.play()",
       userGesture: true,

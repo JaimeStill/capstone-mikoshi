@@ -28,6 +28,7 @@ import {
 } from "./support/api.ts";
 import type { Pending } from "./support/api.ts";
 import { canDo, clickAt, contextAction, press as key } from "./support/app.ts";
+import { chooseLayout } from "./support/arranged.ts";
 import {
   CARD,
   LONG_NAME,
@@ -356,8 +357,7 @@ test("another layout, width, or agent shown holds each press for half a second a
   const [call, other] = calls;
   const page = await openChat(browser, t, waitingChat(intelligence, calls, [NEAR]));
   const changes: Record<string, () => Promise<unknown>> = {
-    layout: () =>
-      page.evaluate(`document.querySelector('.layout-choice input[value="places"]').click()`),
+    layout: () => chooseLayout(page, "places"),
     width: () =>
       page.cdp("Emulation.setDeviceMetricsOverride", {
         width: 900,

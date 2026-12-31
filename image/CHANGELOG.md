@@ -13,6 +13,13 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   first start migrates the database, once for all stored turns, and installs the `pg_trgm`
   extension, for which the service's role must own the database or have `CREATE` on it. The migrator
   also updates the `vector` extension, to pgvector 1.0.0.
+- Let every ingest finish before you take the dump. One that is `pending` or `running` in the dump
+  stays unfinished when the dump is restored, and can't be retried.
+- To go back to v0.2.0, restore that dump, which loses every change made since. Do it within 24 hours:
+  after that, by the default `sweep` settings, a file deleted since the dump has lost its stored
+  content, though the restored database lists it.
+- Allow for the migration in a deployment's probes: the service answers none until it ends. In a
+  rehearsal the first start took 0.24 s on a small database and 4.7 s on one with 20,000 turns.
 - Take `sweep.sessions` out of the configuration file: the service refuses to start with it.
   `MIKOSHI_SWEEP_SESSIONS_*` is ignored.
 
@@ -23,10 +30,10 @@ In the client:
 - The list of all chats, `/chats`, bound to `t`: every context's chats, the latest active first,
   found by name, by context, and by what was said in them. A press on something said opens the chat
   at that turn.
-- Two layouts, chosen in Settings and stored per browser: `standard`, the default, and `places`.
-  `places` adds a strip of links to Contexts and Chats, at the side in a wide window and at the foot
-  in a narrow one, each leading back to where the person last was there. In a wide window it shows
-  the list of all chats in the side pane, beside the open chat.
+- Two layouts, chosen in Settings' Layout row and stored per browser: `standard`, the default, and
+  `places`. `places` adds a strip of links to Contexts and Chats, at the side in a wide window and at
+  the foot in a narrow one, each leading back to where the person last was there. In a wide window it
+  shows the list of all chats in the side pane, beside the open chat.
 - Rename and Delete for a chat, beside its name.
 - Text typed in a chat and not sent is kept until the page is reloaded. A message that wasn't sent,
   or may not have been, is kept in the browser until the service has it or the person discards it: it
@@ -35,6 +42,10 @@ In the client:
 - An item's details, which Details and the key `i` show and hide, beside the content or over it.
   Metadata has what is known of the item, with the paths of its contexts. Events has the steps of its
   latest run, however old, with when it was processed and in how long, or why the run ended early.
+- A sound shows as a picture, in one of five looks, over a slider whose track has the shape of the
+  whole recording. The look is chosen beside the slider or by the key `v`, and is stored per browser.
+  WAV, MP3, FLAC, Ogg, and MP4 have a shape; a sound in any other format shows a flat line and has no
+  look to choose.
 - An item view's Download, and a line under the item's name that says how far it has been read, with
   See why and Process again when the run ended early.
 - A failed upload stands over its context's files, with how much was sent and why it failed, Try
@@ -113,7 +124,7 @@ In the image:
 
 - It builds the web client on Node.js 26.15.1 and pnpm 12.31.0, and takes go-database v0.14.0,
   go-messaging v0.11.0, go-storage v0.9.0, go-web-sdk v0.22.0, sqlate v0.9.0, docinfer v0.9.0,
-  docproc v0.14.1, web-components v0.17.0, and web-foundation v0.6.0. Search still sets
+  docproc v0.14.1, web-components v0.18.0, and web-foundation v0.6.0. Search still sets
   `hnsw.iterative_scan` to `relaxed_order` in each search transaction.
 
 ### Fixed

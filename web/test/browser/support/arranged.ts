@@ -1,6 +1,7 @@
-// A page in a layout, for the tests of the layouts: opened in one at a width, resized, and settled;
-// and where its parts stand, to hold it to the table (src/arrangement.ts): the parts in sight and
-// their boxes, those boxes in rows, and that the rows cover the viewport.
+// A page in a layout, for the tests of the layouts: opened in one at a width, resized, and settled,
+// and the row of Settings that chooses one; and where its parts stand, to hold it to the table
+// (src/arrangement.ts): the parts in sight and their boxes, those boxes in rows, and that the rows
+// cover the viewport.
 
 import assert from "node:assert/strict";
 
@@ -8,7 +9,7 @@ import { until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Layout, Part } from "../../../src/arrangement.ts";
-import { openWith } from "./app.ts";
+import { openWith, press } from "./app.ts";
 import type { Served } from "./build.ts";
 
 /** What a test closes its pages and servers by. */
@@ -77,6 +78,24 @@ export const settled = (page: Page): Promise<unknown> =>
       document.querySelector('body > header [data-keys="s"]').hasAttribute("aria-keyshortcuts") &&
       document.querySelector("sl-drawer").matches(":state(docked), :state(drawer)")`,
   );
+
+/** Settings' row Layout, as a page expression. */
+export const LAYOUT_ROW = `[...document.querySelector("#settings sl-settings").shadowRoot
+  .querySelectorAll("fieldset")].find((row) => row.querySelector("legend").textContent === "Layout")`;
+
+/** Chooses `layout` in that row, whether Settings is open or not. */
+export const chooseLayout = (page: Page, layout: Layout): Promise<unknown> =>
+  page.evaluate(`${LAYOUT_ROW}.querySelector('input[value="${layout}"]').click()`);
+
+/** The option that has the focus in Settings, as a page expression. */
+export const SETTING_FOCUSED = `document.querySelector("#settings sl-settings").shadowRoot.activeElement`;
+
+/** Goes from the first row of Settings, which has just been opened, down to its row Layout. */
+export async function toLayoutRow(page: Page): Promise<void> {
+  await until(page, `${SETTING_FOCUSED}?.name === "color"`);
+  for (let row = 0; row < 5; row += 1) await press(page, "ArrowDown");
+  await until(page, `${LAYOUT_ROW}.contains(${SETTING_FOCUSED})`);
+}
 
 const PARTS: Record<Part, string> = {
   header: "body > header",

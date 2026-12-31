@@ -51,7 +51,7 @@ What is kept, and for how long:
 
 | Kept | Where | Until |
 |------|-------|-------|
-| Theme, layout, and whether the side pane is collapsed | `localStorage` | The person changes it |
+| Theme, layout, the look of a sound, and whether the side pane is collapsed | `localStorage` | The person changes it |
 | A message that the service isn't known to have | `localStorage` | The service has it, or the person discards it |
 | An unfinished upload, without its bytes | `sessionStorage` | It is placed, left out, or cancelled, or the tab closes |
 | Typed text, chosen decisions, running answers, and where the person last was | Memory | The page is reloaded |
@@ -88,7 +88,8 @@ what to do next.
 
 ### The two layouts
 
-A person chooses `standard`, the default, or `places` in Settings.
+A person chooses `standard`, the default, or `places` in the Layout row of Settings
+([`web/src/layout.ts`](../web/src/layout.ts)).
 [`web/src/arrangement.ts`](../web/src/arrangement.ts) is the table of where each part stands in each.
 They differ in how a person reaches the chats:
 
@@ -199,6 +200,17 @@ Leaving out a failed upload deletes what was sent. It never deletes a file that 
 The view ([`web/src/views/item.ts`](../web/src/views/item.ts)) shows a file's content in
 web-components' `sl-artifact-viewer`. A type that the viewer doesn't know shows as text when its
 bytes are text, and otherwise as a download link.
+
+**A sound** shows as a picture over its controls, and a person chooses the look of the picture. The
+viewer doesn't store the choice, so the client does
+([`web/src/sound-look.ts`](../web/src/sound-look.ts)). Every sound opens in the look chosen last, and
+the browser's other tabs follow it.
+
+**The key V** goes to the next look. The viewer takes it only while it holds the focus, so the client
+binds it for the rest of the page. Help lists V for every sound. For a sound that has no look to
+choose it does nothing, because the viewer doesn't tell the page which sounds have looks. While the
+player's slider has the focus, V works but the app's other keys don't, because web-foundation ignores
+keys pressed in any input. Escape takes the focus off the slider, and they work again.
 
 **How far a file has been read** comes from two sources: the service's record of its [ingest
 runs](ingest.md#what-happened-to-an-item), and the [file's events](events.md#an-items-read)
@@ -390,17 +402,14 @@ into web-app-sdk (the backlog goal `mikoshi-web-graduation`) is the time to lift
 - The elements can't import web-components' Markdown renderer, so the preview of an answer to save
   strips the Markdown by its own rules, and may differ from the thread at an edge of the syntax.
 
-## What is planned
+## What isn't built
 
-- **`chat-usage`** shows how much of the model's context a chat uses. Its room at the end of the
-  chat's status bar is empty until then.
-- **`narrow-layout`** gathers the side pane and each view's tools in one place at narrow widths.
-- **`context-activity`** adds a context's activity to its view.
-- **`standing-analyses`** adds an analysis's versions to its view.
-- **`lineage`** adds the walk from a citation or a match back to the source bytes. A placeholder in
-  the Citations dialog stands for it.
-- **`admin-overlay`** adds an overlay for Bunrei's prompt overrides, Mikoshi's agent prompt
-  (`agent-prompt`), and the embedding spaces (`space-switch`).
+The [README](../README.md#not-built) lists what Mikoshi doesn't have. Two of those gaps show in the
+client:
+
+- **A chat's use of the model's context.** Its room at the end of the chat's status bar is empty.
+- **The walk from a citation back to the source bytes.** A placeholder in the Citations dialog stands
+  for it.
 
 One question is open: which chats, if any, a context's own view lists beside its files.
 

@@ -59,33 +59,8 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has
 
 ## Testing
 
-Tests run in two tiers. The unit tier, `go test -race ./...`, is hermetic, touching no service,
-network, or disk, and runs on every pull request. The integration tier is the `integration` package:
-an untagged harness that builds `cmd/server` once, runs it as a subprocess configured by `MIKOSHI_*`
-variables on a port it reserved, and drives it through its HTTP surface with go-core's
-`process/processtest` and go-web-sdk's `webtest`. Under the `integration` build tag, its suite
-asserts the service's behavior through its API. The tier runs below the per-PR rate by design
-([Integration](#integration)), and a release is cut only from a main whose run has passed.
-
-Tests are black-box, driving the exported API. Each package's unit tests live in `<pkg>/test/`, in
-the `_test` package golangci-lint's `testpackage` requires, and `internal/app`'s fixtures are in the
-internal [`apptest`](internal/app/apptest/doc.go) package. No package has a white-box
-`export_test.go`, and `cmd/server` has no unit tests; the integration tier runs it
-(`architecture/standards/go-elemental/principles/tests-and-docs.md`).
-
-`internal/app`'s graph tests check the composition itself. Each `Nodes` field names its node
-(go-core's `graphtest.CheckNames`). A Build of the root set, `App.Roots` plus the lifecycle
-configuration node, builds exactly what `Run` builds; in it the server is alone in the top layer,
-a reactor sits below the server by its membership of the reactors group alone, and no order
-between nodes is dropped but one: the server's order after the reactors group, while the group
-is empty. Each check is shown failing on a fixture that breaks it, with the layer table.
-
-The suite asserts the baseline: boot, both probes, the drain, startup failing when the database
-can't be reached, and, through `integration.Run`, a bad `MIKOSHI_*` value failing the configuration
-load. The client's cases assert the shell at `/` and at a deep link, a built asset's caching, a
-missing asset's 404 problem, and that the probes and `/api/` are not answered by the shell. The
-admin and schema cases assert the migrated schema, pgvector's status, the reset to `empty`, space
-1's index serving a nearest-neighbour query, and a wrong-dimension vector refused in space 1.
+[Testing](docs/testing.md) covers the unit tier, which every pull request runs, and the integration
+tier, which `mise run integration` runs against the built service.
 
 ## Database
 
@@ -109,25 +84,6 @@ At startup the schema admin service installs pgvector at the version the image o
 applies the migrations in [`data/migrations`](data/migrations); `/readyz` reports the schema
 check. [Admin](docs/admin.md) covers the `/admin/database` mount, and [Stack](docs/stack.md)
 covers which packages may use pgvector and what a move to another engine changes.
-
-## Integration
-
-`mise run integration` runs the integration tier on a developer's machine, and CI's integration
-job runs the same task on push to main and on demand. The task:
-
-1. starts PostgreSQL on `127.0.0.1:5441`, SeaweedFS on `8337`, and NATS on `4229`, under the
-   `integration` compose profile, as the isolated compose project `mikoshi-integration`, with
-   their data on tmpfs;
-2. runs the suite, where each test makes its own empty throwaway database on the server
-   `MIKOSHI_INTEGRATION_DSN` names, and points the service at it, the gateway
-   `MIKOSHI_INTEGRATION_STORAGE` names, and the NATS server `MIKOSHI_INTEGRATION_NATS` names;
-3. runs the live tests that `MIKOSHI_INTEGRATION_EMBEDDING`, `MIKOSHI_INTEGRATION_AGENT`
-   ([Secrets](docs/secrets.md)), and `MIKOSHI_INTEGRATION_BUNREI` ([Ingest](docs/ingest.md#testing))
-   enable;
-4. prints the stack's logs if the run fails, and tears the stack down.
-
-`POSTGRES_PORT` moves the integration port too, and `MIKOSHI_INTEGRATION_DSN` follows it. The
-integration stack never touches the development stack or its volume.
 
 ## Secrets
 
@@ -177,3 +133,36 @@ middleware, and configuration.
 [Chat](docs/chat.md) covers the chat under `/api/contexts/{id}/sessions`, its agent loop, and
 the ingress rules.
 [Events](docs/events.md) covers the event relay, `/api/events`.
+
+## Known limits
+
+- **A browser can send a request twice.** Chrome was seen to repeat one press when a connection that it
+  reused closed with no answer. The service takes a repeated message for a second one. It refuses a
+  repeated decision on an agent's call, because the call no longer waits.
+- **The service doesn't say how many chats go with a deleted context.** Its delete checks only the
+  number of contexts beneath. The client counts the chats before it asks, but one begun after its last
+  count is deleted without being mentioned.
+- **An ingest left `pending` or `running` can't be retried.** Only one that ended `failed`,
+  `cancelled`, or `incomplete` can ([Retry](docs/ingest.md#retry)).
+- **There is no sign-in.** Anyone who can reach the service can read, change, and delete everything in
+  it, and use its [database administration](docs/admin.md).
+
+## Not built
+
+- **A context's activity:** a log of what happened in a context, and an event stream limited to one.
+- **Newest first:** a context's files are listed only in the order they were added to Mikoshi.
+- **A field that names the call that can't be approved.** The API's refusal names it only in its
+  text, which the client searches for the words "can't be approved".
+- **Refusals that say "chat".** The service's say "session", its API's word for one, where the client
+  says "chat".
+- **Context usage:** how much of the model's context window a chat has used.
+- **One place for tools in a narrow window:** the contexts and a view's actions open from separate
+  buttons.
+- **A stored system prompt for the chat's agent.** The prompt comes from the configuration alone.
+- **Changing the embedding model:** embedding everything again under a new model while search goes on
+  with the old one, and going back.
+- **Standing analyses:** analyses that run again when their context changes, and keep each version.
+- **Lineage:** the walk from a citation back through each processing step to the source file's bytes.
+- **An administration screen** in the client, for the prompts and the embedding models.
+- **External connectors:** reaching other platforms, such as Git, SharePoint, or a database, over the
+  Model Context Protocol (MCP), to search them or take in their content.
